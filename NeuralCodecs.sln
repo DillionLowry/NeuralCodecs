@@ -17,6 +17,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeuralCodecs.Torch.Examples", "NeuralCodecs.Torch.Examples\NeuralCodecs.Torch.Examples.csproj", "{BE93E11F-D3AA-45DA-928A-A24393688D15}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx", "NeuralCodecs.Onnx\NeuralCodecs.Onnx.csproj", "{EF69196F-3760-1305-6800-7F096921102B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -49,6 +51,18 @@ Global
 		{BE93E11F-D3AA-45DA-928A-A24393688D15}.Release|Any CPU.Build.0 = Release|Any CPU
 		{BE93E11F-D3AA-45DA-928A-A24393688D15}.Release|x64.ActiveCfg = Release|x64
 		{BE93E11F-D3AA-45DA-928A-A24393688D15}.Release|x64.Build.0 = Release|x64
+		{EF69196F-3760-1305-6800-7F096921102B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Debug|x64.ActiveCfg = Debug|x64
+		{EF69196F-3760-1305-6800-7F096921102B}.Debug|x64.Build.0 = Debug|x64
+		{EF69196F-3760-1305-6800-7F096921102B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Debug|x86.Build.0 = Debug|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Release|x64.ActiveCfg = Release|x64
+		{EF69196F-3760-1305-6800-7F096921102B}.Release|x64.Build.0 = Release|x64
+		{EF69196F-3760-1305-6800-7F096921102B}.Release|x86.ActiveCfg = Release|Any CPU
+		{EF69196F-3760-1305-6800-7F096921102B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
