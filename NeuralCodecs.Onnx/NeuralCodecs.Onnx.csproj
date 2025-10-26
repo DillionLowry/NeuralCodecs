@@ -10,6 +10,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="prev_imp\**" />
+    <EmbeddedResource Remove="prev_imp\**" />
+    <None Remove="prev_imp\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime.dll" />
     <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_cuda.dll" />
     <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_shared.dll" />

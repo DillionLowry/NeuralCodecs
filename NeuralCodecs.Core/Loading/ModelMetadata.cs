@@ -38,7 +38,7 @@ namespace NeuralCodecs.Core.Loading
         /// <summary>
         /// Gets or sets the size of the model in bytes.
         /// </summary>
-        public long Size { get; internal set; }
+        public long Size { get; set; }
 
         /// <summary>
         /// Gets or sets the filename of the model.
@@ -50,6 +50,6 @@ namespace NeuralCodecs.Core.Loading
         /// </summary>
         public string ConfigFileName { get; set; }
 
-        public string Description { get; internal set; }
+        public string Description { get; set; }
     }
 }
