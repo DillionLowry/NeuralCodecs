@@ -9,12 +9,12 @@
         /// <summary>
         /// Gets whether the operation was successful.
         /// </summary>
-        public bool Success { get; init; }
+        public bool IsSuccess { get; init; }
 
         /// <summary>
         /// Gets the result data of the operation.
         /// </summary>
-        public T Result { get; init; }
+        public T Value { get; init; }
 
         /// <summary>
         /// Gets any error that occurred during the operation.
@@ -29,13 +29,48 @@
         /// <summary>
         /// Creates a successful operation result with the specified data.
         /// </summary>
-        public static OperationResult<T> FromSuccess(T result) =>
-            new() { Success = true, Result = result };
+        public static OperationResult<T> Success(T result) =>
+            new() { IsSuccess = true, Value = result };
+
+        /// <summary>
+        /// Creates a failed operation result with the specified message.
+        /// </summary>
+        public static OperationResult<T> Failure(string message) =>
+            new() { IsSuccess = false, Message = message };
 
         /// <summary>
         /// Creates a failed operation result with the specified exception.
         /// </summary>
+        public static OperationResult<T> Failure(Exception ex) =>
+            new() { IsSuccess = false, Error = ex, Message = $"{ex.Message} {ex.InnerException?.Message}" };
+
+        [Obsolete("Use Success() instead.")]
+        public static OperationResult<T> FromSuccess(T result) =>
+            new() { IsSuccess = true, Value = result };
+
+        [Obsolete("Use Failure() instead.")]
         public static OperationResult<T> FromError(Exception ex) =>
-            new() { Success = false, Error = ex, Message = $"{ex.Message} {ex.InnerException?.Message}" };
+            new() { IsSuccess = false, Error = ex, Message = $"{ex.Message} {ex.InnerException?.Message}" };
+
+    }
+
+    public record OperationResult : OperationResult<string>
+    {
+        /// <summary>
+        /// Creates a successful operation result without any data.
+        /// </summary>
+        public static OperationResult Success() =>
+            new() { IsSuccess = true, Value = "" };
+
+        /// <summary>
+        /// Creates a failed operation result with the specified message.
+        /// </summary>
+        public static new OperationResult Failure(string message) =>
+            new() { IsSuccess = false, Message = message };
+        /// <summary>
+        /// Creates a failed operation result with the specified exception.
+        /// </summary>
+        public static new OperationResult Failure(Exception ex) =>
+            new() { IsSuccess = false, Error = ex, Message = $"{ex.Message} {ex.InnerException?.Message}" };
     }
 }

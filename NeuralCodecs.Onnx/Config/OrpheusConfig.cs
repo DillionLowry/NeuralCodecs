@@ -13,6 +13,7 @@ public class OrpheusConfig : IModelConfig
     public string Architecture { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
     public string Version { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
     public IDictionary<string, string> Metadata { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
+    public string? ModelPath { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
 
     /// <summary>
     /// Available voice options for Orpheus TTS.
