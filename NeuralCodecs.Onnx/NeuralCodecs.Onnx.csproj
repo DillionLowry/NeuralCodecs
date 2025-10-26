@@ -10,14 +10,18 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.22.0" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.22.0" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAi" Version="0.7.0" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAi.Cuda" Version="0.7.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.23.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.23.1" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAi" Version="0.10.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAi.Cuda" Version="0.10.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NeuralCodecs.Core\NeuralCodecs.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Modules\SNAC\" />
   </ItemGroup>
 
 </Project>
