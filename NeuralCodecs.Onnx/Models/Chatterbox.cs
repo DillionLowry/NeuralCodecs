@@ -1,0 +1,539 @@
+using Microsoft.ML.OnnxRuntime;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
+
+namespace NeuralCodecs.Onnx.Models;
+
+/// <summary>
+/// Chatterbox TTS model implementation based on onnx-community/chatterbox-onnx.
+/// This model uses multiple ONNX sessions for speech synthesis with voice cloning capabilities.
+/// 
+/// This implementation follows the Python example structure:
+/// 1. Load multiple ONNX models (speech_encoder, embed_tokens, language_model, conditional_decoder)
+/// 2. Process input text through tokenization and embedding  
+/// 3. Generate speech tokens using language model with KV caching
+/// 4. Decode speech tokens to audio waveform
+/// 
+/// Usage:
+/// var chatterbox = new Chatterbox("path/to/chatterbox-onnx");
+/// var audio = await chatterbox.GenerateSpeechAsync("Hello world!", targetVoicePath: "voice.wav");
+/// </summary>
+public class Chatterbox : IDisposable
+{
+    // ONNX inference sessions for the different model components
+    private InferenceSession? _speechEncoderSession;
+    private InferenceSession? _embedTokensSession; 
+    private InferenceSession? _languageModelSession;
+    private InferenceSession? _conditionalDecoderSession;
+
+    // Model paths
+    private string _speechEncoderPath = string.Empty;
+    private string _embedTokensPath = string.Empty;
+    private string _languageModelPath = string.Empty;
+    private string _conditionalDecoderPath = string.Empty;
+
+    private readonly object _lockObject = new();
+    private bool _disposed = false;
+
+    /// <summary>
+    /// Initializes the Chatterbox TTS model.
+    /// </summary>
+    /// <param name="modelDirectory">Path to the directory containing Chatterbox ONNX model files</param>
+    /// <param name="useGpu">Whether to use GPU acceleration</param>
+    public Chatterbox(string modelDirectory, bool useGpu = true)
+    {
+        if (string.IsNullOrEmpty(modelDirectory))
+            throw new ArgumentNullException(nameof(modelDirectory));
+
+        if (!Directory.Exists(modelDirectory))
+            throw new DirectoryNotFoundException($"Model directory not found: {modelDirectory}");
+
+        try
+        {
+            Console.WriteLine($"Loading Chatterbox TTS model from: {modelDirectory}");
+            
+            // Set up model file paths
+            var onnxDir = Path.Combine(modelDirectory, "onnx");
+            _speechEncoderPath = Path.Combine(onnxDir, "speech_encoder.onnx");
+            _embedTokensPath = Path.Combine(onnxDir, "embed_tokens.onnx");
+            _languageModelPath = Path.Combine(onnxDir, "language_model.onnx");
+            _conditionalDecoderPath = Path.Combine(onnxDir, "conditional_decoder.onnx");
+
+            // Validate required files exist
+            ValidateModelFiles();
+
+            // Create ONNX session options
+            var sessionOptions = new SessionOptions();
+            if (useGpu)
+            {
+                // Try to use DirectML (Windows) or CUDA if available
+                try
+                {
+                    sessionOptions.AppendExecutionProvider_DML();
+                }
+                catch
+                {
+                    try
+                    {
+                        sessionOptions.AppendExecutionProvider_CUDA();
+                    }
+                    catch
+                    {
+                        Console.WriteLine("GPU acceleration not available, falling back to CPU");
+                    }
+                }
+            }
+
+            // Initialize ONNX inference sessions
+            _speechEncoderSession = new InferenceSession(_speechEncoderPath, sessionOptions);
+            _embedTokensSession = new InferenceSession(_embedTokensPath, sessionOptions);
+            _languageModelSession = new InferenceSession(_languageModelPath, sessionOptions);
+            _conditionalDecoderSession = new InferenceSession(_conditionalDecoderPath, sessionOptions);
+
+            Console.WriteLine("Chatterbox TTS model loaded successfully");
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Failed to load Chatterbox model: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Validates that all required model files exist.
+    /// </summary>
+    private void ValidateModelFiles()
+    {
+        var requiredFiles = new[]
+        {
+            _speechEncoderPath,
+            _embedTokensPath, 
+            _languageModelPath,
+            _conditionalDecoderPath
+        };
+
+        var missingFiles = requiredFiles.Where(file => !File.Exists(file)).ToArray();
+        
+        if (missingFiles.Any())
+        {
+            throw new FileNotFoundException($"Missing required model files: {string.Join(", ", missingFiles)}");
+        }
+    }
+
+    /// <summary>
+    /// Generates speech from text using voice cloning.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="targetVoicePath">Path to target voice audio file for cloning (WAV format recommended)</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <returns>Audio samples as float array</returns>
+    public async Task<float[]> GenerateSpeechAsync(
+        string text, 
+        string? targetVoicePath = null,
+        GenerationOptions? options = null)
+    {
+        options ??= GenerationOptions.Default;
+
+        Console.WriteLine($"\n=== Chatterbox Text-to-Speech Generation ===");
+        Console.WriteLine($"Text: \"{text}\"");
+        Console.WriteLine($"Target voice: {targetVoicePath ?? "default"}");
+
+        try
+        {
+            // Step 1: Load and preprocess target voice audio
+            var audioValues = await LoadTargetVoiceAsync(targetVoicePath, options);
+
+            // Step 2: Execute text-to-audio inference
+            var (speechTokens, speakerEmbeddings, speakerFeatures) = 
+                await ExecuteTextToAudioInferenceAsync(text, audioValues, options);
+
+            // Step 3: Decode speech tokens to audio waveform
+            var audioWaveform = await DecodeToAudioAsync(speechTokens, speakerEmbeddings, speakerFeatures);
+
+            Console.WriteLine($"Audio generated: {audioWaveform.Length} samples ({audioWaveform.Length / (double)ModelConstants.SampleRate:F2} seconds)");
+            Console.WriteLine("=== Generation Complete ===\n");
+
+            return audioWaveform;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error during speech generation: {ex.Message}");
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Loads and preprocesses target voice audio for voice cloning.
+    /// </summary>
+    private async Task<float[,]> LoadTargetVoiceAsync(string? targetVoicePath, GenerationOptions options)
+    {
+
+        // you would use NAudio or similar library to load the audio file
+        // and resample it to the required sample rate (24kHz)
+        
+        if (string.IsNullOrEmpty(targetVoicePath))
+        {
+            // Use default voice - create a small silence buffer as placeholder
+            return new float[1, ModelConstants.SampleRate]; // 1 second of silence
+        }
+
+        // TODO: Implement actual audio loading using NAudio
+        // var audioData = LoadAudioFile(targetVoicePath, ModelConstants.SampleRate);
+        // return audioData.AsSpan().ToArray();
+        
+        throw new NotImplementedException("Audio file loading not yet implemented. Please provide audio data directly or use the default voice.");
+    }
+
+    /// <summary>
+    /// Executes the main text-to-audio inference pipeline.
+    /// </summary>
+    private async Task<(long[,] speechTokens, float[,] speakerEmbeddings, float[,] speakerFeatures)> 
+        ExecuteTextToAudioInferenceAsync(string text, float[,] audioValues, GenerationOptions options)
+    {
+        Console.WriteLine("Starting text-to-audio inference...");
+
+        // TODO: Implement tokenization - for now using placeholder
+
+        var inputIds = TokenizeText(text);
+        
+        var positionIds = CalculatePositionIds(inputIds);
+
+        // Prepare embed tokens inputs
+        var embedTokensInputs = new Dictionary<string, object>
+        {
+            ["input_ids"] = inputIds,
+            ["position_ids"] = positionIds,
+            ["exaggeration"] = new float[] { options.Exaggeration }
+        };
+
+        // Initialize repetition penalty processor
+        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
+
+        // Initialize generation tokens with START_SPEECH_TOKEN
+        var generateTokens = new long[,] { { SpeechTokens.StartSpeechToken } };
+
+        // Generation loop
+        float[,]? condEmb = null;
+        long[,]? promptToken = null;
+        float[,]? refXVector = null;
+        float[,]? promptFeat = null;
+        
+        Dictionary<string, float[,,]>? pastKeyValues = null;
+        long[,]? attentionMask = null;
+
+        for (int i = 0; i < options.MaxNewTokens; i++)
+        {
+            // Get embeddings for current tokens
+            var inputsEmbeds = await RunEmbedTokensSessionAsync(embedTokensInputs);
+
+            // On first iteration, process speech encoder
+            if (i == 0)
+            {
+                var speechEncoderInputs = new Dictionary<string, object>
+                {
+                    ["audio_values"] = audioValues
+                };
+
+                var speechEncoderResults = await RunSpeechEncoderSessionAsync(speechEncoderInputs);
+                condEmb = speechEncoderResults.condEmb;
+                promptToken = speechEncoderResults.promptToken;
+                refXVector = speechEncoderResults.refXVector;
+                promptFeat = speechEncoderResults.promptFeat;
+
+                // Concatenate condition embedding with input embeddings
+                inputsEmbeds = ConcatenateEmbeddings(condEmb, inputsEmbeds);
+
+                // Initialize KV cache and attention mask
+                var (batchSize, seqLen, _) = GetTensorShape(inputsEmbeds);
+                pastKeyValues = InitializePastKeyValues(batchSize);
+                attentionMask = CreateAttentionMask(batchSize, seqLen);
+            }
+
+            // Run language model
+            var languageModelInputs = CreateLanguageModelInputs(inputsEmbeds, attentionMask!, pastKeyValues!);
+            var (logits, presentKeyValues) = await RunLanguageModelSessionAsync(languageModelInputs);
+
+            // Apply repetition penalty and sample next token
+            var nextTokenLogits = ApplyRepetitionPenalty(repetitionPenaltyProcessor, generateTokens, logits);
+            var nextToken = SampleNextToken(nextTokenLogits);
+
+            // Update generation tokens
+            generateTokens = AppendToken(generateTokens, nextToken);
+
+            // Check for stop condition
+            if (nextToken[0, 0] == SpeechTokens.StopSpeechToken)
+            {
+                Console.WriteLine($"Generation stopped at token {i + 1} (STOP_SPEECH_TOKEN)");
+                break;
+            }
+
+            // Update inputs for next iteration
+            embedTokensInputs["input_ids"] = nextToken;
+            embedTokensInputs["position_ids"] = CreatePositionIds(1, i + 1);
+
+            // Update attention mask and past key values  
+            if (attentionMask != null)
+                attentionMask = UpdateAttentionMask(attentionMask, 1);
+            if (pastKeyValues != null)
+                pastKeyValues = UpdatePastKeyValues(pastKeyValues, presentKeyValues);
+        }
+
+        // Extract speech tokens (remove start/stop tokens)
+        var speechTokens = ExtractSpeechTokens(generateTokens, promptToken!);
+
+        Console.WriteLine($"Generated {speechTokens.GetLength(1)} speech tokens");
+
+        return (speechTokens, refXVector!, promptFeat!);
+    }
+
+    /// <summary>
+    /// Decodes speech tokens to audio waveform using the conditional decoder.
+    /// </summary>
+    private async Task<float[]> DecodeToAudioAsync(
+        long[,] speechTokens, 
+        float[,] speakerEmbeddings, 
+        float[,] speakerFeatures)
+    {
+        var conditionalDecoderInputs = new Dictionary<string, object>
+        {
+            ["speech_tokens"] = speechTokens,
+            ["speaker_embeddings"] = speakerEmbeddings,
+            ["speaker_features"] = speakerFeatures
+        };
+
+        var results = await RunConditionalDecoderSessionAsync(conditionalDecoderInputs);
+        
+        // Squeeze the output to remove batch dimension
+        return SqueezeArray(results);
+    }
+
+    #region ONNX Session Wrappers
+
+    private async Task<float[,]> RunEmbedTokensSessionAsync(Dictionary<string, object> inputs)
+    {
+        return await Task.Run(() =>
+        {
+            lock (_lockObject)
+            {
+                if (_embedTokensSession == null)
+                    throw new InvalidOperationException("Embed tokens session not initialized");
+
+                var results = _embedTokensSession.Run(ConvertToNamedOnnxValues(inputs));
+                return ConvertToFloatArray2D(results.First().AsTensor<float>());
+            }
+        });
+    }
+
+    private async Task<(float[,] condEmb, long[,] promptToken, float[,] refXVector, float[,] promptFeat)> 
+        RunSpeechEncoderSessionAsync(Dictionary<string, object> inputs)
+    {
+        return await Task.Run(() =>
+        {
+            lock (_lockObject)
+            {
+                if (_speechEncoderSession == null)
+                    throw new InvalidOperationException("Speech encoder session not initialized");
+
+                var results = _speechEncoderSession.Run(ConvertToNamedOnnxValues(inputs)).ToArray();
+                
+                return (
+                    ConvertToFloatArray2D(results[0].AsTensor<float>()),  // condEmb
+                    ConvertToLongArray2D(results[1].AsTensor<long>()),   // promptToken
+                    ConvertToFloatArray2D(results[2].AsTensor<float>()), // refXVector
+                    ConvertToFloatArray2D(results[3].AsTensor<float>())  // promptFeat
+                );
+            }
+        });
+    }
+
+    private async Task<(float[,] logits, Dictionary<string, float[,,]> presentKeyValues)> 
+        RunLanguageModelSessionAsync(Dictionary<string, object> inputs)
+    {
+        return await Task.Run(() =>
+        {
+            lock (_lockObject)
+            {
+                if (_languageModelSession == null)
+                    throw new InvalidOperationException("Language model session not initialized");
+
+                var results = _languageModelSession.Run(ConvertToNamedOnnxValues(inputs)).ToArray();
+                
+                var logits = ConvertToFloatArray2D(results[0].AsTensor<float>());
+                
+                var presentKeyValues = new Dictionary<string, float[,,]>();
+                for (int i = 1; i < results.Length; i++)
+                {
+                    // Map results back to key-value pairs
+                    var keyName = $"present.{(i - 1) / 2}.{((i - 1) % 2 == 0 ? "key" : "value")}";
+                    presentKeyValues[keyName] = ConvertToFloatArray3D(results[i].AsTensor<float>());
+                }
+
+                return (logits, presentKeyValues);
+            }
+        });
+    }
+
+    private async Task<float[,]> RunConditionalDecoderSessionAsync(Dictionary<string, object> inputs)
+    {
+        return await Task.Run(() =>
+        {
+            lock (_lockObject)
+            {
+                if (_conditionalDecoderSession == null)
+                    throw new InvalidOperationException("Conditional decoder session not initialized");
+
+                var results = _conditionalDecoderSession.Run(ConvertToNamedOnnxValues(inputs));
+                return ConvertToFloatArray2D(results.First().AsTensor<float>());
+            }
+        });
+    }
+
+    #endregion
+
+    #region Helper Methods
+
+    /// <summary>
+
+    /// you would use a proper tokenizer (e.g., HuggingFace tokenizer).
+    /// </summary>
+    private long[,] TokenizeText(string text)
+    {
+        // Placeholder implementation - return dummy token IDs
+        // In real implementation, use proper tokenizer
+        var tokens = new long[1, text.Length]; // Very simplified tokenization
+        for (int i = 0; i < text.Length; i++)
+        {
+            tokens[0, i] = text[i]; // Use character codes as token IDs (demo only)
+        }
+        return tokens;
+    }
+
+    private long[,] CalculatePositionIds(long[,] inputIds)
+    {
+        var batchSize = inputIds.GetLength(0);
+        var seqLen = inputIds.GetLength(1);
+        var positionIds = new long[batchSize, seqLen];
+
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < seqLen; j++)
+            {
+                positionIds[i, j] = inputIds[i, j] >= SpeechTokens.StartSpeechToken ? 0 : j - 1;
+            }
+        }
+
+        return positionIds;
+    }
+
+    private Dictionary<string, float[,,]> InitializePastKeyValues(int batchSize)
+    {
+        var pastKeyValues = new Dictionary<string, float[,,]>();
+        
+        for (int layer = 0; layer < ModelConstants.NumHiddenLayers; layer++)
+        {
+            pastKeyValues[$"past_key_values.{layer}.key"] = 
+                new float[batchSize, ModelConstants.NumKeyValueHeads, 0];
+            pastKeyValues[$"past_key_values.{layer}.value"] = 
+                new float[batchSize, ModelConstants.NumKeyValueHeads, 0];
+        }
+
+        return pastKeyValues;
+    }
+
+    private long[,] CreateAttentionMask(int batchSize, int seqLen)
+    {
+        var mask = new long[batchSize, seqLen];
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < seqLen; j++)
+            {
+                mask[i, j] = 1;
+            }
+        }
+        return mask;
+    }
+
+    private long[,] CreatePositionIds(int batchSize, int position)
+    {
+        var positionIds = new long[batchSize, 1];
+        for (int i = 0; i < batchSize; i++)
+        {
+            positionIds[i, 0] = position;
+        }
+        return positionIds;
+    }
+
+    // Additional helper methods would go here...
+    // (Simplified for brevity - full implementation would need proper tensor operations)
+
+    private IReadOnlyCollection<NamedOnnxValue> ConvertToNamedOnnxValues(Dictionary<string, object> inputs)
+    {
+        // Convert dictionary to ONNX format - implementation depends on your tensor library
+        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+    }
+
+    private float[,] ConvertToFloatArray2D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
+    {
+        // Convert ONNX tensor to 2D float array
+        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+    }
+
+    private long[,] ConvertToLongArray2D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
+    {
+        // Convert ONNX tensor to 2D long array  
+        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+    }
+
+    // ... other helper methods
+
+    #endregion
+
+    #region IDisposable Implementation
+
+    /// <summary>
+    /// Releases all resources used by the Chatterbox model.
+    /// </summary>
+    public void Dispose()
+    {
+        if (!_disposed)
+        {
+            lock (_lockObject)
+            {
+                _speechEncoderSession?.Dispose();
+                _embedTokensSession?.Dispose();
+                _languageModelSession?.Dispose();
+                _conditionalDecoderSession?.Dispose();
+
+                _speechEncoderSession = null;
+                _embedTokensSession = null;
+                _languageModelSession = null;
+                _conditionalDecoderSession = null;
+            }
+
+            _disposed = true;
+        }
+    }
+
+    #endregion
+
+    // Placeholder methods - these need proper implementation
+    private float[,] ConcatenateEmbeddings(float[,] condEmb, float[,] inputsEmbeds) => throw new NotImplementedException();
+    private (int, int, int) GetTensorShape(float[,] tensor) => throw new NotImplementedException();
+    private Dictionary<string, object> CreateLanguageModelInputs(float[,] inputsEmbeds, long[,] attentionMask, Dictionary<string, float[,,]> pastKeyValues) => throw new NotImplementedException();
+    private float[,] ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, long[,] generateTokens, float[,] logits) => throw new NotImplementedException();
+    private long[,] SampleNextToken(float[,] logits) => throw new NotImplementedException();
+    private long[,] AppendToken(long[,] generateTokens, long[,] nextToken) => throw new NotImplementedException();
+    private long[,] UpdateAttentionMask(long[,] attentionMask, int newTokens) => throw new NotImplementedException();
+    private Dictionary<string, float[,,]> UpdatePastKeyValues(Dictionary<string, float[,,]> pastKeyValues, Dictionary<string, float[,,]> presentKeyValues) => throw new NotImplementedException();
+    private long[,] ExtractSpeechTokens(long[,] generateTokens, long[,] promptToken) => throw new NotImplementedException();
+    private float[] SqueezeArray(float[,] array) => throw new NotImplementedException();
+    
+    private float[,,] ConvertToFloatArray3D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
+    {
+        // Convert ONNX tensor to 3D float array
+        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+    }
+}
