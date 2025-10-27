@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Config;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -94,11 +95,60 @@ public class Chatterbox : IDisposable
             _languageModelSession = new InferenceSession(_languageModelPath, sessionOptions);
             _conditionalDecoderSession = new InferenceSession(_conditionalDecoderPath, sessionOptions);
 
+            // Load and validate configuration if config.json exists
+            var configPath = Path.Combine(modelDirectory, "config.json");
+            if (File.Exists(configPath))
+            {
+                ValidateConfiguration(configPath);
+            }
+
             Console.WriteLine("Chatterbox TTS model loaded successfully");
         }
         catch (Exception ex)
         {
             throw new InvalidOperationException($"Failed to load Chatterbox model: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Validates the model configuration against config.json
+    /// </summary>
+    /// <param name="configPath">Path to config.json file</param>
+    private void ValidateConfiguration(string configPath)
+    {
+        try
+        {
+            var config = ChatterboxConfig.FullModelConfig.FromConfigFile(configPath);
+            
+            Console.WriteLine($"Loaded configuration: {config.ModelType}");
+            Console.WriteLine($"Text model: {config.TextConfig.ModelType}");
+            Console.WriteLine($"Hidden layers: {config.TextConfig.NumHiddenLayers}");
+            Console.WriteLine($"Attention heads: {config.TextConfig.NumAttentionHeads}");
+            Console.WriteLine($"Vocabulary size: {config.TextConfig.VocabSize}");
+            Console.WriteLine($"Max position embeddings: {config.TextConfig.MaxPositionEmbeddings}");
+            
+            // Validate critical parameters match our constants
+            if (config.TextConfig.NumHiddenLayers != ModelConstants.NumHiddenLayers)
+            {
+                Console.WriteLine($"Warning: Config num_hidden_layers ({config.TextConfig.NumHiddenLayers}) " +
+                                $"differs from ModelConstants ({ModelConstants.NumHiddenLayers})");
+            }
+            
+            if (config.TextConfig.NumKeyValueHeads != ModelConstants.NumKeyValueHeads)
+            {
+                Console.WriteLine($"Warning: Config num_key_value_heads ({config.TextConfig.NumKeyValueHeads}) " +
+                                $"differs from ModelConstants ({ModelConstants.NumKeyValueHeads})");
+            }
+            
+            if (config.TextConfig.HeadDim != ModelConstants.HeadDim)
+            {
+                Console.WriteLine($"Warning: Config head_dim ({config.TextConfig.HeadDim}) " +
+                                $"differs from ModelConstants ({ModelConstants.HeadDim})");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Warning: Could not validate config.json: {ex.Message}");
         }
     }
 
