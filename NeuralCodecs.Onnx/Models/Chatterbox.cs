@@ -95,6 +95,9 @@ public class Chatterbox : IDisposable
             _languageModelSession = new InferenceSession(_languageModelPath, sessionOptions);
             _conditionalDecoderSession = new InferenceSession(_conditionalDecoderPath, sessionOptions);
 
+            // Initialize tokenizer
+            InitializeTokenizer(modelDirectory);
+
             // Load and validate configuration if config.json exists
             var configPath = Path.Combine(modelDirectory, "config.json");
             if (File.Exists(configPath))
@@ -445,23 +448,37 @@ public class Chatterbox : IDisposable
 
     #region Helper Methods
 
-    /// <summary>
+    // Tokenizer instance
+    private ChatterboxTokenizer? _tokenizer;
 
-    /// you would use a proper tokenizer (e.g., HuggingFace tokenizer).
+    /// <summary>
+    /// Initializes the tokenizer from the model directory.
+    /// </summary>
+    private void InitializeTokenizer(string modelDirectory)
+    {
+        var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
+        if (File.Exists(tokenizerPath))
+        {
+            _tokenizer = new ChatterboxTokenizer(tokenizerPath);
+            Console.WriteLine($"Tokenizer loaded: {_tokenizer.VocabSize} tokens");
+        }
+        else
+        {
+            Console.WriteLine($"Warning: tokenizer.json not found at {tokenizerPath}");
+        }
+    }
+
+    /// <summary>
+    /// Tokenizes input text using the Chatterbox tokenizer.
     /// </summary>
     private long[,] TokenizeText(string text)
     {
-        // Placeholder implementation - return dummy token IDs
-        // In real implementation, use proper tokenizer
-        var tokens = new long[1, text.Length]; // Very simplified tokenization
-        for (int i = 0; i < text.Length; i++)
-        {
-            tokens[0, i] = text[i]; // Use character codes as token IDs (demo only)
-        }
-        return tokens;
-    }
+        if (_tokenizer == null)
+            throw new InvalidOperationException("Tokenizer not initialized");
 
-    private long[,] CalculatePositionIds(long[,] inputIds)
+        return _tokenizer.EncodeToTensor(text, addBosToken: true, addEosToken: false);
+    }
+     private long[,] CalculatePositionIds(long[,] inputIds)
     {
         var batchSize = inputIds.GetLength(0);
         var seqLen = inputIds.GetLength(1);
@@ -471,7 +488,16 @@ public class Chatterbox : IDisposable
         {
             for (int j = 0; j < seqLen; j++)
             {
-                positionIds[i, j] = inputIds[i, j] >= SpeechTokens.StartSpeechToken ? 0 : j - 1;
+                // Position IDs are sequential for text tokens, reset for speech tokens
+                if (inputIds[i, j] >= SpeechTokens.StartSpeechToken)
+                {
+                    positionIds[i, j] = 0;
+                }
+                else
+                {
+                    // For text tokens, use sequential position (0-based, matching Python implementation)
+                    positionIds[i, j] = Math.Max(0, j);
+                }
             }
         }
 
@@ -521,20 +547,148 @@ public class Chatterbox : IDisposable
 
     private IReadOnlyCollection<NamedOnnxValue> ConvertToNamedOnnxValues(Dictionary<string, object> inputs)
     {
-        // Convert dictionary to ONNX format - implementation depends on your tensor library
-        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+        var namedValues = new List<NamedOnnxValue>();
+        
+        foreach (var kvp in inputs)
+        {
+            var name = kvp.Key;
+            var value = kvp.Value;
+            
+            NamedOnnxValue namedValue = value switch
+            {
+                long[,] longArray2D => NamedOnnxValue.CreateFromTensor(name, 
+                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<long>(
+                        longArray2D.Cast<long>().ToArray(),
+                        new[] { longArray2D.GetLength(0), longArray2D.GetLength(1) })),
+                        
+                float[,] floatArray2D => NamedOnnxValue.CreateFromTensor(name,
+                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>(
+                        floatArray2D.Cast<float>().ToArray(),
+                        new[] { floatArray2D.GetLength(0), floatArray2D.GetLength(1) })),
+                        
+                float[] floatArray1D => NamedOnnxValue.CreateFromTensor(name,
+                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>(
+                        floatArray1D, new[] { floatArray1D.Length })),
+                        
+                long[] longArray1D => NamedOnnxValue.CreateFromTensor(name,
+                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<long>(
+                        longArray1D, new[] { longArray1D.Length })),
+                        
+                int[] intArray1D => NamedOnnxValue.CreateFromTensor(name,
+                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<int>(
+                        intArray1D, new[] { intArray1D.Length })),
+                        
+                _ => throw new ArgumentException($"Unsupported input type: {value.GetType()} for input '{name}'")
+            };
+            
+            namedValues.Add(namedValue);
+        }
+        
+        return namedValues;
     }
 
     private float[,] ConvertToFloatArray2D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
     {
-        // Convert ONNX tensor to 2D float array
-        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+        var shape = tensor.Dimensions.ToArray();
+        
+        // Handle different tensor shapes
+        if (shape.Length == 1)
+        {
+            // 1D tensor - reshape to [1, N]
+            var result = new float[1, shape[0]];
+            var data = tensor.AsEnumerable().ToArray();
+            for (int i = 0; i < shape[0]; i++)
+            {
+                result[0, i] = Convert.ToSingle(data[i]);
+            }
+            return result;
+        }
+        else if (shape.Length == 2)
+        {
+            // 2D tensor
+            var result = new float[shape[0], shape[1]];
+            var data = tensor.AsEnumerable().ToArray();
+            int index = 0;
+            for (int i = 0; i < shape[0]; i++)
+            {
+                for (int j = 0; j < shape[1]; j++)
+                {
+                    result[i, j] = Convert.ToSingle(data[index++]);
+                }
+            }
+            return result;
+        }
+        else if (shape.Length >= 3)
+        {
+            // 3D+ tensor - flatten to 2D by combining all dimensions except the last
+            var outerDim = shape.Take(shape.Length - 1).Aggregate(1, (acc, dim) => acc * dim);
+            var innerDim = shape.Last();
+            var result = new float[outerDim, innerDim];
+            var data = tensor.AsEnumerable().ToArray();
+            int index = 0;
+            for (int i = 0; i < outerDim; i++)
+            {
+                for (int j = 0; j < innerDim; j++)
+                {
+                    result[i, j] = Convert.ToSingle(data[index++]);
+                }
+            }
+            return result;
+        }
+        
+        throw new ArgumentException($"Unsupported tensor shape: [{string.Join(", ", shape)}]");
     }
 
     private long[,] ConvertToLongArray2D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
     {
-        // Convert ONNX tensor to 2D long array  
-        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+        var shape = tensor.Dimensions.ToArray();
+        
+        // Handle different tensor shapes
+        if (shape.Length == 1)
+        {
+            // 1D tensor - reshape to [1, N]
+            var result = new long[1, shape[0]];
+            var data = tensor.AsEnumerable().ToArray();
+            for (int i = 0; i < shape[0]; i++)
+            {
+                result[0, i] = Convert.ToInt64(data[i]);
+            }
+            return result;
+        }
+        else if (shape.Length == 2)
+        {
+            // 2D tensor
+            var result = new long[shape[0], shape[1]];
+            var data = tensor.AsEnumerable().ToArray();
+            int index = 0;
+            for (int i = 0; i < shape[0]; i++)
+            {
+                for (int j = 0; j < shape[1]; j++)
+                {
+                    result[i, j] = Convert.ToInt64(data[index++]);
+                }
+            }
+            return result;
+        }
+        else if (shape.Length >= 3)
+        {
+            // 3D+ tensor - flatten to 2D by combining all dimensions except the last
+            var outerDim = shape.Take(shape.Length - 1).Aggregate(1, (acc, dim) => acc * dim);
+            var innerDim = shape.Last();
+            var result = new long[outerDim, innerDim];
+            var data = tensor.AsEnumerable().ToArray();
+            int index = 0;
+            for (int i = 0; i < outerDim; i++)
+            {
+                for (int j = 0; j < innerDim; j++)
+                {
+                    result[i, j] = Convert.ToInt64(data[index++]);
+                }
+            }
+            return result;
+        }
+        
+        throw new ArgumentException($"Unsupported tensor shape: [{string.Join(", ", shape)}]");
     }
 
     // ... other helper methods
@@ -556,11 +710,13 @@ public class Chatterbox : IDisposable
                 _embedTokensSession?.Dispose();
                 _languageModelSession?.Dispose();
                 _conditionalDecoderSession?.Dispose();
+                _tokenizer?.Dispose();
 
                 _speechEncoderSession = null;
                 _embedTokensSession = null;
                 _languageModelSession = null;
                 _conditionalDecoderSession = null;
+                _tokenizer = null;
             }
 
             _disposed = true;
@@ -569,21 +725,292 @@ public class Chatterbox : IDisposable
 
     #endregion
 
-    // Placeholder methods - these need proper implementation
-    private float[,] ConcatenateEmbeddings(float[,] condEmb, float[,] inputsEmbeds) => throw new NotImplementedException();
-    private (int, int, int) GetTensorShape(float[,] tensor) => throw new NotImplementedException();
-    private Dictionary<string, object> CreateLanguageModelInputs(float[,] inputsEmbeds, long[,] attentionMask, Dictionary<string, float[,,]> pastKeyValues) => throw new NotImplementedException();
-    private float[,] ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, long[,] generateTokens, float[,] logits) => throw new NotImplementedException();
-    private long[,] SampleNextToken(float[,] logits) => throw new NotImplementedException();
-    private long[,] AppendToken(long[,] generateTokens, long[,] nextToken) => throw new NotImplementedException();
-    private long[,] UpdateAttentionMask(long[,] attentionMask, int newTokens) => throw new NotImplementedException();
-    private Dictionary<string, float[,,]> UpdatePastKeyValues(Dictionary<string, float[,,]> pastKeyValues, Dictionary<string, float[,,]> presentKeyValues) => throw new NotImplementedException();
-    private long[,] ExtractSpeechTokens(long[,] generateTokens, long[,] promptToken) => throw new NotImplementedException();
-    private float[] SqueezeArray(float[,] array) => throw new NotImplementedException();
+    // Additional helper methods for model inference
+    private float[,] ConcatenateEmbeddings(float[,] condEmb, float[,] inputsEmbeds)
+    {
+        var condRows = condEmb.GetLength(0);
+        var condCols = condEmb.GetLength(1);
+        var inputRows = inputsEmbeds.GetLength(0);
+        var inputCols = inputsEmbeds.GetLength(1);
+        
+        // Concatenate along sequence dimension (axis 1)
+        var result = new float[Math.Max(condRows, inputRows), condCols + inputCols];
+        
+        for (int i = 0; i < result.GetLength(0); i++)
+        {
+            // Copy condition embeddings
+            for (int j = 0; j < condCols; j++)
+            {
+                result[i, j] = i < condRows ? condEmb[i, j] : 0f;
+            }
+            // Copy input embeddings
+            for (int j = 0; j < inputCols; j++)
+            {
+                result[i, condCols + j] = i < inputRows ? inputsEmbeds[i, j] : 0f;
+            }
+        }
+        
+        return result;
+    }
+    
+    private (int, int, int) GetTensorShape(float[,] tensor) 
+        => (tensor.GetLength(0), tensor.GetLength(1), 1);
+    
+    private Dictionary<string, object> CreateLanguageModelInputs(float[,] inputsEmbeds, long[,] attentionMask, Dictionary<string, float[,,]> pastKeyValues)
+    {
+        var inputs = new Dictionary<string, object>
+        {
+            ["inputs_embeds"] = inputsEmbeds,
+            ["attention_mask"] = attentionMask
+        };
+        
+        // Add past key values
+        foreach (var kvp in pastKeyValues)
+        {
+            inputs[kvp.Key] = kvp.Value;
+        }
+        
+        return inputs;
+    }
+    
+    private float[,] ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, long[,] generateTokens, float[,] logits)
+    {
+        // Convert 2D arrays to 1D for processing
+        var batchSize = logits.GetLength(0);
+        var vocabSize = logits.GetLength(1);
+        
+        for (int batch = 0; batch < batchSize; batch++)
+        {
+            // Extract logits for this batch
+            var batchLogits = new float[vocabSize];
+            for (int v = 0; v < vocabSize; v++)
+            {
+                batchLogits[v] = logits[batch, v];
+            }
+            
+            // Extract previous tokens for this batch
+            var tokenCount = generateTokens.GetLength(1);
+            var prevTokens = new long[tokenCount];
+            for (int t = 0; t < tokenCount; t++)
+            {
+                prevTokens[t] = generateTokens[batch, t];
+            }
+            
+            // Apply repetition penalty
+            var processedLogits = processor.ProcessLogits(prevTokens, batchLogits);
+            
+            // Copy back to 2D array
+            for (int v = 0; v < vocabSize; v++)
+            {
+                logits[batch, v] = processedLogits[v];
+            }
+        }
+        
+        return logits;
+    }
+    
+    private long[,] SampleNextToken(float[,] logits)
+    {
+        var batchSize = logits.GetLength(0);
+        var vocabSize = logits.GetLength(1);
+        var result = new long[batchSize, 1];
+        
+        var random = new Random();
+        
+        for (int batch = 0; batch < batchSize; batch++)
+        {
+            // Apply softmax and sample
+            var batchLogits = new float[vocabSize];
+            for (int i = 0; i < vocabSize; i++)
+            {
+                batchLogits[i] = logits[batch, i];
+            }
+            
+            // Simple greedy sampling (take argmax) - could be enhanced with temperature sampling
+            var maxIndex = 0;
+            var maxValue = batchLogits[0];
+            for (int i = 1; i < vocabSize; i++)
+            {
+                if (batchLogits[i] > maxValue)
+                {
+                    maxValue = batchLogits[i];
+                    maxIndex = i;
+                }
+            }
+            
+            result[batch, 0] = maxIndex;
+        }
+        
+        return result;
+    }
+    
+    private long[,] AppendToken(long[,] generateTokens, long[,] nextToken)
+    {
+        var batchSize = generateTokens.GetLength(0);
+        var currentLength = generateTokens.GetLength(1);
+        var newLength = currentLength + 1;
+        
+        var result = new long[batchSize, newLength];
+        
+        // Copy existing tokens
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < currentLength; j++)
+            {
+                result[i, j] = generateTokens[i, j];
+            }
+            // Append new token
+            result[i, currentLength] = nextToken[i, 0];
+        }
+        
+        return result;
+    }
+    
+    private long[,] UpdateAttentionMask(long[,] attentionMask, int newTokens)
+    {
+        var batchSize = attentionMask.GetLength(0);
+        var currentLength = attentionMask.GetLength(1);
+        var newLength = currentLength + newTokens;
+        
+        var result = new long[batchSize, newLength];
+        
+        // Copy existing mask and extend with 1s for new tokens
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < currentLength; j++)
+            {
+                result[i, j] = attentionMask[i, j];
+            }
+            for (int j = currentLength; j < newLength; j++)
+            {
+                result[i, j] = 1; // Attend to new tokens
+            }
+        }
+        
+        return result;
+    }
+    
+    private Dictionary<string, float[,,]> UpdatePastKeyValues(Dictionary<string, float[,,]> pastKeyValues, Dictionary<string, float[,,]> presentKeyValues)
+    {
+
+        return new Dictionary<string, float[,,]>(presentKeyValues);
+    }
+    
+    private long[,] ExtractSpeechTokens(long[,] generateTokens, long[,] promptToken)
+    {
+        var batchSize = generateTokens.GetLength(0);
+        var totalLength = generateTokens.GetLength(1);
+        
+        // Find speech tokens (skip start token, extract until stop or end)
+        var speechTokensList = new List<List<long>>();
+        
+        for (int batch = 0; batch < batchSize; batch++)
+        {
+            var batchSpeechTokens = new List<long>();
+            
+            for (int i = 1; i < totalLength; i++) // Skip first token (START_SPEECH_TOKEN)
+            {
+                var token = generateTokens[batch, i];
+                
+                if (token == SpeechTokens.StopSpeechToken)
+                    break;
+                    
+                if (token >= SpeechTokens.StartSpeechToken)
+                    batchSpeechTokens.Add(token);
+            }
+            
+            speechTokensList.Add(batchSpeechTokens);
+        }
+        
+        // Convert to 2D array (pad if needed)
+        var maxLength = speechTokensList.Max(tokens => tokens.Count);
+        if (maxLength == 0) maxLength = 1;
+        
+        var result = new long[batchSize, maxLength];
+        for (int batch = 0; batch < batchSize; batch++)
+        {
+            var tokens = speechTokensList[batch];
+            for (int i = 0; i < maxLength; i++)
+            {
+                result[batch, i] = i < tokens.Count ? tokens[i] : 0;
+            }
+        }
+        
+        return result;
+    }
+    
+    private float[] SqueezeArray(float[,] array)
+    {
+        var rows = array.GetLength(0);
+        var cols = array.GetLength(1);
+        
+        if (rows == 1)
+        {
+            // Squeeze first dimension
+            var result = new float[cols];
+            for (int i = 0; i < cols; i++)
+            {
+                result[i] = array[0, i];
+            }
+            return result;
+        }
+        else
+        {
+            // Flatten to 1D
+            var result = new float[rows * cols];
+            int index = 0;
+            for (int i = 0; i < rows; i++)
+            {
+                for (int j = 0; j < cols; j++)
+                {
+                    result[index++] = array[i, j];
+                }
+            }
+            return result;
+        }
+    }
     
     private float[,,] ConvertToFloatArray3D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
     {
-        // Convert ONNX tensor to 3D float array
-        throw new NotImplementedException("Tensor conversion methods need to be implemented");
+        var shape = tensor.Dimensions.ToArray();
+        
+        if (shape.Length == 3)
+        {
+            var result = new float[shape[0], shape[1], shape[2]];
+            var data = tensor.AsEnumerable().ToArray();
+            int index = 0;
+            for (int i = 0; i < shape[0]; i++)
+            {
+                for (int j = 0; j < shape[1]; j++)
+                {
+                    for (int k = 0; k < shape[2]; k++)
+                    {
+                        result[i, j, k] = Convert.ToSingle(data[index++]);
+                    }
+                }
+            }
+            return result;
+        }
+        else if (shape.Length == 4)
+        {
+            // 4D tensor - combine first two dimensions
+            var newDim0 = shape[0] * shape[1];
+            var result = new float[newDim0, shape[2], shape[3]];
+            var data = tensor.AsEnumerable().ToArray();
+            int index = 0;
+            for (int i = 0; i < newDim0; i++)
+            {
+                for (int j = 0; j < shape[2]; j++)
+                {
+                    for (int k = 0; k < shape[3]; k++)
+                    {
+                        result[i, j, k] = Convert.ToSingle(data[index++]);
+                    }
+                }
+            }
+            return result;
+        }
+        
+        throw new ArgumentException($"Cannot convert tensor shape [{string.Join(", ", shape)}] to 3D array");
     }
 }
