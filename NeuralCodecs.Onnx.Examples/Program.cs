@@ -18,9 +18,9 @@ internal class Program
         int sampleRate = 24000;
         bool useGpu = true;
 
-        //string orpheusModelPath = @"models\Fhrozen-orpheus-3b-0.1-ft-ONNX\cuda_bf16"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
+        string orpheusModelPath = @"models\Prince1-OrpheusTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
         //models\Prince1-OrpheusTTS-ONNX
-        string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
+        //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
         return await DemoOrpheusFullPipelineAsync(orpheusModelPath, decoderPath, useGpu);
         return await SnacEncodeDecodeAsync(encoderPath, decoderPath, inputPath, outputPath, useGpu, sampleRate);
 
