@@ -374,7 +374,33 @@ public partial class Mimi : INeuralCodec
 
         // Get the output values
         using var outputValues = ioBinding.GetOutputValues();
-        return outputValues[0].GetTensorMutableDataAsSpan<float>().ToArray();
+        var outputTensor = outputValues[0];
+        
+        // Get tensor shape: [batch=1, channels=1, samples]
+        var shape = outputTensor.GetTensorTypeAndShape().Shape;
+        var totalElements = outputTensor.GetTensorMutableDataAsSpan<float>();
+        
+        Console.WriteLine($"Decoder output tensor shape: [{string.Join(", ", shape)}]");
+        Console.WriteLine($"Decoder output total elements: {totalElements.Length}");
+        
+        // Extract just the audio samples (remove batch and channel dimensions)
+        // Shape is [1, 1, samples], so we need to skip the first 2 dimensions
+        if (shape.Length == 3 && shape[0] == 1 && shape[1] == 1)
+        {
+            // Just return the samples directly - they're already a flat array
+            return totalElements.ToArray();
+        }
+        else if (shape.Length == 2 && shape[0] == 1)
+        {
+            // Shape is [1, samples] - also just return as-is
+            return totalElements.ToArray();
+        }
+        else
+        {
+            // Unexpected shape - return all data but log warning
+            Console.WriteLine($"Warning: Unexpected decoder output shape: [{string.Join(", ", shape)}]");
+            return totalElements.ToArray();
+        }
     }
 
     /// <summary>
@@ -442,16 +468,20 @@ public partial class Mimi : INeuralCodec
             using var audioFile = new AudioFileReader(filePath);
             ISampleProvider sampleProvider = audioFile;
 
+            Console.WriteLine($"Input file: {audioFile.WaveFormat.Channels} channels, {audioFile.WaveFormat.SampleRate}Hz");
+
             // Resample if necessary
             if (audioFile.WaveFormat.SampleRate != targetSampleRate)
             {
                 sampleProvider = new WdlResamplingSampleProvider(sampleProvider, targetSampleRate);
+                Console.WriteLine($"Resampled to {targetSampleRate}Hz");
             }
 
             // Convert to mono if necessary
             if (sampleProvider.WaveFormat.Channels > 1)
             {
                 sampleProvider = sampleProvider.ToMono();
+                Console.WriteLine($"Converted to mono");
             }
 
             // Read all samples
@@ -464,6 +494,7 @@ public partial class Mimi : INeuralCodec
                 samples.AddRange(buffer.Take(samplesRead));
             }
 
+            Console.WriteLine($"Loaded {samples.Count} samples (mono, {targetSampleRate}Hz)");
             return samples.ToArray();
         });
     }
@@ -487,9 +518,12 @@ public partial class Mimi : INeuralCodec
     {
         await Task.Run(() =>
         {
+            Console.WriteLine($"Saving audio: {audio.Length} samples, {sampleRate}Hz, 1 channel (mono)");
             var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
+            Console.WriteLine($"Wave format: {waveFormat.BitsPerSample} bits/sample, {waveFormat.Channels} channels");
             using var writer = new WaveFileWriter(filePath, waveFormat);
             writer.WriteSamples(audio, 0, audio.Length);
+            Console.WriteLine($"File written: {new FileInfo(filePath).Length} bytes");
         });
     }
 

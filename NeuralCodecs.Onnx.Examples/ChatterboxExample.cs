@@ -171,7 +171,7 @@ public static class ChatterboxExample
     /// </summary>
     /// <param name="args">Command line arguments</param>
     /// <returns>Task</returns>
-    public static async Task Main(string[] args)
+    public static async Task Run(string[] args)
     {
         try
         {

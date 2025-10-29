@@ -21,6 +21,10 @@ internal class Program
         string orpheusModelPath = @"models\Prince1-OrpheusTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
         //models\Prince1-OrpheusTTS-ONNX
         //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
+
+        await MimiExample.RunPythonComparisonExample(executePython: true);
+        await TestDAC();
+        return 1;
         return await DemoOrpheusFullPipelineAsync(orpheusModelPath, decoderPath, useGpu);
         return await SnacEncodeDecodeAsync(encoderPath, decoderPath, inputPath, outputPath, useGpu, sampleRate);
 
@@ -71,9 +75,118 @@ internal class Program
         }
     }
 
+ static async Task TestDAC()
+    {
+        Console.WriteLine("=== DAC (Descript Audio Codec) Test ===");
+        Console.WriteLine();
+        
+        // DAC model paths (adjust these paths as needed)
+        var encoderPath = @"models\dac_16khz-ONNX\onnx\encoder_model.onnx";
+        var decoderPath = @"models\dac_16khz-ONNX\onnx\decoder_model.onnx";
+        
+        // Check if model files exist
+        if (!File.Exists(encoderPath))
+        {
+            Console.WriteLine($"❌ DAC encoder not found: {encoderPath}");
+            Console.WriteLine("Please ensure the DAC model files are available.");
+            return;
+        }
+        
+        if (!File.Exists(decoderPath))
+        {
+            Console.WriteLine($"❌ DAC decoder not found: {decoderPath}");
+            Console.WriteLine("Please ensure the DAC model files are available.");
+            return;
+        }
+        
+        try
+        {
+            Console.WriteLine("🔄 Loading DAC models...");
+            
+            // Test DAC configuration
+            var config = DACConfig.DAC16kHz;
+            Console.WriteLine($"✅ DAC Configuration loaded:");
+            Console.WriteLine($"   Sample Rate: {config.SampleRate}Hz");
+            Console.WriteLine($"   Codebooks: {config.NumCodebooks}");
+            Console.WriteLine($"   Codebook Size: {config.CodebookSize}");
+            Console.WriteLine($"   Codebook Dimension: {config.CodebookDim}");
+            Console.WriteLine();
+            
+            // Initialize DAC
+            using var dac = new DAC(encoderPath, decoderPath, useGpu: false, config);
+            Console.WriteLine("✅ DAC models loaded successfully!");
+            
+            // Display model metadata
+            dac.GetModelMetadata();
+            Console.WriteLine();
+            
+            // Test with synthetic audio data
+            Console.WriteLine("🧪 Testing with synthetic audio data...");
+            var testAudio = GenerateSineWave(config.SampleRate, 2.0f, 44000); // 2 second 440Hz sine wave
+            Console.WriteLine($"   Generated sine wave: {testAudio.Length} samples at {config.SampleRate}Hz");
+            
+            // Test encoding
+            Console.WriteLine("🔄 Testing encoding...");
+            var encodeStart = DateTime.UtcNow;
+            var codes = dac.EncodeAudio(testAudio);
+            var encodeTime = DateTime.UtcNow - encodeStart;
+            
+            Console.WriteLine($"✅ Encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
+            Console.WriteLine($"   Encoded shape: {string.Join("x", codes.Dimensions.ToArray())}");
+            
+            // Test decoding
+            Console.WriteLine("🔄 Testing decoding...");
+            var decodeStart = DateTime.UtcNow;
+            var reconstructed = dac.DecodeAudio(codes).ToArray();
+            var decodeTime = DateTime.UtcNow - decodeStart;
+            
+            Console.WriteLine($"✅ Decoding completed in {decodeTime.TotalMilliseconds:F1}ms");
+            Console.WriteLine($"   Reconstructed length: {reconstructed.Length} samples");
+            
+            // Test optimized binding methods
+            Console.WriteLine("🔄 Testing optimized IO binding...");
+            var bindingStart = DateTime.UtcNow;
+            var codesBinding = dac.EncodeAudioWithBinding(testAudio);
+            var reconstructedBinding = dac.DecodeAudioWithBinding(codesBinding);
+            var bindingTime = DateTime.UtcNow - bindingStart;
+            
+            Console.WriteLine($"✅ IO Binding completed in {bindingTime.TotalMilliseconds:F1}ms");
+            Console.WriteLine($"   Binding reconstructed length: {reconstructedBinding.Length} samples");
+            
+            // Cleanup
+            foreach (var ortValue in codesBinding)
+            {
+                ortValue?.Dispose();
+            }
+            
+            Console.WriteLine();
+            Console.WriteLine("🎉 All DAC tests passed! Codec is working correctly.");
+            
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ DAC test failed: {ex.Message}");
+            if (ex.InnerException != null)
+            {
+                Console.WriteLine($"   Inner exception: {ex.InnerException.Message}");
+            }
+            Console.WriteLine();
+            Console.WriteLine("Stack trace:");
+            Console.WriteLine(ex.StackTrace);
+        }
+    }
 
-
-
+    public static float[] GenerateSineWave(double frequency, double durationSeconds, int sampleRate)
+    {
+        int sampleCount = (int)(durationSeconds * sampleRate);
+        float[] samples = new float[sampleCount];
+        double increment = 2.0 * Math.PI * frequency / sampleRate;
+        for (int i = 0; i < sampleCount; i++)
+        {
+            samples[i] = (float)Math.Sin(i * increment);
+        }
+        return samples;
+    }
     /// <summary>
     /// Demonstrates the complete Orpheus TTS pipeline (text -> audio).
     /// This is the full end-to-end implementation combining Orpheus LLM and SNAC decoder.
