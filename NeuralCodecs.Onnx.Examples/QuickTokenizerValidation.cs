@@ -11,7 +11,7 @@ namespace NeuralCodecs.Onnx.QuickTest;
 /// </summary>
 class QuickTokenizerValidation
 {
-    static void Main(string[] args)
+    static void Run(string[] args)
     {
         Console.WriteLine("=== Quick Chatterbox Tokenizer Validation ===");
         

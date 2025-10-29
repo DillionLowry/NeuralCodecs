@@ -12,7 +12,7 @@ namespace NeuralCodecs.Onnx.TestConsole;
 /// </summary>
 public class ParakeetTestProgram
 {
-    public static async Task Main(string[] args)
+    public static async Task Run(string[] args)
     {
         Console.WriteLine("=== Parakeet CTC Test Program ===\n");
 

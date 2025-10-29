@@ -665,7 +665,7 @@ public class ChatterboxTokenizerTests
     /// <summary>
     /// Main entry point for running tests.
     /// </summary>
-    public static async Task Main(string[] args)
+    public static async Task Run(string[] args)
     {
         await RunAllTests();
         
