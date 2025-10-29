@@ -11,15 +11,15 @@ public class NeMoNanoExample
     /// <summary>
     /// Runs the NeMo Nano codec example with encoder and decoder.
     /// </summary>
-    public static async Task RunFullPipeline()
+    public static async Task RunFullPipeline(string encoderPath, string decoderPath, string inputAudioPath = @"repos\tab0_Speech_EARS_3_Clean.wav")
     {
         Console.WriteLine("========================================");
         Console.WriteLine("NeMo Nano Audio Codec - Full Pipeline");
         Console.WriteLine("========================================\n");
 
         // Paths to the ONNX models (update these to your actual paths)
-        var encoderPath = @"models\nemo-nano-ONNX\nano_codec_encoder.onnx";
-        var decoderPath = @"models\nemo-nano-ONNX\nano_codec_decoder.onnx";
+        //var encoderPath = @"models\nemo-nano-ONNX\nano_codec_encoder.onnx";
+        //var decoderPath = @"models\nemo-nano-ONNX\nano_codec_decoder.onnx";
 
         // Check if models exist
         if (!File.Exists(encoderPath))
@@ -58,8 +58,8 @@ public class NeMoNanoExample
             Console.WriteLine("Example 1: Process Audio File");
             Console.WriteLine("========================================\n");
 
-            var inputAudioPath = @"F:\Audio\test_input.wav";
-            var outputAudioPath = @"F:\Audio\test_reconstructed.wav";
+            //var inputAudioPath = @"F:\Audio\test_input.wav";
+            var outputAudioPath = @"nemo_nano_test_reconstructed.wav";
 
             if (File.Exists(inputAudioPath))
             {

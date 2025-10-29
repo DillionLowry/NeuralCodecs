@@ -22,8 +22,9 @@ internal class Program
         //models\Prince1-OrpheusTTS-ONNX
         //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
 
-        await MimiExample.RunPythonComparisonExample(executePython: true);
-        await TestDAC();
+        await NeMoNanoExample.RunFullPipeline(@"repos\NeuralCodecs_WIP\python_tools\onnx_models\nano_codec_encoder.onnx", @"repos\NeuralCodecs_WIP\python_tools\onnx_models\nano_codec_decoder.onnx");
+        //await MimiExample.RunPythonComparisonExample(executePython: true);
+        //await TestDAC();
         return 1;
         return await DemoOrpheusFullPipelineAsync(orpheusModelPath, decoderPath, useGpu);
         return await SnacEncodeDecodeAsync(encoderPath, decoderPath, inputPath, outputPath, useGpu, sampleRate);

@@ -1,22 +1,23 @@
 ﻿using Microsoft.ML.OnnxRuntimeGenAI;
 using NAudio.Wave;
+using NeuralCodecs.Core;
+using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading.Tasks;
 using static NeuralCodecs.Onnx.Config.OrpheusConfig;
 
 namespace NeuralCodecs.Onnx.Models;
-public class Orpheus : OnnxGenAINeuralCodecBase<OrpheusConfig>
+
+public class Orpheus : INeuralCodec
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
     private readonly SNAC _decoder;
     private bool _disposed = false;
+
+    public IModelConfig Config => throw new NotImplementedException();
 
     /// <summary>
     /// Initializes the Orpheus TTS model.
@@ -46,6 +47,7 @@ public class Orpheus : OnnxGenAINeuralCodecBase<OrpheusConfig>
             throw new InvalidOperationException($"Failed to load Orpheus model: {ex.Message}", ex);
         }
     }
+
     /// <summary>
     /// Formats a text prompt with the Orpheus TTS template.
     /// Format: &lt;custom_token_3&gt;&lt;|begin_of_text|&gt;{voice}: {text}&lt;|eot_id|&gt;&lt;custom_token_4&gt;&lt;custom_token_5&gt;&lt;custom_token_1&gt;
@@ -390,56 +392,7 @@ public class Orpheus : OnnxGenAINeuralCodecBase<OrpheusConfig>
     public static string[] GetAvailableEmotiveTags() => OrpheusConfig.EmotiveTags.All;
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    public override Task<OperationResult<float[]>> DecodeAsync(byte[] encodedData, CancellationToken cancellationToken = default)
-    {
-        throw new NotImplementedException();
-    }
-
-    public override Task<OperationResult> DecodeFileAsync(byte[] encodedData, string outputPath, WaveFormat? format = null, CancellationToken cancellationToken = default)
-    {
-        throw new NotImplementedException();
-    }
-
-    public override Task<OperationResult<byte[]>> EncodeAsync(float[] audioData, int sampleRate, int channels, CancellationToken cancellationToken = default)
-    {
-        throw new NotImplementedException();
-    }
-
-    public override Task<OperationResult<byte[]>> EncodeFileAsync(string inputPath, CancellationToken cancellationToken = default)
-    {
-        throw new NotImplementedException();
-    }
-
-    public override int GetDecodedSize(int encodedByteCount)
-    {
-        throw new NotImplementedException();
-    }
-
-    public override int GetEncodedSize(int audioSampleCount, int sampleRate, int channels)
-    {
-        throw new NotImplementedException();
-    }
-
-
-    protected override void Dispose(bool disposing)
+    protected void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
         {
@@ -447,8 +400,18 @@ public class Orpheus : OnnxGenAINeuralCodecBase<OrpheusConfig>
             _model?.Dispose();
             _tokenizer?.Dispose();
 
-            base.Dispose(disposing);
             _disposed = true;
         }
+    }
+
+    public void LoadWeights(string path)
+    {
+        throw new NotImplementedException();
+    }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
     }
 }
