@@ -11,19 +11,41 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the NeMo Nano neural audio codec for efficient audio compression and reconstruction.
-/// NeMo Nano is a lightweight codec operating at 22.05kHz with approximately 0.6kbps bitrate.
+/// Implements the NeMo Nano neural audio codec (22khz-0.6kbps-12.5fps) with external padding support.
+/// This codec uses bypassed internal padding to enable dynamic input/output shapes.
+/// 
+/// Key Features:
+/// - Sample Rate: 22,050 Hz
+/// - Frame Rate: 12.5 fps
+/// - Samples per Frame: 1,764
+/// - Bitrate: 0.6 kbps
+/// - Codebooks: 4
+/// - Token Range: 0-4031 (4032 total tokens)
+/// 
+/// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames.
+/// Audio must be padded to multiples of 1764 samples before encoding.
 /// </summary>
 public class NeMoNano : INeuralCodec
 {
     private readonly NeMoNanoConfig _config;
     public IModelConfig Config => _config;
 
-    // Input/Output names based on the ONNX export
-    private const string ENCODER_INPUT_NAME = "audio";
-    private const string ENCODER_OUTPUT_NAME = "encoded_audio";
-    private const string DECODER_INPUT_NAME = "encoded_features";
-    private const string DECODER_OUTPUT_NAME = "reconstructed_audio";
+    // Model constants
+    private const int SAMPLES_PER_FRAME = 1764;
+    private const int NUM_CODEBOOKS = 4;
+    private const int SAMPLE_RATE = 22050;
+    private const float FRAME_RATE = 12.5f;
+
+    // Input/Output names for the ONNX models (with bypassed padding)
+    private const string ENCODER_INPUT_AUDIO = "audio";
+    private const string ENCODER_INPUT_AUDIO_LEN = "audio_len";
+    private const string ENCODER_OUTPUT_TOKENS = "encoded_tokens";
+    private const string ENCODER_OUTPUT_LEN = "encoded_len";
+
+    private const string DECODER_INPUT_TOKENS = "encoded_tokens";
+    private const string DECODER_INPUT_TOKENS_LEN = "tokens_len";
+    private const string DECODER_OUTPUT_AUDIO = "reconstructed_audio";
+    private const string DECODER_OUTPUT_AUDIO_LEN = "audio_len";
 
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
@@ -38,19 +60,25 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     /// <param name="encoderPath">Path to the NeMo Nano encoder ONNX model</param>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
-    /// <param name="config">Optional configuration. If null, uses default settings for 22.05kHz.</param>
     /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, bool useGpu = false)
+    public NeMoNano(string encoderPath, string decoderPath, bool useGpu = false)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = config ?? new NeMoNanoConfig();
 
         if (!File.Exists(_encoderPath))
             throw new FileNotFoundException($"Encoder model not found at: {_encoderPath}");
 
         if (!File.Exists(_decoderPath))
             throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
+
+        _config = new NeMoNanoConfig
+        {
+            SampleRate = SAMPLE_RATE,
+            SamplesPerFrame = SAMPLES_PER_FRAME,
+            FrameRate = FRAME_RATE,
+            NumCodebooks = NUM_CODEBOOKS
+        };
 
         _sessionOptions = ConfigureSessionOptions(useGpu);
         _cpuMemoryInfo = CreateMemoryInfo();
@@ -62,15 +90,21 @@ public class NeMoNano : INeuralCodec
     /// Initializes a new instance of the NeMoNano codec with decoder only (for playback/decoding scenarios).
     /// </summary>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
-    /// <param name="config">Optional configuration. If null, uses default settings for 22.05kHz.</param>
     /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, bool useGpu = false)
+    public NeMoNano(string decoderPath, bool useGpu = false)
     {
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = config ?? new NeMoNanoConfig();
 
         if (!File.Exists(_decoderPath))
             throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
+
+        _config = new NeMoNanoConfig
+        {
+            SampleRate = SAMPLE_RATE,
+            SamplesPerFrame = SAMPLES_PER_FRAME,
+            FrameRate = FRAME_RATE,
+            NumCodebooks = NUM_CODEBOOKS
+        };
 
         _sessionOptions = ConfigureSessionOptions(useGpu);
         _cpuMemoryInfo = CreateMemoryInfo();
@@ -205,16 +239,40 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Encodes audio using the NeMo Nano encoder.
-    /// The encoder expects mono audio at 22.05kHz sample rate.
-    /// Input shape: [batch_size, num_samples]
-    /// Output shape: [batch_size, embedding_dim, num_frames] where embedding_dim=16
+    /// Pads audio to complete frames (multiples of SAMPLES_PER_FRAME).
+    /// This is REQUIRED before encoding since the model has bypassed internal padding.
+    /// </summary>
+    /// <param name="audio">Input audio samples</param>
+    /// <returns>Tuple of (padded audio, original length, number of frames)</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
+    {
+        int originalLength = audio.Length;
+        int numFrames = (originalLength + SAMPLES_PER_FRAME - 1) / SAMPLES_PER_FRAME; // Round up
+        int paddedLength = numFrames * SAMPLES_PER_FRAME;
+
+        if (paddedLength == originalLength)
+        {
+            // Already aligned to frame boundaries
+            return (audio, originalLength, numFrames);
+        }
+
+        // Pad with zeros
+        var paddedAudio = new float[paddedLength];
+        Array.Copy(audio, paddedAudio, originalLength);
+
+        return (paddedAudio, originalLength, numFrames);
+    }
+
+    /// <summary>
+    /// Encodes audio to discrete tokens using the NeMo Nano encoder.
+    /// Audio will be automatically padded to complete frames.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>Encoded audio features tensor</returns>
+    /// <returns>Tuple containing tokens tensor [batch, codebooks=4, frames] and frame count</returns>
     /// <exception cref="InvalidOperationException">Thrown when encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Tensor<float> EncodeAudio(float[] audio)
+    public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
@@ -222,145 +280,90 @@ public class NeMoNano : INeuralCodec
         if (audio == null)
             throw new ArgumentNullException(nameof(audio));
 
-        // NeMo encoder expects shape: [batch_size, num_samples]
-        var audioTensor = new DenseTensor<float>(new[] { 1, audio.Length });
-        audio.AsSpan().CopyTo(audioTensor.Buffer.Span);
+        // Pad audio to complete frames
+        var (paddedAudio, originalLength, numFrames) = PadAudioToFrames(audio);
+
+        Console.WriteLine($"Encoding: {originalLength} samples → {paddedAudio.Length} samples ({numFrames} frames)");
+
+        // Create input tensors
+        // audio: [batch=1, samples]
+        var audioTensor = new DenseTensor<float>(new[] { 1, paddedAudio.Length });
+        paddedAudio.AsSpan().CopyTo(audioTensor.Buffer.Span);
+
+        // audio_len: [batch=1]
+        var audioLenTensor = new DenseTensor<long>(new[] { 1 });
+        audioLenTensor[0] = paddedAudio.Length;
 
         var inputs = new List<NamedOnnxValue>
         {
-            NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)
+            NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_AUDIO, audioTensor),
+            NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_AUDIO_LEN, audioLenTensor)
         };
 
         // Run encoder inference
         using var results = _encoderSession.Run(inputs);
-        return results[0].AsTensor<float>();
+
+        // Extract results
+        // encoded_tokens: [batch, codebooks=4, frames] - int32
+        var tokensTensor = results.First(r => r.Name == ENCODER_OUTPUT_TOKENS).AsTensor<int>();
+        
+        // encoded_len: [batch] - int64
+        var encodedLenTensor = results.First(r => r.Name == ENCODER_OUTPUT_LEN).AsTensor<long>();
+        int frameCount = (int)encodedLenTensor[0];
+
+        Console.WriteLine($"Encoded to {frameCount} frames, token shape: [{string.Join(", ", tokensTensor.Dimensions.ToArray())}]");
+
+        return (tokensTensor, frameCount);
     }
 
     /// <summary>
-    /// Encodes audio and returns ONNX values for efficient pipeline processing.
+    /// Decodes discrete tokens back to audio using the NeMo Nano decoder.
     /// </summary>
+    /// <param name="tokens">Discrete tokens tensor [batch, codebooks=4, frames]</param>
+    /// <param name="frameCount">Number of frames to decode</param>
+    /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
+    public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
-        if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
+        if (_decoderSession == null)
+            throw new InvalidOperationException("Decoder not initialized.");
 
-        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, audio.Length]);
-        return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
-    }
+        if (tokens == null)
+            throw new ArgumentNullException(nameof(tokens));
 
-    /// <summary>
-    /// Encodes audio using IO binding for optimal performance with dynamic shapes.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public OrtValue EncodeAudioWithBinding(float[] audio)
-    {
-        if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
+        Console.WriteLine($"Decoding {frameCount} frames...");
 
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
-
-        // Create input tensor
-        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, audio.Length]);
-
-        // Create OrtValue from the tensor buffer
-        using var inputOrtValue = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            audioTensor.Buffer,
-            new long[] { 1, audio.Length });
-
-        // Get memory info for output
-        using var outputMemoryInfos = _encoderSession.GetMemoryInfosForOutputs();
-
-        // Create RunOptions
-        using var runOptions = new RunOptions();
-
-        // Use OrtIoBinding for dynamic output shapes
-        using var ioBinding = _encoderSession.CreateIoBinding();
-
-        // Bind input
-        ioBinding.BindInput(ENCODER_INPUT_NAME, inputOrtValue);
-
-        // Bind output to device - auto-allocate
-        ioBinding.BindOutputToDevice(ENCODER_OUTPUT_NAME, outputMemoryInfos[0]);
-
-        // Run inference
-        _encoderSession.RunWithBinding(runOptions, ioBinding);
-
-        // Get the output value
-        var outputValues = ioBinding.GetOutputValues();
-        return outputValues[0];
-    }
-
-    /// <summary>
-    /// Decodes audio from encoded features using the NeMo Nano decoder.
-    /// Input shape: [batch_size, embedding_dim, num_frames]
-    /// Output shape: [batch_size, num_samples]
-    /// </summary>
-    /// <param name="encodedFeatures">Encoded features tensor from encoder</param>
-    /// <returns>Reconstructed audio waveform as float array</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(Tensor<float> encodedFeatures)
-    {
-        if (encodedFeatures == null)
-            throw new ArgumentNullException(nameof(encodedFeatures));
+        // Create tokens_len tensor: [batch=1]
+        var tokensLenTensor = new DenseTensor<long>(new[] { 1 });
+        tokensLenTensor[0] = frameCount;
 
         var inputs = new List<NamedOnnxValue>
         {
-            NamedOnnxValue.CreateFromTensor(DECODER_INPUT_NAME, encodedFeatures)
+            NamedOnnxValue.CreateFromTensor(DECODER_INPUT_TOKENS, tokens),
+            NamedOnnxValue.CreateFromTensor(DECODER_INPUT_TOKENS_LEN, tokensLenTensor)
         };
 
         // Run decoder inference
-        using var results = _decoderSession!.Run(inputs);
-        return results[0].AsEnumerable<float>();
-    }
+        using var results = _decoderSession.Run(inputs);
 
-    /// <summary>
-    /// Decodes audio from ONNX values (for pipeline processing).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> encodedFeatures)
-    {
-        if (encodedFeatures == null || encodedFeatures.Count == 0)
-            throw new ArgumentException("Encoded features cannot be null or empty", nameof(encodedFeatures));
-
-        // Run decoder inference
-        return _decoderSession!.Run(encodedFeatures)[0].AsEnumerable<float>();
-    }
-
-    /// <summary>
-    /// Decodes audio using IO binding for optimal performance.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] DecodeAudioWithBinding(OrtValue encodedFeatures)
-    {
-        if (encodedFeatures == null)
-            throw new ArgumentNullException(nameof(encodedFeatures));
-
-        // Get memory info for decoder output
-        using var outputMemoryInfos = _decoderSession!.GetMemoryInfosForOutputs();
-
-        // Create RunOptions
-        using var runOptions = new RunOptions();
-
-        // Use OrtIoBinding for dynamic output shapes
-        using var ioBinding = _decoderSession.CreateIoBinding();
-
-        // Bind the encoder output as decoder input
-        ioBinding.BindInput(DECODER_INPUT_NAME, encodedFeatures);
-
-        // Bind output to CPU memory
-        ioBinding.BindOutputToDevice(DECODER_OUTPUT_NAME, _cpuMemoryInfo);
-
-        // Run decoder inference
-        _decoderSession.RunWithBinding(runOptions, ioBinding);
-
-        // Get the output values
-        using var outputValues = ioBinding.GetOutputValues();
+        // Extract reconstructed audio
+        // reconstructed_audio: [batch, samples] - float32
+        var audioTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO).AsTensor<float>();
         
-        // Extract the reconstructed audio
-        return outputValues[0].GetTensorMutableDataAsSpan<float>().ToArray();
+        // audio_len: [batch] - int64
+        var audioLenTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO_LEN).AsTensor<long>();
+        int audioLength = (int)audioLenTensor[0];
+
+        Console.WriteLine($"Decoded to {audioLength} samples");
+
+        // Convert to array
+        var audio = new float[audioLength];
+        for (int i = 0; i < audioLength; i++)
+        {
+            audio[i] = audioTensor[0, i];
+        }
+
+        return audio;
     }
 
     /// <summary>
@@ -372,18 +375,17 @@ public class NeMoNano : INeuralCodec
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
 
-        var encoded = EncodeAudio(audio);
-        return DecodeAudio(encoded);
+        var (tokens, frameCount) = EncodeAudio(audio);
+        return DecodeAudio(tokens, frameCount);
     }
 
     /// <summary>
-    /// Processes audio through the complete encode-decode pipeline (async variant for compatibility).
-    /// Note: This is not truly async as ONNX Runtime inference is synchronous.
+    /// Async version of the complete encode-decode pipeline.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> RunAsync(float[] audio)
+    public async Task<IEnumerable<float>> RunAsync(float[] audio)
     {
-        return Run(audio);
+        return await Task.Run(() => Run(audio));
     }
 
     /// <summary>
@@ -418,7 +420,7 @@ public class NeMoNano : INeuralCodec
             Console.WriteLine("Encoding audio...");
             var encStartTime = DateTime.UtcNow;
 
-            var encodedFeatures = EncodeAudioWithBinding(audio);
+            var (tokens, frameCount) = EncodeAudio(audio);
 
             var encodeTime = DateTime.UtcNow - encStartTime;
             Console.WriteLine($"Encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
@@ -427,7 +429,7 @@ public class NeMoNano : INeuralCodec
             Console.WriteLine("Decoding audio...");
             var decStartTime = DateTime.UtcNow;
 
-            var reconstructedAudio = DecodeAudioWithBinding(encodedFeatures);
+            var reconstructedAudio = DecodeAudio(tokens, frameCount);
 
             var decodeTime = DateTime.UtcNow - decStartTime;
             Console.WriteLine($"Decoding completed in {decodeTime.TotalMilliseconds:F1}ms");
@@ -438,16 +440,14 @@ public class NeMoNano : INeuralCodec
 
             // Calculate metrics
             var originalSize = audio.Length * sizeof(float);
-            var encodedShape = encodedFeatures.GetTensorTypeAndShape();
-            var encodedElements = encodedShape.Shape.Aggregate(1L, (a, b) => a * b);
-            var compressedSize = encodedElements * sizeof(float);
+            var compressedSize = frameCount * NUM_CODEBOOKS * sizeof(int);
             var compressionRatio = compressedSize > 0 ? (double)originalSize / compressedSize : 0;
 
             Console.WriteLine($"\nCompression Statistics:");
             Console.WriteLine($"  Original size: {originalSize / 1024.0:F1} KB");
-            Console.WriteLine($"  Encoded size: {compressedSize / 1024.0:F1} KB");
+            Console.WriteLine($"  Compressed size: {compressedSize / 1024.0:F1} KB");
             Console.WriteLine($"  Compression ratio: {compressionRatio:F2}:1");
-            Console.WriteLine($"  Encoded shape: [{string.Join(", ", encodedShape.Shape)}]");
+            Console.WriteLine($"  Frames: {frameCount}, Codebooks: {NUM_CODEBOOKS}");
 
             return reconstructedAudio;
         }
