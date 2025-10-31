@@ -38,17 +38,11 @@ public class NeMoNanoExample
 
         try
         {
-            // Create configuration
-            var config = new NeMoNanoConfig
-            {
-                SampleRate = 22050,
-                Channels = 1
-            };
-
-            Console.WriteLine($"Configuration: {config}\n");
-
             // Initialize codec with both encoder and decoder
-            using var codec = new NeMoNano(encoderPath, decoderPath, config, useGpu: false);
+            // Note: Config is automatically set with proper values in constructor
+            using var codec = new NeMoNano(encoderPath, decoderPath, useGpu: false);
+
+            Console.WriteLine($"Configuration: {codec.Config}\n");
 
             // Display model metadata
             codec.GetModelMetadata();
@@ -92,12 +86,13 @@ public class NeMoNanoExample
 
             // Encode
             Console.WriteLine("\nEncoding...");
-            var encoded = codec.EncodeAudio(testAudio);
-            Console.WriteLine($"Encoded shape: [{string.Join(", ", encoded.Dimensions.ToArray())}]");
+            var (tokens, frameCount) = codec.EncodeAudio(testAudio);
+            Console.WriteLine($"Encoded shape: [{string.Join(", ", tokens.Dimensions.ToArray())}]");
+            Console.WriteLine($"Frame count: {frameCount}");
 
             // Decode
             Console.WriteLine("Decoding...");
-            var reconstructed = codec.DecodeAudio(encoded).ToArray();
+            var reconstructed = codec.DecodeAudio(tokens, frameCount);
             Console.WriteLine($"Reconstructed samples: {reconstructed.Length}");
 
             // Calculate quality metrics
@@ -137,12 +132,13 @@ public class NeMoNanoExample
 
         try
         {
-            var config = new NeMoNanoConfig();
-            using var codec = new NeMoNano(decoderPath, config, useGpu: false);
+            // Initialize decoder-only codec
+            using var codec = new NeMoNano(decoderPath, useGpu: false);
 
             codec.GetModelMetadata();
+            Console.WriteLine($"\nConfiguration: {codec.Config}");
             Console.WriteLine("\n✓ Decoder-only codec initialized successfully!");
-            Console.WriteLine("  Ready to decode pre-encoded audio features.");
+            Console.WriteLine("  Ready to decode pre-encoded tokens.");
         }
         catch (Exception ex)
         {

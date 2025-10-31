@@ -11,30 +11,31 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the NeMo Nano neural audio codec (22khz-0.6kbps-12.5fps) with external padding support.
+/// Implements the NeMo Nano neural audio codec with external padding support.
 /// This codec uses bypassed internal padding to enable dynamic input/output shapes.
 /// 
-/// Key Features:
-/// - Sample Rate: 22,050 Hz
-/// - Frame Rate: 12.5 fps
-/// - Samples per Frame: 1,764
-/// - Bitrate: 0.6 kbps
-/// - Codebooks: 4
-/// - Token Range: 0-4031 (4032 total tokens)
+/// Supported Variants:
+/// - 0.6kbps @ 12.5fps: 4 codebooks, 1764 samples/frame (4032 tokens, for fine-tuning)
+/// - 1.78kbps @ 12.5fps: 13 codebooks, 1764 samples/frame (2016 tokens, recommended)
+/// - 1.89kbps @ 21.5fps: 8 codebooks, 1024 samples/frame (2016 tokens, best with Magpie TTS)
+/// 
+/// Common Features:
+/// - Sample Rate: 22,050 Hz (all variants)
+/// - Dynamic input/output shapes
+/// - Finite Scalar Quantization (FSQ)
 /// 
 /// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames.
-/// Audio must be padded to multiples of 1764 samples before encoding.
+/// Audio must be padded to multiples of samplesPerFrame before encoding.
 /// </summary>
 public class NeMoNano : INeuralCodec
 {
     private readonly NeMoNanoConfig _config;
     public IModelConfig Config => _config;
 
-    // Model constants
-    private const int SAMPLES_PER_FRAME = 1764;
-    private const int NUM_CODEBOOKS = 4;
-    private const int SAMPLE_RATE = 22050;
-    private const float FRAME_RATE = 12.5f;
+    // Model parameters (set from config)
+    private int _samplesPerFrame;
+    private int _numCodebooks;
+    private const int SAMPLE_RATE = 22050; // All variants use 22050 Hz
 
     // Input/Output names for the ONNX models (with bypassed padding)
     private const string ENCODER_INPUT_AUDIO = "audio";
@@ -60,8 +61,9 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     /// <param name="encoderPath">Path to the NeMo Nano encoder ONNX model</param>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
+    /// <param name="config">Configuration for the specific variant (default: 0.6kbps)</param>
     /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public NeMoNano(string encoderPath, string decoderPath, bool useGpu = false)
+    public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, bool useGpu = false)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -72,13 +74,9 @@ public class NeMoNano : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
 
-        _config = new NeMoNanoConfig
-        {
-            SampleRate = SAMPLE_RATE,
-            SamplesPerFrame = SAMPLES_PER_FRAME,
-            FrameRate = FRAME_RATE,
-            NumCodebooks = NUM_CODEBOOKS
-        };
+        _config = config ?? NeMoNanoConfig.NeMoNano0_6Kbps;
+        _samplesPerFrame = _config.SamplesPerFrame;
+        _numCodebooks = _config.NumCodebooks;
 
         _sessionOptions = ConfigureSessionOptions(useGpu);
         _cpuMemoryInfo = CreateMemoryInfo();
@@ -90,21 +88,18 @@ public class NeMoNano : INeuralCodec
     /// Initializes a new instance of the NeMoNano codec with decoder only (for playback/decoding scenarios).
     /// </summary>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
+    /// <param name="config">Configuration for the specific variant (default: 0.6kbps)</param>
     /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public NeMoNano(string decoderPath, bool useGpu = false)
+    public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, bool useGpu = false)
     {
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
 
         if (!File.Exists(_decoderPath))
             throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
 
-        _config = new NeMoNanoConfig
-        {
-            SampleRate = SAMPLE_RATE,
-            SamplesPerFrame = SAMPLES_PER_FRAME,
-            FrameRate = FRAME_RATE,
-            NumCodebooks = NUM_CODEBOOKS
-        };
+        _config = config ?? NeMoNanoConfig.NeMoNano0_6Kbps;
+        _samplesPerFrame = _config.SamplesPerFrame;
+        _numCodebooks = _config.NumCodebooks;
 
         _sessionOptions = ConfigureSessionOptions(useGpu);
         _cpuMemoryInfo = CreateMemoryInfo();
@@ -239,7 +234,7 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Pads audio to complete frames (multiples of SAMPLES_PER_FRAME).
+    /// Pads audio to complete frames (multiples of _samplesPerFrame).
     /// This is REQUIRED before encoding since the model has bypassed internal padding.
     /// </summary>
     /// <param name="audio">Input audio samples</param>
@@ -248,8 +243,8 @@ public class NeMoNano : INeuralCodec
     public (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
     {
         int originalLength = audio.Length;
-        int numFrames = (originalLength + SAMPLES_PER_FRAME - 1) / SAMPLES_PER_FRAME; // Round up
-        int paddedLength = numFrames * SAMPLES_PER_FRAME;
+        int numFrames = (originalLength + _samplesPerFrame - 1) / _samplesPerFrame; // Round up
+        int paddedLength = numFrames * _samplesPerFrame;
 
         if (paddedLength == originalLength)
         {
@@ -265,11 +260,25 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
+    /// Creates a NeMo Nano codec instance for a specific variant.
+    /// </summary>
+    /// <param name="encoderPath">Path to encoder ONNX model</param>
+    /// <param name="decoderPath">Path to decoder ONNX model</param>
+    /// <param name="variant">Variant identifier (e.g., "0.6kbps", "1.78kbps", "1.89kbps")</param>
+    /// <param name="useGpu">Whether to use GPU acceleration</param>
+    /// <returns>Configured NeMo Nano codec instance</returns>
+    public static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, bool useGpu = false)
+    {
+        var config = NeMoNanoConfig.FromVariant(variant);
+        return new NeMoNano(encoderPath, decoderPath, config, useGpu);
+    }
+
+    /// <summary>
     /// Encodes audio to discrete tokens using the NeMo Nano encoder.
     /// Audio will be automatically padded to complete frames.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>Tuple containing tokens tensor [batch, codebooks=4, frames] and frame count</returns>
+    /// <returns>Tuple containing tokens tensor [batch, codebooks, frames] and frame count</returns>
     /// <exception cref="InvalidOperationException">Thrown when encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
@@ -319,7 +328,7 @@ public class NeMoNano : INeuralCodec
     /// <summary>
     /// Decodes discrete tokens back to audio using the NeMo Nano decoder.
     /// </summary>
-    /// <param name="tokens">Discrete tokens tensor [batch, codebooks=4, frames]</param>
+    /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
     /// <param name="frameCount">Number of frames to decode</param>
     /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -440,14 +449,14 @@ public class NeMoNano : INeuralCodec
 
             // Calculate metrics
             var originalSize = audio.Length * sizeof(float);
-            var compressedSize = frameCount * NUM_CODEBOOKS * sizeof(int);
+            var compressedSize = frameCount * _numCodebooks * sizeof(int);
             var compressionRatio = compressedSize > 0 ? (double)originalSize / compressedSize : 0;
 
             Console.WriteLine($"\nCompression Statistics:");
             Console.WriteLine($"  Original size: {originalSize / 1024.0:F1} KB");
             Console.WriteLine($"  Compressed size: {compressedSize / 1024.0:F1} KB");
             Console.WriteLine($"  Compression ratio: {compressionRatio:F2}:1");
-            Console.WriteLine($"  Frames: {frameCount}, Codebooks: {NUM_CODEBOOKS}");
+            Console.WriteLine($"  Frames: {frameCount}, Codebooks: {_numCodebooks}");
 
             return reconstructedAudio;
         }

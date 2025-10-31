@@ -22,7 +22,10 @@ internal class Program
         //models\Prince1-OrpheusTTS-ONNX
         //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
 
-        await NeMoNanoExample.RunFullPipeline(@"repos\NeuralCodecs_WIP\python_tools\onnx_models\nano_codec_encoder.onnx", @"repos\NeuralCodecs_WIP\python_tools\onnx_models\nano_codec_decoder.onnx");
+        // Use the new bypass-padding models with dynamic shape support
+        await NeMoNanoExample.RunFullPipeline(
+            @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\encoder.onnx",
+            @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\decoder.onnx");
         //await MimiExample.RunPythonComparisonExample(executePython: true);
         //await TestDAC();
         return 1;
