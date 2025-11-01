@@ -398,13 +398,13 @@ public class TorchModelLoader : IModelLoader
             {
                 // Get the appropriate repository for this source
                 var repository = GetRepositoryForSource(source);
-                
+
                 // If it's GitHub, set the revision from config
                 if (repository is GitHubRepository && !string.IsNullOrEmpty(config.Version))
                 {
                     options.Revision = config.Version;
                 }
-                
+
                 // Path of the model file in the repository
                 var modelMetadata = await repository.GetModelInfo(source, options.Revision);
 
@@ -463,7 +463,7 @@ public class TorchModelLoader : IModelLoader
             {
                 return new GitHubRepository();
             }
-            
+
             // For dl.fbaipublicfiles.com or any other direct URL
             var directUrlRepo = new DirectUrlRepository();
             if (directUrlRepo.CanHandleUrl(source))
@@ -471,7 +471,7 @@ public class TorchModelLoader : IModelLoader
                 return directUrlRepo;
             }
         }
-        
+
         // Handle Hugging Face model ID format (owner/repo)
         if (source.Count(c => c == '/') == 1 && !source.Contains(':'))
         {
@@ -491,7 +491,7 @@ public class TorchModelLoader : IModelLoader
             cts.Token.ThrowIfCancellationRequested();
         }, cts.Token);
 
-        if (validate && _validators.TryGetValue(model.Config.GetType(), out var validatorObj) 
+        if (validate && _validators.TryGetValue(model.Config.GetType(), out var validatorObj)
             && validatorObj is IModelValidator<IModelConfig> validator)
         {
             var validationResult = await validator.ValidateModel(model, model.Config);
@@ -514,14 +514,14 @@ public class TorchModelLoader : IModelLoader
         where TModel : class, INeuralCodec
     {
         options ??= new ModelLoadOptions { ValidateModel = false };
-        
+
         // Get the model path (handle remote models)
         string modelPath = path;
         if (!IsLocalPath(path))
         {
             modelPath = await GetRemoteModelPath(path, options);
         }
-        
+
         // Verify the model file exists
         if (!File.Exists(modelPath))
         {
@@ -537,10 +537,10 @@ public class TorchModelLoader : IModelLoader
         {
             // Instantiate the model using its default constructor
             var model = Activator.CreateInstance<TModel>();
-            
+
             // Load the weights
             await LoadWeights(model, modelPath, options.ValidateModel);
-            
+
             return model;
         }
         catch (MissingMethodException)
@@ -553,37 +553,6 @@ public class TorchModelLoader : IModelLoader
             throw new LoadException($"Failed to load model: {path}. {ex.Message}", ex);
         }
     }
-
-    ///// <summary>
-    ///// Loads a model asynchronously by detecting its type from the file structure.
-    ///// No configuration is required as the model will use its built-in defaults.
-    ///// </summary>
-    ///// <param name="path">The path or identifier of the model to load.</param>
-    ///// <param name="options">Optional loading options.</param>
-    ///// <returns>The loaded neural codec model instance.</returns>
-    //public async Task<INeuralCodec> LoadModelWithoutConfigAsync(string path, ModelLoadOptions? options = null)
-    //{
-    //    options ??= new ModelLoadOptions 
-    //    { 
-    //        ValidateModel = false,
-    //        RequireConfig = false
-    //    };
-        
-    //    // Get the model path (handle remote models)
-    //    string modelPath = path;
-    //    if (!IsLocalPath(path))
-    //    {
-    //        modelPath = await GetRemoteModelPath(path, options);
-    //    }
-        
-    //    // Create model instance based on file inspection
-    //    var modelInstance = await ModelInstantiator.CreateModelInstanceFromFile(modelPath);
-        
-    //    // Load the weights
-    //    await LoadWeights(modelInstance, modelPath, options.ValidateModel);
-        
-    //    return modelInstance;
-    //}
 
     /// <summary>
     /// Downloads a remote model and returns the local path
@@ -598,7 +567,7 @@ public class TorchModelLoader : IModelLoader
         {
             // Get the appropriate repository for this source
             var repository = GetRepositoryForSource(source);
-            
+
             // Path of the model file in the repository
             var modelMetadata = await repository.GetModelInfo(source, options.Revision);
 
@@ -614,7 +583,7 @@ public class TorchModelLoader : IModelLoader
 
                 // If we don't require config files, we can skip passing the config filename
                 string configFileName = options.RequireConfig ? modelMetadata.ConfigFileName : "";
-                
+
                 modelPath = await _cache.CacheModel(
                     modelMetadata.Source,
                     tempDir,
