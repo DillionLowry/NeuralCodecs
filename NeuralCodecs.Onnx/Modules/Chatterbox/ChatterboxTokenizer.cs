@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Globalization;
 
-namespace NeuralCodecs.Onnx.Models;
+namespace NeuralCodecs.Onnx.Modules.Chatterbox;
 
 /// <summary>
 /// Chatterbox tokenizer implementation based on the HuggingFace tokenizer format.

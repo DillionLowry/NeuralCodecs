@@ -4,6 +4,7 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Modules.Orpheus;
 using System.Runtime.CompilerServices;
 using System.Text;
 using static NeuralCodecs.Onnx.Config.OrpheusConfig;

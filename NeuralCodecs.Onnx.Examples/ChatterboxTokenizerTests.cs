@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Modules.Chatterbox;
 
 namespace NeuralCodecs.Onnx.Tests;
 

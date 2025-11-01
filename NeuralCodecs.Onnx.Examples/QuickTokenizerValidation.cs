@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
-using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Modules.Chatterbox;
 
 namespace NeuralCodecs.Onnx.QuickTest;
 
