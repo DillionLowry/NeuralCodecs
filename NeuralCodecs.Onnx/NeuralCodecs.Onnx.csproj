@@ -38,8 +38,4 @@
     <ProjectReference Include="..\NeuralCodecs.Core\NeuralCodecs.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Modules\SNAC\" />
-  </ItemGroup>
-
 </Project>

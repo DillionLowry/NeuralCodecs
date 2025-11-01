@@ -1,6 +1,6 @@
 using System;
 
-namespace NeuralCodecs.Onnx.Models;
+namespace NeuralCodecs.Onnx.Modules.Chatterbox;
 
 /// <summary>
 /// Repetition penalty logits processor for Chatterbox model.

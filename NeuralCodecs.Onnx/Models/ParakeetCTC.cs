@@ -2,6 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Modules.Parakeet;
 using System;
 using System.Collections.Generic;
 using System.Linq;

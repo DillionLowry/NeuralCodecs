@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models;
+namespace NeuralCodecs.Onnx.Modules.Parakeet;
 
 /// <summary>
 /// Token information result.

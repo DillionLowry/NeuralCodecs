@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Modules.Chatterbox;
 using System;
 using System.Collections.Generic;
 using System.IO;

@@ -2,7 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using System.Collections.ObjectModel;
 
-namespace NeuralCodecs.Onnx.Config
+namespace NeuralCodecs.Onnx.Modules.Orpheus
 {
     /// <summary>
     /// Converts Orpheus TTS model tokens to SNAC audio codes.
