@@ -43,12 +43,12 @@ public class NeMoNano : INeuralCodec
     // Input/Output names for the ONNX models (with bypassed padding)
     private const string ENCODER_INPUT_AUDIO = "audio";
     private const string ENCODER_INPUT_AUDIO_LEN = "audio_len";
-    private const string ENCODER_OUTPUT_TOKENS = "encoded_tokens";
-    private const string ENCODER_OUTPUT_LEN = "encoded_len";
+    private const string ENCODER_OUTPUT_TOKENS = "tokens";
+    private const string ENCODER_OUTPUT_LEN = "tokens_len";
 
-    private const string DECODER_INPUT_TOKENS = "encoded_tokens";
+    private const string DECODER_INPUT_TOKENS = "tokens";
     private const string DECODER_INPUT_TOKENS_LEN = "tokens_len";
-    private const string DECODER_OUTPUT_AUDIO = "reconstructed_audio";
+    private const string DECODER_OUTPUT_AUDIO = "audio";
     private const string DECODER_OUTPUT_AUDIO_LEN = "audio_len";
 
     private readonly string? _encoderPath;
@@ -134,7 +134,7 @@ public class NeMoNano : INeuralCodec
     public virtual void LoadWeights(string path)
     {
         if (!File.Exists(path))
-            throw new FileNotFoundException($"ONNX model not found at {path}", path);
+            throw new LoadException($"ONNX model not found at {path}", "NeMoNano", path);
 
         try
         {
@@ -142,15 +142,15 @@ public class NeMoNano : INeuralCodec
 
             if (fileType != ModelFileType.ONNX)
             {
-                throw new InvalidOperationException(
-                    $"File at {path} is not a valid ONNX model. Detected type: {fileType}");
+                throw new LoadException(
+                    $"File at {path} is not a valid ONNX model. Detected type: {fileType}", "NeMoNano", path);
             }
 
             InitializeSessions();
         }
-        catch (Exception ex) when (ex is not FileNotFoundException and not InvalidOperationException)
+        catch (Exception ex) when (ex is not LoadException)
         {
-            throw new InvalidOperationException($"Failed to load ONNX model from {path}: {ex.Message}", ex);
+            throw new LoadException($"Failed to load ONNX model from {path}: {ex.Message}", ex, "NeMoNano", path);
         }
     }
 
@@ -163,18 +163,15 @@ public class NeMoNano : INeuralCodec
         {
             if (_encoderPath != null)
             {
-                Console.WriteLine($"Loading NeMo Nano encoder from: {_encoderPath}");
-                _encoderSession = new InferenceSession(_encoderPath, _sessionOptions);
+                _encoderSession = _sessionManager.CreateSession(_encoderPath);
             }
 
-            Console.WriteLine($"Loading NeMo Nano decoder from: {_decoderPath}");
-            _decoderSession = new InferenceSession(_decoderPath, _sessionOptions);
-
-            Console.WriteLine("NeMo Nano models loaded successfully");
+            _decoderSession = _sessionManager.CreateSession(_decoderPath);
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"Error loading NeMo Nano models: {ex.Message}", ex);
+            throw new LoadException($"Error loading NeMo Nano models: {ex.Message}", ex, "NeMoNano",
+                _encoderPath ?? _decoderPath);
         }
     }
 
@@ -505,7 +502,7 @@ public class NeMoNano : INeuralCodec
         {
             _encoderSession?.Dispose();
             _decoderSession?.Dispose();
-            _sessionOptions?.Dispose();
+            _sessionManager?.Dispose();
             _cpuMemoryInfo?.Dispose();
 
             _disposed = true;

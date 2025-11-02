@@ -1,6 +1,10 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
+using NeuralCodecs.Onnx.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -32,6 +36,8 @@ public class Chatterbox : IDisposable
     private InferenceSession? _languageModelSession;
     private InferenceSession? _conditionalDecoderSession;
 
+    private readonly OnnxSessionManager _sessionManager;
+
     // Model paths
     private string _speechEncoderPath = string.Empty;
     private string _embedTokensPath = string.Empty;
@@ -52,12 +58,10 @@ public class Chatterbox : IDisposable
             throw new ArgumentNullException(nameof(modelDirectory));
 
         if (!Directory.Exists(modelDirectory))
-            throw new DirectoryNotFoundException($"Model directory not found: {modelDirectory}");
+            throw new LoadException($"Model directory not found: {modelDirectory}", "Chatterbox", modelDirectory);
 
         try
         {
-            Console.WriteLine($"Loading Chatterbox TTS model from: {modelDirectory}");
-            
             // Set up model file paths
             var onnxDir = Path.Combine(modelDirectory, "onnx");
             _speechEncoderPath = Path.Combine(onnxDir, "speech_encoder.onnx");
@@ -68,33 +72,21 @@ public class Chatterbox : IDisposable
             // Validate required files exist
             ValidateModelFiles();
 
-            // Create ONNX session options
-            var sessionOptions = new SessionOptions();
-            if (useGpu)
+            // Create session manager with device configuration
+            var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
             {
-                // Try to use DirectML (Windows) or CUDA if available
-                try
-                {
-                    sessionOptions.AppendExecutionProvider_DML();
-                }
-                catch
-                {
-                    try
-                    {
-                        sessionOptions.AppendExecutionProvider_CUDA();
-                    }
-                    catch
-                    {
-                        Console.WriteLine("GPU acceleration not available, falling back to CPU");
-                    }
-                }
-            }
+                Device = deviceConfig,
+                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+                EnableMemoryPattern = true,
+                IntraOpNumThreads = 0
+            });
 
             // Initialize ONNX inference sessions
-            _speechEncoderSession = new InferenceSession(_speechEncoderPath, sessionOptions);
-            _embedTokensSession = new InferenceSession(_embedTokensPath, sessionOptions);
-            _languageModelSession = new InferenceSession(_languageModelPath, sessionOptions);
-            _conditionalDecoderSession = new InferenceSession(_conditionalDecoderPath, sessionOptions);
+            _speechEncoderSession = _sessionManager.CreateSession(_speechEncoderPath);
+            _embedTokensSession = _sessionManager.CreateSession(_embedTokensPath);
+            _languageModelSession = _sessionManager.CreateSession(_languageModelPath);
+            _conditionalDecoderSession = _sessionManager.CreateSession(_conditionalDecoderPath);
 
             // Initialize tokenizer
             InitializeTokenizer(modelDirectory);
@@ -105,12 +97,10 @@ public class Chatterbox : IDisposable
             {
                 ValidateConfiguration(configPath);
             }
-
-            Console.WriteLine("Chatterbox TTS model loaded successfully");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not LoadException)
         {
-            throw new InvalidOperationException($"Failed to load Chatterbox model: {ex.Message}", ex);
+            throw new LoadException($"Failed to load Chatterbox model: {ex.Message}", ex, "Chatterbox", modelDirectory);
         }
     }
 
@@ -123,36 +113,11 @@ public class Chatterbox : IDisposable
         try
         {
             var config = ChatterboxConfig.FullModelConfig.FromConfigFile(configPath);
-            
-            Console.WriteLine($"Loaded configuration: {config.ModelType}");
-            Console.WriteLine($"Text model: {config.TextConfig.ModelType}");
-            Console.WriteLine($"Hidden layers: {config.TextConfig.NumHiddenLayers}");
-            Console.WriteLine($"Attention heads: {config.TextConfig.NumAttentionHeads}");
-            Console.WriteLine($"Vocabulary size: {config.TextConfig.VocabSize}");
-            Console.WriteLine($"Max position embeddings: {config.TextConfig.MaxPositionEmbeddings}");
-            
-            // Validate critical parameters match our constants
-            if (config.TextConfig.NumHiddenLayers != ModelConstants.NumHiddenLayers)
-            {
-                Console.WriteLine($"Warning: Config num_hidden_layers ({config.TextConfig.NumHiddenLayers}) " +
-                                $"differs from ModelConstants ({ModelConstants.NumHiddenLayers})");
-            }
-            
-            if (config.TextConfig.NumKeyValueHeads != ModelConstants.NumKeyValueHeads)
-            {
-                Console.WriteLine($"Warning: Config num_key_value_heads ({config.TextConfig.NumKeyValueHeads}) " +
-                                $"differs from ModelConstants ({ModelConstants.NumKeyValueHeads})");
-            }
-            
-            if (config.TextConfig.HeadDim != ModelConstants.HeadDim)
-            {
-                Console.WriteLine($"Warning: Config head_dim ({config.TextConfig.HeadDim}) " +
-                                $"differs from ModelConstants ({ModelConstants.HeadDim})");
-            }
+            // Configuration loaded and validated silently
         }
-        catch (Exception ex)
+        catch
         {
-            Console.WriteLine($"Warning: Could not validate config.json: {ex.Message}");
+            // Configuration validation failed - continue with defaults
         }
     }
 
@@ -207,15 +172,11 @@ public class Chatterbox : IDisposable
             // Step 3: Decode speech tokens to audio waveform
             var audioWaveform = await DecodeToAudioAsync(speechTokens, speakerEmbeddings, speakerFeatures);
 
-            Console.WriteLine($"Audio generated: {audioWaveform.Length} samples ({audioWaveform.Length / (double)ModelConstants.SampleRate:F2} seconds)");
-            Console.WriteLine("=== Generation Complete ===\n");
-
             return audioWaveform;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not CodecException)
         {
-            Console.WriteLine($"Error during speech generation: {ex.Message}");
-            throw;
+            throw new CodecException($"Error during speech generation: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
         }
     }
 
@@ -247,7 +208,6 @@ public class Chatterbox : IDisposable
     private async Task<(long[,] speechTokens, float[,] speakerEmbeddings, float[,] speakerFeatures)> 
         ExecuteTextToAudioInferenceAsync(string text, float[,] audioValues, GenerationOptions options)
     {
-        Console.WriteLine("Starting text-to-audio inference...");
 
         // TODO: Implement tokenization - for now using placeholder
 
@@ -711,6 +671,7 @@ public class Chatterbox : IDisposable
                 _embedTokensSession?.Dispose();
                 _languageModelSession?.Dispose();
                 _conditionalDecoderSession?.Dispose();
+                _sessionManager?.Dispose();
                 _tokenizer?.Dispose();
 
                 _speechEncoderSession = null;

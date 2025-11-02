@@ -1,8 +1,11 @@
 using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Parakeet;
+using NeuralCodecs.Onnx.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,7 +21,8 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 public class ParakeetCTC : IDisposable
 {
-    private readonly InferenceSession _session;
+    private readonly OnnxSessionManager _sessionManager;
+    private InferenceSession? _session;
     private readonly ParakeetConfig _config;
     private readonly ParakeetConfig.InferenceOptions _options;
     private bool _disposed = false;
@@ -49,60 +53,29 @@ public class ParakeetCTC : IDisposable
             throw new ArgumentNullException(nameof(modelPath));
 
         if (!File.Exists(modelPath))
-            throw new FileNotFoundException($"Model file not found: {modelPath}");
+            throw new LoadException($"Model file not found: {modelPath}", "ParakeetCTC", modelPath);
 
         _config = config ?? ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         _options = options ?? ParakeetConfig.InferenceOptions.Default;
 
+        var device = useGpu && _options.UseGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+        
+        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+        {
+            Device = device,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = true,
+            IntraOpNumThreads = _options.NumThreads > 0 ? _options.NumThreads : 0
+        });
+
         try
         {
-            Console.WriteLine($"Loading Parakeet CTC model from: {modelPath}");
-
-            // Configure ONNX Runtime session options
-            var sessionOptions = new SessionOptions();
-            
-            if (useGpu && _options.UseGpu)
-            {
-                try
-                {
-                    // Try to add CUDA provider
-                    sessionOptions.AppendExecutionProvider_CUDA(0);
-                    Console.WriteLine("Using GPU acceleration (CUDA)");
-                }
-                catch
-                {
-                    try
-                    {
-                        // Fallback to DirectML on Windows
-                        sessionOptions.AppendExecutionProvider_DML(0);
-                        Console.WriteLine("Using GPU acceleration (DirectML)");
-                    }
-                    catch
-                    {
-                        Console.WriteLine("GPU acceleration not available, using CPU");
-                    }
-                }
-            }
-
-            if (_options.NumThreads > 0)
-            {
-                sessionOptions.IntraOpNumThreads = _options.NumThreads;
-            }
-
-            sessionOptions.GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL;
-
-            _session = new InferenceSession(modelPath, sessionOptions);
-
-            // Initialize proper tokenizer
+            _session = _sessionManager.CreateSession(modelPath);
             _tokenizer = InitializeTokenizer(modelPath);
-
-            Console.WriteLine("Parakeet CTC model loaded successfully");
-            Console.WriteLine($"Input names: {string.Join(", ", _session.InputMetadata.Keys)}");
-            Console.WriteLine($"Output names: {string.Join(", ", _session.OutputMetadata.Keys)}");
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"Failed to load Parakeet model: {ex.Message}", ex);
+            throw new LoadException($"Failed to load Parakeet model: {ex.Message}", ex, "ParakeetCTC", modelPath);
         }
     }
 
@@ -121,8 +94,6 @@ public class ParakeetCTC : IDisposable
         {
             throw new ArgumentException($"Sample rate must be {_config.SampleRate}Hz, got {sampleRate}Hz");
         }
-
-        Console.WriteLine($"Transcribing audio: {audioData.Length} samples ({audioData.Length / (float)sampleRate:F2}s)");
 
         try
         {
@@ -145,19 +116,23 @@ public class ParakeetCTC : IDisposable
             };
 
             // Run inference
-            using var outputs = _session.Run(inputs);
+            using var outputs = _session!.Run(inputs);
             var logits = outputs.First().AsTensor<float>();
 
             // Decode CTC output
             var transcription = DecodeCTC(logits);
 
-            Console.WriteLine($"Transcription: \"{transcription}\"");
             return transcription;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not CodecException)
         {
-            Console.WriteLine($"Transcription failed: {ex.Message}");
-            throw new InvalidOperationException($"Failed to transcribe audio: {ex.Message}", ex);
+            throw new CodecException(
+                $"Failed to transcribe audio: {ex.Message}",
+                "ParakeetCTC",
+                CodecOperation.Decoding,
+                $"{audioData.Length} samples",
+                ex
+            );
         }
     }
 
@@ -173,8 +148,6 @@ public class ParakeetCTC : IDisposable
 
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
-
-        Console.WriteLine($"Loading audio file: {audioFilePath}");
 
         // Load audio using NAudio
         using var audioFileReader = new AudioFileReader(audioFilePath);
@@ -229,9 +202,8 @@ public class ParakeetCTC : IDisposable
             {
                 results[i] = TranscribeFile(audioFilePaths[i]);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Console.WriteLine($"Failed to transcribe {audioFilePaths[i]}: {ex.Message}");
                 results[i] = string.Empty;
             }
         }
@@ -698,7 +670,6 @@ public class ParakeetCTC : IDisposable
         
         // For now, fallback to greedy decoding
         // TODO: Implement proper CTC beam search with language model integration
-        Console.WriteLine($"Beam search not fully implemented, using greedy decoding with beam_width={beamWidth}");
         return DecodeGreedy(logits);
     }
 
@@ -748,19 +719,12 @@ public class ParakeetCTC : IDisposable
         {
             try
             {
-                Console.WriteLine($"Loading tokenizer from: {tokenizerPath}");
                 return new ParakeetCTCTokenizer(tokenizerPath);
             }
-            catch (Exception ex)
+            catch
             {
-                Console.WriteLine($"Failed to load tokenizer.json: {ex.Message}");
-                Console.WriteLine("Falling back to test tokenizer");
+                // Fallback to test tokenizer if loading fails
             }
-        }
-        else
-        {
-            Console.WriteLine($"tokenizer.json not found at: {tokenizerPath}");
-            Console.WriteLine("Using test tokenizer for basic functionality");
         }
         
         // Fallback to test tokenizer
@@ -804,8 +768,11 @@ public class ParakeetCTC : IDisposable
             }
         }
 
-        sb.AppendLine($"Input Names: {string.Join(", ", _session.InputMetadata.Keys)}");
-        sb.AppendLine($"Output Names: {string.Join(", ", _session.OutputMetadata.Keys)}");
+        if (_session != null)
+        {
+            sb.AppendLine($"Input Names: {string.Join(", ", _session.InputMetadata.Keys)}");
+            sb.AppendLine($"Output Names: {string.Join(", ", _session.OutputMetadata.Keys)}");
+        }
 
         return sb.ToString();
     }
@@ -852,6 +819,7 @@ public class ParakeetCTC : IDisposable
         if (!_disposed && disposing)
         {
             _session?.Dispose();
+            _sessionManager?.Dispose();
             _disposed = true;
         }
     }
