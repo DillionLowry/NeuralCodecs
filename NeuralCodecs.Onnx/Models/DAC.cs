@@ -3,10 +3,13 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Onnx;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Utils;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 
@@ -30,7 +33,7 @@ public partial class DAC : INeuralCodec
 
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private readonly SessionOptions _sessionOptions;
+    private readonly OnnxSessionManager _sessionManager;
     private InferenceSession? _encoderSession;
     private InferenceSession? _decoderSession;
     private OrtMemoryInfo _cpuMemoryInfo;
@@ -50,28 +53,24 @@ public partial class DAC : INeuralCodec
         _config = config ?? DACConfig.DAC16kHz;
 
         if (!File.Exists(_encoderPath))
-            throw new FileNotFoundException($"Encoder model not found at: {_encoderPath}");
+            throw new LoadException($"Encoder model not found at: {_encoderPath}", "DAC-Encoder", _encoderPath);
 
         if (!File.Exists(_decoderPath))
-            throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
+            throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
-        // Configure session options with performance optimizations
-        _sessionOptions = new SessionOptions();
-        _sessionOptions.GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL;
+        // Create session manager with device configuration
+        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
         
-        // Let ONNX Runtime auto-configure threads (0 = auto-detect optimal count)
-        _sessionOptions.IntraOpNumThreads = 0;
-
-        // Enable memory optimizations
-        _sessionOptions.EnableMemoryPattern = true;
-
-        Console.WriteLine($"Configured ONNX Runtime with automatic thread optimization for DAC");
-
-        // Configure execution providers
-        ConfigureExecutionProviders(useGpu);
+        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+        {
+            Device = deviceConfig,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = true,
+            IntraOpNumThreads = 0
+        });
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, 
-            _sessionOptions.EnableCpuMemArena ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator, 
+            OrtAllocatorType.ArenaAllocator, 
             0, OrtMemType.Default);
 
         // Initialize sessions
@@ -91,84 +90,38 @@ public partial class DAC : INeuralCodec
         _config = config ?? DACConfig.DAC16kHz;
 
         if (!File.Exists(_decoderPath))
-            throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
+            throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
-        // Configure session options with performance optimizations
-        _sessionOptions = new SessionOptions();
-        _sessionOptions.GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL;
-        _sessionOptions.IntraOpNumThreads = 0;
-        _sessionOptions.EnableMemoryPattern = true;
-
-        Console.WriteLine($"Configured ONNX Runtime with automatic thread optimization for DAC decoder-only");
-
-        // Configure execution providers
-        ConfigureExecutionProviders(useGpu);
+        // Create session manager with device configuration
+        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+        
+        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+        {
+            Device = deviceConfig,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = true,
+            IntraOpNumThreads = 0
+        });
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, 
-            _sessionOptions.EnableCpuMemArena ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator, 
+            OrtAllocatorType.ArenaAllocator, 
             0, OrtMemType.Default);
 
         // Initialize decoder session only
-        Console.WriteLine($"Loading DAC decoder from: {_decoderPath}");
-        _decoderSession = new InferenceSession(_decoderPath, _sessionOptions);
+        _decoderSession = _sessionManager.CreateSession(_decoderPath);
     }
 
-    /// <summary>
-    /// Configures the execution providers for ONNX Runtime sessions.
-    /// </summary>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
-    private void ConfigureExecutionProviders(bool useGpu)
-    {
-        if (!useGpu)
-        {
-            Console.WriteLine("Using CPU execution provider for DAC");
-            _sessionOptions.EnableCpuMemArena = true;
-            return;
-        }
 
-        var availableProviders = OrtEnv.Instance().GetAvailableProviders();
-        Console.WriteLine($"Available execution providers: {string.Join(", ", availableProviders)}");
-
-        if (availableProviders.Contains("CUDAExecutionProvider"))
-        {
-            _sessionOptions.AppendExecutionProvider_CUDA();
-            Console.WriteLine("Using CUDA execution provider for DAC GPU acceleration");
-        }
-        else if (availableProviders.Contains("DmlExecutionProvider"))
-        {
-            // DirectML configuration for optimal performance
-            var dmlOptions = new Dictionary<string, string>
-            {
-                { "disable_metacommands", "1" }
-            };
-            try
-            {
-                _sessionOptions.AppendExecutionProvider("DML", dmlOptions);
-                Console.WriteLine("Using DirectML execution provider for DAC GPU acceleration (optimized)");
-            }
-            catch
-            {
-                _sessionOptions.AppendExecutionProvider_DML();
-                Console.WriteLine("Using DirectML execution provider for DAC GPU acceleration");
-            }
-        }
-        else
-        {
-            Console.WriteLine("GPU acceleration requested but not available for DAC, using CPU");
-            _sessionOptions.EnableCpuMemArena = true;
-        }
-    }
 
     /// <summary>
     /// Loads the model weights from the specified file path
     /// </summary>
     /// <param name="path">Path to the ONNX model file</param>
-    /// <exception cref="FileNotFoundException">Thrown when the model file is not found</exception>
-    /// <exception cref="InvalidOperationException">Thrown when loading fails</exception>
+    /// <exception cref="LoadException">Thrown when the model file is not found or loading fails</exception>
     public virtual void LoadWeights(string path)
     {
         if (!File.Exists(path))
-            throw new FileNotFoundException($"ONNX model not found at {path}", path);
+            throw new LoadException($"ONNX model not found at {path}", "DAC", path);
 
         try
         {
@@ -176,15 +129,15 @@ public partial class DAC : INeuralCodec
 
             if (fileType != ModelFileType.ONNX)
             {
-                throw new InvalidOperationException(
-                    $"File at {path} is not a valid ONNX model. Detected type: {fileType}");
+                throw new LoadException(
+                    $"File at {path} is not a valid ONNX model. Detected type: {fileType}", "DAC", path);
             }
 
             InitializeSessions();
         }
-        catch (Exception ex) when (ex is not FileNotFoundException and not InvalidOperationException)
+        catch (Exception ex) when (ex is not LoadException)
         {
-            throw new InvalidOperationException($"Failed to load ONNX model from {path}: {ex.Message}", ex);
+            throw new LoadException($"Failed to load ONNX model from {path}: {ex.Message}", ex, "DAC", path);
         }
     }
 
@@ -197,18 +150,15 @@ public partial class DAC : INeuralCodec
         {
             if (!string.IsNullOrEmpty(_encoderPath))
             {
-                Console.WriteLine($"Loading DAC encoder from: {_encoderPath}");
-                _encoderSession = new InferenceSession(_encoderPath, _sessionOptions);
+                _encoderSession = _sessionManager.CreateSession(_encoderPath);
             }
 
-            Console.WriteLine($"Loading DAC decoder from: {_decoderPath}");
-            _decoderSession = new InferenceSession(_decoderPath, _sessionOptions);
-
-            Console.WriteLine("DAC models loaded successfully");
+            _decoderSession = _sessionManager.CreateSession(_decoderPath);
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"Error loading DAC models: {ex.Message}", ex);
+            throw new LoadException($"Error loading DAC models: {ex.Message}", ex, "DAC",
+                !string.IsNullOrEmpty(_encoderPath) ? _encoderPath : _decoderPath);
         }
     }
 
@@ -223,24 +173,39 @@ public partial class DAC : INeuralCodec
             throw new ArgumentNullException(nameof(audio));
 
         if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder session not initialized. Use constructor with encoder path.");
-
-        // Prepare input tensor - DAC expects shape [batch_size, channels, samples]
-        var audioTensor = new DenseTensor<float>(new[] { 1, 1, audio.Length });
-
-        // Optimized: Use Span<T> for fast memory copy
-        audio.AsSpan().CopyTo(audioTensor.Buffer.Span);
-
-        var inputs = new List<NamedOnnxValue>
         {
-            NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)
-        };
+            throw new CodecException(
+                "Encoder session not initialized. Use constructor with encoder path.",
+                "DAC",
+                CodecOperation.Encoding);
+        }
 
-        // Run encoder inference
-        using var results = _encoderSession.Run(inputs);
-        ArgumentNullException.ThrowIfNull(results, "Encoder results are null");
+        try
+        {
+            // Prepare input tensor - DAC expects shape [batch_size, channels, samples]
+            var audioTensor = new DenseTensor<float>(new[] { 1, 1, audio.Length });
 
-        return results[0].AsTensor<long>();
+            // Optimized: Use Span<T> for fast memory copy
+            audio.AsSpan().CopyTo(audioTensor.Buffer.Span);
+
+            var inputs = new List<NamedOnnxValue>
+            {
+                NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)
+            };
+
+            // Run encoder inference
+            using var results = _encoderSession.Run(inputs);
+            if (results == null || results.Count == 0)
+            {
+                throw new CodecException("Encoder returned null or empty results", "DAC", CodecOperation.Encoding);
+            }
+
+            return results[0].AsTensor<long>();
+        }
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException($"Error encoding audio: {ex.Message}", "DAC", CodecOperation.Encoding, innerException: ex);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -275,31 +240,62 @@ public partial class DAC : INeuralCodec
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
         if (codes == null)
-            throw new ArgumentException("Codes cannot be null", nameof(codes));
+            throw new ArgumentNullException(nameof(codes));
 
         if (_decoderSession == null)
-            throw new InvalidOperationException("Decoder session not initialized.");
-
-        var inputs = new List<NamedOnnxValue>
         {
-            NamedOnnxValue.CreateFromTensor(DECODER_INPUT_NAME, codes)
-        };
+            throw new CodecException(
+                "Decoder session not initialized.",
+                "DAC",
+                CodecOperation.Decoding);
+        }
 
-        Console.WriteLine($"Preparing DAC decoder input with codes shape: {string.Join("x", codes.Dimensions.ToArray())}");
+        try
+        {
+            var inputs = new List<NamedOnnxValue>
+            {
+                NamedOnnxValue.CreateFromTensor(DECODER_INPUT_NAME, codes)
+            };
 
-        // Run decoder inference
-        using var results = _decoderSession.Run(inputs);
-        return results[0].AsEnumerable<float>();
+            // Run decoder inference
+            using var results = _decoderSession.Run(inputs);
+            if (results == null || results.Count == 0)
+            {
+                throw new CodecException("Decoder returned null or empty results", "DAC", CodecOperation.Decoding);
+            }
+
+            return results[0].AsEnumerable<float>();
+        }
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException($"Error decoding audio: {ex.Message}", "DAC", CodecOperation.Decoding, innerException: ex);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
-        if (_decoderSession == null)
-            throw new InvalidOperationException("Decoder session not initialized.");
+        if (codes == null)
+            throw new ArgumentNullException(nameof(codes));
 
-        // Run decoder inference
-        return (IEnumerable<float>)_decoderSession.Run(codes)[0].Value;
+        if (_decoderSession == null)
+        {
+            throw new CodecException(
+                "Decoder session not initialized.",
+                "DAC",
+                CodecOperation.Decoding);
+        }
+
+        try
+        {
+            // Run decoder inference
+            var results = _decoderSession.Run(codes);
+            return (IEnumerable<float>)results[0].Value;
+        }
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException($"Error decoding audio: {ex.Message}", "DAC", CodecOperation.Decoding, innerException: ex);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -387,43 +383,23 @@ public partial class DAC : INeuralCodec
         string inputPath, string outputPath, int? targetSampleRate = null)
     {
         if (!File.Exists(inputPath))
-            throw new FileNotFoundException($"Input audio file not found: {inputPath}");
+            throw new LoadException($"Input audio file not found: {inputPath}", "DAC-Input", inputPath);
 
         var sampleRate = targetSampleRate ?? _config.SampleRate;
 
         try
         {
-            Console.WriteLine($"Loading audio from: {inputPath}");
-
             // Load audio using NAudio
             var audio = await LoadAudioAsync(inputPath, sampleRate);
 
-            Console.WriteLine($"Original audio length: {audio.Length} samples, Sample rate: {sampleRate}Hz");
-            Console.WriteLine($"Duration: {audio.Length / (double)sampleRate:F2} seconds");
-
             // Encode audio
-            Console.WriteLine("Encoding audio with DAC...");
-            var encStartTime = DateTime.UtcNow;
-
             var codes = EncodeAudioWithBinding(audio);
 
-            var encodeTime = DateTime.UtcNow - encStartTime;
-            Console.WriteLine($"DAC encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
-
             // Decode audio
-            Console.WriteLine("Decoding audio with DAC...");
-            var decStartTime = DateTime.UtcNow;
-
             var reconstructedAudio = DecodeAudioWithBinding(codes);
 
-            var decodeTime = DateTime.UtcNow - decStartTime;
-            Console.WriteLine($"DAC decoding completed in {decodeTime.TotalMilliseconds:F1}ms");
-
             // Save reconstructed audio
-            Console.WriteLine($"Saving reconstructed audio to: {outputPath}");
             await SaveAudioAsync(outputPath, reconstructedAudio, sampleRate);
-
-            Console.WriteLine($"DAC processing completed. Total time: {(encodeTime + decodeTime).TotalMilliseconds:F1}ms");
 
             // Cleanup
             foreach (var ortValue in codes)
@@ -433,9 +409,9 @@ public partial class DAC : INeuralCodec
 
             return reconstructedAudio;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not CodecException and not LoadException)
         {
-            throw new InvalidOperationException($"Error processing audio file: {ex.Message}", ex);
+            throw new CodecException($"Error processing audio file: {ex.Message}", "DAC", CodecOperation.Encoding, innerException: ex);
         }
     }
 
@@ -470,14 +446,6 @@ public partial class DAC : INeuralCodec
             using var audioFile = new AudioFileReader(filePath);
             var sampleProvider = audioFile.ToSampleProvider();
 
-            // Check sample rate compatibility
-            if (audioFile.WaveFormat.SampleRate != targetSampleRate)
-            {
-                Console.WriteLine($"Warning: Input audio sample rate ({audioFile.WaveFormat.SampleRate}Hz) differs from target ({targetSampleRate}Hz).");
-                Console.WriteLine("For best results, ensure input audio matches the model's expected sample rate.");
-                // Note: Advanced resampling would require additional NAudio packages
-            }
-
             // Convert to mono if needed
             if (sampleProvider.WaveFormat.Channels > 1)
             {
@@ -491,10 +459,7 @@ public partial class DAC : INeuralCodec
 
             while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
             {
-                for (int i = 0; i < samplesRead; i++)
-                {
-                    samples.Add(buffer[i]);
-                }
+                samples.AddRange(buffer.AsSpan(0, samplesRead).ToArray());
             }
 
             return samples.ToArray();
@@ -520,34 +485,22 @@ public partial class DAC : INeuralCodec
     /// <summary>
     /// Gets metadata information about the loaded models.
     /// </summary>
-    public void GetModelMetadata()
+    /// <returns>Dictionary containing encoder and decoder metadata</returns>
+    public Dictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
-        if (_decoderSession == null)
-            throw new InvalidOperationException("Models not initialized");
-
-        var decoderMeta = _decoderSession.ModelMetadata;
+        var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>();
 
         if (_encoderSession != null)
         {
-            var encoderMeta = _encoderSession.ModelMetadata;
-            Console.WriteLine("\nDAC Encoder Model Metadata:");
-            Console.WriteLine($"  Producer: {encoderMeta.ProducerName ?? "Unknown"}");
-            Console.WriteLine($"  Version: {encoderMeta.Version}");
-            Console.WriteLine($"  Description: {encoderMeta.Description ?? "No description"}");
+            metadata["encoder"] = OnnxSessionManager.GetModelMetadata(_encoderSession);
         }
 
-        Console.WriteLine("\nDAC Decoder Model Metadata:");
-        Console.WriteLine($"  Producer: {decoderMeta.ProducerName ?? "Unknown"}");
-        Console.WriteLine($"  Version: {decoderMeta.Version}");
-        Console.WriteLine($"  Description: {decoderMeta.Description ?? "No description"}");
+        if (_decoderSession != null)
+        {
+            metadata["decoder"] = OnnxSessionManager.GetModelMetadata(_decoderSession);
+        }
 
-        Console.WriteLine($"\nDAC Configuration:");
-        Console.WriteLine($"  Sample Rate: {_config.SampleRate}Hz");
-        Console.WriteLine($"  Codebook Size: {_config.CodebookSize}");
-        Console.WriteLine($"  Number of Codebooks: {_config.NumCodebooks}");
-        Console.WriteLine($"  Codebook Dimension: {_config.CodebookDim}");
-        Console.WriteLine($"  Downsampling Ratios: [{string.Join(", ", _config.DownsamplingRatios)}]");
-        Console.WriteLine($"  Upsampling Ratios: [{string.Join(", ", _config.UpsamplingRatios)}]");
+        return metadata;
     }
 
     /// <summary>
@@ -568,7 +521,7 @@ public partial class DAC : INeuralCodec
         {
             _encoderSession?.Dispose();
             _decoderSession?.Dispose();
-            _sessionOptions?.Dispose();
+            _sessionManager?.Dispose();
             _cpuMemoryInfo?.Dispose();
 
             _disposed = true;

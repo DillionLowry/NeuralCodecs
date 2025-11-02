@@ -3,9 +3,12 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Utils;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -50,7 +53,7 @@ public class NeMoNano : INeuralCodec
 
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private readonly SessionOptions _sessionOptions;
+    private readonly OnnxSessionManager _sessionManager;
     private InferenceSession? _encoderSession;
     private InferenceSession? _decoderSession;
     private OrtMemoryInfo _cpuMemoryInfo;
@@ -69,17 +72,25 @@ public class NeMoNano : INeuralCodec
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
 
         if (!File.Exists(_encoderPath))
-            throw new FileNotFoundException($"Encoder model not found at: {_encoderPath}");
+            throw new LoadException($"Encoder model not found at: {_encoderPath}", "NeMoNano-Encoder", _encoderPath);
 
         if (!File.Exists(_decoderPath))
-            throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
+            throw new LoadException($"Decoder model not found at: {_decoderPath}", "NeMoNano-Decoder", _decoderPath);
 
         _config = config ?? NeMoNanoConfig.NeMoNano0_6Kbps;
         _samplesPerFrame = _config.SamplesPerFrame;
         _numCodebooks = _config.NumCodebooks;
 
-        _sessionOptions = ConfigureSessionOptions(useGpu);
-        _cpuMemoryInfo = CreateMemoryInfo();
+        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+        {
+            Device = deviceConfig,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = true,
+            IntraOpNumThreads = 0
+        });
+        
+        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
         InitializeSessions();
     }
@@ -95,93 +106,27 @@ public class NeMoNano : INeuralCodec
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
 
         if (!File.Exists(_decoderPath))
-            throw new FileNotFoundException($"Decoder model not found at: {_decoderPath}");
+            throw new LoadException($"Decoder model not found at: {_decoderPath}", "NeMoNano-Decoder", _decoderPath);
 
         _config = config ?? NeMoNanoConfig.NeMoNano0_6Kbps;
         _samplesPerFrame = _config.SamplesPerFrame;
         _numCodebooks = _config.NumCodebooks;
 
-        _sessionOptions = ConfigureSessionOptions(useGpu);
-        _cpuMemoryInfo = CreateMemoryInfo();
+        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+        {
+            Device = deviceConfig,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            EnableMemoryPattern = true,
+            IntraOpNumThreads = 0
+        });
+        
+        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
-        Console.WriteLine($"Loading NeMo Nano decoder from: {_decoderPath}");
-        _decoderSession = new InferenceSession(_decoderPath, _sessionOptions);
-        Console.WriteLine("NeMo Nano decoder loaded successfully");
+        _decoderSession = _sessionManager.CreateSession(_decoderPath);
     }
 
-    /// <summary>
-    /// Configures session options with performance optimizations.
-    /// </summary>
-    private SessionOptions ConfigureSessionOptions(bool useGpu)
-    {
-        var options = new SessionOptions
-        {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = 0, // Auto-detect optimal thread count
-            EnableMemoryPattern = true
-        };
 
-        Console.WriteLine("Configured ONNX Runtime with automatic thread optimization");
-        ConfigureExecutionProviders(options, useGpu);
-
-        return options;
-    }
-
-    /// <summary>
-    /// Creates memory info for tensor allocation.
-    /// </summary>
-    private OrtMemoryInfo CreateMemoryInfo()
-    {
-        return new OrtMemoryInfo(
-            OrtMemoryInfo.allocatorCPU,
-            _sessionOptions.EnableCpuMemArena ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
-            0,
-            OrtMemType.Default);
-    }
-
-    /// <summary>
-    /// Configures the execution providers for ONNX Runtime sessions.
-    /// </summary>
-    private void ConfigureExecutionProviders(SessionOptions options, bool useGpu)
-    {
-        if (!useGpu)
-        {
-            Console.WriteLine("Using CPU execution provider");
-            options.EnableCpuMemArena = true;
-            return;
-        }
-
-        var availableProviders = OrtEnv.Instance().GetAvailableProviders();
-        Console.WriteLine($"Available execution providers: {string.Join(", ", availableProviders)}");
-
-        if (availableProviders.Contains("CUDAExecutionProvider"))
-        {
-            options.AppendExecutionProvider_CUDA();
-            Console.WriteLine("Using CUDA execution provider for GPU acceleration");
-        }
-        else if (availableProviders.Contains("DmlExecutionProvider"))
-        {
-            var dmlOptions = new Dictionary<string, string>
-            {
-                { "disable_metacommands", "1" }
-            };
-            try
-            {
-                options.AppendExecutionProvider("DML", dmlOptions);
-                Console.WriteLine("Using DirectML execution provider for GPU acceleration (optimized)");
-            }
-            catch
-            {
-                options.AppendExecutionProvider_DML();
-                Console.WriteLine("Using DirectML execution provider for GPU acceleration");
-            }
-        }
-        else
-        {
-            Console.WriteLine("GPU acceleration requested but not available, using CPU");
-            options.EnableCpuMemArena = true;
-        }
-    }
 
     /// <summary>
     /// Loads the model weights from the specified file path.
