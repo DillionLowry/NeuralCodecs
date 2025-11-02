@@ -3,17 +3,57 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Config;
+
+/// <summary>
+/// Configuration class for the Orpheus TTS model.
+/// Orpheus is a text-to-speech model that uses SNAC for audio decoding.
+/// </summary>
 public class OrpheusConfig : IModelConfig
 {
-    public DeviceConfiguration Device { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
-    public int SampleRate { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
-    public string Architecture { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
-    public string Version { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
-    public IDictionary<string, string> Metadata { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
-    public string? ModelPath { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
+    /// <summary>
+    /// Gets or sets the device configuration for model execution.
+    /// </summary>
+    [JsonIgnore]
+    public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
+
+    /// <summary>
+    /// Gets or sets the audio sample rate. Orpheus outputs at 24kHz (SNAC).
+    /// </summary>
+    [JsonIgnore]
+    public int SampleRate { get; set; } = 24000;
+
+    /// <summary>
+    /// Gets or sets the architecture name.
+    /// </summary>
+    [JsonIgnore]
+    public string Architecture { get; set; } = "Orpheus";
+
+    /// <summary>
+    /// Gets or sets the model version.
+    /// </summary>
+    [JsonIgnore]
+    public string Version { get; set; } = "1.0.0";
+
+    /// <summary>
+    /// Gets or sets additional metadata.
+    /// </summary>
+    [JsonIgnore]
+    public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>
+    {
+        { "model_type", "text-to-speech" },
+        { "codec", "snac" },
+        { "framework", "onnx-genai" }
+    };
+
+    /// <summary>
+    /// Gets or sets the model path.
+    /// </summary>
+    [JsonIgnore]
+    public string? ModelPath { get; set; }
 
     /// <summary>
     /// Available voice options for Orpheus TTS.
