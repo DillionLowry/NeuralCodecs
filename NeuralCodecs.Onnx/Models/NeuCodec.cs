@@ -1,5 +1,9 @@
 ﻿using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Onnx.Utils;
 using System.Collections.Concurrent;
 using System.Numerics.Tensors;
 
@@ -12,6 +16,7 @@ namespace SnacAudioProcessor
     public class NeuCodecDecoder : IDisposable
     {
         private readonly InferenceSession _session;
+        private readonly OnnxSessionManager _sessionManager;
         private readonly string _modelPath;
         private bool _disposed = false;
 
@@ -94,43 +99,42 @@ namespace SnacAudioProcessor
             _modelPath = modelPath;
             options ??= DecodingOptions.Default;
 
+            if (!File.Exists(modelPath))
+                throw new LoadException($"Decoder model not found at: {modelPath}", "NeuCodec-Decoder", modelPath);
+
             try
             {
-                Console.WriteLine($"Loading NeuCodec decoder from: {modelPath}");
+                // Determine device configuration from provider
+                var deviceConfig = options.Provider == ExecutionProvider.CUDA 
+                    ? DeviceConfiguration.CUDA(0) 
+                    : DeviceConfiguration.CPU;
 
-                // Configure session options
-                var sessionOptions = new SessionOptions();
-                sessionOptions.IntraOpNumThreads = options.IntraOpNumThreads;
-                sessionOptions.InterOpNumThreads = options.InterOpNumThreads;
-                sessionOptions.GraphOptimizationLevel = options.OptimizationLevel;
-
-                // Add execution provider based on preference
-                switch (options.Provider)
+                _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
                 {
-                    case ExecutionProvider.CUDA:
-                        sessionOptions.AppendExecutionProvider_CUDA();
-                        break;
-                    case ExecutionProvider.DirectML:
-                        sessionOptions.AppendExecutionProvider_DML();
-                        break;
-                    case ExecutionProvider.CoreML:
-                        sessionOptions.AppendExecutionProvider_CoreML();
-                        break;
-                    default: // CPU
-                        sessionOptions.AppendExecutionProvider_CPU();
-                        break;
-                }
+                    Device = deviceConfig,
+                    OptimizationLevel = options.OptimizationLevel,
+                    EnableMemoryPattern = true,
+                    IntraOpNumThreads = options.IntraOpNumThreads,
+                    InterOpNumThreads = options.InterOpNumThreads
+                });
 
-                _session = new InferenceSession(modelPath, sessionOptions);
-
-                Console.WriteLine("NeuCodec decoder loaded successfully");
-                Console.WriteLine($"Input: {string.Join(", ", _session.InputMetadata.Keys)}");
-                Console.WriteLine($"Output: {string.Join(", ", _session.OutputMetadata.Keys)}");
+                _session = _sessionManager.CreateSession(modelPath);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not LoadException)
             {
-                throw new InvalidOperationException($"Failed to load NeuCodec decoder: {ex.Message}", ex);
+                throw new LoadException($"Failed to load NeuCodec decoder: {ex.Message}", ex, "NeuCodec-Decoder", modelPath);
             }
+        }
+
+        /// <summary>
+        /// Encodes audio to FSQ codes (placeholder - encoder not yet implemented).
+        /// </summary>
+        /// <param name="audio">Audio waveform</param>
+        /// <returns>FSQ codes</returns>
+        /// <exception cref="NotImplementedException">Encoder not yet implemented</exception>
+        public int[] EncodeAudio(float[] audio)
+        {
+            throw new NotImplementedException("NeuCodec encoder is not yet implemented. Only decoding is currently supported.");
         }
 
         /// <summary>
@@ -200,9 +204,9 @@ namespace SnacAudioProcessor
 
                 return outputArray;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not CodecException)
             {
-                throw new InvalidOperationException($"Failed to decode audio: {ex.Message}", ex);
+                throw new CodecException($"Failed to decode audio: {ex.Message}", "NeuCodec", CodecOperation.Decoding, innerException: ex);
             }
         }
 
@@ -422,6 +426,7 @@ namespace SnacAudioProcessor
             if (!_disposed && disposing)
             {
                 _session?.Dispose();
+                _sessionManager?.Dispose();
                 _disposed = true;
             }
         }

@@ -2,6 +2,7 @@
 using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Orpheus;
@@ -16,9 +17,10 @@ public class Orpheus : INeuralCodec
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
     private readonly SNAC _decoder;
+    private readonly OrpheusConfig _config;
     private bool _disposed = false;
 
-    public IModelConfig Config => throw new NotImplementedException();
+    public IModelConfig Config => _config;
 
     /// <summary>
     /// Initializes the Orpheus TTS model.
@@ -30,22 +32,22 @@ public class Orpheus : INeuralCodec
             throw new ArgumentNullException(nameof(modelPath));
 
         if (!Directory.Exists(modelPath))
-            throw new DirectoryNotFoundException($"Model directory not found: {modelPath}");
+            throw new LoadException($"Model directory not found: {modelPath}", "Orpheus", modelPath);
 
-        //_modelPath = modelPath;
+        _config = new OrpheusConfig { ModelPath = modelPath };
 
         try
         {
-            Console.WriteLine($"Loading Orpheus TTS model from: {modelPath}");
             _model = new Model(modelPath);
             _tokenizer = new Tokenizer(_model);
-            Console.WriteLine("Orpheus TTS model loaded successfully");
 
-            _decoder = new SNAC(snacDecoderPath, useGpu);
+            // SNAC decoder expects (encoderPath, decoderPath, useGpu) OR (decoderPath, useGpu)
+            // Using decoder-only mode
+            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not LoadException)
         {
-            throw new InvalidOperationException($"Failed to load Orpheus model: {ex.Message}", ex);
+            throw new LoadException($"Failed to load Orpheus model: {ex.Message}", ex, "Orpheus", modelPath);
         }
     }
 
@@ -98,9 +100,6 @@ public class Orpheus : INeuralCodec
         // Format prompt with voice
         string prompt = FormatPrompt(text, options.Voice, true); // options.UseSpecialTokens
 
-        Console.WriteLine($"Generating speech for: \"{text}\"");
-        Console.WriteLine($"Voice: {options.Voice}");
-
         // Encode prompt to tokens
         var sequences = _tokenizer.Encode(prompt);
 
@@ -143,8 +142,6 @@ public class Orpheus : INeuralCodec
                 allTokens.Add(lastToken);
             }
         }
-
-        Console.WriteLine($"Generated {allTokens.Count} total tokens");
 
         return allTokens.ToArray();
     }
@@ -194,37 +191,36 @@ public class Orpheus : INeuralCodec
     /// <returns>Audio samples as float array</returns>
     public float[] GenerateSpeech(string text, OrpheusConfig.GenerationOptions? options = null)
     {
-        Console.WriteLine($"\n=== Text-to-Speech Generation ===");
-        Console.WriteLine($"Text: \"{text}\"");
-
-        // Step 1: Generate tokens from text using Orpheus
-        var allTokens = GenerateTokens(text, options);
-
-        // Step 2: Extract audio tokens (>= 128266)
-        var audioTokens = ExtractAudioTokens(allTokens);
-
-        //var stats = GetTokenStats(allTokens);
-        //Console.WriteLine($"Token generation: {stats.totalTokens} total, {stats.audioTokens} audio, {stats.textTokens} text");
-
-        if (audioTokens.Length == 0)
+        try
         {
-            Console.WriteLine("Warning: No audio tokens generated!");
-            return Array.Empty<float>();
+            // Step 1: Generate tokens from text using Orpheus
+            var allTokens = GenerateTokens(text, options);
+
+            // Step 2: Extract audio tokens (>= 128266)
+            var audioTokens = ExtractAudioTokens(allTokens);
+
+            if (audioTokens.Length == 0)
+            {
+                return Array.Empty<float>();
+            }
+
+            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
+            
+            // Step 3: Decode audio tokens to audio using SNAC
+            var audio = _decoder.DecodeAudioWithBinding(snacCodes);
+
+            return audio;
         }
-
-        // Validate audio tokens
-        //if (!_decoder.ValidateOrpheusTokens(audioTokens))
-        //{
-        //    Console.WriteLine("Warning: Audio tokens failed validation");
-        //}
-        var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
-        // Step 3: Decode audio tokens to audio using SNAC
-        var audio = _decoder.DecodeAudioWithBinding(snacCodes);
-
-        Console.WriteLine($"Audio generated: {audio.Length} samples ({audio.Length / 24000.0:F2} seconds)");
-        Console.WriteLine("=== Generation Complete ===\n");
-
-        return audio;
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException(
+                $"Failed to generate speech: {ex.Message}",
+                "Orpheus",
+                CodecOperation.Decoding,
+                text,
+                ex
+            );
+        }
     }
 
     ///// <summary>
