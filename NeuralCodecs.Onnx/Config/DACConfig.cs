@@ -137,12 +137,6 @@ public class DACConfig() : IModelConfig
     public string? ModelPath { get; set; }
 
     /// <summary>
-    /// Gets or sets the default model path for loading weights.
-    /// </summary>
-    [JsonIgnore]
-    public string? DefaultModelPath { get; set; }
-
-    /// <summary>
     /// Gets a predefined configuration for 16kHz DAC processing.
     /// </summary>
     [JsonIgnore]
@@ -162,7 +156,8 @@ public class DACConfig() : IModelConfig
         CommitmentLossWeight = 0.25,
         QuantizerDropout = 0.0,
         TorchDtype = "float32",
-        ModelType = "dac"
+        ModelType = "dac",
+        ModelPath = "onnx-community/dac_16khz-ONNX"
     };
 
     /// <summary>
@@ -185,7 +180,8 @@ public class DACConfig() : IModelConfig
         CommitmentLossWeight = 0.25,
         QuantizerDropout = 0.0,
         TorchDtype = "float32",
-        ModelType = "dac"
+        ModelType = "dac",
+        ModelPath = "onnx-community/dac_24khz-ONNX"
     };
 
     /// <summary>
@@ -208,6 +204,28 @@ public class DACConfig() : IModelConfig
         CommitmentLossWeight = 0.25,
         QuantizerDropout = 0.0,
         TorchDtype = "float32",
-        ModelType = "dac"
+        ModelType = "dac",
+        ModelPath = "onnx-community/dac_44khz-ONNX"
+    };
+
+    [JsonIgnore]
+    public static DACConfig DACSpeech => new()
+    {
+        SampleRate = 24000,
+        EncoderHiddenSize = 64,
+        DecoderHiddenSize = 1536,
+        HiddenSize = 1024,
+        HopLength = 512,
+        DownsamplingRatios = [2, 4, 5, 8],
+        UpsamplingRatios = [8, 5, 4, 2],
+        NumCodebooks = 12,
+        CodebookSize = 1024,
+        CodebookDim = 8,
+        CodebookLossWeight = 1.0,
+        CommitmentLossWeight = 0.25,
+        QuantizerDropout = 0.0,
+        TorchDtype = "float32",
+        ModelType = "dac",
+        ModelPath = "OuteAI/DAC-speech-v1.0-ONNX"
     };
 }

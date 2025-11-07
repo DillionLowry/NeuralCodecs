@@ -19,8 +19,7 @@ public class ChatterboxConfig : IModelConfig
     public string Architecture { get; set; } = "Chatterbox";
     public string Version { get; set; } = "1.0";
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
-    public string? ModelPath { get; set; }
-    public string? DefaultModelPath { get; set; }
+    public string? ModelPath { get; set; } = "onnx-community/chatterbox-ONNX";
 
     /// <summary>
     /// Speech token constants for Chatterbox
@@ -274,42 +273,6 @@ public class ChatterboxConfig : IModelConfig
         public float LowFreqFactor { get; set; } = 1.0f;
         public int OriginalMaxPositionEmbeddings { get; set; } = 8192;
         public string RopeType { get; set; } = "llama3";
-    }
-
-    /// <summary>
-    /// Transformers.js configuration
-    /// </summary>
-    public class TransformersJsConfig
-    {
-        public bool UseExternalDataFormat { get; set; } = true;
-        public Dictionary<string, string> KvCacheDtype { get; set; } = new()
-        {
-            { "fp16", "float16" },
-            { "q4f16", "float16" }
-        };
-    }
-
-    /// <summary>
-    /// Full model configuration matching config.json structure
-    /// </summary>
-    public class FullModelConfig
-    {
-        public string ModelType { get; set; } = "chatterbox";
-        public TextConfig TextConfig { get; set; } = new();
-        public TransformersJsConfig TransformersJsConfig { get; set; } = new();
-        
-        /// <summary>
-        /// Creates a FullModelConfig from a config.json file
-        /// </summary>
-        public static FullModelConfig FromConfigFile(string configPath)
-        {
-            var json = File.ReadAllText(configPath);
-            return System.Text.Json.JsonSerializer.Deserialize<FullModelConfig>(json, new System.Text.Json.JsonSerializerOptions
-            {
-                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower,
-                PropertyNameCaseInsensitive = true
-            }) ?? new FullModelConfig();
-        }
     }
 
     /// <summary>

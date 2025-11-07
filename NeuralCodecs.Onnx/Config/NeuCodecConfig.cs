@@ -88,13 +88,19 @@ public class NeuCodecConfig() : IModelConfig
     /// Gets or sets the model path.
     /// </summary>
     [JsonIgnore]
-    public string? ModelPath { get; set; }
+    public string? ModelPath { get; set; } = "neuphonic/neucodec-onnx-decoder";
 
     /// <summary>
     /// Gets a predefined configuration for NeuCodec 24kHz.
     /// </summary>
     [JsonIgnore]
     public static NeuCodecConfig Default => new();
+
+    [JsonIgnore]
+    public static NeuCodecConfig Int8 => new()
+    {
+        ModelPath = "neuphonic/neucodec-onnx-decoder-int8"
+    };
 
     /// <summary>
     /// Validates FSQ codes to ensure they are within the expected range.
