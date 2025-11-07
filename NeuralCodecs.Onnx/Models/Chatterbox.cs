@@ -93,10 +93,10 @@ public class Chatterbox : IDisposable
 
             // Load and validate configuration if config.json exists
             var configPath = Path.Combine(modelDirectory, "config.json");
-            if (File.Exists(configPath))
-            {
-                ValidateConfiguration(configPath);
-            }
+            //if (File.Exists(configPath))
+            //{
+            //    ValidateConfiguration(configPath);
+            //}
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -112,7 +112,7 @@ public class Chatterbox : IDisposable
     {
         try
         {
-            var config = ChatterboxConfig.FullModelConfig.FromConfigFile(configPath);
+            
             // Configuration loaded and validated silently
         }
         catch

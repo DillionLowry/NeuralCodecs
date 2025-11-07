@@ -49,7 +49,7 @@ public class NeMoNanoConfig : IModelConfig
     /// Gets or sets the default model path.
     /// </summary>
     [JsonIgnore]
-    public string? ModelPath { get; set; }
+    public string? ModelPath { get; set; } = "NeuralCodecs/nemo-nano-codec-22khz-1.78kbps-12.5fps-ONNX";
 
     /// <summary>
     /// Gets or sets the number of audio channels.
@@ -142,7 +142,7 @@ public class NeMoNanoConfig : IModelConfig
         FSQLevels = [9, 8, 8, 7],
         BitRate = 0.6,
         CompressionRatio = 1837.0,
-        ModelPath = "nvidia/nemo-nano-codec-22khz-0.6kbps-12.5fps",
+        ModelPath = "NeuralCodecs/nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX",
         Metadata = new Dictionary<string, string>
         {
             { "framework", "NeMo" },
@@ -170,7 +170,7 @@ public class NeMoNanoConfig : IModelConfig
         FSQLevels = [8, 7, 6, 6],
         BitRate = 1.78,
         CompressionRatio = 614.0,
-        ModelPath = "nvidia/nemo-nano-codec-22khz-1.78kbps-12.5fps",
+        ModelPath = "NeuralCodecs/nemo-nano-codec-22khz-1.78kbps-12.5fps-ONNX",
         Metadata = new Dictionary<string, string>
         {
             { "framework", "NeMo" },
@@ -198,7 +198,7 @@ public class NeMoNanoConfig : IModelConfig
         FSQLevels = [8, 7, 6, 6],
         BitRate = 1.89,
         CompressionRatio = 578.0,
-        ModelPath = "nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps",
+        ModelPath = "NeuralCodecs/nemo-nano-codec-22khz-1.89kbps-21.5fps-ONNX",
         Metadata = new Dictionary<string, string>
         {
             { "framework", "NeMo" },
@@ -208,14 +208,6 @@ public class NeMoNanoConfig : IModelConfig
             { "note", "Best with Magpie TTS, recommended for general use" }
         }
     };
-
-    /// <summary>
-    /// Creates a default configuration for NeMo Nano codec (0.6kbps variant).
-    /// </summary>
-    public NeMoNanoConfig()
-    {
-        ModelPath = "nvidia/nemo-nano-codec-22khz-0.6kbps-12.5fps";
-    }
 
     /// <summary>
     /// Validates the configuration settings.

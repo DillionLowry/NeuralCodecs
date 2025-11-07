@@ -283,7 +283,7 @@ public class MimiConfig() : IModelConfig
     /// Gets or sets the path to the model file.
     /// </summary>
     [JsonIgnore]
-    public string? ModelPath { get; set; }
+    public string? ModelPath { get; set; } = "onnx-community/kyutai-mimi-ONNX";
 
     /// <summary>
     /// Gets a predefined configuration for the default Mimi 24kHz model.

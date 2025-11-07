@@ -245,6 +245,7 @@ public class ParakeetConfig : IModelConfig
         public static ParakeetConfig Parakeet_CTC_0_6B_ONNX => new ParakeetConfig
         {
             Architecture = "ParakeetForCTC",
+            ModelPath = "onnx-community/parakeet-ctc-0.6b-ONNX",
             Metadata = new Dictionary<string, string>
             {
                 ["model_type"] = "parakeet_ctc",
