@@ -16,8 +16,8 @@ public static class OnnxTensorUtils
     /// </summary>
     public static DenseTensor<T> CreateTensor<T>(T[] data, int[] dimensions)
     {
-        if (data == null) throw new ArgumentNullException(nameof(data));
-        if (dimensions == null) throw new ArgumentNullException(nameof(dimensions));
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(dimensions);
 
         var tensor = new DenseTensor<T>(dimensions);
         data.AsSpan().CopyTo(tensor.Buffer.Span);
@@ -29,7 +29,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static DenseTensor<T> CreateTensorFromFlat<T>(T[] flatData, params int[] dimensions)
     {
-        if (flatData == null) throw new ArgumentNullException(nameof(flatData));
+        ArgumentNullException.ThrowIfNull(flatData);
         if (dimensions == null || dimensions.Length == 0)
             throw new ArgumentException("Dimensions must be specified", nameof(dimensions));
 
@@ -49,7 +49,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static DenseTensor<T> CreateTensor<T>(T[,] data)
     {
-        if (data == null) throw new ArgumentNullException(nameof(data));
+        ArgumentNullException.ThrowIfNull(data);
 
         var dim0 = data.GetLength(0);
         var dim1 = data.GetLength(1);
@@ -71,7 +71,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static DenseTensor<T> CreateTensor<T>(T[,,] data)
     {
-        if (data == null) throw new ArgumentNullException(nameof(data));
+        ArgumentNullException.ThrowIfNull(data);
 
         var dim0 = data.GetLength(0);
         var dim1 = data.GetLength(1);
@@ -97,7 +97,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[] ToArray<T>(Tensor<T> tensor)
     {
-        if (tensor == null) throw new ArgumentNullException(nameof(tensor));
+        ArgumentNullException.ThrowIfNull(tensor);
 
         var array = new T[tensor.Length];
         var span = array.AsSpan();
@@ -124,7 +124,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[,] ToArray2D<T>(Tensor<T> tensor)
     {
-        if (tensor == null) throw new ArgumentNullException(nameof(tensor));
+        ArgumentNullException.ThrowIfNull(tensor);
         if (tensor.Dimensions.Length != 2)
             throw new ArgumentException($"Tensor must be 2D, got {tensor.Dimensions.Length}D", nameof(tensor));
 
@@ -148,7 +148,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[,,] ToArray3D<T>(Tensor<T> tensor)
     {
-        if (tensor == null) throw new ArgumentNullException(nameof(tensor));
+        ArgumentNullException.ThrowIfNull(tensor);
         if (tensor.Dimensions.Length != 3)
             throw new ArgumentException($"Tensor must be 3D, got {tensor.Dimensions.Length}D", nameof(tensor));
 
@@ -174,7 +174,7 @@ public static class OnnxTensorUtils
     /// <summary>
     /// Creates an OrtValue from a memory span for efficient tensor creation.
     /// </summary>
-    public static OrtValue CreateOrtValue<T>(Memory<T> memory, long[] shape)
+    public static OrtValue CreateOrtValue<T>(Memory<T> memory, long[] shape) where T : unmanaged
     {
         return OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance,
@@ -187,7 +187,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static List<NamedOnnxValue> CreateInputs(Dictionary<string, Tensor<float>> inputs)
     {
-        if (inputs == null) throw new ArgumentNullException(nameof(inputs));
+        ArgumentNullException.ThrowIfNull(inputs);
 
         return inputs.Select(kvp => NamedOnnxValue.CreateFromTensor(kvp.Key, kvp.Value)).ToList();
     }
@@ -218,7 +218,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[,] Reshape2D<T>(T[] flatArray, int dim0, int dim1)
     {
-        if (flatArray == null) throw new ArgumentNullException(nameof(flatArray));
+        ArgumentNullException.ThrowIfNull(flatArray);
         if (flatArray.Length != dim0 * dim1)
             throw new ArgumentException($"Array length {flatArray.Length} doesn't match dimensions {dim0}x{dim1}");
 
@@ -240,7 +240,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[,,] Reshape3D<T>(T[] flatArray, int dim0, int dim1, int dim2)
     {
-        if (flatArray == null) throw new ArgumentNullException(nameof(flatArray));
+        ArgumentNullException.ThrowIfNull(flatArray);
         if (flatArray.Length != dim0 * dim1 * dim2)
             throw new ArgumentException($"Array length {flatArray.Length} doesn't match dimensions {dim0}x{dim1}x{dim2}");
 
@@ -265,7 +265,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[] Flatten<T>(T[,] array)
     {
-        if (array == null) throw new ArgumentNullException(nameof(array));
+        ArgumentNullException.ThrowIfNull(array);
 
         var dim0 = array.GetLength(0);
         var dim1 = array.GetLength(1);
@@ -288,7 +288,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static T[] Flatten<T>(T[,,] array)
     {
-        if (array == null) throw new ArgumentNullException(nameof(array));
+        ArgumentNullException.ThrowIfNull(array);
 
         var dim0 = array.GetLength(0);
         var dim1 = array.GetLength(1);
@@ -315,7 +315,7 @@ public static class OnnxTensorUtils
     /// </summary>
     public static int[] GetShape<T>(Tensor<T> tensor)
     {
-        if (tensor == null) throw new ArgumentNullException(nameof(tensor));
+        ArgumentNullException.ThrowIfNull(tensor);
         return tensor.Dimensions.ToArray();
     }
 

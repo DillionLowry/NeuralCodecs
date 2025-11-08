@@ -1,4 +1,5 @@
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Onnx.Modules.OuteTTS;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -15,6 +16,26 @@ namespace NeuralCodecs.Onnx.Config;
 /// </summary>
 public class OuteTTSConfig : IModelConfig
 {
+    public const int BosTokenId = 133309;
+    public const int EosTokenId = 133310;
+    public const int TextStartTokenId = 133311;
+    public const int TextEndTokenId = 133312;
+    public const int AudioStartTokenId = 133317;
+    public const int AudioEndTokenId = 133318;
+    /// <summary>
+    /// Total vocabulary size including special tokens.
+    /// </summary>
+    public const int VocabSize = 134400;
+
+    /// <summary>
+    /// Maximum position embeddings (context length).
+    /// </summary>
+    public const int MaxPositionEmbeddings = 131072;
+
+    /// <summary>
+    /// Original max position embeddings before RoPE scaling.
+    /// </summary>
+    public const int OriginalMaxPositionEmbeddings = 8192;
     /// <summary>
     /// Gets or sets the device configuration for model execution.
     /// </summary>
@@ -100,23 +121,39 @@ public class OuteTTSConfig : IModelConfig
             Latvian, Persian, Polish, Swahili, Tamil, Ukrainian 
         };
 
-        public static readonly string[] All = HighQuality.Concat(Moderate).ToArray();
+        public static readonly string[] All = [.. HighQuality, .. Moderate];
     }
 
     /// <summary>
-    /// Common speaker identifiers for voice cloning and synthesis.
-    /// OuteTTS supports custom speaker profiles created from reference audio.
+    /// Generation type for text-to-speech synthesis.
     /// </summary>
-    public static class Speakers
+    public enum GenerationType
     {
-        public const string ENFemale1Neutral = "EN-FEMALE-1-NEUTRAL";
-        public const string ENMale1Neutral = "EN-MALE-1-NEUTRAL";
-        public const string ENFemale2Expressive = "EN-FEMALE-2-EXPRESSIVE";
-        public const string ENMale2Expressive = "EN-MALE-2-EXPRESSIVE";
+        /// <summary>
+        /// Standard generation for shorter texts (single pass).
+        /// </summary>
+        Regular,
 
-        public static readonly string[] Default = { 
-            ENFemale1Neutral, ENMale1Neutral, ENFemale2Expressive, ENMale2Expressive 
-        };
+        /// <summary>
+        /// Splits text into chunks for better processing of longer texts (recommended for single-text generation).
+        /// </summary>
+        Chunked,
+
+        /// <summary>
+        /// Optimized batch generation for processing multiple text chunks simultaneously.
+        /// Requires async batch-capable backends. Uses parallel processing.
+        /// </summary>
+        Batch,
+
+        /// <summary>
+        /// Experimental guided generation by words.
+        /// </summary>
+        GuidedWords,
+
+        /// <summary>
+        /// Streaming generation (not yet implemented).
+        /// </summary>
+        Stream
     }
 
     /// <summary>
@@ -133,7 +170,7 @@ public class OuteTTSConfig : IModelConfig
         /// <summary>
         /// Speaker profile for voice cloning. Can be default speaker ID or custom speaker profile.
         /// </summary>
-        public string? Speaker { get; set; } = Speakers.ENFemale1Neutral;
+        public SpeakerProfile? Speaker { get; set; } = SpeakerProfile.None;
 
         /// <summary>
         /// Maximum number of tokens to generate. Default: 8192 (OuteTTS max context).
@@ -173,6 +210,24 @@ public class OuteTTSConfig : IModelConfig
         /// OuteTTS requires penalization applied to recent 64-token window, not entire context.
         /// </summary>
         public int RepetitionPenaltyRange { get; set; } = 64;
+
+        /// <summary>
+        /// Generation type determining how text is processed.
+        /// </summary>
+        public GenerationType GenerationType { get; set; } = GenerationType.Regular;
+
+        /// <summary>
+        /// Maximum batch size for parallel processing (used in Batch generation type).
+        /// Default: 16 (matches Python implementation).
+        /// </summary>
+        public int MaxBatchSize { get; set; } = 16;
+
+        /// <summary>
+        /// DAC decoding chunk size for processing audio in batches.
+        /// Default: 2048 (matches Python implementation).
+        /// Larger values use more memory but may be faster.
+        /// </summary>
+        public int DacDecodingChunk { get; set; } = 2048;
 
         /// <summary>
         /// Whether to enable voice cloning mode for custom speakers.
@@ -232,35 +287,4 @@ public class OuteTTSConfig : IModelConfig
         };
     }
 
-    /// <summary>
-    /// Token configuration for OuteTTS model.
-    /// Based on the config.json values from the model.
-    /// </summary>
-    public static class Tokens
-    {
-        /// <summary>
-        /// Beginning of sequence token ID.
-        /// </summary>
-        public const int BosTokenId = 133309;
-
-        /// <summary>
-        /// End of sequence token ID.
-        /// </summary>
-        public const int EosTokenId = 133310;
-
-        /// <summary>
-        /// Total vocabulary size including special tokens.
-        /// </summary>
-        public const int VocabSize = 134400;
-
-        /// <summary>
-        /// Maximum position embeddings (context length).
-        /// </summary>
-        public const int MaxPositionEmbeddings = 131072;
-
-        /// <summary>
-        /// Original max position embeddings before RoPE scaling.
-        /// </summary>
-        public const int OriginalMaxPositionEmbeddings = 8192;
-    }
 }

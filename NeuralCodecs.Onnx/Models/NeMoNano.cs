@@ -228,8 +228,7 @@ public class NeMoNano : INeuralCodec
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
 
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         // Pad audio to complete frames
         var (paddedAudio, originalLength, numFrames) = PadAudioToFrames(audio);
@@ -279,8 +278,7 @@ public class NeMoNano : INeuralCodec
         if (_decoderSession == null)
             throw new InvalidOperationException("Decoder not initialized.");
 
-        if (tokens == null)
-            throw new ArgumentNullException(nameof(tokens));
+        ArgumentNullException.ThrowIfNull(tokens);
 
         Console.WriteLine($"Decoding {frameCount} frames...");
 

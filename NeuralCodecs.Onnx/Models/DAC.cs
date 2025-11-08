@@ -93,7 +93,7 @@ public partial class DAC : INeuralCodec
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
         // Create session manager with device configuration
-        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+        var deviceConfig = useGpu ? DeviceConfiguration.CUDA() : DeviceConfiguration.CPU;
         
         _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
         {
@@ -169,8 +169,7 @@ public partial class DAC : INeuralCodec
     /// <returns>Encoded audio codes tensor</returns>
     public Tensor<long> EncodeAudio(float[] audio)
     {
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoderSession == null)
         {
@@ -239,8 +238,7 @@ public partial class DAC : INeuralCodec
     /// <returns>Reconstructed audio waveform as float enumerable</returns>
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
-        if (codes == null)
-            throw new ArgumentNullException(nameof(codes));
+        ArgumentNullException.ThrowIfNull(codes);
 
         if (_decoderSession == null)
         {
@@ -275,8 +273,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
-        if (codes == null)
-            throw new ArgumentNullException(nameof(codes));
+        ArgumentNullException.ThrowIfNull(codes);
 
         if (_decoderSession == null)
         {
@@ -301,8 +298,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio)
     {
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder session not initialized. Use constructor with encoder path.");

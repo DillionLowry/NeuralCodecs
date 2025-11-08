@@ -21,7 +21,38 @@ internal class Program
         string orpheusModelPath = @"models\Prince1-OrpheusTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
         //models\Prince1-OrpheusTTS-ONNX
         //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
+        
+        var outemodelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
+        var outedecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
 
+        // Run OuteTTS test
+        Console.WriteLine("=== Testing OuteTTS Implementation ===");
+        //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath);
+        await OuteTTSBatchExample.RegularGenerationExample();
+        await OuteTTSBatchExample.ChunkedGenerationExample();
+        //await OuteTTSBatchExample.BatchGenerationExample();
+        ////await OuteTTSBatchExample.ComparisonExample();
+        //await OuteTTSBatchExample.CustomBatchSizeExample();
+
+        await OuteTTSExample.RunBasicGenerationAsync();
+
+        //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath, "Sphinx of black quartz judge my vow.");
+        //await OuteTTSExample.RunBasicGenerationAsync("Sphinx of black quartz judge my vow.");
+
+        //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath, "Pack my box with five dozen liquor jugs.");
+        // await OuteTTSExample.RunBasicGenerationAsync("Pack my box with five dozen liquor jugs.");
+
+        //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath, "The quick brown fox jumps over the lazy dog.");
+        //await OuteTTSExample.RunBasicGenerationAsync("The quick brown fox jumps over the lazy dog.");
+
+        //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath, "How vexingly quick daft zebras jump!");
+
+        //OuteTTSCustomGeneratorExample.RunExample(@"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX", @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx", @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX\en-female-1-neutral.json");
+
+        //await OuteTTSExample.RunCustomSpeakerAsync();
+        //await OuteTTSExample.RunPromptFormattingTestAsync();
+        Console.WriteLine("=== OuteTTS Test Complete ===");
+        return 0;
         // Use the new bypass-padding models with dynamic shape support
         await NeMoNanoExample.RunFullPipeline(
             @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\encoder.onnx",
@@ -56,7 +87,7 @@ internal class Program
                 throw new FileNotFoundException($"Input audio file not found: {inputPath}");
 
             // Initialize processor
-            SNAC processor = new SNAC(encoderPath, decoderPath, useGpu);
+            SNAC processor = new SNAC(encoderPath, decoderPath, null, useGpu);
 
             // Display model metadata
             processor.GetModelMetadata();
@@ -388,6 +419,18 @@ internal class Program
         await SaveAudioAsync(outputPath, audio, 24000, 0);
     }
 
+    public static async Task TestOuteTTSAsync()
+    {
+        //string modelPath = @"models\OuteTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
+        //models\Prince1-OrpheusTTS-ONNX
+        //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
+
+       // var audio = await OuteTTSExample.RunBasicGenerationAsync();
+        //Console.WriteLine($"Generated audio length: {audio.Length} samples");
+        Console.WriteLine("Saving output to outetts_basic.wav");
+        //await SaveAudioAsync("outetts_basic.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
+        Console.WriteLine("Audio saved successfully.");
+    }
     /// <summary>
     /// Saves audio data to a WAV file.
     /// </summary>

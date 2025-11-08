@@ -173,8 +173,7 @@ public partial class SNAC : INeuralCodec
     /// <exception cref="CodecException">Thrown when encoding fails</exception>
     public List<Tensor<long>> EncodeAudio(float[] audio)
     {
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoderSession == null)
             throw new CodecException(
@@ -303,8 +302,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio)
     {
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         // Create input tensor
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
