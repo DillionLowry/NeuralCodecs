@@ -173,8 +173,7 @@ public partial class Mimi : INeuralCodec
     /// <exception cref="CodecException">Thrown when encoder is not initialized or encoding fails</exception>
     public Tensor<long> EncodeAudio(float[] audio)
     {
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoderSession == null)
         {
@@ -218,8 +217,7 @@ public partial class Mimi : INeuralCodec
     /// <exception cref="CodecException">Thrown when decoder is not initialized or decoding fails</exception>
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
-        if (codes == null)
-            throw new ArgumentNullException(nameof(codes));
+        ArgumentNullException.ThrowIfNull(codes);
 
         if (_decoderSession == null)
         {
@@ -284,8 +282,7 @@ public partial class Mimi : INeuralCodec
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder not initialized. Use the constructor with encoderPath.");
 
-        if (audio == null)
-            throw new ArgumentNullException(nameof(audio));
+        ArgumentNullException.ThrowIfNull(audio);
 
         // Create input tensor
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, _config.AudioChannels, audio.Length]);
