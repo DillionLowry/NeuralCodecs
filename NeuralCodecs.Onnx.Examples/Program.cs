@@ -25,6 +25,10 @@ internal class Program
         var outemodelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
         var outedecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
 
+        Maya1Example.RunPerformanceTest();
+        return 1;
+        Maya1Example.RunBasicGeneration();
+        return 0;
         // Run OuteTTS test
         Console.WriteLine("=== Testing OuteTTS Implementation ===");
         //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath);
