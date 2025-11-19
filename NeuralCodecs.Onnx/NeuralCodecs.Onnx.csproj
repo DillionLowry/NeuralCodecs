@@ -21,6 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="Models\maya1_opt.cs" />
+    <Compile Remove="Models\maya1_opt2.cs" />
     <Compile Remove="Modules\OuteTTS\CustomGenerator.cs" />
     <Compile Remove="Modules\OuteTTS\OuteTTSTokenizer.cs" />
   </ItemGroup>
