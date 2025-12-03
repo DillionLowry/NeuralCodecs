@@ -25,9 +25,13 @@ internal class Program
         var outemodelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
         var outedecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
 
-        Maya1Example.RunPerformanceTest();
+        await NeuTTSExample.RunExamples();
         return 1;
-        Maya1Example.RunBasicGeneration();
+        Maya1Example.MultiModelPerformanceTest();
+        //var mayaModelPath = @"models\maya1\cuda-onnx\maya1-cuda-fp16-genai";
+        //Maya1Example.RunBasicGeneration(mayaModelPath);
+        //Maya1Example.RunPerformanceTest(mayaModelPath);
+        //return 1;
         return 0;
         // Run OuteTTS test
         Console.WriteLine("=== Testing OuteTTS Implementation ===");
@@ -152,7 +156,7 @@ internal class Program
             Console.WriteLine();
             
             // Initialize DAC
-            using var dac = new DAC(encoderPath, decoderPath, useGpu: false, config);
+            using var dac = new DAC(encoderPath, decoderPath, config, useGpu: false);
             Console.WriteLine("✅ DAC models loaded successfully!");
             
             // Display model metadata

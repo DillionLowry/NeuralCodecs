@@ -86,7 +86,7 @@ public static class MimiExample
         using var mimi = new Mimi(encoderPath, decoderPath);
 
         // Load audio manually
-        var audio = await mimi.LoadAudioAsyncPublic(inputPath, 24000);
+        var audio = await mimi.LoadAudioAsync(inputPath, 24000);
         Console.WriteLine($"Loaded audio: {audio.Length} samples");
 
         // Encode
@@ -101,7 +101,7 @@ public static class MimiExample
         Console.WriteLine($"Reconstructed audio: {reconstructed.Length} samples");
 
         // Save
-        await mimi.SaveAudioAsyncPublic("output_direct.wav", reconstructed, 24000);
+        await mimi.SaveAudioAsync("output_direct.wav", reconstructed, 24000);
         Console.WriteLine("Saved reconstructed audio");
     }
 
@@ -120,7 +120,7 @@ public static class MimiExample
         using var mimi = new Mimi(encoderPath, decoderPath);
 
         // Load audio
-        var audio = await mimi.LoadAudioAsyncPublic(inputPath, 24000);
+        var audio = await mimi.LoadAudioAsync(inputPath, 24000);
         Console.WriteLine($"Loaded audio: {audio.Length} samples");
 
         // Use binding-based encode/decode for better performance
@@ -139,7 +139,7 @@ public static class MimiExample
         Console.WriteLine($"Total time: {(encodeTime + decodeTime).TotalMilliseconds:F1}ms");
 
         // Save
-        await mimi.SaveAudioAsyncPublic("output_optimized.wav", reconstructed, 24000);
+        await mimi.SaveAudioAsync("output_optimized.wav", reconstructed, 24000);
     }
 
     /// <summary>
@@ -198,7 +198,7 @@ public static class MimiExample
             try
             {
                 using var mimi = new Mimi(encoderPath, decoderPath);
-                var audio = await mimi.LoadAudioAsyncPublic(inputPath, 24000);
+                var audio = await mimi.LoadAudioAsync(inputPath, 24000);
 
                 var startTime = DateTime.UtcNow;
                 var codes = mimi.EncodeAudioWithBinding(audio);
@@ -209,7 +209,7 @@ public static class MimiExample
                 Console.WriteLine($"  Output size: {reconstructed.Length} samples");
 
                 string outputPath = $"output_{modelFile.Replace(".onnx", "")}.wav";
-                await mimi.SaveAudioAsyncPublic(outputPath, reconstructed, 24000);
+                await mimi.SaveAudioAsync(outputPath, reconstructed, 24000);
                 Console.WriteLine($"  Saved to: {outputPath}");
             }
             catch (Exception ex)
@@ -239,7 +239,7 @@ public static class MimiExample
         Console.WriteLine("Running C# implementation...");
         using var mimi = new Mimi(encoderPath, decoderPath);
         
-        var audio = await mimi.LoadAudioAsyncPublic(inputPath, 24000);
+        var audio = await mimi.LoadAudioAsync(inputPath, 24000);
         Console.WriteLine($"Loaded audio: {audio.Length} samples");
 
         var startTime = DateTime.UtcNow;
@@ -260,7 +260,7 @@ public static class MimiExample
         Console.WriteLine($"C# Decoding time: {csharpDecodeTime.TotalMilliseconds:F1}ms");
         Console.WriteLine($"C# Total time: {(csharpEncodeTime + csharpDecodeTime).TotalMilliseconds:F1}ms");
 
-        await mimi.SaveAudioAsyncPublic(outputCSharp, reconstructed, 24000);
+        await mimi.SaveAudioAsync(outputCSharp, reconstructed, 24000);
         Console.WriteLine($"Saved C# output to: {outputCSharp}\n");
 
         // Generate Python comparison script

@@ -10,7 +10,7 @@ using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace SnacAudioProcessor
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// NeuCodec ONNX decoder for converting FSQ codes to audio.
@@ -27,65 +27,6 @@ namespace SnacAudioProcessor
         public const int SampleRate = 24000;
         public const int HopLength = 480;
         private const int MaxStackAllocSize = 256;
-
-        /// <summary>
-        /// Configuration options for NeuCodec decoding.
-        /// </summary>
-        public class DecodingOptions
-        {
-            /// <summary>
-            /// Number of parallel threads for ONNX inference. Default: Environment.ProcessorCount.
-            /// </summary>
-            public int IntraOpNumThreads { get; init; } = Environment.ProcessorCount;
-
-            /// <summary>
-            /// Number of threads for parallel execution. Default: 1.
-            /// </summary>
-            public int InterOpNumThreads { get; init; } = 1;
-
-            /// <summary>
-            /// Graph optimization level. Default: All.
-            /// </summary>
-            public GraphOptimizationLevel OptimizationLevel { get; init; } = GraphOptimizationLevel.ORT_ENABLE_ALL;
-
-            /// <summary>
-            /// Execution provider preference. Default: CUDA.
-            /// </summary>
-            public ExecutionProvider Provider { get; init; } = ExecutionProvider.CUDA;
-
-            /// <summary>
-            /// Default options optimized for balanced performance.
-            /// </summary>
-            public static DecodingOptions Default => new();
-
-            /// <summary>
-            /// Options optimized for maximum performance (uses all CPU cores).
-            /// </summary>
-            public static DecodingOptions HighPerformance => new()
-            {
-                IntraOpNumThreads = Environment.ProcessorCount,
-                InterOpNumThreads = Math.Max(1, Environment.ProcessorCount / 4),
-                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-            };
-
-            /// <summary>
-            /// Options for low-latency processing (single-threaded).
-            /// </summary>
-            public static DecodingOptions LowLatency => new()
-            {
-                IntraOpNumThreads = 1,
-                InterOpNumThreads = 1,
-                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_EXTENDED
-            };
-        }
-
-        public enum ExecutionProvider
-        {
-            CPU,
-            CUDA,
-            DirectML,
-            CoreML
-        }
 
         /// <summary>
         /// Initializes the NeuCodec ONNX decoder.
@@ -261,6 +202,7 @@ namespace SnacAudioProcessor
         /// <returns>Decoded mono audio waveform</returns>
         public float[] DecodeToMonoAudio(int[] codes)
         {
+            
             return DecodeToMonoAudio(codes.AsSpan());
         }
 
@@ -559,6 +501,7 @@ namespace SnacAudioProcessor
             return ValidateFSQCodes(codes.AsSpan());
         }
 
+        // TODO: decide if this stays
         /// <summary>
         /// Gets information about the loaded model.
         /// </summary>
@@ -580,22 +523,6 @@ namespace SnacAudioProcessor
                 SampleRate = SampleRate,
                 HopLength = HopLength
             };
-        }
-
-        /// <summary>
-        /// Model information structure.
-        /// </summary>
-        public readonly struct ModelInfo
-        {
-            public string ModelPath { get; init; }
-            public string InputName { get; init; }
-            public int[] InputShape { get; init; }
-            public string InputType { get; init; }
-            public string OutputName { get; init; }
-            public int[] OutputShape { get; init; }
-            public string OutputType { get; init; }
-            public int SampleRate { get; init; }
-            public int HopLength { get; init; }
         }
 
         public void Dispose()

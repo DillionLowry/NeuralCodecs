@@ -171,7 +171,7 @@ public class Maya1Config : IModelConfig
         /// Whether to enable repetition loop detection. Default: true.
         /// Stops generation if the same 7-token frame repeats.
         /// </summary>
-        public bool DetectRepetitionLoops { get; set; } = true;
+        public bool DetectRepetitionLoops { get; set; } = false;
 
         /// <summary>
         /// Whether to output verbose logging during generation. Default: false.

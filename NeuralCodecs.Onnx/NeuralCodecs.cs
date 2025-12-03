@@ -1,12 +1,11 @@
 ﻿using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
-using NeuralCodecs.Onnx;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 
 
-namespace NeuralCodecs.Torch;
+namespace NeuralCodecs.Onnx;
 
 /// <summary>
 /// Provides methods for creating and loading neural network models using Torch.

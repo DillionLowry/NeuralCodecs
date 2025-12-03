@@ -36,8 +36,8 @@ public class NeMoNano : INeuralCodec
     public IModelConfig Config => _config;
 
     // Model parameters (set from config)
-    private int _samplesPerFrame;
-    private int _numCodebooks;
+    private readonly int _samplesPerFrame;
+    private readonly int _numCodebooks;
     private const int SAMPLE_RATE = 22050; // All variants use 22050 Hz
 
     // Input/Output names for the ONNX models (with bypassed padding)
@@ -89,7 +89,7 @@ public class NeMoNano : INeuralCodec
             EnableMemoryPattern = true,
             IntraOpNumThreads = 0
         });
-        
+
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
         InitializeSessions();
@@ -120,13 +120,32 @@ public class NeMoNano : INeuralCodec
             EnableMemoryPattern = true,
             IntraOpNumThreads = 0
         });
-        
+
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
         _decoderSession = _sessionManager.CreateSession(_decoderPath);
     }
 
+    /// <summary>
+    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
+    /// </summary>
+    private void InitializeSessions()
+    {
+        try
+        {
+            if (_encoderPath != null)
+            {
+                _encoderSession = _sessionManager.CreateSession(_encoderPath);
+            }
 
+            _decoderSession = _sessionManager.CreateSession(_decoderPath);
+        }
+        catch (Exception ex)
+        {
+            throw new LoadException($"Error loading NeMo Nano models: {ex.Message}", ex, "NeMoNano",
+                _encoderPath ?? _decoderPath);
+        }
+    }
 
     /// <summary>
     /// Loads the model weights from the specified file path.
@@ -155,24 +174,17 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
+    /// Creates a NeMo Nano codec instance for a specific variant.
     /// </summary>
-    private void InitializeSessions()
+    /// <param name="encoderPath">Path to encoder ONNX model</param>
+    /// <param name="decoderPath">Path to decoder ONNX model</param>
+    /// <param name="variant">Variant identifier (e.g., "0.6kbps", "1.78kbps", "1.89kbps")</param>
+    /// <param name="useGpu">Whether to use GPU acceleration</param>
+    /// <returns>Configured NeMo Nano codec instance</returns>
+    public static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, bool useGpu = false)
     {
-        try
-        {
-            if (_encoderPath != null)
-            {
-                _encoderSession = _sessionManager.CreateSession(_encoderPath);
-            }
-
-            _decoderSession = _sessionManager.CreateSession(_decoderPath);
-        }
-        catch (Exception ex)
-        {
-            throw new LoadException($"Error loading NeMo Nano models: {ex.Message}", ex, "NeMoNano",
-                _encoderPath ?? _decoderPath);
-        }
+        var config = NeMoNanoConfig.FromVariant(variant);
+        return new NeMoNano(encoderPath, decoderPath, config, useGpu);
     }
 
     /// <summary>
@@ -201,32 +213,24 @@ public class NeMoNano : INeuralCodec
         return (paddedAudio, originalLength, numFrames);
     }
 
-    /// <summary>
-    /// Creates a NeMo Nano codec instance for a specific variant.
-    /// </summary>
-    /// <param name="encoderPath">Path to encoder ONNX model</param>
-    /// <param name="decoderPath">Path to decoder ONNX model</param>
-    /// <param name="variant">Variant identifier (e.g., "0.6kbps", "1.78kbps", "1.89kbps")</param>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
-    /// <returns>Configured NeMo Nano codec instance</returns>
-    public static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, bool useGpu = false)
-    {
-        var config = NeMoNanoConfig.FromVariant(variant);
-        return new NeMoNano(encoderPath, decoderPath, config, useGpu);
-    }
+    #region Primary API - Standard Tensor-based (NeMoNano's natural format)
 
     /// <summary>
     /// Encodes audio to discrete tokens using the NeMo Nano encoder.
     /// Audio will be automatically padded to complete frames.
+    /// This is the primary encoding method for NeMoNano.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>Tuple containing tokens tensor [batch, codebooks, frames] and frame count</returns>
-    /// <exception cref="InvalidOperationException">Thrown when encoder is not initialized</exception>
+    /// <exception cref="CodecException">Thrown when encoder is not initialized or encoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
         if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
+            throw new CodecException(
+                "Encoder not initialized. Use constructor with encoderPath.",
+                "NeMoNano",
+                CodecOperation.Encoding);
 
         ArgumentNullException.ThrowIfNull(audio);
 
@@ -256,7 +260,7 @@ public class NeMoNano : INeuralCodec
         // Extract results
         // encoded_tokens: [batch, codebooks=4, frames] - int32
         var tokensTensor = results.First(r => r.Name == ENCODER_OUTPUT_TOKENS).AsTensor<int>();
-        
+
         // encoded_len: [batch] - int64
         var encodedLenTensor = results.First(r => r.Name == ENCODER_OUTPUT_LEN).AsTensor<long>();
         int frameCount = (int)encodedLenTensor[0];
@@ -268,15 +272,20 @@ public class NeMoNano : INeuralCodec
 
     /// <summary>
     /// Decodes discrete tokens back to audio using the NeMo Nano decoder.
+    /// This is the primary decoding method for NeMoNano.
     /// </summary>
     /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
     /// <param name="frameCount">Number of frames to decode</param>
     /// <returns>Reconstructed audio waveform</returns>
+    /// <exception cref="CodecException">Thrown when decoder is not initialized or decoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
         if (_decoderSession == null)
-            throw new InvalidOperationException("Decoder not initialized.");
+            throw new CodecException(
+                "Decoder not initialized.",
+                "NeMoNano",
+                CodecOperation.Decoding);
 
         ArgumentNullException.ThrowIfNull(tokens);
 
@@ -298,7 +307,7 @@ public class NeMoNano : INeuralCodec
         // Extract reconstructed audio
         // reconstructed_audio: [batch, samples] - float32
         var audioTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO).AsTensor<float>();
-        
+
         // audio_len: [batch] - int64
         var audioLenTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO_LEN).AsTensor<long>();
         int audioLength = (int)audioLenTensor[0];
@@ -317,25 +326,66 @@ public class NeMoNano : INeuralCodec
 
     /// <summary>
     /// Processes audio through the complete encode-decode pipeline.
+    /// Returns the reconstructed audio with frame metadata.
     /// </summary>
+    /// <param name="audio">Input audio waveform</param>
+    /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> Run(float[] audio)
+    public float[] Run(float[] audio)
     {
         if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
+            throw new CodecException(
+                "Encoder not initialized. Use constructor with encoderPath.",
+                "NeMoNano",
+                CodecOperation.Encoding);
 
         var (tokens, frameCount) = EncodeAudio(audio);
         return DecodeAudio(tokens, frameCount);
     }
 
+    #endregion
+
+    #region Legacy API - For Consistency with Other Codecs
+
     /// <summary>
-    /// Async version of the complete encode-decode pipeline.
+    /// Encodes audio (wrapper for consistency with other codec APIs).
+    /// Returns encoded data, but note that NeMoNano requires frame count for decoding.
+    /// Consider using EncodeAudio() directly for full control.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("Use EncodeAudio() for NeMoNano as it returns necessary frame count")]
+    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    {
+        throw new NotSupportedException(
+            "NeMoNano requires frame count for decoding. Use EncodeAudio() which returns (tokens, frameCount).");
+    }
+
+    /// <summary>
+    /// Decodes audio (wrapper for consistency with other codec APIs).
+    /// Note: NeMoNano's Decode requires frame count which is not available from generic OrtValue.
+    /// Consider using DecodeAudio(tokens, frameCount) directly.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("Use DecodeAudio(tokens, frameCount) for NeMoNano as it requires frame count")]
+    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
+    {
+        throw new NotSupportedException(
+            "NeMoNano requires frame count for decoding. Use DecodeAudio(tokens, frameCount).");
+    }
+
+    /// <summary>
+    /// Legacy async wrapper (for compatibility).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("Use Run() instead")]
     public async Task<IEnumerable<float>> RunAsync(float[] audio)
     {
         return await Task.Run(() => Run(audio));
     }
+
+    #endregion
+
+    #region Audio File Processing
 
     /// <summary>
     /// Processes an audio file through the complete encode-decode pipeline.
@@ -345,12 +395,15 @@ public class NeMoNano : INeuralCodec
     /// <param name="targetSampleRate">Target sample rate for processing (default: 22050Hz for NeMo Nano)</param>
     /// <returns>Reconstructed audio as float array</returns>
     public async Task<float[]> ProcessAudioFileAsync(
-        string inputPath, 
-        string outputPath, 
+        string inputPath,
+        string outputPath,
         int targetSampleRate = 22050)
     {
         if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder not initialized. Use constructor with encoderPath.");
+            throw new CodecException(
+                "Encoder not initialized. Use constructor with encoderPath.",
+                "NeMoNano",
+                CodecOperation.Encoding);
 
         if (!File.Exists(inputPath))
             throw new FileNotFoundException($"Input audio file not found: {inputPath}");
@@ -400,16 +453,16 @@ public class NeMoNano : INeuralCodec
 
             return reconstructedAudio;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not CodecException)
         {
-            throw new InvalidOperationException($"Error processing audio file: {ex.Message}", ex);
+            throw new CodecException($"Error processing audio file: {ex.Message}", "NeMoNano", CodecOperation.Encoding, innerException: ex);
         }
     }
 
     /// <summary>
     /// Loads audio from a file and converts it to the target format.
     /// </summary>
-    private async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    public async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
     {
         return await Task.Run(() =>
         {
@@ -447,7 +500,7 @@ public class NeMoNano : INeuralCodec
     /// <summary>
     /// Saves audio data to a WAV file.
     /// </summary>
-    private async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    public async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
     {
         await Task.Run(() =>
         {
@@ -457,6 +510,8 @@ public class NeMoNano : INeuralCodec
             writer.WriteSamples(audio, 0, audio.Length);
         });
     }
+
+    #endregion
 
     /// <summary>
     /// Gets metadata information about the loaded models.

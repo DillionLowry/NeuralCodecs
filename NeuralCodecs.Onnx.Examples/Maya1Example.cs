@@ -11,19 +11,44 @@ namespace NeuralCodecs.Onnx.Examples;
 /// </summary>
 public static class Maya1Example
 {
+    public static void MultiModelPerformanceTest()
+    {
+        var modelPaths = new[]
+        {
+            @"repos\model_tools\maya1-cuda-fp16-genai",
+            @"models\maya1\cuda-onnx\maya1-cuda-fp16-genai",
+            //@"models\maya1\cuda-onnx\maya1-cuda-fp16-graph-genai",
+            //@"models\maya1\cuda-onnx\maya1-cuda-bf16-genai",
+            @"models\maya1\cuda-onnx\maya1-olive-auto-ortgenai-cuda-fp16",
+            //@"repos\NeuralCodecs_WIP\python_tools\Maya\maya1-genai-fp32-olive-optimized",
+            //@"repos\NeuralCodecs_WIP\python_tools\Maya\maya1-genai-cuda-int8",
+
+        };
+        string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
+
+        foreach (var modelPath in modelPaths)
+        {
+            Console.WriteLine($"\n--- Testing model: {modelPath} ---\n");
+            //RunBasicGeneration(modelPath);
+            RunTokenPerformanceTest(modelPath);
+            RunPerformanceTest(modelPath);
+
+        }
+    }
+
     /// <summary>
     /// Basic Maya1 TTS example with default settings.
     /// </summary>
-    public static void RunBasicGeneration()
+    public static void RunBasicGeneration(string modelPath = @"models\maya1\genai_export", bool useGpu = true)
     {
         Console.WriteLine("=== Maya1 Basic Generation Example ===\n");
 
         // Paths to models
-        string modelPath = @"models\maya1\genai_export";
+        
         string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
 
         Console.WriteLine("Loading Maya1 model...");
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: true);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
         Console.WriteLine("Model loaded successfully!\n");
 
         // Generate speech with default voice description
@@ -35,7 +60,7 @@ public static class Maya1Example
         var audioSamples = maya1.GenerateSpeech(text);
 
         // Save the output
-        string outputPath = "maya1_basic.wav";
+        string outputPath = $"maya1_basic_{Guid.NewGuid()}.wav";
         SaveWav(outputPath, audioSamples, 24000);
         Console.WriteLine($"Audio saved to: {outputPath}");
         Console.WriteLine($"Duration: {audioSamples.Length / 24000.0:F2}s\n");
@@ -44,14 +69,14 @@ public static class Maya1Example
     /// <summary>
     /// Example demonstrating different voice descriptions.
     /// </summary>
-    public static void RunVoiceDescriptionExample()
+    public static void RunVoiceDescriptionExample(bool useGpu = true)
     {
         Console.WriteLine("=== Maya1 Voice Description Example ===\n");
 
         string modelPath = @"models\maya1\genai_export";
         string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
 
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: true);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
 
         string text = "The quick brown fox jumps over the lazy dog.";
 
@@ -85,7 +110,7 @@ public static class Maya1Example
                 .ToLowerInvariant()
                 .Substring(0, Math.Min(40, description.Length));
 
-            string outputPath = $"maya1_{safeDescription}.wav";
+            string outputPath = $"maya1_{safeDescription}_{Guid.NewGuid()}.wav";
             SaveWav(outputPath, audioSamples, 24000);
 
             Console.WriteLine($"Audio saved to: {outputPath}");
@@ -96,14 +121,14 @@ public static class Maya1Example
     /// <summary>
     /// Example demonstrating custom generation parameters.
     /// </summary>
-    public static void RunCustomParametersExample()
+    public static void RunCustomParametersExample(bool useGpu = true)
     {
         Console.WriteLine("=== Maya1 Custom Parameters Example ===\n");
 
         string modelPath = @"repos\NeuralCodecs_WIP\python_tools\maya1-genai-int4";
         string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
 
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: false);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
 
         string text = "Testing different generation parameters for speech synthesis.";
 
@@ -132,7 +157,7 @@ public static class Maya1Example
 
             var audioSamples = maya1.GenerateSpeech(text, options);
 
-            string outputPath = $"maya1_{label.Replace(" ", "_").ToLower()}.wav";
+            string outputPath = $"maya1_{label.Replace(" ", "_").ToLower()}_{Guid.NewGuid()}.wav";
             SaveWav(outputPath, audioSamples, 24000);
 
             Console.WriteLine($"Audio saved to: {outputPath}");
@@ -143,14 +168,14 @@ public static class Maya1Example
     /// <summary>
     /// Example demonstrating long-form text synthesis.
     /// </summary>
-    public static void RunLongFormExample()
+    public static void RunLongFormExample(bool useGpu = true)
     {
         Console.WriteLine("=== Maya1 Long-Form Generation Example ===\n");
 
         string modelPath = @"models\maya1\genai_export";
         string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
 
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: true);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
 
         // Long-form text (multiple sentences)
         string text = @"
@@ -173,7 +198,7 @@ public static class Maya1Example
 
         var audioSamples = maya1.GenerateSpeech(text, options);
 
-        string outputPath = "maya1_longform.wav";
+        string outputPath = $"maya1_longform_{Guid.NewGuid()}.wav";
         SaveWav(outputPath, audioSamples, 24000);
 
         Console.WriteLine($"Audio saved to: {outputPath}");
@@ -183,14 +208,12 @@ public static class Maya1Example
     /// <summary>
     /// Example demonstrating performance benchmarking.
     /// </summary>
-    public static void RunPerformanceTest() 
+    public static void RunPerformanceTest(string modelPath = @"repos\NeuralCodecs_WIP\python_tools\maya1-genai\maya1-olive-convert-optimized", bool useGpu = true) 
     {
         Console.WriteLine("=== Maya1 Performance Test ===\n");
 
-        string modelPath = @"repos\NeuralCodecs_WIP\python_tools\maya1-genai\maya1-olive-convert-optimized";
+        
         string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
-        bool useGpu = false;
-
 
         Console.WriteLine("Loading Maya1 model...");
         var loadStartTime = DateTime.Now;
@@ -241,7 +264,7 @@ public static class Maya1Example
             Console.WriteLine($"{label,-10} {text.Length,-15} {elapsedTime,-12:F2}s {audioDuration,-12:F2}s {rtf,-10:F2}x {charsPerSecond,-10:F1}");
 
             // Save output
-            string outputPath = $"maya1_perf_cpu-{useGpu}{label.ToLower()}.wav";
+            string outputPath = $"maya1_perf_gpu-{useGpu}{label.ToLower()}_{Guid.NewGuid()}.wav";
             SaveWav(outputPath, audioSamples, 24000);
         }
 
@@ -278,6 +301,105 @@ public static class Maya1Example
         Console.WriteLine($"  Average RTF: {avgRtf:F2}x");
         Console.WriteLine($"  Throughput: {numGenerations / throughputElapsed:F2} generations/second\n");
     }
+    public static void RunTokenPerformanceTest(string modelPath = @"repos\NeuralCodecs_WIP\python_tools\maya1-genai\maya1-olive-convert-optimized", bool useGpu = true)
+    {
+        Console.WriteLine("=== Maya1 Performance Test ===\n");
+
+        string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
+
+
+        Console.WriteLine("Loading Maya1 model...");
+        var loadStartTime = DateTime.Now;
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        var loadTime = (DateTime.Now - loadStartTime).TotalSeconds;
+        Console.WriteLine($"Model loaded in: {loadTime:F2}s\n");
+
+        // Test cases with varying lengths
+        var testCases = new[]
+        {
+        ("Short", "Hello world."),
+        ("Medium", "The quick brown fox jumps over the lazy dog. This is a test."),
+        ("Long", "Maya1 is an advanced text-to-speech model that generates natural-sounding speech. " +
+                 "It uses voice descriptions to control the characteristics of the generated voice. " +
+                 "This allows for flexible voice synthesis without the need for pre-trained voice models."),
+        ("Very Long", "Maya1 is an advanced text-to-speech model that generates natural-sounding speech. " +
+                 "It uses voice descriptions to control the characteristics of the generated voice. " +
+                 "This allows for flexible voice synthesis without the need for pre-trained voice models. " +
+                 "The system can handle various accents, tones, and speaking styles. " +
+                 "With its cutting-edge architecture, Maya1 delivers high-quality audio output suitable for a wide range of applications, from virtual assistants to audiobooks. " +
+                 "Its ability to adapt to different voice profiles makes it a versatile tool in the field of text-to-speech technology.")
+    };
+
+        var options = new Maya1Config.GenerationOptions
+        {
+            //Description = "Clear female voice with neutral tone",
+            //Temperature = 0.4f,
+            //MaxLength = 2000
+        };
+
+        Console.WriteLine("Running performance tests...\n");
+        Console.WriteLine($"{"Test",-10} {"Text Length",-15} {"Gen Time",-12} {"Tokens",-12} {"Tok/s",-10}");
+        Console.WriteLine(new string('-', 80));
+
+        foreach (var (label, text) in testCases)
+        {
+            // Warm-up run (not measured)
+            if (label == "Short")
+            {
+                Console.Write("Warming up... ");
+                maya1.GenerateSpeech(text, options);
+                Console.WriteLine("done.\n");
+            }
+
+            // Measured run
+            var startTime = DateTime.Now;
+            var audioTokens = maya1.GenerateTokens(text, options);
+            var elapsedTime = (DateTime.Now - startTime).TotalSeconds;
+
+            //var audioDuration = audioSamples.Length / 24000.0;
+            //var rtf = elapsedTime / audioDuration; // Real-Time Factor
+            var tokensPerSecond = audioTokens.Length / elapsedTime;
+
+            Console.WriteLine($"{label,-10} {text.Length,-15} {elapsedTime,-12:F2}s {audioTokens.Length,-12} {tokensPerSecond,-10:F1}");
+
+            // Save output
+            //string outputPath = $"maya1_perf_cpu-{useGpu}{label.ToLower()}.wav";
+            //SaveWav(outputPath, audioSamples, 24000);
+        }
+
+        Console.WriteLine(new string('-', 80));
+        //Console.WriteLine("\nMetrics explanation:");
+        //Console.WriteLine("  Gen Time: Time to generate audio");
+        //Console.WriteLine("  Audio Len: Duration of generated audio");
+        //Console.WriteLine("  RTF: Real-Time Factor (lower is better, <1.0 = faster than real-time)");
+        //Console.WriteLine("  Chars/s: Characters processed per second\n");
+
+        // Multi-generation test (throughput)
+        Console.WriteLine("\n=== Throughput Test (5 generations) ===\n");
+        string throughputText = "Testing throughput with multiple generations.";
+        int numGenerations = 5;
+
+        var throughputStart = DateTime.Now;
+        double totalTokens = 0;
+
+        for (int i = 0; i < numGenerations; i++)
+        {
+            var audioSamples = maya1.GenerateTokens(throughputText, options);
+            totalTokens += audioSamples.Length;
+            Console.Write($"  Generation {i + 1}/{numGenerations} complete\r");
+        }
+
+        var throughputElapsed = (DateTime.Now - throughputStart).TotalSeconds;
+        var avgTimePerGeneration = throughputElapsed / numGenerations;
+        var avgTokensPerSecond = totalTokens / throughputElapsed;
+
+        Console.WriteLine($"\n\nResults:");
+        Console.WriteLine($"  Total time: {throughputElapsed:F2}s");
+        Console.WriteLine($"  Average per generation: {avgTimePerGeneration:F2}s");
+        Console.WriteLine($"  Total tokens generated: {totalTokens:F2}s");
+        Console.WriteLine($"  Average tokens/second: {avgTokensPerSecond:F2}x");
+        Console.WriteLine($"  Throughput: {numGenerations / throughputElapsed:F2} generations/second\n");
+    }
     public static void RunMultiModelPerformanceTest()
     {
         Console.WriteLine("=== Maya1 Multi-Model Performance Test ===\n");
@@ -297,98 +419,98 @@ public static class Maya1Example
     }
 
 
-    /// <summary>
-    /// Example demonstrating performance benchmarking.
-    /// </summary>
-    public static void RunPerformanceTest<T>(IMayaiModel mayaModel) where T : IMayaiModel
-    {
+    ///// <summary>
+    ///// Example demonstrating performance benchmarking.
+    ///// </summary>
+    //public static void RunPerformanceTest<T>(IMayaiModel mayaModel) where T : IMayaiModel
+    //{
 
 
-        // Test cases with varying lengths
-        var testCases = new[]
-        {
-        ("Short", "Hello world."),
-        ("Medium", "The quick brown fox jumps over the lazy dog. This is a test."),
-        ("Long", "Maya1 is an advanced text-to-speech model that generates natural-sounding speech. " +
-                 "It uses voice descriptions to control the characteristics of the generated voice. " +
-                 "This allows for flexible voice synthesis without the need for pre-trained voice models.")
-    };
+    //    // Test cases with varying lengths
+    //    var testCases = new[]
+    //    {
+    //    ("Short", "Hello world."),
+    //    ("Medium", "The quick brown fox jumps over the lazy dog. This is a test."),
+    //    ("Long", "Maya1 is an advanced text-to-speech model that generates natural-sounding speech. " +
+    //             "It uses voice descriptions to control the characteristics of the generated voice. " +
+    //             "This allows for flexible voice synthesis without the need for pre-trained voice models.")
+    //};
 
-        var options = new Maya1Config.GenerationOptions
-        {
-            //Description = "Clear female voice with neutral tone",
-            //Temperature = 0.4f,
-            //MaxLength = 2000
-        };
+    //    var options = new Maya1Config.GenerationOptions
+    //    {
+    //        //Description = "Clear female voice with neutral tone",
+    //        //Temperature = 0.4f,
+    //        //MaxLength = 2000
+    //    };
 
-        var modelType = typeof(T).Name;
-        Console.WriteLine($"=== Performance Test for {modelType} ===\n");
+    //    var modelType = typeof(T).Name;
+    //    Console.WriteLine($"=== Performance Test for {modelType} ===\n");
 
-        var maya1 = (T)mayaModel;
+    //    var maya1 = (T)mayaModel;
 
-        Console.WriteLine("Running performance tests...\n");
-        Console.WriteLine($"{"Test",-10} {"Text Length",-15} {"Gen Time",-12} {"Audio Len",-12} {"RTF",-10} {"Chars/s",-10}");
-        Console.WriteLine(new string('-', 80));
+    //    Console.WriteLine("Running performance tests...\n");
+    //    Console.WriteLine($"{"Test",-10} {"Text Length",-15} {"Gen Time",-12} {"Audio Len",-12} {"RTF",-10} {"Chars/s",-10}");
+    //    Console.WriteLine(new string('-', 80));
 
-        foreach (var (label, text) in testCases)
-        {
-            // Warm-up run (not measured)
-            if (label == "Short")
-            {
-                Console.Write("Warming up... ");
-                maya1.GenerateSpeech(text, options);
-                Console.WriteLine("done.\n");
-            }
+    //    foreach (var (label, text) in testCases)
+    //    {
+    //        // Warm-up run (not measured)
+    //        if (label == "Short")
+    //        {
+    //            Console.Write("Warming up... ");
+    //            maya1.GenerateSpeech(text, options);
+    //            Console.WriteLine("done.\n");
+    //        }
 
-            // Measured run
-            var startTime = DateTime.Now;
-            var audioSamples = maya1.GenerateSpeech(text, options);
-            var elapsedTime = (DateTime.Now - startTime).TotalSeconds;
+    //        // Measured run
+    //        var startTime = DateTime.Now;
+    //        var audioSamples = maya1.GenerateSpeech(text, options);
+    //        var elapsedTime = (DateTime.Now - startTime).TotalSeconds;
 
-            var audioDuration = audioSamples.Length / 24000.0;
-            var rtf = elapsedTime / audioDuration; // Real-Time Factor
-            var charsPerSecond = text.Length / elapsedTime;
+    //        var audioDuration = audioSamples.Length / 24000.0;
+    //        var rtf = elapsedTime / audioDuration; // Real-Time Factor
+    //        var charsPerSecond = text.Length / elapsedTime;
 
-            Console.WriteLine($"{label,-10} {text.Length,-15} {elapsedTime,-12:F2}s {audioDuration,-12:F2}s {rtf,-10:F2}x {charsPerSecond,-10:F1}");
+    //        Console.WriteLine($"{label,-10} {text.Length,-15} {elapsedTime,-12:F2}s {audioDuration,-12:F2}s {rtf,-10:F2}x {charsPerSecond,-10:F1}");
 
-            // Save output
-            string outputPath = $"maya1_perf_{label.ToLower()}.wav";
-            SaveWav(outputPath, audioSamples, 24000);
-        }
+    //        // Save output
+    //        string outputPath = $"maya1_perf_{label.ToLower()}.wav";
+    //        SaveWav(outputPath, audioSamples, 24000);
+    //    }
 
-        Console.WriteLine(new string('-', 80));
-        Console.WriteLine("\nMetrics explanation:");
-        Console.WriteLine("  Gen Time: Time to generate audio");
-        Console.WriteLine("  Audio Len: Duration of generated audio");
-        Console.WriteLine("  RTF: Real-Time Factor (lower is better, <1.0 = faster than real-time)");
-        Console.WriteLine("  Chars/s: Characters processed per second\n");
+    //    Console.WriteLine(new string('-', 80));
+    //    Console.WriteLine("\nMetrics explanation:");
+    //    Console.WriteLine("  Gen Time: Time to generate audio");
+    //    Console.WriteLine("  Audio Len: Duration of generated audio");
+    //    Console.WriteLine("  RTF: Real-Time Factor (lower is better, <1.0 = faster than real-time)");
+    //    Console.WriteLine("  Chars/s: Characters processed per second\n");
 
-        //// Multi-generation test (throughput)
-        //Console.WriteLine("\n=== Throughput Test (5 generations) ===\n");
-        //string throughputText = "Testing throughput with multiple generations.";
-        //int numGenerations = 5;
+    //    //// Multi-generation test (throughput)
+    //    //Console.WriteLine("\n=== Throughput Test (5 generations) ===\n");
+    //    //string throughputText = "Testing throughput with multiple generations.";
+    //    //int numGenerations = 5;
 
-        //var throughputStart = DateTime.Now;
-        //double totalAudioDuration = 0;
+    //    //var throughputStart = DateTime.Now;
+    //    //double totalAudioDuration = 0;
 
-        //for (int i = 0; i < numGenerations; i++)
-        //{
-        //    var audioSamples = maya1.GenerateSpeech(throughputText, options);
-        //    totalAudioDuration += audioSamples.Length / 24000.0;
-        //    Console.Write($"  Generation {i + 1}/{numGenerations} complete\r");
-        //}
+    //    //for (int i = 0; i < numGenerations; i++)
+    //    //{
+    //    //    var audioSamples = maya1.GenerateSpeech(throughputText, options);
+    //    //    totalAudioDuration += audioSamples.Length / 24000.0;
+    //    //    Console.Write($"  Generation {i + 1}/{numGenerations} complete\r");
+    //    //}
 
-        //var throughputElapsed = (DateTime.Now - throughputStart).TotalSeconds;
-        //var avgTimePerGeneration = throughputElapsed / numGenerations;
-        //var avgRtf = throughputElapsed / totalAudioDuration;
+    //    //var throughputElapsed = (DateTime.Now - throughputStart).TotalSeconds;
+    //    //var avgTimePerGeneration = throughputElapsed / numGenerations;
+    //    //var avgRtf = throughputElapsed / totalAudioDuration;
 
-        //Console.WriteLine($"\n\nResults:");
-        //Console.WriteLine($"  Total time: {throughputElapsed:F2}s");
-        //Console.WriteLine($"  Average per generation: {avgTimePerGeneration:F2}s");
-        //Console.WriteLine($"  Total audio generated: {totalAudioDuration:F2}s");
-        //Console.WriteLine($"  Average RTF: {avgRtf:F2}x");
-        //Console.WriteLine($"  Throughput: {numGenerations / throughputElapsed:F2} generations/second\n");
-    }
+    //    //Console.WriteLine($"\n\nResults:");
+    //    //Console.WriteLine($"  Total time: {throughputElapsed:F2}s");
+    //    //Console.WriteLine($"  Average per generation: {avgTimePerGeneration:F2}s");
+    //    //Console.WriteLine($"  Total audio generated: {totalAudioDuration:F2}s");
+    //    //Console.WriteLine($"  Average RTF: {avgRtf:F2}x");
+    //    //Console.WriteLine($"  Throughput: {numGenerations / throughputElapsed:F2} generations/second\n");
+    //}
     /// <summary>
     /// Example demonstrating token-level debugging.
     /// </summary>
