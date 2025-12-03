@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>AnyCPU;x64</Platforms>
@@ -12,17 +12,24 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="Models\old_neutts\**" />
     <Compile Remove="prev_imp\**" />
     <Compile Remove="WIP\**" />
+    <EmbeddedResource Remove="Models\old_neutts\**" />
     <EmbeddedResource Remove="prev_imp\**" />
     <EmbeddedResource Remove="WIP\**" />
+    <None Remove="Models\old_neutts\**" />
     <None Remove="prev_imp\**" />
     <None Remove="WIP\**" />
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="Examples\OuteTTSExample.cs" />
     <Compile Remove="Models\maya1_opt.cs" />
     <Compile Remove="Models\maya1_opt2.cs" />
+    <Compile Remove="Models\NeuTTS\ModelInfo.cs" />
+    <Compile Remove="Models\NeuTTS\TestNeuTTSDebug.cs" />
+    <Compile Remove="Models\NeuTTS\TTSDiagnostics.cs" />
     <Compile Remove="Modules\OuteTTS\CustomGenerator.cs" />
     <Compile Remove="Modules\OuteTTS\OuteTTSTokenizer.cs" />
   </ItemGroup>
@@ -44,11 +51,19 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.23.2" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.Managed" Version="0.11.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.Managed" Version="0.11.3" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NeuralCodecs.Core\NeuralCodecs.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="Examples\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="WIP\README_NeuTTS.md" />
   </ItemGroup>
 
 </Project>

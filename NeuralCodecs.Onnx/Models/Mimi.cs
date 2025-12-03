@@ -56,9 +56,8 @@ public partial class Mimi : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "Mimi-Decoder", _decoderPath);
 
-        // Create session manager with device configuration
         var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-        
+
         _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
         {
             Device = deviceConfig,
@@ -73,7 +72,6 @@ public partial class Mimi : INeuralCodec
             0,
             OrtMemType.Default);
 
-        // Initialize sessions
         InitializeSessions();
     }
 
@@ -91,9 +89,8 @@ public partial class Mimi : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "Mimi-Decoder", _decoderPath);
 
-        // Create session manager with device configuration
         var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-        
+
         _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
         {
             Device = deviceConfig,
@@ -108,7 +105,6 @@ public partial class Mimi : INeuralCodec
             0,
             OrtMemType.Default);
 
-        // Initialize decoder session only
         _decoderSession = _sessionManager.CreateSession(_decoderPath);
     }
 
@@ -164,13 +160,121 @@ public partial class Mimi : INeuralCodec
         }
     }
 
+    #region Primary API - OrtValue-based (Recommended)
+
     /// <summary>
-    /// Encodes audio using the Mimi encoder.
+    /// Encodes audio using optimized OrtValue for zero-copy performance.
+    /// This is the recommended encoding method.
+    /// </summary>
+    /// <param name="audio">Audio waveform as float array (24kHz sample rate)</param>
+    /// <returns>OrtValue collection containing encoded audio codes with shape [batch, 32, codes_length]</returns>
+    /// <exception cref="CodecException">Thrown when encoder is not initialized or encoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    {
+        if (_encoderSession == null)
+            throw new CodecException(
+                "Encoder not initialized. Use the constructor with encoderPath.",
+                "Mimi",
+                CodecOperation.Encoding);
+
+        ArgumentNullException.ThrowIfNull(audio);
+
+        // Create input tensor
+        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, _config.AudioChannels, audio.Length]);
+
+        // Create OrtValue from the tensor buffer
+        using var inputOrtValue = OrtValue.CreateTensorValueFromMemory(
+            OrtMemoryInfo.DefaultInstance,
+            audioTensor.Buffer,
+            new long[] { 1, _config.AudioChannels, audio.Length });
+
+        // Get memory info for outputs
+        using var outputMemoryInfos = _encoderSession.GetMemoryInfosForOutputs();
+
+        // Create RunOptions and IO binding
+        using var runOptions = new RunOptions();
+        using var ioBinding = _encoderSession.CreateIoBinding();
+
+        // Bind input
+        ioBinding.BindInput(ENCODER_INPUT_NAME, inputOrtValue);
+
+        // Bind output to device for auto-allocation
+        ioBinding.BindOutputToDevice(ENCODER_OUTPUT_NAME, outputMemoryInfos[0]);
+
+        // Run inference with IO binding
+        _encoderSession.RunWithBinding(runOptions, ioBinding);
+
+        // Get the output values
+        return ioBinding.GetOutputValues();
+    }
+
+    /// <summary>
+    /// Decodes audio from Mimi codes using optimized OrtValue for zero-copy performance.
+    /// This is the recommended decoding method.
+    /// </summary>
+    /// <param name="codes">OrtValue collection containing encoded audio codes</param>
+    /// <returns>Reconstructed audio waveform as float array</returns>
+    /// <exception cref="CodecException">Thrown when decoder is not initialized or decoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
+    {
+        if (_decoderSession == null)
+            throw new CodecException(
+                "Decoder not initialized.",
+                "Mimi",
+                CodecOperation.Decoding);
+
+        if (codes == null || codes.Count == 0)
+            throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
+
+        // Get memory info for decoder output
+        using var outputMemoryInfos = _decoderSession.GetMemoryInfosForOutputs();
+
+        // Create RunOptions and IO binding
+        using var runOptions = new RunOptions();
+        using var ioBinding = _decoderSession.CreateIoBinding();
+
+        // Bind the encoder output as decoder input
+        var codesList = codes.ToList();
+        ioBinding.BindInput(DECODER_INPUT_NAME, codesList[0]);
+
+        // Bind output to CPU memory
+        ioBinding.BindOutputToDevice(DECODER_OUTPUT_NAME, _cpuMemoryInfo);
+
+        // Run decoder inference with IO binding
+        _decoderSession.RunWithBinding(runOptions, ioBinding);
+
+        // Get the output values
+        using var outputValues = ioBinding.GetOutputValues();
+        return outputValues[0].GetTensorMutableDataAsSpan<float>().ToArray();
+    }
+
+    /// <summary>
+    /// Processes audio through the complete encode-decode pipeline.
+    /// </summary>
+    /// <param name="audio">Input audio waveform</param>
+    /// <returns>Reconstructed audio waveform</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float[] Run(float[] audio)
+    {
+        var codes = Encode(audio);
+        return Decode(codes);
+    }
+
+    #endregion
+
+    #region Legacy API - Tensor-based (For Compatibility)
+
+    /// <summary>
+    /// Encodes audio using the Mimi encoder (legacy tensor-based API).
     /// The encoder outputs a single tensor with shape [batch_size, num_quantizers=32, codes_length].
+    /// Consider using Encode() for better performance.
     /// </summary>
     /// <param name="audio">Audio waveform as float array (24kHz sample rate)</param>
     /// <returns>Encoded audio codes tensor with shape [batch, 32, codes_length]</returns>
     /// <exception cref="CodecException">Thrown when encoder is not initialized or encoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Tensor<long> EncodeAudio(float[] audio)
     {
         ArgumentNullException.ThrowIfNull(audio);
@@ -210,11 +314,13 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from Mimi codes using the decoder.
+    /// Decodes audio from Mimi codes (legacy tensor-based API).
+    /// Consider using Decode() for better performance.
     /// </summary>
     /// <param name="codes">Encoded audio codes tensor with shape [batch, 32, codes_length]</param>
     /// <returns>Reconstructed audio waveform as float enumerable</returns>
     /// <exception cref="CodecException">Thrown when decoder is not initialized or decoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
         ArgumentNullException.ThrowIfNull(codes);
@@ -249,105 +355,29 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Runs the complete encode-decode pipeline.
+    /// Legacy sync wrapper (for compatibility).
     /// </summary>
-    /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> Run(float[] audio)
-    {
-        var codes = EncodeAudio(audio);
-        return DecodeAudio(codes);
-    }
-
-    /// <summary>
-    /// Runs the complete encode-decode pipeline asynchronously.
-    /// </summary>
-    /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("Use Run() instead")]
     public IEnumerable<float> RunAsync(float[] audio)
     {
-        return Run(audio); // Synchronous implementation for now
+        return Run(audio);
     }
 
     /// <summary>
-    /// Encodes audio using OrtValue for optimized memory handling with dynamic shapes.
+    /// Legacy method names (for compatibility).
     /// </summary>
-    /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>OrtValue collection containing encoded audio codes</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio)
-    {
-        if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder not initialized. Use the constructor with encoderPath.");
+    [Obsolete("Use Encode() instead for better performance")]
+    public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio) => Encode(audio);
 
-        ArgumentNullException.ThrowIfNull(audio);
-
-        // Create input tensor
-        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, _config.AudioChannels, audio.Length]);
-
-        // Create OrtValue from the tensor buffer
-        using var inputOrtValue = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            audioTensor.Buffer,
-            new long[] { 1, _config.AudioChannels, audio.Length });
-
-        // Get memory info for outputs
-        using var outputMemoryInfos = _encoderSession.GetMemoryInfosForOutputs();
-
-        // Create RunOptions and IO binding
-        using var runOptions = new RunOptions();
-        using var ioBinding = _encoderSession.CreateIoBinding();
-
-        // Bind input
-        ioBinding.BindInput(ENCODER_INPUT_NAME, inputOrtValue);
-
-        // Bind output to device for auto-allocation
-        ioBinding.BindOutputToDevice(ENCODER_OUTPUT_NAME, outputMemoryInfos[0]);
-
-        // Run inference with IO binding
-        _encoderSession.RunWithBinding(runOptions, ioBinding);
-
-        // Get the output values
-        return ioBinding.GetOutputValues();
-    }
-
-    /// <summary>
-    /// Decodes audio using OrtValue for optimized memory handling.
-    /// </summary>
-    /// <param name="codes">OrtValue collection containing encoded audio codes</param>
-    /// <returns>Reconstructed audio waveform as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] DecodeAudioWithBinding(IReadOnlyCollection<OrtValue> codes)
-    {
-        if (_decoderSession == null)
-            throw new InvalidOperationException("Decoder not initialized.");
+    [Obsolete("Use Decode() instead for better performance")]
+    public float[] DecodeAudioWithBinding(IReadOnlyCollection<OrtValue> codes) => Decode(codes);
 
-        if (codes == null || codes.Count == 0)
-            throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
+    #endregion
 
-        // Get memory info for decoder output
-        using var outputMemoryInfos = _decoderSession.GetMemoryInfosForOutputs();
-
-        // Create RunOptions and IO binding
-        using var runOptions = new RunOptions();
-        using var ioBinding = _decoderSession.CreateIoBinding();
-
-        // Bind the encoder output as decoder input
-        var codesList = codes.ToList();
-        ioBinding.BindInput(DECODER_INPUT_NAME, codesList[0]);
-
-        // Bind output to CPU memory
-        ioBinding.BindOutputToDevice(DECODER_OUTPUT_NAME, _cpuMemoryInfo);
-
-        // Run decoder inference with IO binding
-        _decoderSession.RunWithBinding(runOptions, ioBinding);
-
-        // Get the output values
-        using var outputValues = ioBinding.GetOutputValues();
-        return outputValues[0].GetTensorMutableDataAsSpan<float>().ToArray();
-    }
+    #region Audio File Processing
 
     /// <summary>
     /// Processes an audio file through the complete encode-decode pipeline.
@@ -366,10 +396,10 @@ public partial class Mimi : INeuralCodec
             var audio = await LoadAudioAsync(inputPath, _config.SamplingRate);
 
             // Encode audio
-            var codes = EncodeAudioWithBinding(audio);
+            var codes = Encode(audio);
 
             // Decode audio
-            var reconstructedAudio = DecodeAudioWithBinding(codes);
+            var reconstructedAudio = Decode(codes);
 
             // Save reconstructed audio
             await SaveAudioAsync(outputPath, reconstructedAudio, _config.SamplingRate);
@@ -388,7 +418,7 @@ public partial class Mimi : INeuralCodec
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <returns>Audio data as float array</returns>
-    private async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    public async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
     {
         return await Task.Run(() =>
         {
@@ -422,21 +452,12 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Loads audio from a file and converts it to the target format (public wrapper).
-    /// </summary>
-    /// <param name="filePath">Path to the audio file</param>
-    /// <param name="targetSampleRate">Target sample rate</param>
-    /// <returns>Audio data as float array</returns>
-    public async Task<float[]> LoadAudioAsyncPublic(string filePath, int targetSampleRate) =>
-        await LoadAudioAsync(filePath, targetSampleRate);
-
-    /// <summary>
     /// Saves audio data to a WAV file.
     /// </summary>
     /// <param name="filePath">Output file path</param>
     /// <param name="audio">Audio data</param>
     /// <param name="sampleRate">Sample rate</param>
-    private async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    public async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
     {
         await Task.Run(() =>
         {
@@ -446,14 +467,7 @@ public partial class Mimi : INeuralCodec
         });
     }
 
-    /// <summary>
-    /// Saves audio data to a WAV file (public wrapper).
-    /// </summary>
-    /// <param name="filePath">Output file path</param>
-    /// <param name="audio">Audio data</param>
-    /// <param name="sampleRate">Sample rate</param>
-    public async Task SaveAudioAsyncPublic(string filePath, float[] audio, int sampleRate) =>
-        await SaveAudioAsync(filePath, audio, sampleRate);
+    #endregion
 
     /// <summary>
     /// Gets metadata information about the loaded models.

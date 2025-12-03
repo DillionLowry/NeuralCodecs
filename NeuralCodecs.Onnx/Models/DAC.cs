@@ -24,7 +24,7 @@ public partial class DAC : INeuralCodec
 {
     private readonly DACConfig _config;
     public IModelConfig Config => _config;
-    
+
     // Input/Output tensor names based on DAC ONNX model structure
     private const string ENCODER_INPUT_NAME = "input_values";
     private const string ENCODER_OUTPUT_NAME = "audio_codes";
@@ -40,13 +40,13 @@ public partial class DAC : INeuralCodec
     private bool _disposed = false;
 
     /// <summary>
-    /// Initializes a new instance of the DAC Audio Processor class.
+    /// Initializes a new instance of the DAC codec with both encoder and decoder.
     /// </summary>
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
-    public DAC(string encoderPath, string decoderPath, bool useGpu = false, DACConfig? config = null)
+    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
+    public DAC(string encoderPath, string decoderPath, DACConfig? config = null, bool useGpu = false)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -58,9 +58,8 @@ public partial class DAC : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
-        // Create session manager with device configuration
         var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-        
+
         _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
         {
             Device = deviceConfig,
@@ -69,11 +68,10 @@ public partial class DAC : INeuralCodec
             IntraOpNumThreads = 0
         });
 
-        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, 
-            OrtAllocatorType.ArenaAllocator, 
+        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU,
+            OrtAllocatorType.ArenaAllocator,
             0, OrtMemType.Default);
 
-        // Initialize sessions
         InitializeSessions();
     }
 
@@ -81,9 +79,9 @@ public partial class DAC : INeuralCodec
     /// Initializes a decoder-only DAC instance for inference.
     /// </summary>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
-    public DAC(string decoderPath, bool useGpu = false, DACConfig? config = null)
+    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
+    public DAC(string decoderPath, DACConfig? config = null, bool useGpu = false)
     {
         _encoderPath = null;
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -92,9 +90,8 @@ public partial class DAC : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
-        // Create session manager with device configuration
         var deviceConfig = useGpu ? DeviceConfiguration.CUDA() : DeviceConfiguration.CPU;
-        
+
         _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
         {
             Device = deviceConfig,
@@ -103,15 +100,33 @@ public partial class DAC : INeuralCodec
             IntraOpNumThreads = 0
         });
 
-        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, 
-            OrtAllocatorType.ArenaAllocator, 
+        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU,
+            OrtAllocatorType.ArenaAllocator,
             0, OrtMemType.Default);
 
-        // Initialize decoder session only
         _decoderSession = _sessionManager.CreateSession(_decoderPath);
     }
 
+    /// <summary>
+    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
+    /// </summary>
+    private void InitializeSessions()
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(_encoderPath))
+            {
+                _encoderSession = _sessionManager.CreateSession(_encoderPath);
+            }
 
+            _decoderSession = _sessionManager.CreateSession(_decoderPath);
+        }
+        catch (Exception ex)
+        {
+            throw new LoadException($"Error loading DAC models: {ex.Message}", ex, "DAC",
+                !string.IsNullOrEmpty(_encoderPath) ? _encoderPath : _decoderPath);
+        }
+    }
 
     /// <summary>
     /// Loads the model weights from the specified file path
@@ -141,32 +156,120 @@ public partial class DAC : INeuralCodec
         }
     }
 
-    /// <summary>
-    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
-    /// </summary>
-    private void InitializeSessions()
-    {
-        try
-        {
-            if (!string.IsNullOrEmpty(_encoderPath))
-            {
-                _encoderSession = _sessionManager.CreateSession(_encoderPath);
-            }
+    #region Primary API - OrtValue-based (Recommended)
 
-            _decoderSession = _sessionManager.CreateSession(_decoderPath);
-        }
-        catch (Exception ex)
-        {
-            throw new LoadException($"Error loading DAC models: {ex.Message}", ex, "DAC",
-                !string.IsNullOrEmpty(_encoderPath) ? _encoderPath : _decoderPath);
-        }
+    /// <summary>
+    /// Encodes audio using optimized OrtValue for zero-copy performance.
+    /// This is the recommended encoding method.
+    /// </summary>
+    /// <param name="audio">Audio waveform as float array</param>
+    /// <returns>OrtValue collection containing encoded audio codes</returns>
+    /// <exception cref="CodecException">Thrown when encoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+
+        if (_encoderSession == null)
+            throw new CodecException(
+                "Encoder session not initialized. Use constructor with encoder path.",
+                "DAC",
+                CodecOperation.Encoding);
+
+        // Create input tensor
+        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
+
+        // Create OrtValue from the tensor buffer
+        using var inputOrtValue = OrtValue.CreateTensorValueFromMemory(
+            OrtMemoryInfo.DefaultInstance,
+            audioTensor.Buffer,
+            new long[] { 1, 1, audio.Length });
+
+        // Get memory info for outputs
+        using var outputMemoryInfos = _encoderSession.GetMemoryInfosForOutputs();
+
+        // Create RunOptions and IO binding
+        using var runOptions = new RunOptions();
+        using var ioBinding = _encoderSession.CreateIoBinding();
+
+        // Bind input
+        ioBinding.BindInput(ENCODER_INPUT_NAME, inputOrtValue);
+
+        // Bind output to device for auto-allocation
+        ioBinding.BindOutputToDevice(ENCODER_OUTPUT_NAME, outputMemoryInfos[0]);
+
+        // Run inference with IO binding
+        _encoderSession.RunWithBinding(runOptions, ioBinding);
+
+        // Get the output values
+        return ioBinding.GetOutputValues();
     }
 
     /// <summary>
-    /// Encodes audio using the DAC encoder.
+    /// Decodes audio from DAC codes using optimized OrtValue for zero-copy performance.
+    /// This is the recommended decoding method.
+    /// </summary>
+    /// <param name="codes">OrtValue collection containing encoded audio codes</param>
+    /// <returns>Reconstructed audio waveform as float array</returns>
+    /// <exception cref="CodecException">Thrown when decoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
+    {
+        if (codes == null || codes.Count == 0)
+            throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
+
+        if (_decoderSession == null)
+            throw new CodecException(
+                "Decoder session not initialized.",
+                "DAC",
+                CodecOperation.Decoding);
+
+        // Get memory info for decoder output
+        using var outputMemoryInfos = _decoderSession.GetMemoryInfosForOutputs();
+
+        // Create RunOptions and IO binding
+        using var runOptions = new RunOptions();
+        using var ioBinding = _decoderSession.CreateIoBinding();
+
+        // Bind the encoder output as decoder input
+        var codesList = codes.ToList();
+        ioBinding.BindInput(DECODER_INPUT_NAME, codesList[0]);
+
+        // Bind output to CPU memory
+        ioBinding.BindOutputToDevice(DECODER_OUTPUT_NAME, _cpuMemoryInfo);
+
+        // Run decoder inference with IO binding
+        _decoderSession.RunWithBinding(runOptions, ioBinding);
+
+        // Get the output values
+        using var outputValues = ioBinding.GetOutputValues();
+        return outputValues[0].GetTensorMutableDataAsSpan<float>().ToArray();
+    }
+
+    /// <summary>
+    /// Processes audio through the complete encode-decode pipeline.
+    /// </summary>
+    /// <param name="audio">Input audio waveform</param>
+    /// <returns>Reconstructed audio waveform</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float[] Run(float[] audio)
+    {
+        var codes = Encode(audio);
+        return Decode(codes);
+    }
+
+    #endregion
+
+    #region Legacy API - Tensor-based (For Compatibility)
+
+    /// <summary>
+    /// Encodes audio using the DAC encoder (legacy tensor-based API).
+    /// Consider using Encode() for better performance.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>Encoded audio codes tensor</returns>
+    /// <exception cref="CodecException">Thrown when encoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Tensor<long> EncodeAudio(float[] audio)
     {
         ArgumentNullException.ThrowIfNull(audio);
@@ -207,35 +310,14 @@ public partial class DAC : INeuralCodec
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> Run(float[] audio)
-    {
-        return DecodeAudio(EncodeAudio(audio));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> RunAsync(float[] audio)
-    {
-        return DecodeAudio(EncodeAudio(audio));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
-    {
-        if (_encoderSession == null)
-            throw new InvalidOperationException("Encoder session not initialized. Use constructor with encoder path.");
-
-        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
-
-        // Run encoder inference
-        return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
-    }
-
     /// <summary>
-    /// Decodes audio from DAC codes using the decoder.
+    /// Decodes audio from DAC codes (legacy tensor-based API).
+    /// Consider using Decode() for better performance.
     /// </summary>
     /// <param name="codes">Encoded audio codes from the encoder</param>
     /// <returns>Reconstructed audio waveform as float enumerable</returns>
+    /// <exception cref="CodecException">Thrown when decoding fails</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
         ArgumentNullException.ThrowIfNull(codes);
@@ -270,6 +352,9 @@ public partial class DAC : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Decodes audio from disposable ONNX values.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
@@ -295,78 +380,45 @@ public partial class DAC : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Encodes audio and returns disposable ONNX values.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio)
+    public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
-        ArgumentNullException.ThrowIfNull(audio);
-
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder session not initialized. Use constructor with encoder path.");
 
-        // Create input tensor
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
 
-        // Create OrtValue from the tensor buffer
-        using var inputOrtValue = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            audioTensor.Buffer,
-            new long[] { 1, 1, audio.Length });
-
-        // Get memory info for outputs
-        using var outputMemoryInfos = _encoderSession.GetMemoryInfosForOutputs();
-
-        // Create RunOptions
-        using var runOptions = new RunOptions();
-
-        // Use OrtIoBinding for dynamic output shapes
-        using var ioBinding = _encoderSession.CreateIoBinding();
-
-        // Bind input
-        ioBinding.BindInput(ENCODER_INPUT_NAME, inputOrtValue);
-
-        // Bind output to device - auto-allocate on the appropriate device
-        ioBinding.BindOutputToDevice(ENCODER_OUTPUT_NAME, outputMemoryInfos[0]);
-
-        // Run inference with IO binding
-        _encoderSession.RunWithBinding(runOptions, ioBinding);
-
-        // Get the output values - auto-allocated by ONNX Runtime
-        return ioBinding.GetOutputValues();
+        // Run encoder inference
+        return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
+
+    /// <summary>
+    /// Legacy sync wrapper (for compatibility).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("Use Run() instead")]
+    public IEnumerable<float> RunAsync(float[] audio)
+    {
+        return Run(audio);
+    }
+
+    /// <summary>
+    /// Legacy method names (for compatibility).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [Obsolete("Use Encode() instead for better performance")]
+    public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio) => Encode(audio);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] DecodeAudioWithBinding(IReadOnlyCollection<OrtValue> codes)
-    {
-        if (codes == null || codes.Count == 0)
-            throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
+    [Obsolete("Use Decode() instead for better performance")]
+    public float[] DecodeAudioWithBinding(IReadOnlyCollection<OrtValue> codes) => Decode(codes);
 
-        if (_decoderSession == null)
-            throw new InvalidOperationException("Decoder session not initialized.");
+    #endregion
 
-        // Get memory info for decoder output
-        using var outputMemoryInfos = _decoderSession.GetMemoryInfosForOutputs();
-
-        // Create RunOptions
-        using var runOptions = new RunOptions();
-
-        // Use OrtIoBinding for dynamic output shapes
-        using var ioBinding = _decoderSession.CreateIoBinding();
-
-        // Bind the encoder output as decoder input
-        var codesList = codes.ToList();
-        ioBinding.BindInput(DECODER_INPUT_NAME, codesList[0]);
-
-        // Bind output to CPU memory
-        ioBinding.BindOutputToDevice(DECODER_OUTPUT_NAME, _cpuMemoryInfo);
-
-        // Run decoder inference with IO binding
-        _decoderSession.RunWithBinding(runOptions, ioBinding);
-
-        // Get the output values - auto-allocated by ONNX Runtime
-        using var outputValues = ioBinding.GetOutputValues();
-        // Extract the reconstructed audio
-        return outputValues[0].GetTensorMutableDataAsSpan<float>().ToArray();
-    }
+    #region Audio File Processing
 
     /// <summary>
     /// Processes an audio file through the complete encode-decode pipeline.
@@ -389,10 +441,10 @@ public partial class DAC : INeuralCodec
             var audio = await LoadAudioAsync(inputPath, sampleRate);
 
             // Encode audio
-            var codes = EncodeAudioWithBinding(audio);
+            var codes = Encode(audio);
 
             // Decode audio
-            var reconstructedAudio = DecodeAudioWithBinding(codes);
+            var reconstructedAudio = Decode(codes);
 
             // Save reconstructed audio
             await SaveAudioAsync(outputPath, reconstructedAudio, sampleRate);
@@ -412,30 +464,12 @@ public partial class DAC : INeuralCodec
     }
 
     /// <summary>
-    /// Loads audio from a file and converts it to the target format (public wrapper).
-    /// </summary>
-    /// <param name="filePath">Path to the audio file</param>
-    /// <param name="targetSampleRate">Target sample rate</param>
-    /// <returns>Audio data as float array</returns>
-    public async Task<float[]> LoadAudioAsyncPublic(string filePath, int targetSampleRate) =>
-        await LoadAudioAsync(filePath, targetSampleRate);
-
-    /// <summary>
-    /// Saves audio data to a WAV file (public wrapper).
-    /// </summary>
-    /// <param name="filePath">Output file path</param>
-    /// <param name="audio">Audio data</param>
-    /// <param name="sampleRate">Sample rate</param>
-    public async Task SaveAudioAsyncPublic(string filePath, float[] audio, int sampleRate) =>
-        await SaveAudioAsync(filePath, audio, sampleRate);
-
-    /// <summary>
     /// Loads audio from a file and converts it to the target format.
     /// </summary>
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <returns>Audio data as float array</returns>
-    private async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    public async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
     {
         return await Task.Run(() =>
         {
@@ -468,7 +502,7 @@ public partial class DAC : INeuralCodec
     /// <param name="filePath">Output file path</param>
     /// <param name="audio">Audio data</param>
     /// <param name="sampleRate">Sample rate</param>
-    private async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    public async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
     {
         await Task.Run(() =>
         {
@@ -477,6 +511,8 @@ public partial class DAC : INeuralCodec
             writer.WriteSamples(audio, 0, audio.Length);
         });
     }
+
+    #endregion
 
     /// <summary>
     /// Gets metadata information about the loaded models.
