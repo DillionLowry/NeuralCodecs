@@ -142,11 +142,11 @@ public class ChatterboxTokenizerTests
 
         var specialTokenTests = new (int expectedId, string expectedToken, string description)[]
         {
-            (ChatterboxTokenizer.BosTokenId, "<s>", "BOS token"),
-            (ChatterboxTokenizer.EosTokenId, "</s>", "EOS token"), 
-            (ChatterboxTokenizer.UnknownTokenId, "[UNK]", "Unknown token"),
-            (ChatterboxTokenizer.StartTokenId, "[START]", "Start token"),
-            (ChatterboxTokenizer.StopTokenId, "[STOP]", "Stop token")
+            (ChatterboxTokenizer.StandardBosTokenId, "<s>", "BOS token"),
+            (ChatterboxTokenizer.StandardEosTokenId, "</s>", "EOS token"), 
+            (ChatterboxTokenizer.StandardUnknownTokenId, "[UNK]", "Unknown token"),
+            (ChatterboxTokenizer.StandardStartTokenId, "[START]", "Start token"),
+            (ChatterboxTokenizer.StandardStopTokenId, "[STOP]", "Stop token")
         };
 
         foreach (var (expectedId, expectedToken, description) in specialTokenTests)

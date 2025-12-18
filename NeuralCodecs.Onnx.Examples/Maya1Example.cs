@@ -17,8 +17,8 @@ public static class Maya1Example
         {
             @"repos\model_tools\maya1-cuda-fp16-genai",
             @"models\maya1\cuda-onnx\maya1-cuda-fp16-genai",
-            //@"models\maya1\cuda-onnx\maya1-cuda-fp16-graph-genai",
-            //@"models\maya1\cuda-onnx\maya1-cuda-bf16-genai",
+            @"models\maya1\cuda-onnx\maya1-cuda-fp16-graph-genai",
+            @"models\maya1\cuda-onnx\maya1-cuda-bf16-genai",
             @"models\maya1\cuda-onnx\maya1-olive-auto-ortgenai-cuda-fp16",
             //@"repos\NeuralCodecs_WIP\python_tools\Maya\maya1-genai-fp32-olive-optimized",
             //@"repos\NeuralCodecs_WIP\python_tools\Maya\maya1-genai-cuda-int8",
@@ -29,9 +29,9 @@ public static class Maya1Example
         foreach (var modelPath in modelPaths)
         {
             Console.WriteLine($"\n--- Testing model: {modelPath} ---\n");
-            //RunBasicGeneration(modelPath);
-            RunTokenPerformanceTest(modelPath);
-            RunPerformanceTest(modelPath);
+            //RunBasicGeneration(modelPath, tag: modelPath.Split('\\').Last());
+            //RunTokenPerformanceTest(modelPath);
+            RunPerformanceTest(modelPath, runThroughputTest:false);
 
         }
     }
@@ -39,7 +39,7 @@ public static class Maya1Example
     /// <summary>
     /// Basic Maya1 TTS example with default settings.
     /// </summary>
-    public static void RunBasicGeneration(string modelPath = @"models\maya1\genai_export", bool useGpu = true)
+    public static void RunBasicGeneration(string modelPath = @"models\maya1\genai_export", bool useGpu = true, string tag = "")
     {
         Console.WriteLine("=== Maya1 Basic Generation Example ===\n");
 
@@ -60,7 +60,7 @@ public static class Maya1Example
         var audioSamples = maya1.GenerateSpeech(text);
 
         // Save the output
-        string outputPath = $"maya1_basic_{Guid.NewGuid()}.wav";
+        string outputPath = $"maya1_{tag}_{Guid.NewGuid()}.wav";
         SaveWav(outputPath, audioSamples, 24000);
         Console.WriteLine($"Audio saved to: {outputPath}");
         Console.WriteLine($"Duration: {audioSamples.Length / 24000.0:F2}s\n");
@@ -208,7 +208,7 @@ public static class Maya1Example
     /// <summary>
     /// Example demonstrating performance benchmarking.
     /// </summary>
-    public static void RunPerformanceTest(string modelPath = @"repos\NeuralCodecs_WIP\python_tools\maya1-genai\maya1-olive-convert-optimized", bool useGpu = true) 
+    public static void RunPerformanceTest(string modelPath = @"repos\NeuralCodecs_WIP\python_tools\maya1-genai\maya1-olive-convert-optimized", bool useGpu = true, bool runThroughputTest = true) 
     {
         Console.WriteLine("=== Maya1 Performance Test ===\n");
 
@@ -275,6 +275,8 @@ public static class Maya1Example
         Console.WriteLine("  RTF: Real-Time Factor (lower is better, <1.0 = faster than real-time)");
         Console.WriteLine("  Chars/s: Characters processed per second\n");
 
+        if (!runThroughputTest)
+            return;
         // Multi-generation test (throughput)
         Console.WriteLine("\n=== Throughput Test (5 generations) ===\n");
         string throughputText = "Testing throughput with multiple generations.";

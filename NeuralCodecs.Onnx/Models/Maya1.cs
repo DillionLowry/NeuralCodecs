@@ -5,10 +5,7 @@ using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Maya1;
-using NeuralCodecs.Onnx.Utils;
-using System.Buffers;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -16,12 +13,15 @@ namespace NeuralCodecs.Onnx.Models;
 /// Maya1 Text-to-Speech model using ONNX Runtime GenAI.
 /// Optimized for GPU inference with minimal CPU-GPU transfers.
 /// </summary>
-public class Maya1 : INeuralCodec
+public sealed class Maya1 : INeuralCodec
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
     private readonly SNAC _decoder;
     private readonly Maya1Config _config;
+    private readonly bool _ownsModel;
+    private readonly bool _ownsDecoder;
+    private CachedGenerator? _cachedGenerator;
     private bool _disposed = false;
 
     public IModelConfig Config => _config;
@@ -45,6 +45,8 @@ public class Maya1 : INeuralCodec
                 genaiConfig.AppendProvider("CUDAExecutionProvider");
             }
 
+            _ownsModel = true;
+            _ownsDecoder = true;
             _model = new Model(modelPath);
             _tokenizer = new Tokenizer(_model);
             _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
@@ -55,10 +57,43 @@ public class Maya1 : INeuralCodec
         }
     }
 
-    #region Prompt Building - Optimized
+    public Maya1(Model model, string snacDecoderPath, bool useGpu = true, bool ownsModel = true)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        _config = new Maya1Config();
+
+        try
+        {
+            _ownsModel = ownsModel;
+            _ownsDecoder = true;
+            _model = model;
+            _tokenizer = new Tokenizer(_model);
+            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
+        }
+        catch (Exception ex) when (ex is not LoadException)
+        {
+            throw new LoadException($"Failed to initialize Maya1 model: {ex.Message}", ex, "Maya1", "");
+        }
+    }
+
+    public Maya1(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(decoder);
+
+        _config = new Maya1Config();
+        _ownsModel = ownsModel;
+        _ownsDecoder = ownsDecoder;
+        _model = model;
+        _tokenizer = new Tokenizer(_model);
+        _decoder = decoder;
+    }
+
+    #region Prompt Building
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public string FormatPrompt(string text, string description)
+    public static string FormatPrompt(string text, string description)
     {
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
@@ -70,20 +105,6 @@ public class Maya1 : INeuralCodec
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public int[] BuildPromptTokens(ReadOnlySpan<char> text, ReadOnlySpan<char> description)
-    {
-        if (text.IsEmpty)
-            throw new ArgumentException("Text cannot be empty", nameof(text));
-
-        if (description.IsEmpty)
-            throw new ArgumentException("Description cannot be empty", nameof(description));
-
-        // Use string interpolation with spans - more efficient than ToString()
-        string formattedText = $"<description=\"{description.ToString()}\"> {text.ToString()}";
-        return BuildPromptTokensCore(formattedText);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int[] BuildPromptTokens(string text, string description)
     {
         if (string.IsNullOrEmpty(text))
@@ -92,19 +113,10 @@ public class Maya1 : INeuralCodec
         if (string.IsNullOrEmpty(description))
             throw new ArgumentException("Description cannot be null or empty", nameof(description));
 
-        return BuildPromptTokens(text.AsSpan(), description.AsSpan());
-    }
+        string formattedText = FormatPrompt(text, description);
+        using var textTokenSequences = _tokenizer.Encode(formattedText);
 
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private int[] BuildPromptTokensCore(string formattedText)
-    {
-        var textTokenSequences = _tokenizer.Encode(formattedText);
-
-        int textTokenCount = 0;
-        if (textTokenSequences.NumSequences > 0)
-        {
-            textTokenCount = textTokenSequences[0].Length;
-        }
+        int textTokenCount = textTokenSequences.NumSequences > 0 ? textTokenSequences[0].Length : 0;
 
         const int prefixCount = 3;
         const int suffixCount = 4;
@@ -136,74 +148,60 @@ public class Maya1 : INeuralCodec
 
     #endregion
 
-    #region Token Generation - Optimized
+    #region Token Generation
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public ReadOnlyMemory<long> GenerateTokens(ReadOnlySpan<char> text, Maya1Config.GenerationOptions? options = null)
+    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
     {
         options ??= Maya1Config.GenerationOptions.Default;
 
-        var promptTokens = BuildPromptTokens(text, options.Description.AsSpan());
+        var promptTokens = BuildPromptTokens(text, options.Description);
 
         if (options.Verbose)
         {
             Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
         }
 
-        return GenerateTokensCore(promptTokens, options);
-    }
+        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
+        if (generator is null)
+        {
+            generator?.Dispose();
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ReadOnlyMemory<long> GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
-    {
-        return GenerateTokens(text.AsSpan(), options);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private ReadOnlyMemory<long> GenerateTokensCore(int[] promptTokens, Maya1Config.GenerationOptions options)
-    {
-        using var generatorParams = new GeneratorParams(_model);
-
-        // Critical optimization: Set these in optimal order
-        generatorParams.SetSearchOption("max_length", options.MaxLength);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-
-        using var generator = new Generator(_model, generatorParams);
-        generator.AppendTokens(promptTokens);
-
-        var tokenBuffer = ArrayPool<long>.Shared.Rent(options.MaxLength);
-        int tokenCount = 0;
-
-        // Pre-allocate repetition window
-        Span<long> recentWindow = stackalloc long[14];
-        int windowIndex = 0;
-        bool windowFull = false;
+            using var generatorParams = new GeneratorParams(_model);
+            UpdateGeneratorParamsFromOptions(generatorParams, options);
+            generator = new CachedGenerator(new Generator(_model, generatorParams));
+        }
 
         try
         {
-            while (!generator.IsDone())
-            {
-                generator.GenerateNextToken();
+            generator.Generator.AppendTokens(promptTokens);
 
-                if (generator.IsDone())
+            var tokenList = new List<long>(options.MaxLength);
+
+            Span<long> recentWindow = stackalloc long[14];
+            int windowIndex = 0;
+            bool windowFull = false;
+
+            while (!generator.Generator.IsDone())
+            {
+                if (options.MaxLength > 0 && tokenList.Count >= options.MaxLength)
+                {
+                    break;
+                }
+
+                generator.Generator.GenerateNextToken();
+
+                if (generator.Generator.IsDone())
                     break;
 
-                var generatedSequence = generator.GetSequence(0);
+                var generatedSequence = generator.Generator.GetSequence(0);
                 if (generatedSequence.Length == 0)
                     continue;
 
                 long lastToken = generatedSequence[^1];
+                tokenList.Add(lastToken);
 
-                if (tokenCount >= tokenBuffer.Length)
-                    break;
-
-                tokenBuffer[tokenCount++] = lastToken;
-
-                // Optimized repetition detection
-                if (options.DetectRepetitionLoops && tokenCount >= 14)
+                if (options.DetectRepetitionLoops && tokenList.Count >= 14)
                 {
                     recentWindow[windowIndex] = lastToken;
                     windowIndex = (windowIndex + 1) % 14;
@@ -228,164 +226,21 @@ public class Maya1 : INeuralCodec
                         if (isLoop)
                         {
                             if (options.Verbose)
-                                Console.WriteLine($"Detected repetition loop at token {tokenCount}, stopping generation");
+                                Console.WriteLine($"Detected repetition loop at token {tokenList.Count}, stopping generation");
                             break;
                         }
                     }
                 }
-
-                if (tokenCount >= options.MaxLength)
-                    break;
             }
 
-            var result = new long[tokenCount];
-            new ReadOnlySpan<long>(tokenBuffer, 0, tokenCount).CopyTo(result);
-            return result;
+            return tokenList.ToArray();
         }
         finally
         {
-            ArrayPool<long>.Shared.Return(tokenBuffer);
-        }
-    }
-
-    #endregion
-
-    #region Pooled Token Generation
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public IMemoryOwner<long> GenerateTokensPooled(ReadOnlySpan<char> text, Maya1Config.GenerationOptions? options = null)
-    {
-        options ??= Maya1Config.GenerationOptions.Default;
-
-        var promptTokens = BuildPromptTokens(text, options.Description.AsSpan());
-
-        if (options.Verbose)
-        {
-            Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
-        }
-
-        return GenerateTokensPooledCore(promptTokens, options);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IMemoryOwner<long> GenerateTokensPooled(string text, Maya1Config.GenerationOptions? options = null)
-    {
-        return GenerateTokensPooled(text.AsSpan(), options);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private IMemoryOwner<long> GenerateTokensPooledCore(int[] promptTokens, Maya1Config.GenerationOptions options)
-    {
-        using var generatorParams = new GeneratorParams(_model);
-        generatorParams.SetSearchOption("max_length", options.MaxLength);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-
-        using var generator = new Generator(_model, generatorParams);
-        generator.AppendTokens(promptTokens);
-
-        var tokenBuffer = ArrayPool<long>.Shared.Rent(options.MaxLength);
-        int tokenCount = 0;
-
-        Span<long> recentWindow = stackalloc long[14];
-        int windowIndex = 0;
-        bool windowFull = false;
-
-        try
-        {
-            while (true)
+            if (generator.ConversationId is null ||
+                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
             {
-                generator.GenerateNextToken();
-
-                if (generator.IsDone())
-                    break;
-
-                var generatedSequence = generator.GetSequence(0);
-                if (generatedSequence.Length == 0)
-                    continue;
-
-                long lastToken = generatedSequence[^1];
-
-                if (tokenCount >= tokenBuffer.Length)
-                    break;
-
-                tokenBuffer[tokenCount++] = lastToken;
-
-                if (options.DetectRepetitionLoops && tokenCount >= 14)
-                {
-                    recentWindow[windowIndex] = lastToken;
-                    windowIndex = (windowIndex + 1) % 14;
-
-                    if (!windowFull && windowIndex == 0)
-                        windowFull = true;
-
-                    if (windowFull)
-                    {
-                        bool isLoop = true;
-                        for (int i = 0; i < 7; i++)
-                        {
-                            int idx1 = (windowIndex + i) % 14;
-                            int idx2 = (windowIndex + i + 7) % 14;
-                            if (recentWindow[idx1] != recentWindow[idx2])
-                            {
-                                isLoop = false;
-                                break;
-                            }
-                        }
-
-                        if (isLoop)
-                        {
-                            if (options.Verbose)
-                                Console.WriteLine($"Detected repetition loop at token {tokenCount}, stopping generation");
-                            break;
-                        }
-                    }
-                }
-
-                if (tokenCount >= options.MaxLength)
-                    break;
-            }
-
-            return new PooledMemoryOwner(tokenBuffer, tokenCount);
-        }
-        catch
-        {
-            ArrayPool<long>.Shared.Return(tokenBuffer);
-            throw;
-        }
-    }
-
-    private sealed class PooledMemoryOwner : IMemoryOwner<long>
-    {
-        private long[]? _array;
-        private readonly int _length;
-
-        public PooledMemoryOwner(long[] array, int length)
-        {
-            _array = array;
-            _length = length;
-        }
-
-        public Memory<long> Memory
-        {
-            get
-            {
-                var array = _array;
-                if (array == null)
-                    throw new ObjectDisposedException(nameof(PooledMemoryOwner));
-                return new Memory<long>(array, 0, _length);
-            }
-        }
-
-        public void Dispose()
-        {
-            var array = _array;
-            if (array != null)
-            {
-                _array = null;
-                ArrayPool<long>.Shared.Return(array);
+                generator.Dispose();
             }
         }
     }
@@ -401,79 +256,96 @@ public class Maya1 : INeuralCodec
     {
         options ??= Maya1Config.GenerationOptions.Default;
 
-        var promptTokens = BuildPromptTokens(text.AsSpan(), options.Description.AsSpan());
+        var promptTokens = BuildPromptTokens(text, options.Description);
 
         if (options.Verbose)
         {
             Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
         }
 
-        using var generatorParams = new GeneratorParams(_model);
-        generatorParams.SetSearchOption("max_length", options.MaxLength);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-
-        using var generator = new Generator(_model, generatorParams);
-        generator.AppendTokens(promptTokens);
-
-        var recentWindow = new long[14];
-        int windowIndex = 0;
-        bool windowFull = false;
-        int tokenCount = 0;
-
-        while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
+        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
+        if (generator is null)
         {
-            await Task.Run(() => generator.GenerateNextToken(), cancellationToken);
+            generator?.Dispose();
 
-            if (generator.IsDone())
-                break;
+            using var generatorParams = new GeneratorParams(_model);
+            UpdateGeneratorParamsFromOptions(generatorParams, options);
+            generator = new CachedGenerator(new Generator(_model, generatorParams));
+        }
 
-            var lastToken = await Task.Run(() =>
+
+        try
+        {
+            generator.Generator.AppendTokens(promptTokens);
+
+            int tokenCount = 0;
+            var recentWindow = new long[14];
+            int windowIndex = 0;
+            bool windowFull = false;
+
+            while (!generator.Generator.IsDone() && !cancellationToken.IsCancellationRequested)
             {
-                var sequence = generator.GetSequence(0);
-                return sequence.Length > 0 ? sequence[^1] : (long?)null;
-            }, cancellationToken);
-
-            if (lastToken.HasValue)
-            {
-                tokenCount++;
-                yield return lastToken.Value;
-
-                if (options.DetectRepetitionLoops && tokenCount >= 14)
+                if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
                 {
-                    recentWindow[windowIndex] = lastToken.Value;
-                    windowIndex = (windowIndex + 1) % 14;
+                    break;
+                }
 
-                    if (!windowFull && windowIndex == 0)
-                        windowFull = true;
+                await YieldAwaiter.Instance;
+                generator.Generator.GenerateNextToken();
 
-                    if (windowFull)
+                if (generator.Generator.IsDone())
+                    break;
+
+                var lastToken = await Task.Run(() =>
+                {
+                    var sequence = generator.Generator.GetSequence(0);
+                    return sequence.Length > 0 ? (long?)sequence[^1] : null;
+                }, cancellationToken);
+
+                if (lastToken.HasValue)
+                {
+                    tokenCount++;
+                    yield return lastToken.Value;
+
+                    if (options.DetectRepetitionLoops && tokenCount >= 14)
                     {
-                        bool isLoop = true;
-                        for (int i = 0; i < 7; i++)
-                        {
-                            int idx1 = (windowIndex + i) % 14;
-                            int idx2 = (windowIndex + i + 7) % 14;
-                            if (recentWindow[idx1] != recentWindow[idx2])
-                            {
-                                isLoop = false;
-                                break;
-                            }
-                        }
+                        recentWindow[windowIndex] = lastToken.Value;
+                        windowIndex = (windowIndex + 1) % 14;
 
-                        if (isLoop)
+                        if (!windowFull && windowIndex == 0)
+                            windowFull = true;
+
+                        if (windowFull)
                         {
-                            Console.WriteLine($"Detected repetition loop at token {tokenCount}, stopping generation");
-                            yield break;
+                            bool isLoop = true;
+                            for (int i = 0; i < 7; i++)
+                            {
+                                int idx1 = (windowIndex + i) % 14;
+                                int idx2 = (windowIndex + i + 7) % 14;
+                                if (recentWindow[idx1] != recentWindow[idx2])
+                                {
+                                    isLoop = false;
+                                    break;
+                                }
+                            }
+
+                            if (isLoop)
+                            {
+                                Console.WriteLine($"Detected repetition loop at token {tokenCount}, stopping generation");
+                                yield break;
+                            }
                         }
                     }
                 }
             }
-
-            if (tokenCount >= options.MaxLength)
-                yield break;
+        }
+        finally
+        {
+            if (generator.ConversationId is null ||
+                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
+            {
+                generator.Dispose();
+            }
         }
     }
 
@@ -482,28 +354,15 @@ public class Maya1 : INeuralCodec
     #region Audio Token Extraction
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
+    public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
-        return ExtractAudioTokens(allTokens.Span);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlySpan<long> allTokens)
-    {
-        var audioTokens = Maya1TokenConverter.ExtractAudioTokens(allTokens, Maya1Config.SpecialTokens.CodeEnd);
-        return audioTokens;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] ExtractAudioTokens(IMemoryOwner<long> allTokens)
-    {
-        return Maya1TokenConverter.ExtractAudioTokens(allTokens.Memory.Span, Maya1Config.SpecialTokens.CodeEnd);
+        return Maya1TokenConverter.ExtractAudioTokens(allTokens, Maya1Config.SpecialTokens.CodeEnd);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(long[] allTokens)
     {
-        return Maya1TokenConverter.ExtractAudioTokens(allTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd);
+        return ExtractAudioTokens(allTokens.AsSpan());
     }
 
     #endregion
@@ -511,26 +370,12 @@ public class Maya1 : INeuralCodec
     #region Speech Generation
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(ReadOnlySpan<char> text, Maya1Config.GenerationOptions? options = null)
-    {
-        using var owner = GenerateSpeechPooled(text, options);
-        return owner.Memory.ToArray();
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null)
-    {
-        return GenerateSpeech(text.AsSpan(), options);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public IMemoryOwner<float> GenerateSpeechPooled(ReadOnlySpan<char> text, Maya1Config.GenerationOptions? options = null)
     {
         options ??= Maya1Config.GenerationOptions.Default;
 
         try
         {
-            // Generate tokens
             var allTokens = GenerateTokens(text, options);
 
             if (options.Verbose)
@@ -538,9 +383,7 @@ public class Maya1 : INeuralCodec
                 Console.WriteLine($"Generated {allTokens.Length} total tokens");
             }
 
-            // Extract and convert audio tokens
-            var audioTokensMemory = ExtractAudioTokens(allTokens.Span);
-            var audioTokens = audioTokensMemory.ToArray();
+            var audioTokens = ExtractAudioTokens(allTokens);
 
             if (options.Verbose)
             {
@@ -550,22 +393,18 @@ public class Maya1 : INeuralCodec
             if (audioTokens.Length == 0)
             {
                 Console.WriteLine("Warning: No audio tokens generated");
-                return new EmptyMemoryOwner();
+                return Array.Empty<float>();
             }
 
-            // Convert to SNAC codes
             var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd, options.Verbose);
-
-            // Decode audio
             var audio = _decoder.Decode(snacCodes);
 
-            // Trim warmup
             const int warmupSamples = 2048;
             if (audio.Length > warmupSamples)
             {
                 var trimmedLength = audio.Length - warmupSamples;
-                var trimmedAudio = ArrayPool<float>.Shared.Rent(trimmedLength);
-                audio.AsSpan(warmupSamples).CopyTo(trimmedAudio);
+                var trimmedAudio = new float[trimmedLength];
+                Array.Copy(audio, warmupSamples, trimmedAudio, 0, trimmedLength);
 
                 if (options.Verbose)
                 {
@@ -573,14 +412,10 @@ public class Maya1 : INeuralCodec
                     Console.WriteLine($"Generated {trimmedLength} samples ({duration:F2}s at {_config.SampleRate}Hz)");
                 }
 
-                return new PooledFloatMemoryOwner(trimmedAudio, trimmedLength);
+                return trimmedAudio;
             }
-            else
-            {
-                var buffer = ArrayPool<float>.Shared.Rent(audio.Length);
-                audio.AsSpan().CopyTo(buffer);
-                return new PooledFloatMemoryOwner(buffer, audio.Length);
-            }
+
+            return audio;
         }
         catch (Exception ex) when (ex is not CodecException)
         {
@@ -588,55 +423,49 @@ public class Maya1 : INeuralCodec
                 $"Failed to generate speech: {ex.Message}",
                 "Maya1",
                 CodecOperation.Decoding,
-                text.ToString(),
+                text,
                 ex
             );
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IMemoryOwner<float> GenerateSpeechPooled(string text, Maya1Config.GenerationOptions? options = null)
+    public async IAsyncEnumerable<float[]> GenerateSpeechAsync(
+        string text,
+        Maya1Config.GenerationOptions? options = null,
+        int chunkSize = 0,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        return GenerateSpeechPooled(text.AsSpan(), options);
-    }
-
-    private sealed class PooledFloatMemoryOwner : IMemoryOwner<float>
-    {
-        private float[]? _array;
-        private readonly int _length;
-
-        public PooledFloatMemoryOwner(float[] array, int length)
+        if (chunkSize <= 0)
         {
-            _array = array;
-            _length = length;
+            var audio = await Task.Run(() => GenerateSpeech(text, options), cancellationToken);
+            yield return audio;
+            yield break;
         }
 
-        public Memory<float> Memory
+        var tokenBuffer = new List<long>(chunkSize);
+
+        await foreach (var token in GenerateTokensAsync(text, options, cancellationToken))
         {
-            get
+            if (token >= Maya1Config.SpecialTokens.CodeStart && token < Maya1Config.SpecialTokens.CodeEnd)
             {
-                var array = _array;
-                if (array == null)
-                    throw new ObjectDisposedException(nameof(PooledFloatMemoryOwner));
-                return new Memory<float>(array, 0, _length);
+                tokenBuffer.Add(token);
+
+                if (tokenBuffer.Count >= chunkSize)
+                {
+                    var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray().AsSpan(), Maya1Config.SpecialTokens.CodeEnd, false);
+                    var audioChunk = _decoder.Decode(snacCodes);
+                    yield return audioChunk;
+                    tokenBuffer.Clear();
+                }
             }
         }
 
-        public void Dispose()
+        if (tokenBuffer.Count > 0)
         {
-            var array = _array;
-            if (array != null)
-            {
-                _array = null;
-                ArrayPool<float>.Shared.Return(array);
-            }
+            var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray().AsSpan(), Maya1Config.SpecialTokens.CodeEnd, false);
+            var audioChunk = _decoder.Decode(snacCodes);
+            yield return audioChunk;
         }
-    }
-
-    private sealed class EmptyMemoryOwner : IMemoryOwner<float>
-    {
-        public Memory<float> Memory => Memory<float>.Empty;
-        public void Dispose() { }
     }
 
     #endregion
@@ -652,24 +481,94 @@ public class Maya1 : INeuralCodec
         return !string.IsNullOrWhiteSpace(description);
     }
 
+    public object? GetService(Type serviceType, object? serviceKey = null)
+    {
+        return
+            serviceKey is not null ? null :
+            serviceType == typeof(Model) ? _model :
+            serviceType == typeof(Tokenizer) ? _tokenizer :
+            serviceType == typeof(SNAC) ? _decoder :
+            serviceType == typeof(Maya1Config) ? _config :
+            serviceType?.IsInstanceOfType(this) is true ? this :
+            null;
+    }
+
+    #endregion
+
+    #region Private Methods
+
+    private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, Maya1Config.GenerationOptions options)
+    {
+        try
+        {
+            generatorParams.SetSearchOption("max_length", options.MaxLength);
+        }
+        catch (OnnxRuntimeGenAIException)
+        {
+        }
+
+        generatorParams.SetSearchOption("temperature", options.Temperature);
+        generatorParams.SetSearchOption("top_p", options.TopP);
+        generatorParams.SetSearchOption("top_k", options.TopK);
+        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
+    }
+
+    #endregion
+
+    #region Supporting Types
+
+    private sealed class CachedGenerator : IDisposable
+    {
+        public Generator Generator { get; }
+        public string? ConversationId { get; set; }
+
+        public CachedGenerator(Generator generator)
+        {
+            Generator = generator;
+        }
+
+        public void Dispose()
+        {
+            Generator?.Dispose();
+        }
+    }
+
+    private sealed class YieldAwaiter : INotifyCompletion
+    {
+        public static YieldAwaiter Instance { get; } = new();
+        public YieldAwaiter GetAwaiter() => this;
+        public bool IsCompleted => false;
+        public void OnCompleted(Action continuation) => Task.Run(continuation);
+        public void GetResult() { }
+    }
+
     #endregion
 
     #region IDisposable
 
-    protected void Dispose(bool disposing)
+    private void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
         {
-            _decoder?.Dispose();
-            _model?.Dispose();
+            if (Interlocked.Exchange(ref _cachedGenerator, null) is CachedGenerator cachedGenerator)
+            {
+                cachedGenerator.Dispose();
+            }
+
             _tokenizer?.Dispose();
+
+            if (_ownsDecoder)
+            {
+                _decoder?.Dispose();
+            }
+
+            if (_ownsModel)
+            {
+                _model?.Dispose();
+            }
+
             _disposed = true;
         }
-    }
-
-    public void LoadWeights(string path)
-    {
-        throw new NotImplementedException("Maya1 uses ONNX Runtime GenAI models which are loaded in the constructor");
     }
 
     public void Dispose()

@@ -12,20 +12,30 @@ using static NeuralCodecs.Onnx.Config.OrpheusConfig;
 
 namespace NeuralCodecs.Onnx.Models;
 
-public class Orpheus : INeuralCodec
+/// <summary>
+/// Orpheus Text-to-Speech model using ONNX Runtime GenAI.
+/// A high-quality TTS model that generates SNAC audio codec tokens from text.
+/// Supports multiple voices and emotive tags for expressive speech synthesis.
+/// </summary>
+public sealed class Orpheus : INeuralCodec
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
     private readonly SNAC _decoder;
     private readonly OrpheusConfig _config;
+    private readonly bool _ownsModel;
+    private readonly bool _ownsDecoder;
+    private CachedGenerator? _cachedGenerator;
     private bool _disposed = false;
 
     public IModelConfig Config => _config;
 
     /// <summary>
-    /// Initializes the Orpheus TTS model.
+    /// Initializes the Orpheus TTS model from a model path.
     /// </summary>
     /// <param name="modelPath">Path to the Orpheus ONNX model directory</param>
+    /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
+    /// <param name="useGpu">Whether to use GPU acceleration for SNAC decoder</param>
     public Orpheus(string modelPath, string snacDecoderPath, bool useGpu = true)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -35,14 +45,19 @@ public class Orpheus : INeuralCodec
             throw new LoadException($"Model directory not found: {modelPath}", "Orpheus", modelPath);
 
         _config = new OrpheusConfig { ModelPath = modelPath };
+        var genAIConfig = new Microsoft.ML.OnnxRuntimeGenAI.Config(modelPath);
 
+        if (useGpu)
+        {
+            genAIConfig.ClearProviders();
+            genAIConfig.AppendProvider("CUDAExecutionProvider");
+        }
         try
         {
+            _ownsModel = true;
+            _ownsDecoder = true;
             _model = new Model(modelPath);
             _tokenizer = new Tokenizer(_model);
-
-            // SNAC decoder expects (encoderPath, decoderPath, useGpu) OR (decoderPath, useGpu)
-            // Using decoder-only mode
             _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
         }
         catch (Exception ex) when (ex is not LoadException)
@@ -50,6 +65,58 @@ public class Orpheus : INeuralCodec
             throw new LoadException($"Failed to load Orpheus model: {ex.Message}", ex, "Orpheus", modelPath);
         }
     }
+
+    /// <summary>
+    /// Initializes the Orpheus TTS model from an existing Model instance.
+    /// </summary>
+    /// <param name="model">The model to employ</param>
+    /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
+    /// <param name="useGpu">Whether to use GPU acceleration for SNAC decoder</param>
+    /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
+    public Orpheus(Model model, string snacDecoderPath, bool useGpu = true, bool ownsModel = true)
+    {
+        if (model is null)
+            throw new ArgumentNullException(nameof(model));
+
+        _config = new OrpheusConfig();
+
+        try
+        {
+            _ownsModel = ownsModel;
+            _ownsDecoder = true;
+            _model = model;
+            _tokenizer = new Tokenizer(_model);
+            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
+        }
+        catch (Exception ex) when (ex is not LoadException)
+        {
+            throw new LoadException($"Failed to initialize Orpheus model: {ex.Message}", ex, "Orpheus", "");
+        }
+    }
+
+    /// <summary>
+    /// Initializes the Orpheus TTS model from an existing Model and SNAC decoder.
+    /// </summary>
+    /// <param name="model">The model to employ</param>
+    /// <param name="decoder">The SNAC decoder to employ</param>
+    /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
+    /// <param name="ownsDecoder">Whether this instance owns the decoder and should dispose it</param>
+    public Orpheus(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
+    {
+        if (model is null)
+            throw new ArgumentNullException(nameof(model));
+        if (decoder is null)
+            throw new ArgumentNullException(nameof(decoder));
+
+        _config = new OrpheusConfig();
+        _ownsModel = ownsModel;
+        _ownsDecoder = ownsDecoder;
+        _model = model;
+        _tokenizer = new Tokenizer(_model);
+        _decoder = decoder;
+    }
+
+    #region Prompt Formatting
 
     /// <summary>
     /// Formats a text prompt with the Orpheus TTS template.
@@ -69,12 +136,9 @@ public class Orpheus : INeuralCodec
 
         if (!useSpecialTokens)
         {
-            // Simple format without special tokens
             return $"{voice}: {text}";
         }
-        //return $"{AUDIO_TAG}{voice}: {text}{EOT_TAG}<custom_token_4>";
 
-        // Full format with special tokens for production models
         var sb = new StringBuilder();
         sb.Append("<custom_token_3>");
         sb.Append("<|begin_of_text|>");
@@ -88,80 +152,288 @@ public class Orpheus : INeuralCodec
     }
 
     /// <summary>
+    /// Formats a prompt with emotive tags for expressive speech.
+    /// </summary>
+    /// <param name="text">Base text</param>
+    /// <param name="emotiveTag">Emotive tag to insert (e.g., OrpheusModel.EmotiveTags.Laugh)</param>
+    /// <param name="position">Position to insert tag (0-based character index, -1 for end)</param>
+    /// <returns>Text with emotive tag inserted</returns>
+    public static string AddEmotiveTag(string text, string emotiveTag, int position = -1)
+    {
+        if (position < 0 || position > text.Length)
+        {
+            return text + " " + emotiveTag;
+        }
+
+        return text.Insert(position, emotiveTag + " ");
+    }
+
+    #endregion
+
+    #region Synchronous Token Generation
+
+    /// <summary>
     /// Generates audio tokens from text using the Orpheus TTS model.
+    /// Returns an array of generated tokens.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
-    /// <returns>Array of generated tokens (includes both text and audio tokens)</returns>
+    /// <returns>Array containing generated tokens</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, GenerationOptions? options = null)
     {
         options ??= GenerationOptions.Default;
 
-        // Format prompt with voice
-        string prompt = FormatPrompt(text, options.Voice, true); // options.UseSpecialTokens
+        string prompt = FormatPrompt(text, options.Voice, true);
+        using var sequences = _tokenizer.Encode(prompt);
 
-        // Encode prompt to tokens
-        var sequences = _tokenizer.Encode(prompt);
-
-        // Configure generator parameters
-        using var generatorParams = new GeneratorParams(_model);
-        generatorParams.SetSearchOption("max_length", options.MaxLength);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("do_sample", options.DoSample);
-        generatorParams.SetSearchOption("early_stopping", options.EarlyStopping);
-        generatorParams.SetSearchOption("length_penalty", options.LengthPenalty);
-        generatorParams.SetSearchOption("min_length", options.MinLength);
-        generatorParams.SetSearchOption("num_beams", options.NumBeams);
-        generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
-        generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
-        // "pre_buffer_size"
-        //generatorParams.SetSearchOption("pre_buffer_size", 24_000*1.5);
-        //var bufferSize = (int)(100);
-        //var preBuffer = new int[bufferSize];
-
-        //generator.AppendTokens(preBuffer.AsSpan());
-
-        // Generate tokens
-        using var generator = new Generator(_model, generatorParams);
-        generator.AppendTokenSequences(sequences);
-
-        var allTokens = new List<long>();
-
-        while (!generator.IsDone())
+        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
+        if (generator is null)// || generator.ConversationId != options.ConversationId)
         {
-            generator.GenerateNextToken();
+            generator?.Dispose();
 
-            // Get the latest generated token
-            var generatedSequence = generator.GetSequence(0);
-            if (generatedSequence.Length > 0)
-            {
-                long lastToken = generatedSequence[^1];
-                allTokens.Add(lastToken);
-            }
+            using var generatorParams = new GeneratorParams(_model);
+            UpdateGeneratorParamsFromOptions(generatorParams, options);
+            generator = new CachedGenerator(new Generator(_model, generatorParams));
         }
 
-        return allTokens.ToArray();
+        //generator.ConversationId = options.ConversationId;
+
+        try
+        {
+            generator.Generator.AppendTokenSequences(sequences);
+
+            var allTokens = new List<long>();
+
+            while (!generator.Generator.IsDone())
+            {
+                if (options.MaxLength > 0 && allTokens.Count >= options.MaxLength)
+                {
+                    break;
+                }
+
+                generator.Generator.GenerateNextToken();
+
+                var generatedSequence = generator.Generator.GetSequence(0);
+                if (generatedSequence.Length > 0)
+                {
+                    long lastToken = generatedSequence[^1];
+                    allTokens.Add(lastToken);
+                }
+            }
+
+            return allTokens.ToArray();
+        }
+        finally
+        {
+            if (generator.ConversationId is null ||
+                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
+            {
+                generator.Dispose();
+            }
+        }
     }
+
+    #endregion
+
+    #region Async Token Generation
+
+    /// <summary>
+    /// Generates audio tokens asynchronously, yielding each token as it's produced.
+    /// Enables real-time processing and streaming scenarios.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Async enumerable of generated tokens</returns>
+    public async IAsyncEnumerable<long> GenerateTokensAsync(
+        string text,
+        GenerationOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        options ??= GenerationOptions.Default;
+
+        string prompt = FormatPrompt(text, options.Voice, true);
+        using var sequences = _tokenizer.Encode(prompt);
+
+        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
+        if (generator is null )//|| generator.ConversationId != options.ConversationId)
+        {
+            generator?.Dispose();
+
+            using var generatorParams = new GeneratorParams(_model);
+            UpdateGeneratorParamsFromOptions(generatorParams, options);
+            generator = new CachedGenerator(new Generator(_model, generatorParams));
+        }
+
+        //generator.ConversationId = options.ConversationId;
+
+        try
+        {
+            generator.Generator.AppendTokenSequences(sequences);
+
+            int tokenCount = 0;
+
+            while (!generator.Generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            {
+                if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
+                {
+                    break;
+                }
+
+                await YieldAwaiter.Instance;
+                generator.Generator.GenerateNextToken();
+
+                if (!generator.Generator.IsDone())
+                {
+                    var lastToken = await Task.Run(() =>
+                    {
+                        var sequence = generator.Generator.GetSequence(0);
+                        return sequence.Length > 0 ? (long?)sequence[^1] : null;
+                    }, cancellationToken);
+
+                    if (lastToken.HasValue)
+                    {
+                        tokenCount++;
+                        yield return lastToken.Value;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (generator.ConversationId is null ||
+                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
+            {
+                generator.Dispose();
+            }
+        }
+    }
+
+    #endregion
+
+    #region Audio Token Extraction
 
     /// <summary>
     /// Extracts only audio tokens from a sequence of tokens.
     /// Audio tokens are those >= 128266 (OrpheusTokenConverter.CODE_TOKEN_OFFSET).
     /// </summary>
-    /// <param name="allTokens">All generated tokens</param>
-    /// <returns>Only the audio tokens</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
+    {
+        var result = new List<long>(allTokens.Length);
+        foreach (var token in allTokens)
+        {
+            if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
+            {
+                result.Add(token);
+            }
+        }
+        return result.ToArray();
+    }
+
+    /// <summary>
+    /// Extracts only audio tokens from an array.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(long[] allTokens)
     {
-        return allTokens.Where(token => token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET).ToArray();
+        return ExtractAudioTokens(allTokens.AsSpan());
     }
+
+    #endregion
+
+    #region Speech Generation
+
+    /// <summary>
+    /// Generates speech from text and returns audio samples.
+    /// This is the primary speech generation method.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <returns>Audio samples as float array</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public float[] GenerateSpeech(string text, GenerationOptions? options = null)
+    {
+        try
+        {
+            var allTokens = GenerateTokens(text, options);
+            var audioTokens = ExtractAudioTokens(allTokens);
+
+            if (audioTokens.Length == 0)
+            {
+                return Array.Empty<float>();
+            }
+
+            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
+            return _decoder.Decode(snacCodes);
+        }
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException(
+                $"Failed to generate speech: {ex.Message}",
+                "Orpheus",
+                CodecOperation.Decoding,
+                text,
+                ex
+            );
+        }
+    }
+
+    /// <summary>
+    /// Generates speech asynchronously, yielding audio chunks as they're produced.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="chunkSize">Number of tokens to accumulate before decoding (0 for all at once)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Async enumerable of audio sample arrays</returns>
+    public async IAsyncEnumerable<float[]> GenerateSpeechAsync(
+        string text,
+        GenerationOptions? options = null,
+        int chunkSize = 0,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        if (chunkSize <= 0)
+        {
+            var audio = await Task.Run(() => GenerateSpeech(text, options), cancellationToken);
+            yield return audio;
+            yield break;
+        }
+
+        var tokenBuffer = new List<long>(chunkSize);
+
+        await foreach (var token in GenerateTokensAsync(text, options, cancellationToken))
+        {
+            if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
+            {
+                tokenBuffer.Add(token);
+
+                if (tokenBuffer.Count >= chunkSize)
+                {
+                    var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray());
+                    var audioChunk = _decoder.Decode(snacCodes);
+                    yield return audioChunk;
+                    tokenBuffer.Clear();
+                }
+            }
+        }
+
+        if (tokenBuffer.Count > 0)
+        {
+            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray());
+            var audioChunk = _decoder.Decode(snacCodes);
+            yield return audioChunk;
+        }
+    }
+
+    #endregion
+
+    #region Utility Methods
 
     /// <summary>
     /// Decodes tokens back to text (for debugging).
     /// </summary>
-    /// <param name="tokens">Tokens to decode</param>
-    /// <returns>Decoded text</returns>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         using var tokenizerStream = _tokenizer.CreateStream();
@@ -184,120 +456,114 @@ public class Orpheus : INeuralCodec
     }
 
     /// <summary>
-    /// Generates speech from text and returns audio samples.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <returns>Audio samples as float array</returns>
-    public float[] GenerateSpeech(string text, OrpheusConfig.GenerationOptions? options = null)
-    {
-        try
-        {
-            // Step 1: Generate tokens from text using Orpheus
-            var allTokens = GenerateTokens(text, options);
-
-            // Step 2: Extract audio tokens (>= 128266)
-            var audioTokens = ExtractAudioTokens(allTokens);
-
-            if (audioTokens.Length == 0)
-            {
-                return Array.Empty<float>();
-            }
-
-            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
-            
-            // Step 3: Decode audio tokens to audio using SNAC
-            var audio = _decoder.DecodeAudioWithBinding(snacCodes);
-
-            return audio;
-        }
-        catch (Exception ex) when (ex is not CodecException)
-        {
-            throw new CodecException(
-                $"Failed to generate speech: {ex.Message}",
-                "Orpheus",
-                CodecOperation.Decoding,
-                text,
-                ex
-            );
-        }
-    }
-
-    /// <summary>
-    /// Helper method to filter token stream to only audio tokens.
-    /// </summary>
-    private async IAsyncEnumerable<long> FilterToAudioTokensAsync(
-        IAsyncEnumerable<long> allTokens,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        await foreach (var token in allTokens.WithCancellation(cancellationToken))
-        {
-            // Only yield audio tokens (>= 128266)
-            if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
-            {
-                yield return token;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Splits text into sentences for long-form processing.
-    /// </summary>
-    private string[] SplitIntoSentences(string text)
-    {
-        // Simple sentence splitting (can be enhanced with more sophisticated logic)
-        var sentences = text.Split(new string[] { ". ", "! ", "? ", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-
-        // Clean up and filter
-        return sentences
-            .Select(s => s.Trim())
-            .Where(s => s.Length > 0)
-            .ToArray();
-    }
-
-    /// <summary>
-    /// Formats a prompt with emotive tags for expressive speech.
-    /// </summary>
-    /// <param name="text">Base text</param>
-    /// <param name="emotiveTag">Emotive tag to insert (e.g., OrpheusModel.EmotiveTags.Laugh)</param>
-    /// <param name="position">Position to insert tag (0-based character index, -1 for end)</param>
-    /// <returns>Text with emotive tag inserted</returns>
-    public static string AddEmotiveTag(string text, string emotiveTag, int position = -1)
-    {
-        if (position < 0 || position > text.Length)
-        {
-            return text + " " + emotiveTag;
-        }
-
-        return text.Insert(position, emotiveTag + " ");
-    }
-
-    /// <summary>
     /// Gets the available voices for speech synthesis.
     /// </summary>
-    public static string[] GetAvailableVoices() => OrpheusConfig.Voices.All;
+    public static string[] GetAvailableVoices() => Voices.All;
 
     /// <summary>
     /// Gets the available emotive tags for expressive speech.
     /// </summary>
-    public static string[] GetAvailableEmotiveTags() => OrpheusConfig.EmotiveTags.All;
+    public static string[] GetAvailableEmotiveTags() => EmotiveTags.All;
 
-
-    protected void Dispose(bool disposing)
+    /// <summary>
+    /// Gets a service from this instance.
+    /// </summary>
+    public object? GetService(Type serviceType, object? serviceKey = null)
     {
-        if (!_disposed && disposing)
-        {
-            _decoder?.Dispose();
-            _model?.Dispose();
-            _tokenizer?.Dispose();
+        return
+            serviceKey is not null ? null :
+            serviceType == typeof(Model) ? _model :
+            serviceType == typeof(Tokenizer) ? _tokenizer :
+            serviceType == typeof(SNAC) ? _decoder :
+            serviceType == typeof(OrpheusConfig) ? _config :
+            serviceType?.IsInstanceOfType(this) is true ? this :
+            null;
+    }
 
-            _disposed = true;
+    #endregion
+
+    #region Private Methods
+
+    private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, GenerationOptions options)
+    {
+        try
+        {
+            generatorParams.SetSearchOption("max_length", options.MaxLength);
+        }
+        catch (OnnxRuntimeGenAIException)
+        {
+            // Ignore failure to set max_length
+        }
+
+        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
+        generatorParams.SetSearchOption("temperature", options.Temperature);
+        generatorParams.SetSearchOption("top_p", options.TopP);
+        generatorParams.SetSearchOption("top_k", options.TopK);
+        generatorParams.SetSearchOption("do_sample", options.DoSample);
+        generatorParams.SetSearchOption("early_stopping", options.EarlyStopping);
+        generatorParams.SetSearchOption("length_penalty", options.LengthPenalty);
+        generatorParams.SetSearchOption("min_length", options.MinLength);
+        generatorParams.SetSearchOption("num_beams", options.NumBeams);
+        generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
+        generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
+    }
+
+    #endregion
+
+    #region Supporting Types
+
+    private sealed class CachedGenerator : IDisposable
+    {
+        public Generator Generator { get; }
+        public string? ConversationId { get; set; }
+
+        public CachedGenerator(Generator generator)
+        {
+            Generator = generator;
+        }
+
+        public void Dispose()
+        {
+            Generator?.Dispose();
         }
     }
 
-    public void LoadWeights(string path)
+    private sealed class YieldAwaiter : INotifyCompletion
     {
-        throw new NotImplementedException();
+        public static YieldAwaiter Instance { get; } = new();
+        public YieldAwaiter GetAwaiter() => this;
+        public bool IsCompleted => false;
+        public void OnCompleted(Action continuation) => Task.Run(continuation);
+        public void GetResult() { }
+    }
+
+    #endregion
+
+    #region IDisposable
+
+    private void Dispose(bool disposing)
+    {
+        if (!_disposed && disposing)
+        {
+            if (Interlocked.Exchange(ref _cachedGenerator, null) is CachedGenerator cachedGenerator)
+            {
+                cachedGenerator.Dispose();
+            }
+
+            _tokenizer?.Dispose();
+
+            if (_ownsDecoder)
+            {
+                _decoder?.Dispose();
+            }
+
+            if (_ownsModel)
+            {
+                _model?.Dispose();
+            }
+
+            _disposed = true;
+        }
     }
 
     public void Dispose()
@@ -305,4 +571,6 @@ public class Orpheus : INeuralCodec
         Dispose(true);
         GC.SuppressFinalize(this);
     }
+
+    #endregion
 }

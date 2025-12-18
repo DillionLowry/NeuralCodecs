@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -90,6 +91,7 @@ public static class IoBindingUtils
 
     /// <summary>
     /// Runs inference using IoBinding and extracts output values.
+    /// Includes synchronization calls for proper GPU execution provider support.
     /// </summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">Configured IoBinding</param>
@@ -100,6 +102,9 @@ public static class IoBindingUtils
         OrtIoBinding binding,
         RunOptions? runOptions = null)
     {
+        // Synchronize inputs before running (ensures data is on device for GPU providers)
+        binding.SynchronizeBoundInputs();
+
         if (runOptions != null)
         {
             session.RunWithBinding(runOptions, binding);
@@ -110,26 +115,79 @@ public static class IoBindingUtils
             session.RunWithBinding(defaultRunOptions, binding);
         }
 
+        // Synchronize outputs after running (ensures data is available for reading)
+        binding.SynchronizeBoundOutputs();
+
         return binding.GetOutputValues();
     }
 
     /// <summary>
     /// Extracts outputs from IoBinding as a dictionary by output name.
+    /// IMPORTANT: Caller is responsible for disposing both the returned dictionary values
+    /// and the IDisposableReadOnlyCollection returned as the out parameter.
     /// </summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">IoBinding after inference</param>
-    /// <returns>Dictionary mapping output names to OrtValues</returns>
+    /// <param name="outputCollection">The disposable output collection - caller must dispose this</param>
+    /// <returns>Dictionary mapping output names to OrtValues (do not dispose individually, dispose outputCollection)</returns>
     public static Dictionary<string, OrtValue> GetOutputDict(
+        InferenceSession session,
+        OrtIoBinding binding,
+        out IDisposableReadOnlyCollection<OrtValue> outputCollection)
+    {
+        var outputNames = session.OutputNames;
+        outputCollection = binding.GetOutputValues();
+        
+        var result = new Dictionary<string, OrtValue>();
+        for (int i = 0; i < outputNames.Count && i < outputCollection.Count; i++)
+        {
+            result[outputNames[i]] = outputCollection[i];
+        }
+        
+        return result;
+    }
+
+    /// <summary>
+    /// Extracts outputs from IoBinding as a dictionary by output name.
+    /// This overload copies the output data, making the returned dictionary safe to use
+    /// after the binding is cleared or disposed.
+    /// </summary>
+    /// <param name="session">Inference session</param>
+    /// <param name="binding">IoBinding after inference</param>
+    /// <returns>Dictionary mapping output names to copied output arrays</returns>
+    public static Dictionary<string, (TensorElementType Type, long[] Shape, Array Data)> GetOutputDictCopy(
         InferenceSession session,
         OrtIoBinding binding)
     {
         var outputNames = session.OutputNames;
         using var outputs = binding.GetOutputValues();
         
-        var result = new Dictionary<string, OrtValue>();
+        var result = new Dictionary<string, (TensorElementType, long[], Array)>();
         for (int i = 0; i < outputNames.Count && i < outputs.Count; i++)
         {
-            result[outputNames[i]] = outputs[i];
+            var output = outputs[i];
+            var typeAndShape = output.GetTensorTypeAndShape();
+            var shape = typeAndShape.Shape;
+            var elementType = typeAndShape.ElementDataType;
+            
+            // Copy data based on element type
+            Array data = elementType switch
+            {
+                TensorElementType.Float => output.GetTensorDataAsSpan<float>().ToArray(),
+                TensorElementType.Double => output.GetTensorDataAsSpan<double>().ToArray(),
+                TensorElementType.Int32 => output.GetTensorDataAsSpan<int>().ToArray(),
+                TensorElementType.Int64 => output.GetTensorDataAsSpan<long>().ToArray(),
+                TensorElementType.Int16 => output.GetTensorDataAsSpan<short>().ToArray(),
+                TensorElementType.Int8 => output.GetTensorDataAsSpan<sbyte>().ToArray(),
+                TensorElementType.UInt8 => output.GetTensorDataAsSpan<byte>().ToArray(),
+                TensorElementType.UInt16 => output.GetTensorDataAsSpan<ushort>().ToArray(),
+                TensorElementType.UInt32 => output.GetTensorDataAsSpan<uint>().ToArray(),
+                TensorElementType.UInt64 => output.GetTensorDataAsSpan<ulong>().ToArray(),
+                TensorElementType.Bool => output.GetTensorDataAsSpan<bool>().ToArray(),
+                _ => throw new NotSupportedException($"Element type {elementType} not supported for copy")
+            };
+            
+            result[outputNames[i]] = (elementType, shape, data);
         }
         
         return result;
@@ -327,6 +385,7 @@ public sealed class ReusableIoBinding : IDisposable
 
     /// <summary>
     /// Runs inference with the current bindings.
+    /// Includes synchronization calls for proper GPU execution provider support.
     /// </summary>
     /// <param name="runOptions">Optional run options</param>
     public void Run(RunOptions? runOptions = null)
@@ -338,6 +397,9 @@ public sealed class ReusableIoBinding : IDisposable
             throw new InvalidOperationException("IoBinding not configured. Call UpdateBindings first.");
         }
 
+        // Synchronize inputs before running (ensures data is on device for GPU providers)
+        _binding.SynchronizeBoundInputs();
+
         if (runOptions != null)
         {
             _session.RunWithBinding(runOptions, _binding);
@@ -347,6 +409,9 @@ public sealed class ReusableIoBinding : IDisposable
             using var defaultRunOptions = new RunOptions();
             _session.RunWithBinding(defaultRunOptions, _binding);
         }
+
+        // Synchronize outputs after running (ensures data is available for reading)
+        _binding.SynchronizeBoundOutputs();
     }
 
     /// <summary>

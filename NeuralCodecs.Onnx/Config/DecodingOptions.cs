@@ -1,6 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 
-namespace NeuralCodecs.Onnx.Models
+namespace NeuralCodecs.Onnx.Config
 {
     /// <summary>
     /// Configuration options for NeuCodec decoding.

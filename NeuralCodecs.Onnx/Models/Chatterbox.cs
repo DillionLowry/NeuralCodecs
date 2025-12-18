@@ -1,57 +1,45 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 using NeuralCodecs.Onnx.Utils;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Chatterbox TTS model implementation based on onnx-community/chatterbox-onnx.
-/// This model uses multiple ONNX sessions for speech synthesis with voice cloning capabilities.
-/// 
-/// This implementation follows the Python example structure:
-/// 1. Load multiple ONNX models (speech_encoder, embed_tokens, language_model, conditional_decoder)
-/// 2. Process input text through tokenization and embedding  
-/// 3. Generate speech tokens using language model with KV caching
-/// 4. Decode speech tokens to audio waveform
-/// 
-/// Usage:
-/// var chatterbox = new Chatterbox("path/to/chatterbox-onnx");
-/// var audio = await chatterbox.GenerateSpeechAsync("Hello world!", targetVoicePath: "voice.wav");
+/// Chatterbox TTS model - faithful port of Python reference implementation
 /// </summary>
-public class Chatterbox : IDisposable
+public class Chatterbox : INeuralCodec
 {
-    // ONNX inference sessions for the different model components
     private InferenceSession? _speechEncoderSession;
-    private InferenceSession? _embedTokensSession; 
+    private InferenceSession? _embedTokensSession;
     private InferenceSession? _languageModelSession;
     private InferenceSession? _conditionalDecoderSession;
 
     private readonly OnnxSessionManager _sessionManager;
+    private readonly ChatterboxTokenizer? _tokenizer;
+    private readonly ChatterboxConfig _config;
+    private readonly bool _ownsSessions;
+    private readonly bool _ownsTokenizer;
 
-    // Model paths
-    private string _speechEncoderPath = string.Empty;
-    private string _embedTokensPath = string.Empty;
-    private string _languageModelPath = string.Empty;
-    private string _conditionalDecoderPath = string.Empty;
+    private readonly string _speechEncoderPath;
+    private readonly string _embedTokensPath;
+    private readonly string _languageModelPath;
+    private readonly string _conditionalDecoderPath;
 
     private readonly object _lockObject = new();
+    private readonly Random _random = new();
     private bool _disposed = false;
+    private string _modelDirectory;
 
-    /// <summary>
-    /// Initializes the Chatterbox TTS model.
-    /// </summary>
-    /// <param name="modelDirectory">Path to the directory containing Chatterbox ONNX model files</param>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
+    public IModelConfig Config => _config;
+    public ModelVersion Version => _config.MVersion;
+    public bool IsTurbo => _config.MVersion == ModelVersion.Turbo;
+
     public Chatterbox(string modelDirectory, bool useGpu = true)
     {
         if (string.IsNullOrEmpty(modelDirectory))
@@ -62,41 +50,35 @@ public class Chatterbox : IDisposable
 
         try
         {
-            // Set up model file paths
+            _config = ChatterboxConfig.LoadFromDirectory(modelDirectory);
+            _modelDirectory = modelDirectory;
+
             var onnxDir = Path.Combine(modelDirectory, "onnx");
             _speechEncoderPath = Path.Combine(onnxDir, "speech_encoder.onnx");
             _embedTokensPath = Path.Combine(onnxDir, "embed_tokens.onnx");
             _languageModelPath = Path.Combine(onnxDir, "language_model.onnx");
             _conditionalDecoderPath = Path.Combine(onnxDir, "conditional_decoder.onnx");
 
-            // Validate required files exist
             ValidateModelFiles();
 
-            // Create session manager with device configuration
             var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
             _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
             {
                 Device = deviceConfig,
                 OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
                 EnableMemoryPattern = true,
-                IntraOpNumThreads = 0
+                IntraOpNumThreads = Environment.ProcessorCount
             });
 
-            // Initialize ONNX inference sessions
+            _ownsSessions = true;
+            _ownsTokenizer = true;
+
             _speechEncoderSession = _sessionManager.CreateSession(_speechEncoderPath);
             _embedTokensSession = _sessionManager.CreateSession(_embedTokensPath);
             _languageModelSession = _sessionManager.CreateSession(_languageModelPath);
             _conditionalDecoderSession = _sessionManager.CreateSession(_conditionalDecoderPath);
 
-            // Initialize tokenizer
-            InitializeTokenizer(modelDirectory);
-
-            // Load and validate configuration if config.json exists
-            var configPath = Path.Combine(modelDirectory, "config.json");
-            //if (File.Exists(configPath))
-            //{
-            //    ValidateConfiguration(configPath);
-            //}
+            _tokenizer = InitializeTokenizer(modelDirectory);
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -104,75 +86,104 @@ public class Chatterbox : IDisposable
         }
     }
 
-    /// <summary>
-    /// Validates the model configuration against config.json
-    /// </summary>
-    /// <param name="configPath">Path to config.json file</param>
-    private void ValidateConfiguration(string configPath)
+    public Chatterbox(
+        InferenceSession speechEncoder,
+        InferenceSession embedTokens,
+        InferenceSession languageModel,
+        InferenceSession conditionalDecoder,
+        ChatterboxTokenizer? tokenizer,
+        ChatterboxConfig config,
+        bool ownsSessions = true,
+        bool ownsTokenizer = true)
     {
-        try
-        {
-            
-            // Configuration loaded and validated silently
-        }
-        catch
-        {
-            // Configuration validation failed - continue with defaults
-        }
+        _speechEncoderSession = speechEncoder ?? throw new ArgumentNullException(nameof(speechEncoder));
+        _embedTokensSession = embedTokens ?? throw new ArgumentNullException(nameof(embedTokens));
+        _languageModelSession = languageModel ?? throw new ArgumentNullException(nameof(languageModel));
+        _conditionalDecoderSession = conditionalDecoder ?? throw new ArgumentNullException(nameof(conditionalDecoder));
+        _tokenizer = tokenizer;
+        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _ownsSessions = ownsSessions;
+        _ownsTokenizer = ownsTokenizer;
+
+        _speechEncoderPath = string.Empty;
+        _embedTokensPath = string.Empty;
+        _languageModelPath = string.Empty;
+        _conditionalDecoderPath = string.Empty;
+        _sessionManager = null!;
     }
 
-    /// <summary>
-    /// Validates that all required model files exist.
-    /// </summary>
     private void ValidateModelFiles()
     {
-        var requiredFiles = new[]
-        {
-            _speechEncoderPath,
-            _embedTokensPath, 
-            _languageModelPath,
-            _conditionalDecoderPath
-        };
-
+        var requiredFiles = new[] { _speechEncoderPath, _embedTokensPath, _languageModelPath, _conditionalDecoderPath };
         var missingFiles = requiredFiles.Where(file => !File.Exists(file)).ToArray();
-        
+
         if (missingFiles.Any())
-        {
             throw new FileNotFoundException($"Missing required model files: {string.Join(", ", missingFiles)}");
-        }
     }
 
-    /// <summary>
-    /// Generates speech from text using voice cloning.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="targetVoicePath">Path to target voice audio file for cloning (WAV format recommended)</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <returns>Audio samples as float array</returns>
-    public async Task<float[]> GenerateSpeechAsync(
-        string text, 
-        string? targetVoicePath = null,
-        GenerationOptions? options = null)
+    private ChatterboxTokenizer? InitializeTokenizer(string modelDirectory)
     {
-        options ??= GenerationOptions.Default;
+        var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
+        if (File.Exists(tokenizerPath))
+        {
+            try
+            {
+                return new ChatterboxTokenizer(tokenizerPath);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+        return null;
+    }
 
-        Console.WriteLine($"\n=== Chatterbox Text-to-Speech Generation ===");
-        Console.WriteLine($"Text: \"{text}\"");
-        Console.WriteLine($"Target voice: {targetVoicePath ?? "default"}");
+    #region Speech Generation
 
+    public Task<float[]> GenerateSpeechAsync(
+        string text,
+        string? targetVoicePath = null,
+        GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        options ??= IsTurbo ? GenerationOptions.Turbo : GenerationOptions.Default;
+
+        return Task.Run(() => GenerateSpeechCore(text, targetVoicePath, options, cancellationToken), cancellationToken);
+    }
+
+    public float[] GenerateSpeech(
+        string text,
+        string? targetVoicePath = null,
+        GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        options ??= IsTurbo ? GenerationOptions.Turbo : GenerationOptions.Default;
+
+        return GenerateSpeechCore(text, targetVoicePath, options, cancellationToken);
+    }
+
+    private float[] GenerateSpeechCore(
+        string text,
+        string? targetVoicePath,
+        GenerationOptions options,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            // Step 1: Load and preprocess target voice audio
-            var audioValues = await LoadTargetVoiceAsync(targetVoicePath, options);
-
-            // Step 2: Execute text-to-audio inference
-            var (speechTokens, speakerEmbeddings, speakerFeatures) = 
-                await ExecuteTextToAudioInferenceAsync(text, audioValues, options);
-
-            // Step 3: Decode speech tokens to audio waveform
-            var audioWaveform = await DecodeToAudioAsync(speechTokens, speakerEmbeddings, speakerFeatures);
-
-            return audioWaveform;
+            var audioValues = LoadTargetVoice(targetVoicePath, options);
+            var (speechTokens, speakerEmbeddings, speakerFeatures) =
+                ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
+            return DecodeToAudio(speechTokens, speakerEmbeddings, speakerFeatures, options);
         }
         catch (Exception ex) when (ex is not CodecException)
         {
@@ -180,799 +191,1041 @@ public class Chatterbox : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads and preprocesses target voice audio for voice cloning.
-    /// </summary>
-    private async Task<float[,]> LoadTargetVoiceAsync(string? targetVoicePath, GenerationOptions options)
-    {
-
-        // you would use NAudio or similar library to load the audio file
-        // and resample it to the required sample rate (24kHz)
-        
-        if (string.IsNullOrEmpty(targetVoicePath))
-        {
-            // Use default voice - create a small silence buffer as placeholder
-            return new float[1, ModelConstants.SampleRate]; // 1 second of silence
-        }
-
-        // TODO: Implement actual audio loading using NAudio
-        // var audioData = LoadAudioFile(targetVoicePath, ModelConstants.SampleRate);
-        // return audioData.AsSpan().ToArray();
-        
-        throw new NotImplementedException("Audio file loading not yet implemented. Please provide audio data directly or use the default voice.");
-    }
-
-    /// <summary>
-    /// Executes the main text-to-audio inference pipeline.
-    /// </summary>
-    private async Task<(long[,] speechTokens, float[,] speakerEmbeddings, float[,] speakerFeatures)> 
-        ExecuteTextToAudioInferenceAsync(string text, float[,] audioValues, GenerationOptions options)
-    {
-
-        // TODO: Implement tokenization - for now using placeholder
-
-        var inputIds = TokenizeText(text);
-        
-        var positionIds = CalculatePositionIds(inputIds);
-
-        // Prepare embed tokens inputs
-        var embedTokensInputs = new Dictionary<string, object>
-        {
-            ["input_ids"] = inputIds,
-            ["position_ids"] = positionIds,
-            ["exaggeration"] = new float[] { options.Exaggeration }
-        };
-
-        // Initialize repetition penalty processor
-        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
-
-        // Initialize generation tokens with START_SPEECH_TOKEN
-        var generateTokens = new long[,] { { SpeechTokens.StartSpeechToken } };
-
-        // Generation loop
-        float[,]? condEmb = null;
-        long[,]? promptToken = null;
-        float[,]? refXVector = null;
-        float[,]? promptFeat = null;
-        
-        Dictionary<string, float[,,]>? pastKeyValues = null;
-        long[,]? attentionMask = null;
-
-        for (int i = 0; i < options.MaxNewTokens; i++)
-        {
-            // Get embeddings for current tokens
-            var inputsEmbeds = await RunEmbedTokensSessionAsync(embedTokensInputs);
-
-            // On first iteration, process speech encoder
-            if (i == 0)
-            {
-                var speechEncoderInputs = new Dictionary<string, object>
-                {
-                    ["audio_values"] = audioValues
-                };
-
-                var speechEncoderResults = await RunSpeechEncoderSessionAsync(speechEncoderInputs);
-                condEmb = speechEncoderResults.condEmb;
-                promptToken = speechEncoderResults.promptToken;
-                refXVector = speechEncoderResults.refXVector;
-                promptFeat = speechEncoderResults.promptFeat;
-
-                // Concatenate condition embedding with input embeddings
-                inputsEmbeds = ConcatenateEmbeddings(condEmb, inputsEmbeds);
-
-                // Initialize KV cache and attention mask
-                var (batchSize, seqLen, _) = GetTensorShape(inputsEmbeds);
-                pastKeyValues = InitializePastKeyValues(batchSize);
-                attentionMask = CreateAttentionMask(batchSize, seqLen);
-            }
-
-            // Run language model
-            var languageModelInputs = CreateLanguageModelInputs(inputsEmbeds, attentionMask!, pastKeyValues!);
-            var (logits, presentKeyValues) = await RunLanguageModelSessionAsync(languageModelInputs);
-
-            // Apply repetition penalty and sample next token
-            var nextTokenLogits = ApplyRepetitionPenalty(repetitionPenaltyProcessor, generateTokens, logits);
-            var nextToken = SampleNextToken(nextTokenLogits);
-
-            // Update generation tokens
-            generateTokens = AppendToken(generateTokens, nextToken);
-
-            // Check for stop condition
-            if (nextToken[0, 0] == SpeechTokens.StopSpeechToken)
-            {
-                Console.WriteLine($"Generation stopped at token {i + 1} (STOP_SPEECH_TOKEN)");
-                break;
-            }
-
-            // Update inputs for next iteration
-            embedTokensInputs["input_ids"] = nextToken;
-            embedTokensInputs["position_ids"] = CreatePositionIds(1, i + 1);
-
-            // Update attention mask and past key values  
-            if (attentionMask != null)
-                attentionMask = UpdateAttentionMask(attentionMask, 1);
-            if (pastKeyValues != null)
-                pastKeyValues = UpdatePastKeyValues(pastKeyValues, presentKeyValues);
-        }
-
-        // Extract speech tokens (remove start/stop tokens)
-        var speechTokens = ExtractSpeechTokens(generateTokens, promptToken!);
-
-        Console.WriteLine($"Generated {speechTokens.GetLength(1)} speech tokens");
-
-        return (speechTokens, refXVector!, promptFeat!);
-    }
-
-    /// <summary>
-    /// Decodes speech tokens to audio waveform using the conditional decoder.
-    /// </summary>
-    private async Task<float[]> DecodeToAudioAsync(
-        long[,] speechTokens, 
-        float[,] speakerEmbeddings, 
-        float[,] speakerFeatures)
-    {
-        var conditionalDecoderInputs = new Dictionary<string, object>
-        {
-            ["speech_tokens"] = speechTokens,
-            ["speaker_embeddings"] = speakerEmbeddings,
-            ["speaker_features"] = speakerFeatures
-        };
-
-        var results = await RunConditionalDecoderSessionAsync(conditionalDecoderInputs);
-        
-        // Squeeze the output to remove batch dimension
-        return SqueezeArray(results);
-    }
-
-    #region ONNX Session Wrappers
-
-    private async Task<float[,]> RunEmbedTokensSessionAsync(Dictionary<string, object> inputs)
-    {
-        return await Task.Run(() =>
-        {
-            lock (_lockObject)
-            {
-                if (_embedTokensSession == null)
-                    throw new InvalidOperationException("Embed tokens session not initialized");
-
-                var results = _embedTokensSession.Run(ConvertToNamedOnnxValues(inputs));
-                return ConvertToFloatArray2D(results.First().AsTensor<float>());
-            }
-        });
-    }
-
-    private async Task<(float[,] condEmb, long[,] promptToken, float[,] refXVector, float[,] promptFeat)> 
-        RunSpeechEncoderSessionAsync(Dictionary<string, object> inputs)
-    {
-        return await Task.Run(() =>
-        {
-            lock (_lockObject)
-            {
-                if (_speechEncoderSession == null)
-                    throw new InvalidOperationException("Speech encoder session not initialized");
-
-                var results = _speechEncoderSession.Run(ConvertToNamedOnnxValues(inputs)).ToArray();
-                
-                return (
-                    ConvertToFloatArray2D(results[0].AsTensor<float>()),  // condEmb
-                    ConvertToLongArray2D(results[1].AsTensor<long>()),   // promptToken
-                    ConvertToFloatArray2D(results[2].AsTensor<float>()), // refXVector
-                    ConvertToFloatArray2D(results[3].AsTensor<float>())  // promptFeat
-                );
-            }
-        });
-    }
-
-    private async Task<(float[,] logits, Dictionary<string, float[,,]> presentKeyValues)> 
-        RunLanguageModelSessionAsync(Dictionary<string, object> inputs)
-    {
-        return await Task.Run(() =>
-        {
-            lock (_lockObject)
-            {
-                if (_languageModelSession == null)
-                    throw new InvalidOperationException("Language model session not initialized");
-
-                var results = _languageModelSession.Run(ConvertToNamedOnnxValues(inputs)).ToArray();
-                
-                var logits = ConvertToFloatArray2D(results[0].AsTensor<float>());
-                
-                var presentKeyValues = new Dictionary<string, float[,,]>();
-                for (int i = 1; i < results.Length; i++)
-                {
-                    // Map results back to key-value pairs
-                    var keyName = $"present.{(i - 1) / 2}.{((i - 1) % 2 == 0 ? "key" : "value")}";
-                    presentKeyValues[keyName] = ConvertToFloatArray3D(results[i].AsTensor<float>());
-                }
-
-                return (logits, presentKeyValues);
-            }
-        });
-    }
-
-    private async Task<float[,]> RunConditionalDecoderSessionAsync(Dictionary<string, object> inputs)
-    {
-        return await Task.Run(() =>
-        {
-            lock (_lockObject)
-            {
-                if (_conditionalDecoderSession == null)
-                    throw new InvalidOperationException("Conditional decoder session not initialized");
-
-                var results = _conditionalDecoderSession.Run(ConvertToNamedOnnxValues(inputs));
-                return ConvertToFloatArray2D(results.First().AsTensor<float>());
-            }
-        });
-    }
-
     #endregion
 
-    #region Helper Methods
+    #region Core Inference Pipeline
 
-    // Tokenizer instance
-    private ChatterboxTokenizer? _tokenizer;
-
-    /// <summary>
-    /// Initializes the tokenizer from the model directory.
-    /// </summary>
-    private void InitializeTokenizer(string modelDirectory)
+    // output confirmed same as python
+    private float[,] LoadTargetVoice(string? targetVoicePath, GenerationOptions options)
     {
-        var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
-        if (File.Exists(tokenizerPath))
+        if (string.IsNullOrEmpty(targetVoicePath))
         {
-            _tokenizer = new ChatterboxTokenizer(tokenizerPath);
-            Console.WriteLine($"Tokenizer loaded: {_tokenizer.VocabSize} tokens");
+            targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
         }
-        else
+
+        if (!File.Exists(targetVoicePath))
         {
-            Console.WriteLine($"Warning: tokenizer.json not found at {tokenizerPath}");
+            throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}");
         }
+
+        // Load audio using NAudio (similar to librosa.load in Python)
+        using var audioFile = new NAudio.Wave.AudioFileReader(targetVoicePath);
+
+        // Resample to target sample rate if needed (librosa.load(path, sr=24000))
+        NAudio.Wave.ISampleProvider sampleProvider = audioFile;
+
+        if (audioFile.WaveFormat.SampleRate != _config.SampleRate)
+        {
+            var resampler = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(
+                audioFile, _config.SampleRate);
+            sampleProvider = resampler;
+        }
+
+        // Convert to mono if stereo (librosa loads as mono by default)
+        if (sampleProvider.WaveFormat.Channels > 1)
+        {
+            sampleProvider = new NAudio.Wave.SampleProviders.StereoToMonoSampleProvider(sampleProvider);
+        }
+
+        // Read all samples
+        var samples = new List<float>();
+        var buffer = new float[4096];
+        int samplesRead;
+
+        while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            for (int i = 0; i < samplesRead; i++)
+            {
+                samples.Add(buffer[i]);
+            }
+        }
+        // Convert to 2D array with shape [1, samples] (equivalent to audio_values[np.newaxis, :])
+        var audioValues = new float[1, samples.Count];
+        for (int i = 0; i < samples.Count; i++)
+        {
+            audioValues[0, i] = samples[i];
+        }
+        if (audioValues.GetLength(1) == 0)
+        {
+            throw new CodecException("Loaded audio file is empty", "Chatterbox", CodecOperation.Encoding);
+        }
+        return audioValues;
     }
 
     /// <summary>
-    /// Tokenizes input text using the Chatterbox tokenizer.
+    /// Main inference loop - matches Python reference exactly
     /// </summary>
-    private long[,] TokenizeText(string text)
+    private (long[,] speechTokens, float[,] speakerEmbeddings, float[,,] speakerFeatures)
+        ExecuteTextToAudioInference(
+            string text,
+            float[,] audioValues,
+            GenerationOptions options,
+            CancellationToken cancellationToken)
     {
         if (_tokenizer == null)
             throw new InvalidOperationException("Tokenizer not initialized");
 
-        return _tokenizer.EncodeToTensor(text, addBosToken: true, addEosToken: false);
-    }
-     private long[,] CalculatePositionIds(long[,] inputIds)
-    {
-        var batchSize = inputIds.GetLength(0);
-        var seqLen = inputIds.GetLength(1);
-        var positionIds = new long[batchSize, seqLen];
+        // Prepare text input
+        var inputIds = _tokenizer.EncodeToTensor(text, addBosToken: true, addEosToken: false);
 
-        for (int i = 0; i < batchSize; i++)
+        // Initialize generation
+        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
+        var generateTokens = new long[,] { { _config.StartSpeechToken } };
+
+        // Cached values
+        float[,,]? condEmb = null;
+        long[,]? promptToken = null;
+        float[,]? speakerEmbeddings = null;
+        float[,,]? speakerFeatures = null;
+        Dictionary<string, OrtValue>? pastKeyValues = null;
+        long[,]? attentionMask = null;
+        long[,]? positionIds = null;
+
+        // Generation loop
+        for (int i = 0; i < options.MaxNewTokens; i++)
         {
-            for (int j = 0; j < seqLen; j++)
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Get embeddings for current input_ids
+            float[,,] inputsEmbeds;
+            if (IsTurbo)
             {
-                // Position IDs are sequential for text tokens, reset for speech tokens
-                if (inputIds[i, j] >= SpeechTokens.StartSpeechToken)
-                {
-                    positionIds[i, j] = 0;
-                }
-                else
-                {
-                    // For text tokens, use sequential position (0-based, matching Python implementation)
-                    positionIds[i, j] = Math.Max(0, j);
-                }
+                // Turbo: simple embedding lookup
+                inputsEmbeds = RunEmbedTokens(inputIds);
             }
-        }
-
-        return positionIds;
-    }
-
-    private Dictionary<string, float[,,]> InitializePastKeyValues(int batchSize)
-    {
-        var pastKeyValues = new Dictionary<string, float[,,]>();
-        
-        for (int layer = 0; layer < ModelConstants.NumHiddenLayers; layer++)
-        {
-            pastKeyValues[$"past_key_values.{layer}.key"] = 
-                new float[batchSize, ModelConstants.NumKeyValueHeads, 0];
-            pastKeyValues[$"past_key_values.{layer}.value"] = 
-                new float[batchSize, ModelConstants.NumKeyValueHeads, 0];
-        }
-
-        return pastKeyValues;
-    }
-
-    private long[,] CreateAttentionMask(int batchSize, int seqLen)
-    {
-        var mask = new long[batchSize, seqLen];
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < seqLen; j++)
+            else
             {
-                mask[i, j] = 1;
+                // Standard: embedding with position_ids and exaggeration
+                var posIds = i == 0 ? CalculatePositionIds(inputIds) : CreatePositionIdsSingle(i + 1);
+                inputsEmbeds = RunEmbedTokensStandard(inputIds, posIds, options.Exaggeration);
             }
-        }
-        return mask;
-    }
 
-    private long[,] CreatePositionIds(int batchSize, int position)
-    {
-        var positionIds = new long[batchSize, 1];
-        for (int i = 0; i < batchSize; i++)
-        {
-            positionIds[i, 0] = position;
-        }
-        return positionIds;
-    }
-
-    // Additional helper methods would go here...
-    // (Simplified for brevity - full implementation would need proper tensor operations)
-
-    private IReadOnlyCollection<NamedOnnxValue> ConvertToNamedOnnxValues(Dictionary<string, object> inputs)
-    {
-        var namedValues = new List<NamedOnnxValue>();
-        
-        foreach (var kvp in inputs)
-        {
-            var name = kvp.Key;
-            var value = kvp.Value;
-            
-            NamedOnnxValue namedValue = value switch
+            // First iteration: encode speech and concatenate
+            if (i == 0)
             {
-                long[,] longArray2D => NamedOnnxValue.CreateFromTensor(name, 
-                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<long>(
-                        longArray2D.Cast<long>().ToArray(),
-                        new[] { longArray2D.GetLength(0), longArray2D.GetLength(1) })),
-                        
-                float[,] floatArray2D => NamedOnnxValue.CreateFromTensor(name,
-                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>(
-                        floatArray2D.Cast<float>().ToArray(),
-                        new[] { floatArray2D.GetLength(0), floatArray2D.GetLength(1) })),
-                        
-                float[] floatArray1D => NamedOnnxValue.CreateFromTensor(name,
-                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>(
-                        floatArray1D, new[] { floatArray1D.Length })),
-                        
-                long[] longArray1D => NamedOnnxValue.CreateFromTensor(name,
-                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<long>(
-                        longArray1D, new[] { longArray1D.Length })),
-                        
-                int[] intArray1D => NamedOnnxValue.CreateFromTensor(name,
-                    new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<int>(
-                        intArray1D, new[] { intArray1D.Length })),
-                        
-                _ => throw new ArgumentException($"Unsupported input type: {value.GetType()} for input '{name}'")
-            };
-            
-            namedValues.Add(namedValue);
-        }
-        
-        return namedValues;
-    }
+                var (cond, prompt, embed, feat) = RunSpeechEncoder(audioValues);
+                condEmb = cond;
+                promptToken = prompt;
+                speakerEmbeddings = embed;
+                speakerFeatures = feat;
 
-    private float[,] ConvertToFloatArray2D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
-    {
-        var shape = tensor.Dimensions.ToArray();
-        
-        // Handle different tensor shapes
-        if (shape.Length == 1)
-        {
-            // 1D tensor - reshape to [1, N]
-            var result = new float[1, shape[0]];
-            var data = tensor.AsEnumerable().ToArray();
-            for (int i = 0; i < shape[0]; i++)
-            {
-                result[0, i] = Convert.ToSingle(data[i]);
-            }
-            return result;
-        }
-        else if (shape.Length == 2)
-        {
-            // 2D tensor
-            var result = new float[shape[0], shape[1]];
-            var data = tensor.AsEnumerable().ToArray();
-            int index = 0;
-            for (int i = 0; i < shape[0]; i++)
-            {
-                for (int j = 0; j < shape[1]; j++)
+                // Concatenate conditioning with text embeddings
+                inputsEmbeds = ConcatenateAlongDim1(condEmb, inputsEmbeds);
+
+                // Initialize KV cache and attention mask
+                var batchSize = inputsEmbeds.GetLength(0);
+                var seqLen = inputsEmbeds.GetLength(1);
+                pastKeyValues = InitializeKVCache(batchSize);
+                attentionMask = CreateOnes(batchSize, seqLen);
+
+                // Initialize position_ids for Turbo
+                if (IsTurbo)
                 {
-                    result[i, j] = Convert.ToSingle(data[index++]);
+                    positionIds = CreateArange(batchSize, seqLen);
                 }
             }
-            return result;
-        }
-        else if (shape.Length >= 3)
-        {
-            // 3D+ tensor - flatten to 2D by combining all dimensions except the last
-            var outerDim = shape.Take(shape.Length - 1).Aggregate(1, (acc, dim) => acc * dim);
-            var innerDim = shape.Last();
-            var result = new float[outerDim, innerDim];
-            var data = tensor.AsEnumerable().ToArray();
-            int index = 0;
-            for (int i = 0; i < outerDim; i++)
+
+            // Run language model
+            var (logits, presentKV) = RunLanguageModel(inputsEmbeds, attentionMask!, pastKeyValues!, positionIds);
+
+            // Extract last token logits
+            var lastLogits = ExtractLastToken(logits);
+
+            // Apply repetition penalty
+            lastLogits = ApplyRepetitionPenalty(repetitionPenaltyProcessor, generateTokens, lastLogits);
+
+            // Sample next token
+            long nextToken;
+            if (IsTurbo)
             {
-                for (int j = 0; j < innerDim; j++)
-                {
-                    result[i, j] = Convert.ToSingle(data[index++]);
-                }
+                // Turbo: apply temperature/top-k/top-p sampling
+                lastLogits = ApplyTemperature(lastLogits, options.Temperature);
+                lastLogits = ApplyTopK(lastLogits, options.TopK);
+                lastLogits = ApplyTopP(lastLogits, options.TopP);
+                nextToken = SampleMultinomial(lastLogits);
             }
-            return result;
+            else
+            {
+                // Standard: greedy
+                nextToken = ArgMax(lastLogits);
+            }
+
+            // Append to generated tokens
+            generateTokens = AppendTokenToSequence(generateTokens, nextToken);
+
+            // Check for stop token
+            if (nextToken == _config.StopSpeechToken)
+                break;
+
+            // Update for next iteration
+            inputIds = new long[,] { { nextToken } };
+            attentionMask = AppendOnes(attentionMask!, 1);
+
+            if (IsTurbo)
+            {
+                positionIds = IncrementLastPosition(positionIds!);
+            }
+
+            // Update KV cache
+            DisposeKVCache(pastKeyValues!);
+            pastKeyValues = presentKV;
         }
-        
-        throw new ArgumentException($"Unsupported tensor shape: [{string.Join(", ", shape)}]");
+
+        // Cleanup
+        DisposeKVCache(pastKeyValues!);
+
+        // DEBUG: Log generation results
+        Console.WriteLine($"[DEBUG] Generation loop completed:");
+        Console.WriteLine($"  - generateTokens shape: [{generateTokens.GetLength(0)}, {generateTokens.GetLength(1)}]");
+        Console.WriteLine($"  - First 10 tokens: [{string.Join(", ", Enumerable.Range(0, Math.Min(10, generateTokens.GetLength(1))).Select(j => generateTokens[0, j]))}]");
+        Console.WriteLine($"  - Last 10 tokens: [{string.Join(", ", Enumerable.Range(Math.Max(0, generateTokens.GetLength(1) - 10), Math.Min(10, generateTokens.GetLength(1))).Select(j => generateTokens[0, j]))}]");
+        Console.WriteLine($"  - promptToken shape: [{promptToken!.GetLength(0)}, {promptToken.GetLength(1)}]");
+
+        // Extract speech tokens
+        var speechTokens = ExtractSpeechTokens(generateTokens, promptToken!);
+
+        Console.WriteLine($"  - speechTokens after ExtractSpeechTokens: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
+
+        // Post-process for Turbo
+        if (IsTurbo)
+        {
+            speechTokens = FilterOutOfVocabTokens(speechTokens);
+            Console.WriteLine($"  - speechTokens after FilterOutOfVocabTokens: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
+            speechTokens = AppendSilenceTokens(speechTokens);
+            Console.WriteLine($"  - speechTokens after AppendSilenceTokens: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
+        }
+
+        Console.WriteLine($"  - Final speechTokens first 10: [{string.Join(", ", Enumerable.Range(0, Math.Min(10, speechTokens.GetLength(1))).Select(j => speechTokens[0, j]))}]");
+        Console.WriteLine($"  - Final speechTokens last 10: [{string.Join(", ", Enumerable.Range(Math.Max(0, speechTokens.GetLength(1) - 10), Math.Min(10, speechTokens.GetLength(1))).Select(j => speechTokens[0, j]))}]");
+
+        return (speechTokens, speakerEmbeddings!, speakerFeatures!);
     }
 
-    private long[,] ConvertToLongArray2D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
+    private float[] DecodeToAudio(
+        long[,] speechTokens,
+        float[,] speakerEmbeddings,
+        float[,,] speakerFeatures,
+        GenerationOptions options)
     {
-        var shape = tensor.Dimensions.ToArray();
-        
-        // Handle different tensor shapes
-        if (shape.Length == 1)
+        Console.WriteLine($"[DEBUG] DecodeToAudio:");
+        Console.WriteLine($"  - speechTokens shape: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
+        Console.WriteLine($"  - speakerEmbeddings shape: [{speakerEmbeddings.GetLength(0)}, {speakerEmbeddings.GetLength(1)}]");
+        Console.WriteLine($"  - speakerFeatures shape: [{speakerFeatures.GetLength(0)}, {speakerFeatures.GetLength(1)}, {speakerFeatures.GetLength(2)}]");
+        Console.WriteLine($"  - UseMeanflow: {_config.UseMeanflow}, NumCfmTimesteps: {options.NumCfmTimesteps}");
+
+        var inputs = new Dictionary<string, OrtValue>
         {
-            // 1D tensor - reshape to [1, N]
-            var result = new long[1, shape[0]];
-            var data = tensor.AsEnumerable().ToArray();
-            for (int i = 0; i < shape[0]; i++)
-            {
-                result[0, i] = Convert.ToInt64(data[i]);
-            }
-            return result;
-        }
-        else if (shape.Length == 2)
+            ["speech_tokens"] = CreateOrtValue(speechTokens),
+            ["speaker_embeddings"] = CreateOrtValue(speakerEmbeddings),
+            ["speaker_features"] = CreateOrtValue(speakerFeatures)
+        };
+
+        if (_config.UseMeanflow)
         {
-            // 2D tensor
-            var result = new long[shape[0], shape[1]];
-            var data = tensor.AsEnumerable().ToArray();
-            int index = 0;
-            for (int i = 0; i < shape[0]; i++)
-            {
-                for (int j = 0; j < shape[1]; j++)
-                {
-                    result[i, j] = Convert.ToInt64(data[index++]);
-                }
-            }
-            return result;
+            inputs["n_timesteps"] = CreateOrtValue(options.NumCfmTimesteps);
         }
-        else if (shape.Length >= 3)
-        {
-            // 3D+ tensor - flatten to 2D by combining all dimensions except the last
-            var outerDim = shape.Take(shape.Length - 1).Aggregate(1, (acc, dim) => acc * dim);
-            var innerDim = shape.Last();
-            var result = new long[outerDim, innerDim];
-            var data = tensor.AsEnumerable().ToArray();
-            int index = 0;
-            for (int i = 0; i < outerDim; i++)
-            {
-                for (int j = 0; j < innerDim; j++)
-                {
-                    result[i, j] = Convert.ToInt64(data[index++]);
-                }
-            }
-            return result;
-        }
-        
-        throw new ArgumentException($"Unsupported tensor shape: [{string.Join(", ", shape)}]");
-    }
 
-    // ... other helper methods
+        var outputs = RunSession(_conditionalDecoderSession!, inputs);
+        var outputShape = outputs[0].GetTensorTypeAndShape().Shape;
+        Console.WriteLine($"  - Decoder raw output shape: [{string.Join(", ", outputShape)}]");
+        var wav = ToFloat2D(outputs[0]);
+        Console.WriteLine($"  - wav after ToFloat2D: [{wav.GetLength(0)}, {wav.GetLength(1)}]");
+        DisposeOrtValues(inputs);
+        DisposeOrtValues(outputs);
 
-    #endregion
-
-    #region IDisposable Implementation
-
-    /// <summary>
-    /// Releases all resources used by the Chatterbox model.
-    /// </summary>
-    public void Dispose()
-    {
-        if (!_disposed)
-        {
-            lock (_lockObject)
-            {
-                _speechEncoderSession?.Dispose();
-                _embedTokensSession?.Dispose();
-                _languageModelSession?.Dispose();
-                _conditionalDecoderSession?.Dispose();
-                _sessionManager?.Dispose();
-                _tokenizer?.Dispose();
-
-                _speechEncoderSession = null;
-                _embedTokensSession = null;
-                _languageModelSession = null;
-                _conditionalDecoderSession = null;
-                _tokenizer = null;
-            }
-
-            _disposed = true;
-        }
+        return Squeeze(wav);
     }
 
     #endregion
 
-    // Additional helper methods for model inference
-    private float[,] ConcatenateEmbeddings(float[,] condEmb, float[,] inputsEmbeds)
+    #region ONNX Session Runners
+
+    private float[,,] RunEmbedTokens(long[,] inputIds)
     {
-        var condRows = condEmb.GetLength(0);
-        var condCols = condEmb.GetLength(1);
-        var inputRows = inputsEmbeds.GetLength(0);
-        var inputCols = inputsEmbeds.GetLength(1);
-        
-        // Concatenate along sequence dimension (axis 1)
-        var result = new float[Math.Max(condRows, inputRows), condCols + inputCols];
-        
-        for (int i = 0; i < result.GetLength(0); i++)
+        var inputs = new Dictionary<string, OrtValue>
         {
-            // Copy condition embeddings
-            for (int j = 0; j < condCols; j++)
-            {
-                result[i, j] = i < condRows ? condEmb[i, j] : 0f;
-            }
-            // Copy input embeddings
-            for (int j = 0; j < inputCols; j++)
-            {
-                result[i, condCols + j] = i < inputRows ? inputsEmbeds[i, j] : 0f;
-            }
-        }
-        
+            ["input_ids"] = CreateOrtValue(inputIds)
+        };
+
+        var outputs = RunSession(_embedTokensSession!, inputs);
+        var result = ToFloat3D(outputs[0]);
+
+        DisposeOrtValues(inputs);
+        DisposeOrtValues(outputs);
+
         return result;
     }
-    
-    private (int, int, int) GetTensorShape(float[,] tensor) 
-        => (tensor.GetLength(0), tensor.GetLength(1), 1);
-    
-    private Dictionary<string, object> CreateLanguageModelInputs(float[,] inputsEmbeds, long[,] attentionMask, Dictionary<string, float[,,]> pastKeyValues)
+
+    private float[,,] RunEmbedTokensStandard(long[,] inputIds, long[,] positionIds, float exaggeration)
     {
-        var inputs = new Dictionary<string, object>
+        var inputs = new Dictionary<string, OrtValue>
         {
-            ["inputs_embeds"] = inputsEmbeds,
-            ["attention_mask"] = attentionMask
+            ["input_ids"] = CreateOrtValue(inputIds),
+            ["position_ids"] = CreateOrtValue(positionIds),
+            ["exaggeration"] = CreateOrtValue(new float[] { exaggeration })
         };
-        
+
+        var outputs = RunSession(_embedTokensSession!, inputs);
+        var result = ToFloat3D(outputs[0]);
+
+        DisposeOrtValues(inputs);
+        DisposeOrtValues(outputs);
+
+        return result;
+    }
+
+    private (float[,,] condEmb, long[,] promptToken, float[,] speakerEmbeddings, float[,,] speakerFeatures)
+        RunSpeechEncoder(float[,] audioValues)
+    {
+        var inputs = new Dictionary<string, OrtValue>
+        {
+            ["audio_values"] = CreateOrtValue(audioValues)
+        };
+
+        var outputs = RunSession(_speechEncoderSession!, inputs);
+
+        var condEmb = ToFloat3D(outputs[0]);
+        var promptToken = ToLong2D(outputs[1]);
+        var speakerEmbeddings = ToFloat2D(outputs[2]);
+        var speakerFeatures = ToFloat3D(outputs[3]);
+
+        DisposeOrtValues(inputs);
+        DisposeOrtValues(outputs);
+
+        return (condEmb, promptToken, speakerEmbeddings, speakerFeatures);
+    }
+
+    private (float[,] logits, Dictionary<string, OrtValue> presentKV)
+        RunLanguageModel(float[,,] inputsEmbeds, long[,] attentionMask, Dictionary<string, OrtValue> pastKV, long[,]? positionIds)
+    {
+        var inputs = new Dictionary<string, OrtValue>
+        {
+            ["inputs_embeds"] = CreateOrtValue(inputsEmbeds),
+            ["attention_mask"] = CreateOrtValue(attentionMask)
+        };
+
+        // Add position_ids for Turbo
+        if (IsTurbo && positionIds != null)
+        {
+            inputs["position_ids"] = CreateOrtValue(positionIds);
+        }
+
         // Add past key values
-        foreach (var kvp in pastKeyValues)
+        foreach (var kvp in pastKV)
         {
             inputs[kvp.Key] = kvp.Value;
         }
-        
-        return inputs;
+
+        var outputs = RunSession(_languageModelSession!, inputs);
+
+        var logits = ToFloat2D(outputs[0]);
+
+        // Extract present key values
+        var presentKV = new Dictionary<string, OrtValue>();
+        for (int i = 1; i < outputs.Count; i++)
+        {
+            var outputName = _languageModelSession!.OutputNames[i];
+            presentKV[outputName.Replace("present", "past_key_values")] = outputs[i];
+        }
+
+        // Dispose only the inputs we created (not pastKV which was passed in)
+        inputs["inputs_embeds"].Dispose();
+        inputs["attention_mask"].Dispose();
+        if (inputs.ContainsKey("position_ids"))
+        {
+            inputs["position_ids"].Dispose();
+        }
+
+        // Don't dispose outputs - they're being returned as presentKV
+        outputs[0].Dispose(); // Only dispose logits output
+
+        return (logits, presentKV);
     }
-    
+
+    private List<OrtValue> RunSession(InferenceSession session, Dictionary<string, OrtValue> inputs)
+    {
+        lock (_lockObject)
+        {
+            var inputNames = inputs.Keys.ToList();
+            var inputValues = inputs.Values.ToList();
+
+            var results = session.Run(new RunOptions(), inputs, outputNames: session.OutputNames);
+            return results.ToList();
+        }
+    }
+
+    #endregion
+
+    #region Tensor Operations
+
+    private long[,] CalculatePositionIds(long[,] inputIds)
+    {
+        var batchSize = inputIds.GetLength(0);
+        var seqLen = inputIds.GetLength(1);
+        var result = new long[batchSize, seqLen];
+
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < seqLen; j++)
+            {
+                result[i, j] = inputIds[i, j] >= _config.StartSpeechToken ? 0 : Math.Max(0, j);
+            }
+        }
+
+        return result;
+    }
+
+    private long[,] CreatePositionIdsSingle(int position)
+    {
+        return new long[,] { { position } };
+    }
+
+    private long[,] CreateArange(int batchSize, int seqLen)
+    {
+        var result = new long[batchSize, seqLen];
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < seqLen; j++)
+            {
+                result[i, j] = j;
+            }
+        }
+        return result;
+    }
+
+    private long[,] IncrementLastPosition(long[,] positionIds)
+    {
+        var batchSize = positionIds.GetLength(0);
+        var lastCol = positionIds.GetLength(1) - 1;
+        var result = new long[batchSize, 1];
+
+        for (int i = 0; i < batchSize; i++)
+        {
+            result[i, 0] = positionIds[i, lastCol] + 1;
+        }
+
+        return result;
+    }
+
+    private Dictionary<string, OrtValue> InitializeKVCache(int batchSize)
+    {
+        var cache = new Dictionary<string, OrtValue>();
+        var numLayers = _config.NumHiddenLayers;
+        var numHeads = _config.NumKeyValueHeads;
+        var headDim = _config.HeadDim;
+
+        for (int layer = 0; layer < numLayers; layer++)
+        {
+            var emptyCache = new float[batchSize, numHeads, 0, headDim];
+            cache[$"past_key_values.{layer}.key"] = CreateOrtValue(emptyCache);
+            cache[$"past_key_values.{layer}.value"] = CreateOrtValue(emptyCache);
+        }
+
+        return cache;
+    }
+
+    private void DisposeKVCache(Dictionary<string, OrtValue> cache)
+    {
+        foreach (var value in cache.Values)
+        {
+            value.Dispose();
+        }
+    }
+
+    private long[,] CreateOnes(int dim0, int dim1)
+    {
+        var result = new long[dim0, dim1];
+        for (int i = 0; i < dim0; i++)
+        {
+            for (int j = 0; j < dim1; j++)
+            {
+                result[i, j] = 1;
+            }
+        }
+        return result;
+    }
+
+    private long[,] AppendOnes(long[,] mask, int count)
+    {
+        var batchSize = mask.GetLength(0);
+        var oldLen = mask.GetLength(1);
+        var newLen = oldLen + count;
+        var result = new long[batchSize, newLen];
+
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < oldLen; j++)
+            {
+                result[i, j] = mask[i, j];
+            }
+            for (int j = oldLen; j < newLen; j++)
+            {
+                result[i, j] = 1;
+            }
+        }
+
+        return result;
+    }
+
+    private float[,,] ConcatenateAlongDim1(float[,,] a, float[,,] b)
+    {
+        var batch = Math.Max(a.GetLength(0), b.GetLength(0));
+        var aSeq = a.GetLength(1);
+        var bSeq = b.GetLength(1);
+        var hidden = a.GetLength(2);
+        var result = new float[batch, aSeq + bSeq, hidden];
+
+        for (int i = 0; i < batch; i++)
+        {
+            for (int j = 0; j < aSeq; j++)
+            {
+                for (int k = 0; k < hidden; k++)
+                {
+                    result[i, j, k] = i < a.GetLength(0) ? a[i, j, k] : 0f;
+                }
+            }
+            for (int j = 0; j < bSeq; j++)
+            {
+                for (int k = 0; k < hidden; k++)
+                {
+                    result[i, aSeq + j, k] = i < b.GetLength(0) ? b[i, j, k] : 0f;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private float[,] ExtractLastToken(float[,] logits)
+    {
+        var batchSize = logits.GetLength(0);
+        var vocabSize = logits.GetLength(1);
+        var result = new float[1, vocabSize];
+
+        for (int j = 0; j < vocabSize; j++)
+        {
+            result[0, j] = logits[batchSize - 1, j];
+        }
+
+        return result;
+    }
+
     private float[,] ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, long[,] generateTokens, float[,] logits)
     {
-        // Convert 2D arrays to 1D for processing
-        var batchSize = logits.GetLength(0);
         var vocabSize = logits.GetLength(1);
-        
-        for (int batch = 0; batch < batchSize; batch++)
-        {
-            // Extract logits for this batch
-            var batchLogits = new float[vocabSize];
-            for (int v = 0; v < vocabSize; v++)
-            {
-                batchLogits[v] = logits[batch, v];
-            }
-            
-            // Extract previous tokens for this batch
-            var tokenCount = generateTokens.GetLength(1);
-            var prevTokens = new long[tokenCount];
-            for (int t = 0; t < tokenCount; t++)
-            {
-                prevTokens[t] = generateTokens[batch, t];
-            }
-            
-            // Apply repetition penalty
-            var processedLogits = processor.ProcessLogits(prevTokens, batchLogits);
-            
-            // Copy back to 2D array
-            for (int v = 0; v < vocabSize; v++)
-            {
-                logits[batch, v] = processedLogits[v];
-            }
-        }
-        
-        return logits;
-    }
-    
-    private long[,] SampleNextToken(float[,] logits)
-    {
-        var batchSize = logits.GetLength(0);
-        var vocabSize = logits.GetLength(1);
-        var result = new long[batchSize, 1];
-        
-        var random = new Random();
-        
-        for (int batch = 0; batch < batchSize; batch++)
-        {
-            // Apply softmax and sample
-            var batchLogits = new float[vocabSize];
-            for (int i = 0; i < vocabSize; i++)
-            {
-                batchLogits[i] = logits[batch, i];
-            }
-            
-            // Simple greedy sampling (take argmax) - could be enhanced with temperature sampling
-            var maxIndex = 0;
-            var maxValue = batchLogits[0];
-            for (int i = 1; i < vocabSize; i++)
-            {
-                if (batchLogits[i] > maxValue)
-                {
-                    maxValue = batchLogits[i];
-                    maxIndex = i;
-                }
-            }
-            
-            result[batch, 0] = maxIndex;
-        }
-        
-        return result;
-    }
-    
-    private long[,] AppendToken(long[,] generateTokens, long[,] nextToken)
-    {
-        var batchSize = generateTokens.GetLength(0);
-        var currentLength = generateTokens.GetLength(1);
-        var newLength = currentLength + 1;
-        
-        var result = new long[batchSize, newLength];
-        
-        // Copy existing tokens
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < currentLength; j++)
-            {
-                result[i, j] = generateTokens[i, j];
-            }
-            // Append new token
-            result[i, currentLength] = nextToken[i, 0];
-        }
-        
-        return result;
-    }
-    
-    private long[,] UpdateAttentionMask(long[,] attentionMask, int newTokens)
-    {
-        var batchSize = attentionMask.GetLength(0);
-        var currentLength = attentionMask.GetLength(1);
-        var newLength = currentLength + newTokens;
-        
-        var result = new long[batchSize, newLength];
-        
-        // Copy existing mask and extend with 1s for new tokens
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < currentLength; j++)
-            {
-                result[i, j] = attentionMask[i, j];
-            }
-            for (int j = currentLength; j < newLength; j++)
-            {
-                result[i, j] = 1; // Attend to new tokens
-            }
-        }
-        
-        return result;
-    }
-    
-    private Dictionary<string, float[,,]> UpdatePastKeyValues(Dictionary<string, float[,,]> pastKeyValues, Dictionary<string, float[,,]> presentKeyValues)
-    {
+        var tokenCount = generateTokens.GetLength(1);
 
-        return new Dictionary<string, float[,,]>(presentKeyValues);
+        var prevTokens = new long[tokenCount];
+        for (int t = 0; t < tokenCount; t++)
+        {
+            prevTokens[t] = generateTokens[0, t];
+        }
+
+        var logitsArray = new float[vocabSize];
+        for (int v = 0; v < vocabSize; v++)
+        {
+            logitsArray[v] = logits[0, v];
+        }
+
+        var processed = processor.ProcessLogits(prevTokens, logitsArray);
+
+        var result = new float[1, vocabSize];
+        for (int v = 0; v < vocabSize; v++)
+        {
+            result[0, v] = processed[v];
+        }
+
+        return result;
     }
-    
+
+    private float[,] ApplyTemperature(float[,] logits, float temperature)
+    {
+        if (temperature <= 0 || Math.Abs(temperature - 1.0f) < 1e-6f)
+            return logits;
+
+        var vocabSize = logits.GetLength(1);
+        var result = new float[1, vocabSize];
+
+        for (int j = 0; j < vocabSize; j++)
+        {
+            result[0, j] = logits[0, j] / temperature;
+        }
+
+        return result;
+    }
+
+    private float[,] ApplyTopK(float[,] logits, int topK)
+    {
+        if (topK <= 0)
+            return logits;
+
+        var vocabSize = logits.GetLength(1);
+        var indices = Enumerable.Range(0, vocabSize).ToArray();
+
+        Array.Sort(indices, (a, b) => logits[0, b].CompareTo(logits[0, a]));
+
+        var threshold = logits[0, indices[Math.Min(topK - 1, vocabSize - 1)]];
+        var result = new float[1, vocabSize];
+
+        for (int i = 0; i < vocabSize; i++)
+        {
+            result[0, i] = logits[0, i] < threshold ? float.NegativeInfinity : logits[0, i];
+        }
+
+        return result;
+    }
+
+    private float[,] ApplyTopP(float[,] logits, float topP)
+    {
+        if (topP >= 1.0f)
+            return logits;
+
+        var vocabSize = logits.GetLength(1);
+
+        // Compute softmax
+        float maxLogit = float.NegativeInfinity;
+        for (int i = 0; i < vocabSize; i++)
+        {
+            if (logits[0, i] > maxLogit) maxLogit = logits[0, i];
+        }
+
+        double expSum = 0;
+        var probs = new float[vocabSize];
+        for (int i = 0; i < vocabSize; i++)
+        {
+            probs[i] = (float)Math.Exp(logits[0, i] - maxLogit);
+            expSum += probs[i];
+        }
+        for (int i = 0; i < vocabSize; i++)
+        {
+            probs[i] /= (float)expSum;
+        }
+
+        // Sort by probability descending
+        var indices = Enumerable.Range(0, vocabSize).ToArray();
+        Array.Sort(indices, (a, b) => probs[b].CompareTo(probs[a]));
+
+        // Find cutoff
+        float cumProb = 0f;
+        int cutoffIdx = vocabSize - 1;
+        for (int i = 0; i < vocabSize; i++)
+        {
+            cumProb += probs[indices[i]];
+            if (cumProb >= topP)
+            {
+                cutoffIdx = i;
+                break;
+            }
+        }
+
+        // Create result
+        var allowed = new HashSet<int>(indices.Take(cutoffIdx + 1));
+        var result = new float[1, vocabSize];
+        for (int i = 0; i < vocabSize; i++)
+        {
+            result[0, i] = allowed.Contains(i) ? logits[0, i] : float.NegativeInfinity;
+        }
+
+        return result;
+    }
+
+    private long ArgMax(float[,] logits)
+    {
+        var vocabSize = logits.GetLength(1);
+        int maxIdx = 0;
+        float maxVal = logits[0, 0];
+
+        for (int i = 1; i < vocabSize; i++)
+        {
+            if (logits[0, i] > maxVal)
+            {
+                maxVal = logits[0, i];
+                maxIdx = i;
+            }
+        }
+
+        return maxIdx;
+    }
+
+    private long SampleMultinomial(float[,] logits)
+    {
+        var vocabSize = logits.GetLength(1);
+
+        // Compute softmax
+        float maxLogit = float.NegativeInfinity;
+        for (int i = 0; i < vocabSize; i++)
+        {
+            if (logits[0, i] > maxLogit) maxLogit = logits[0, i];
+        }
+
+        double expSum = 0;
+        for (int i = 0; i < vocabSize; i++)
+        {
+            expSum += Math.Exp(logits[0, i] - maxLogit);
+        }
+
+        var sample = _random.NextDouble();
+        double cumProb = 0;
+
+        for (int i = 0; i < vocabSize; i++)
+        {
+            cumProb += Math.Exp(logits[0, i] - maxLogit) / expSum;
+            if (sample <= cumProb)
+            {
+                return i;
+            }
+        }
+
+        return vocabSize - 1;
+    }
+
+    private long[,] AppendTokenToSequence(long[,] tokens, long newToken)
+    {
+        var batchSize = tokens.GetLength(0);
+        var oldLen = tokens.GetLength(1);
+        var result = new long[batchSize, oldLen + 1];
+
+        for (int i = 0; i < batchSize; i++)
+        {
+            for (int j = 0; j < oldLen; j++)
+            {
+                result[i, j] = tokens[i, j];
+            }
+            result[i, oldLen] = newToken;
+        }
+
+        return result;
+    }
+
     private long[,] ExtractSpeechTokens(long[,] generateTokens, long[,] promptToken)
     {
-        var batchSize = generateTokens.GetLength(0);
-        var totalLength = generateTokens.GetLength(1);
-        
-        // Find speech tokens (skip start token, extract until stop or end)
-        var speechTokensList = new List<List<long>>();
-        
-        for (int batch = 0; batch < batchSize; batch++)
+        var genLen = generateTokens.GetLength(1);
+
+        // Extract tokens from index 1 onwards (skip START token at index 0)
+        // Stop when we hit STOP token
+        // Python: speech_tokens = generate_tokens[:, 1:-1]
+        var tokenList = new List<long>();
+        for (int i = 1; i < genLen; i++)
         {
-            var batchSpeechTokens = new List<long>();
-            
-            for (int i = 1; i < totalLength; i++) // Skip first token (START_SPEECH_TOKEN)
-            {
-                var token = generateTokens[batch, i];
-                
-                if (token == SpeechTokens.StopSpeechToken)
-                    break;
-                    
-                if (token >= SpeechTokens.StartSpeechToken)
-                    batchSpeechTokens.Add(token);
-            }
-            
-            speechTokensList.Add(batchSpeechTokens);
+            var token = generateTokens[0, i];
+            if (token == _config.StopSpeechToken)
+                break;
+            // Include ALL tokens (they're valid speech tokens)
+            tokenList.Add(token);
         }
-        
-        // Convert to 2D array (pad if needed)
-        var maxLength = speechTokensList.Max(tokens => tokens.Count);
-        if (maxLength == 0) maxLength = 1;
-        
-        var result = new long[batchSize, maxLength];
-        for (int batch = 0; batch < batchSize; batch++)
+
+        // Concatenate prompt + generated tokens
+        // Python: speech_tokens = np.concatenate([prompt_token, speech_tokens], axis=1)
+        var promptLen = promptToken.GetLength(1);
+        var totalLen = promptLen + tokenList.Count;
+        var result = new long[1, totalLen];
+
+        for (int i = 0; i < promptLen; i++)
         {
-            var tokens = speechTokensList[batch];
-            for (int i = 0; i < maxLength; i++)
-            {
-                result[batch, i] = i < tokens.Count ? tokens[i] : 0;
-            }
+            result[0, i] = promptToken[0, i];
         }
-        
+        for (int i = 0; i < tokenList.Count; i++)
+        {
+            result[0, promptLen + i] = tokenList[i];
+        }
+
         return result;
     }
-    
-    private float[] SqueezeArray(float[,] array)
+
+    private long[,] FilterOutOfVocabTokens(long[,] speechTokens)
     {
-        var rows = array.GetLength(0);
-        var cols = array.GetLength(1);
-        
-        if (rows == 1)
+        var seqLen = speechTokens.GetLength(1);
+        var validTokens = new List<long>();
+
+        for (int i = 0; i < seqLen; i++)
         {
-            // Squeeze first dimension
-            var result = new float[cols];
-            for (int i = 0; i < cols; i++)
+            var token = speechTokens[0, i];
+            if (token < _config.StartSpeechToken)
             {
-                result[i] = array[0, i];
+                validTokens.Add(token);
             }
-            return result;
         }
-        else
+
+        if (validTokens.Count == 0)
+            validTokens.Add(0);
+
+        var result = new long[1, validTokens.Count];
+        for (int i = 0; i < validTokens.Count; i++)
         {
-            // Flatten to 1D
-            var result = new float[rows * cols];
-            int index = 0;
-            for (int i = 0; i < rows; i++)
+            result[0, i] = validTokens[i];
+        }
+
+        return result;
+    }
+
+    private long[,] AppendSilenceTokens(long[,] speechTokens)
+    {
+        var oldLen = speechTokens.GetLength(1);
+        var result = new long[1, oldLen + 3];
+
+        for (int i = 0; i < oldLen; i++)
+        {
+            result[0, i] = speechTokens[0, i];
+        }
+
+        result[0, oldLen] = _config.SilenceToken;
+        result[0, oldLen + 1] = _config.SilenceToken;
+        result[0, oldLen + 2] = _config.SilenceToken;
+
+        return result;
+    }
+
+    private float[] Squeeze(float[,] array)
+    {
+        var cols = array.GetLength(1);
+        var result = new float[cols];
+        for (int i = 0; i < cols; i++)
+        {
+            result[i] = array[0, i];
+        }
+        return result;
+    }
+
+    #endregion
+
+    #region OrtValue Helpers
+
+    private OrtValue CreateOrtValue(long[,] array)
+    {
+        var dim0 = array.GetLength(0);
+        var dim1 = array.GetLength(1);
+        var flat = new long[dim0 * dim1];
+        Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(long));
+        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1 });
+    }
+
+    private OrtValue CreateOrtValue(float[,] array)
+    {
+        var dim0 = array.GetLength(0);
+        var dim1 = array.GetLength(1);
+        var flat = new float[dim0 * dim1];
+        Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
+        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1 });
+    }
+
+    private OrtValue CreateOrtValue(float[,,] array)
+    {
+        var dim0 = array.GetLength(0);
+        var dim1 = array.GetLength(1);
+        var dim2 = array.GetLength(2);
+        var flat = new float[dim0 * dim1 * dim2];
+        Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
+        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2 });
+    }
+
+    private OrtValue CreateOrtValue(float[,,,] array)
+    {
+        var dim0 = array.GetLength(0);
+        var dim1 = array.GetLength(1);
+        var dim2 = array.GetLength(2);
+        var dim3 = array.GetLength(3);
+        var flat = new float[dim0 * dim1 * dim2 * dim3];
+
+        int idx = 0;
+        for (int i = 0; i < dim0; i++)
+        {
+            for (int j = 0; j < dim1; j++)
             {
-                for (int j = 0; j < cols; j++)
+                for (int k = 0; k < dim2; k++)
                 {
-                    result[index++] = array[i, j];
+                    for (int l = 0; l < dim3; l++)
+                    {
+                        flat[idx++] = array[i, j, k, l];
+                    }
                 }
             }
-            return result;
         }
+
+        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2, dim3 });
     }
-    
-    private float[,,] ConvertToFloatArray3D<T>(Microsoft.ML.OnnxRuntime.Tensors.Tensor<T> tensor)
+
+    private OrtValue CreateOrtValue(float[] array)
     {
-        var shape = tensor.Dimensions.ToArray();
-        
+        return OrtValue.CreateTensorValueFromMemory(array, new long[] { array.Length });
+    }
+
+    private OrtValue CreateOrtValue(int value)
+    {
+        return OrtValue.CreateTensorValueFromMemory(new int[] { value }, new long[] { 1 });
+    }
+
+    private float[,,] ToFloat3D(OrtValue value)
+    {
+        var shape = value.GetTensorTypeAndShape().Shape;
+        var data = value.GetTensorDataAsSpan<float>();
+
         if (shape.Length == 3)
         {
             var result = new float[shape[0], shape[1], shape[2]];
-            var data = tensor.AsEnumerable().ToArray();
-            int index = 0;
+            int idx = 0;
             for (int i = 0; i < shape[0]; i++)
             {
                 for (int j = 0; j < shape[1]; j++)
                 {
                     for (int k = 0; k < shape[2]; k++)
                     {
-                        result[i, j, k] = Convert.ToSingle(data[index++]);
+                        result[i, j, k] = data[idx++];
                     }
                 }
             }
             return result;
         }
-        else if (shape.Length == 4)
+        else if (shape.Length == 2)
         {
-            // 4D tensor - combine first two dimensions
-            var newDim0 = shape[0] * shape[1];
-            var result = new float[newDim0, shape[2], shape[3]];
-            var data = tensor.AsEnumerable().ToArray();
-            int index = 0;
-            for (int i = 0; i < newDim0; i++)
+            // Expand to 3D: [batch, seq] -> [1, batch, seq] or [batch, 1, seq]
+            var result = new float[1, shape[0], shape[1]];
+            int idx = 0;
+            for (int j = 0; j < shape[0]; j++)
             {
-                for (int j = 0; j < shape[2]; j++)
+                for (int k = 0; k < shape[1]; k++)
                 {
-                    for (int k = 0; k < shape[3]; k++)
-                    {
-                        result[i, j, k] = Convert.ToSingle(data[index++]);
-                    }
+                    result[0, j, k] = data[idx++];
                 }
             }
             return result;
         }
-        
-        throw new ArgumentException($"Cannot convert tensor shape [{string.Join(", ", shape)}] to 3D array");
+
+        throw new ArgumentException($"Cannot convert shape [{string.Join(", ", shape)}] to 3D");
     }
+
+    private float[,] ToFloat2D(OrtValue value)
+    {
+        var shape = value.GetTensorTypeAndShape().Shape;
+        var data = value.GetTensorDataAsSpan<float>();
+
+        if (shape.Length == 1)
+        {
+            var result = new float[1, shape[0]];
+            for (int i = 0; i < shape[0]; i++)
+            {
+                result[0, i] = data[i];
+            }
+            return result;
+        }
+        else if (shape.Length == 2)
+        {
+            var result = new float[shape[0], shape[1]];
+            int idx = 0;
+            for (int i = 0; i < shape[0]; i++)
+            {
+                for (int j = 0; j < shape[1]; j++)
+                {
+                    result[i, j] = data[idx++];
+                }
+            }
+            return result;
+        }
+        else if (shape.Length == 3)
+        {
+            // Flatten first two dimensions
+            var dim0 = shape[0] * shape[1];
+            var dim1 = shape[2];
+            var result = new float[dim0, dim1];
+            int idx = 0;
+            for (int i = 0; i < dim0; i++)
+            {
+                for (int j = 0; j < dim1; j++)
+                {
+                    result[i, j] = data[idx++];
+                }
+            }
+            return result;
+        }
+
+        throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]");
+    }
+
+    private long[,] ToLong2D(OrtValue value)
+    {
+        var shape = value.GetTensorTypeAndShape().Shape;
+        var data = value.GetTensorDataAsSpan<long>();
+
+        if (shape.Length == 1)
+        {
+            var result = new long[1, shape[0]];
+            for (int i = 0; i < shape[0]; i++)
+            {
+                result[0, i] = data[i];
+            }
+            return result;
+        }
+        else if (shape.Length == 2)
+        {
+            var result = new long[shape[0], shape[1]];
+            int idx = 0;
+            for (int i = 0; i < shape[0]; i++)
+            {
+                for (int j = 0; j < shape[1]; j++)
+                {
+                    result[i, j] = data[idx++];
+                }
+            }
+            return result;
+        }
+
+        throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]");
+    }
+
+    private void DisposeOrtValues(Dictionary<string, OrtValue> values)
+    {
+        foreach (var value in values.Values)
+        {
+            value.Dispose();
+        }
+    }
+
+    private void DisposeOrtValues(List<OrtValue> values)
+    {
+        foreach (var value in values)
+        {
+            value.Dispose();
+        }
+    }
+
+    #endregion
+
+    #region IDisposable
+
+    private void Dispose(bool disposing)
+    {
+        if (!_disposed && disposing)
+        {
+            lock (_lockObject)
+            {
+                if (_ownsSessions)
+                {
+                    _speechEncoderSession?.Dispose();
+                    _embedTokensSession?.Dispose();
+                    _languageModelSession?.Dispose();
+                    _conditionalDecoderSession?.Dispose();
+                    _sessionManager?.Dispose();
+                }
+
+                if (_ownsTokenizer)
+                {
+                    _tokenizer?.Dispose();
+                }
+
+                _speechEncoderSession = null;
+                _embedTokensSession = null;
+                _languageModelSession = null;
+                _conditionalDecoderSession = null;
+            }
+
+            _disposed = true;
+        }
+    }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    #endregion
 }

@@ -46,12 +46,12 @@ class QuickTokenizerValidation
             
             // Test 2: Special tokens
             Console.WriteLine("🔧 Test 2: Special Tokens");
-            Console.WriteLine($"   BOS token ID: {ChatterboxTokenizer.BosTokenId}");
-            Console.WriteLine($"   EOS token ID: {ChatterboxTokenizer.EosTokenId}");
-            Console.WriteLine($"   UNK token ID: {ChatterboxTokenizer.UnknownTokenId}");
-            
-            var bosToken = tokenizer.GetTokenString(ChatterboxTokenizer.BosTokenId);
-            var eosToken = tokenizer.GetTokenString(ChatterboxTokenizer.EosTokenId);
+            Console.WriteLine($"   BOS token ID: {ChatterboxTokenizer.StandardBosTokenId}");
+            Console.WriteLine($"   EOS token ID: {ChatterboxTokenizer.StandardEosTokenId}");
+            Console.WriteLine($"   UNK token ID: {ChatterboxTokenizer.StandardUnknownTokenId}");
+
+            var bosToken = tokenizer.GetTokenString(ChatterboxTokenizer.StandardBosTokenId);
+            var eosToken = tokenizer.GetTokenString(ChatterboxTokenizer.StandardEosTokenId);
             Console.WriteLine($"   BOS token string: \"{bosToken}\"");
             Console.WriteLine($"   EOS token string: \"{eosToken}\"");
             Console.WriteLine($"   ✅ Special token mapping works");
