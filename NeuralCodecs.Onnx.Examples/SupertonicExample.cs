@@ -36,8 +36,8 @@ public static class SupertonicExample
 
         Console.WriteLine($"Generating speech for: \"{text}\"\n");
 
-        var audioSamples = Supertonic.Timer("Generating speech", () =>
-            supertonic.GenerateSpeech(text, voiceStyle));
+        var audioSamples =
+            supertonic.GenerateSpeech(text, voiceStyle);
 
         // Save the output
         string outputPath = "supertonic_basic.wav";
@@ -102,8 +102,7 @@ public static class SupertonicExample
             Console.WriteLine($"Total Steps: {options.TotalSteps}");
             Console.WriteLine($"Speed: {options.Speed}");
 
-            var audioSamples = Supertonic.Timer($"{name} generation", () =>
-                supertonic.GenerateSpeech(text, voiceStyle, options));
+            var audioSamples = supertonic.GenerateSpeech(text, voiceStyle, options);
 
             string outputPath = $"supertonic_{name.ToLower()}.wav";
             supertonic.WriteWavFile(outputPath, audioSamples);

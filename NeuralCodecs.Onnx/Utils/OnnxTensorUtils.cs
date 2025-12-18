@@ -9,6 +9,22 @@ namespace NeuralCodecs.Onnx.Utils;
 /// <summary>
 /// Provides utility methods for ONNX tensor operations and conversions.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>LEGACY API NOTICE:</b> This utility uses DenseTensor and NamedOnnxValue which are the older 
+/// ONNX Runtime C# API. For new code, prefer using <see cref="OrtValueUtils"/> which provides:
+/// </para>
+/// <list type="bullet">
+/// <item>Zero-copy tensor creation with OrtValue</item>
+/// <item>Better performance through memory pinning</item>
+/// <item>I/O binding support for GPU optimization</item>
+/// <item>Buffer pooling for reduced allocations</item>
+/// </list>
+/// <para>
+/// This class remains useful for interop with existing code that uses DenseTensor,
+/// or when you need multi-dimensional array conversions.
+/// </para>
+/// </remarks>
 public static class OnnxTensorUtils
 {
     /// <summary>

@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
-using NeuralCodecs.Onnx.Models.NeuTTS;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -9,7 +8,7 @@ namespace NeuralCodecs.Onnx.Models
         /// <summary>
         /// Synthesis options combining TTS generation and codec decoding settings.
         /// </summary>
-        public class SynthesisOptions
+        public class NeuTTSGenerationOptions
         {
             /// <summary>
             /// NeuTTS generation options. Default: GenerationOptions.Default.
@@ -34,7 +33,7 @@ namespace NeuralCodecs.Onnx.Models
             /// <summary>
             /// Default synthesis options optimized for quality.
             /// </summary>
-            public static SynthesisOptions Default => new();
+            public static NeuTTSGenerationOptions Default => new();
 
             /// <summary>
             /// Options optimized for fast processing.

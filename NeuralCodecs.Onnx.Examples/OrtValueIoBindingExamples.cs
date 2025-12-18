@@ -181,11 +181,11 @@ public static class OrtValueIoBindingExamples
 
         Console.WriteLine($"Manual binding executed, output count: {outputs.Count}");
         
-        // Get outputs as dictionary
-        var outputDict = IoBindingUtils.GetOutputDict(session, ioBinding);
-        foreach (var (name, value) in outputDict)
+        // Get outputs as dictionary (use the safe copy version for demonstration)
+        var outputDict = IoBindingUtils.GetOutputDictCopy(session, ioBinding);
+        foreach (var (name, (type, shape, data)) in outputDict)
         {
-            Console.WriteLine($"  Output '{name}': shape [{string.Join(", ", value.GetTensorShape())}]");
+            Console.WriteLine($"  Output '{name}': type={type}, shape [{string.Join(", ", shape)}]");
         }
         Console.WriteLine();
     }

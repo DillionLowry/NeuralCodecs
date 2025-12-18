@@ -10,12 +10,19 @@ using System.Globalization;
 namespace NeuralCodecs.Onnx.Modules.Chatterbox;
 
 /// <summary>
-/// Chatterbox tokenizer implementation based on the HuggingFace tokenizer format.
-/// Handles text normalization, encoding, and decoding for the Chatterbox TTS model.
+/// Chatterbox tokenizer implementation supporting both Standard and Turbo models.
+/// Standard: Uses custom BPE with special tokens (vocab ~6561)
+/// Turbo: Uses GPT-2 tokenizer (vocab 50276)
 /// </summary>
 public class ChatterboxTokenizer : IDisposable
 {
-    // Special tokens from tokenizer.json and Python source
+    public enum TokenizerType
+    {
+        Standard,  // Custom BPE tokenizer for standard Chatterbox
+        Turbo      // GPT-2 tokenizer for Chatterbox Turbo
+    }
+
+    // Special tokens for Standard model
     public const string StartToken = "[START]";
     public const string StopToken = "[STOP]";
     public const string UnknownToken = "[UNK]";
@@ -25,71 +32,90 @@ public class ChatterboxTokenizer : IDisposable
     public const string ClsToken = "[CLS]";
     public const string MaskToken = "[MASK]";
 
-    // Token IDs from tokenizer_config.json and analysis
-    public const int StartTokenId = 255;
-    public const int StopTokenId = 0;
-    public const int UnknownTokenId = 1;
-    public const int BosTokenId = 1;   // From config: <s>
-    public const int EosTokenId = 2;   // From config: </s>
+    // Token IDs for Standard model
+    public const int StandardStartTokenId = 255;
+    public const int StandardStopTokenId = 0;
+    public const int StandardUnknownTokenId = 1;
+    public const int StandardBosTokenId = 1;
+    public const int StandardEosTokenId = 2;
+
+    // Token IDs for Turbo model (GPT-2 based)
+    public const int TurboBosTokenId = 50256;  // <|endoftext|>
+    public const int TurboEosTokenId = 50256;
+    public const int TurboPadTokenId = 50256;
 
     private readonly Dictionary<string, int> _vocab;
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
     private readonly List<string> _mergesList;
     private readonly Regex _preTokenizeRegex;
-    
+
+    public TokenizerType Type { get; }
     public int VocabSize => _vocab.Count;
-    public int ModelMaxLength { get; } = 131072; // From tokenizer_config.json
-    
-    // Properties for accessing special token IDs
-    public int BosToken => BosTokenId;
-    public int EosToken => EosTokenId; 
-    public int PadTokenId => BosTokenId; // Use BOS as PAD (common pattern)
-    public int UnkToken => UnknownTokenId;
+    public int ModelMaxLength { get; }
+
+    public int BosToken { get; }
+    public int EosToken { get; }
+    public int PadTokenId { get; }
+    public int UnkToken { get; }
 
     /// <summary>
     /// Initializes the tokenizer from tokenizer.json file.
+    /// Auto-detects whether it's Standard or Turbo based on vocabulary size.
     /// </summary>
-    /// <param name="tokenizerJsonPath">Path to tokenizer.json file</param>
     public ChatterboxTokenizer(string tokenizerJsonPath)
     {
         if (!File.Exists(tokenizerJsonPath))
             throw new FileNotFoundException($"Tokenizer file not found: {tokenizerJsonPath}");
 
         var tokenizerData = LoadTokenizerJson(tokenizerJsonPath);
-        
+
         _vocab = new Dictionary<string, int>();
         _reverseVocab = new Dictionary<int, string>();
         _addedTokens = new Dictionary<string, int>();
         _mergesList = new List<string>();
 
-        // Load vocabulary
         LoadVocabulary(tokenizerData);
-        
-        // Load added tokens (special tokens)
         LoadAddedTokens(tokenizerData);
-        
-        // Load merge rules for BPE
         LoadMergeRules(tokenizerData);
-        
-        // Create pre-tokenization regex (handles punctuation and whitespace)
-        _preTokenizeRegex = new Regex(@"\w+|[^\w\s]", RegexOptions.Compiled);
 
-        Console.WriteLine($"Tokenizer loaded: {VocabSize} tokens, {_addedTokens.Count} special tokens");
+        // Auto-detect tokenizer type based on vocab size
+        if (VocabSize > 40000)
+        {
+            Type = TokenizerType.Turbo;
+            ModelMaxLength = 8196; // From Turbo config
+            BosToken = TurboBosTokenId;
+            EosToken = TurboEosTokenId;
+            PadTokenId = TurboPadTokenId;
+            UnkToken = TurboBosTokenId; // GPT-2 uses same token
+
+            // Turbo uses GPT-2 style regex
+            _preTokenizeRegex = new Regex(
+                @"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+",
+                RegexOptions.Compiled);
+        }
+        else
+        {
+            Type = TokenizerType.Standard;
+            ModelMaxLength = 131072; // From Standard config
+            BosToken = StandardBosTokenId;
+            EosToken = StandardEosTokenId;
+            PadTokenId = StandardBosTokenId;
+            UnkToken = StandardUnknownTokenId;
+
+            // Standard uses simpler regex
+            _preTokenizeRegex = new Regex(@"\w+|[^\w\s]", RegexOptions.Compiled);
+        }
+
+        Console.WriteLine($"Tokenizer loaded: {Type} type, {VocabSize} tokens");
     }
 
-    /// <summary>
-    /// Loads tokenizer configuration from JSON file.
-    /// </summary>
     private JsonDocument LoadTokenizerJson(string path)
     {
         var json = File.ReadAllText(path);
         return JsonDocument.Parse(json);
     }
 
-    /// <summary>
-    /// Loads the vocabulary from tokenizer data.
-    /// </summary>
     private void LoadVocabulary(JsonDocument tokenizerData)
     {
         if (tokenizerData.RootElement.TryGetProperty("model", out var model) &&
@@ -105,9 +131,6 @@ public class ChatterboxTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads added tokens (special tokens) from tokenizer data.
-    /// </summary>
     private void LoadAddedTokens(JsonDocument tokenizerData)
     {
         if (tokenizerData.RootElement.TryGetProperty("added_tokens", out var addedTokensElement))
@@ -119,7 +142,7 @@ public class ChatterboxTokenizer : IDisposable
                 {
                     var content = contentElement.GetString() ?? "";
                     var id = idElement.GetInt32();
-                    
+
                     _addedTokens[content] = id;
                     _vocab[content] = id;
                     _reverseVocab[id] = content;
@@ -128,9 +151,6 @@ public class ChatterboxTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads BPE merge rules from tokenizer data.
-    /// </summary>
     private void LoadMergeRules(JsonDocument tokenizerData)
     {
         if (tokenizerData.RootElement.TryGetProperty("model", out var model) &&
@@ -138,7 +158,28 @@ public class ChatterboxTokenizer : IDisposable
         {
             foreach (var merge in mergesElement.EnumerateArray())
             {
-                var mergeRule = merge.GetString();
+                string? mergeRule = null;
+
+                if (merge.ValueKind == JsonValueKind.String)
+                {
+                    // Standard format: "t h", "i n", "th e", ...
+                    mergeRule = merge.GetString();
+                }
+                else if (merge.ValueKind == JsonValueKind.Array)
+                {
+                    // Turbo format: ["Ġ", "t"], ["Ġ", "a"], ["h", "e"], ...
+                    var parts = merge.EnumerateArray().ToArray();
+                    if (parts.Length == 2)
+                    {
+                        var part1 = parts[0].GetString();
+                        var part2 = parts[1].GetString();
+                        if (!string.IsNullOrEmpty(part1) && !string.IsNullOrEmpty(part2))
+                        {
+                            mergeRule = $"{part1} {part2}";
+                        }
+                    }
+                }
+
                 if (!string.IsNullOrEmpty(mergeRule))
                 {
                     _mergesList.Add(mergeRule);
@@ -149,27 +190,33 @@ public class ChatterboxTokenizer : IDisposable
 
     /// <summary>
     /// Normalizes text according to Chatterbox requirements.
-    /// Based on the punc_norm function from tts.py and preprocessing in tokenizer.py
+    /// Based on the punc_norm function from tts_turbo.py
     /// </summary>
     public string NormalizeText(string text)
     {
         if (string.IsNullOrEmpty(text))
             return "You need to add some text for me to talk.";
 
-        // Apply punctuation normalization from tts.py
+        // Apply punctuation normalization
         text = ApplyPunctuationNormalization(text);
-        
-        // Apply Unicode NFKD normalization (from tokenizer.py)
-        text = text.Normalize(NormalizationForm.FormKD);
-        
-        // Convert to lowercase
-        text = text.ToLowerInvariant();
-        
+
+        if (Type == TokenizerType.Standard)
+        {
+            // Standard model: Apply NFKD normalization and lowercase
+            text = text.Normalize(NormalizationForm.FormKD);
+            text = text.ToLowerInvariant();
+        }
+        else
+        {
+            // Turbo model: Keep case, only apply basic normalization
+            // GPT-2 style tokenization is case-sensitive
+        }
+
         return text;
     }
 
     /// <summary>
-    /// Applies punctuation normalization rules from the Python tts.py file.
+    /// Applies punctuation normalization rules from tts_turbo.py
     /// </summary>
     private string ApplyPunctuationNormalization(string text)
     {
@@ -182,7 +229,7 @@ public class ChatterboxTokenizer : IDisposable
         // Remove multiple space characters
         text = Regex.Replace(text, @"\s+", " ");
 
-        // Replace uncommon/LLM punctuation (from tts.py)
+        // Replace uncommon/LLM punctuation
         var punctuationReplacements = new Dictionary<string, string>
         {
             ["..."] = ", ",
@@ -220,30 +267,31 @@ public class ChatterboxTokenizer : IDisposable
     /// <summary>
     /// Encodes text to token IDs.
     /// </summary>
-    /// <param name="text">Input text to encode</param>
-    /// <param name="addBosToken">Whether to add BOS token (from tokenizer_config.json)</param>
-    /// <param name="addEosToken">Whether to add EOS token (from tokenizer_config.json)</param>
-    /// <returns>Array of token IDs</returns>
     public long[] Encode(string text, bool addBosToken = true, bool addEosToken = true)
     {
-        // Normalize text
         text = NormalizeText(text);
 
-        // Replace spaces with SPACE token (from Python tokenizer)
-        text = text.Replace(" ", SpaceToken);
+        List<string> tokens;
 
-        // Apply BPE encoding
-        var tokens = ApplyBpeEncoding(text);
+        if (Type == TokenizerType.Standard)
+        {
+            // Standard: Replace spaces with SPACE token
+            text = text.Replace(" ", SpaceToken);
+            tokens = ApplyBpeEncoding(text);
+        }
+        else
+        {
+            // Turbo: Use GPT-2 style BPE
+            tokens = ApplyGpt2BpeEncoding(text);
+        }
 
         var result = new List<long>();
 
-        // Add BOS token if required
         if (addBosToken)
         {
-            result.Add(BosTokenId);
+            result.Add(BosToken);
         }
 
-        // Convert tokens to IDs
         foreach (var token in tokens)
         {
             if (_vocab.TryGetValue(token, out var tokenId))
@@ -252,26 +300,23 @@ public class ChatterboxTokenizer : IDisposable
             }
             else
             {
-                // Use unknown token for out-of-vocabulary words
-                result.Add(UnknownTokenId);
+                result.Add(UnkToken);
             }
         }
 
-        // Add EOS token if required
         if (addEosToken)
         {
-            result.Add(EosTokenId);
+            result.Add(EosToken);
         }
 
         return result.ToArray();
     }
 
     /// <summary>
-    /// Applies Byte-Pair Encoding to text.
+    /// Applies standard BPE encoding (for Standard model).
     /// </summary>
     private List<string> ApplyBpeEncoding(string text)
     {
-        // Pre-tokenize: split into words and punctuation
         var preTokens = _preTokenizeRegex.Matches(text)
             .Cast<Match>()
             .Select(m => m.Value)
@@ -281,14 +326,12 @@ public class ChatterboxTokenizer : IDisposable
 
         foreach (var preToken in preTokens)
         {
-            // Check if it's a special token first
             if (_addedTokens.ContainsKey(preToken))
             {
                 result.Add(preToken);
                 continue;
             }
 
-            // Apply BPE to the token
             var bpeTokens = ApplyBpeToToken(preToken);
             result.AddRange(bpeTokens);
         }
@@ -297,21 +340,88 @@ public class ChatterboxTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Applies BPE encoding to a single token.
+    /// Applies GPT-2 style BPE encoding (for Turbo model).
+    /// </summary>
+    private List<string> ApplyGpt2BpeEncoding(string text)
+    {
+        var preTokens = _preTokenizeRegex.Matches(text)
+            .Cast<Match>()
+            .Select(m => m.Value)
+            .ToList();
+
+        var result = new List<string>();
+
+        foreach (var preToken in preTokens)
+        {
+            if (_addedTokens.ContainsKey(preToken))
+            {
+                result.Add(preToken);
+                continue;
+            }
+
+            // Convert to bytes for GPT-2 style encoding
+            var bytes = Encoding.UTF8.GetBytes(preToken);
+            var byteTokens = bytes.Select(b => ByteEncoder[b]).ToList();
+
+            var bpeTokens = ApplyBpeToTokenList(byteTokens);
+            result.AddRange(bpeTokens);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// GPT-2 byte encoder for handling all possible byte values.
+    /// </summary>
+    private static readonly Dictionary<byte, string> ByteEncoder = CreateByteEncoder();
+
+    private static Dictionary<byte, string> CreateByteEncoder()
+    {
+        var encoder = new Dictionary<byte, string>();
+        var n = 0;
+
+        // Printable ASCII
+        for (int b = 33; b <= 126; b++)
+        {
+            encoder[(byte)b] = ((char)b).ToString();
+        }
+        for (int b = 161; b <= 172; b++)
+        {
+            encoder[(byte)b] = ((char)b).ToString();
+        }
+        for (int b = 174; b <= 255; b++)
+        {
+            encoder[(byte)b] = ((char)b).ToString();
+        }
+
+        // Non-printable bytes mapped to high Unicode range
+        n = 0;
+        for (int b = 0; b < 256; b++)
+        {
+            if (!encoder.ContainsKey((byte)b))
+            {
+                encoder[(byte)b] = ((char)(256 + n)).ToString();
+                n++;
+            }
+        }
+
+        return encoder;
+    }
+
+    /// <summary>
+    /// Applies BPE to a single token.
     /// </summary>
     private List<string> ApplyBpeToToken(string token)
     {
         if (token.Length <= 1)
             return new List<string> { token };
 
-        // Start with character-level tokens
         var pairs = new List<string>();
         for (int i = 0; i < token.Length; i++)
         {
             pairs.Add(token[i].ToString());
         }
 
-        // Apply merge rules
         while (pairs.Count > 1)
         {
             var bestMerge = FindBestMerge(pairs);
@@ -322,11 +432,49 @@ public class ChatterboxTokenizer : IDisposable
             var i = 0;
             while (i < pairs.Count)
             {
-                if (i < pairs.Count - 1 && bestMerge.HasValue && 
-                    pairs[i] == bestMerge.Value.Item1 && 
+                if (i < pairs.Count - 1 && bestMerge.HasValue &&
+                    pairs[i] == bestMerge.Value.Item1 &&
                     pairs[i + 1] == bestMerge.Value.Item2)
                 {
-                    // Merge the pair
+                    newPairs.Add(pairs[i] + pairs[i + 1]);
+                    i += 2;
+                }
+                else
+                {
+                    newPairs.Add(pairs[i]);
+                    i++;
+                }
+            }
+            pairs = newPairs;
+        }
+
+        return pairs;
+    }
+
+    /// <summary>
+    /// Applies BPE to a list of tokens (used for GPT-2 style).
+    /// </summary>
+    private List<string> ApplyBpeToTokenList(List<string> tokens)
+    {
+        if (tokens.Count <= 1)
+            return tokens;
+
+        var pairs = new List<string>(tokens);
+
+        while (pairs.Count > 1)
+        {
+            var bestMerge = FindBestMerge(pairs);
+            if (bestMerge == null)
+                break;
+
+            var newPairs = new List<string>();
+            var i = 0;
+            while (i < pairs.Count)
+            {
+                if (i < pairs.Count - 1 && bestMerge.HasValue &&
+                    pairs[i] == bestMerge.Value.Item1 &&
+                    pairs[i + 1] == bestMerge.Value.Item2)
+                {
                     newPairs.Add(pairs[i] + pairs[i + 1]);
                     i += 2;
                 }
@@ -349,13 +497,11 @@ public class ChatterboxTokenizer : IDisposable
     {
         var candidatePairs = new Dictionary<(string, string), int>();
 
-        // Find all adjacent pairs
         for (int i = 0; i < pairs.Count - 1; i++)
         {
             var pair = (pairs[i], pairs[i + 1]);
             if (!candidatePairs.ContainsKey(pair))
             {
-                // Find this pair in merge rules
                 var mergeRule = $"{pair.Item1} {pair.Item2}";
                 var index = _mergesList.IndexOf(mergeRule);
                 if (index >= 0)
@@ -368,16 +514,12 @@ public class ChatterboxTokenizer : IDisposable
         if (!candidatePairs.Any())
             return null;
 
-        // Return the pair with the lowest index (highest priority)
         return candidatePairs.OrderBy(kvp => kvp.Value).First().Key;
     }
 
     /// <summary>
     /// Decodes token IDs back to text.
     /// </summary>
-    /// <param name="tokenIds">Array of token IDs</param>
-    /// <param name="skipSpecialTokens">Whether to skip special tokens in output</param>
-    /// <returns>Decoded text</returns>
     public string Decode(long[] tokenIds, bool skipSpecialTokens = false)
     {
         var tokens = new List<string>();
@@ -386,7 +528,6 @@ public class ChatterboxTokenizer : IDisposable
         {
             if (_reverseVocab.TryGetValue((int)tokenId, out var token))
             {
-                // Skip special tokens if requested
                 if (skipSpecialTokens && _addedTokens.ContainsKey(token))
                     continue;
 
@@ -394,45 +535,73 @@ public class ChatterboxTokenizer : IDisposable
             }
         }
 
-        // Join tokens and post-process
         var text = string.Join("", tokens);
-        
-        // Replace SPACE tokens with actual spaces (from Python tokenizer)
-        text = text.Replace(SpaceToken, " ");
-        
-        // Remove special tokens that shouldn't appear in output
-        text = text.Replace(StopToken, "");
-        text = text.Replace(UnknownToken, "");
-        text = text.Replace(StartToken, "");
+
+        if (Type == TokenizerType.Standard)
+        {
+            // Standard: Replace SPACE tokens with actual spaces
+            text = text.Replace(SpaceToken, " ");
+
+            // Remove special tokens
+            text = text.Replace(StopToken, "");
+            text = text.Replace(UnknownToken, "");
+            text = text.Replace(StartToken, "");
+        }
+        else
+        {
+            // Turbo: Decode GPT-2 style byte tokens
+            text = DecodeGpt2Bytes(text);
+        }
 
         return text.Trim();
     }
 
     /// <summary>
+    /// Decodes GPT-2 byte-encoded text.
+    /// </summary>
+    private string DecodeGpt2Bytes(string text)
+    {
+        var byteDecoder = ByteEncoder.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
+        var bytes = new List<byte>();
+
+        foreach (var c in text)
+        {
+            var charStr = c.ToString();
+            if (byteDecoder.TryGetValue(charStr, out var b))
+            {
+                bytes.Add(b);
+            }
+        }
+
+        try
+        {
+            return Encoding.UTF8.GetString(bytes.ToArray());
+        }
+        catch
+        {
+            return text; // Fallback if decoding fails
+        }
+    }
+
+    /// <summary>
     /// Encodes text to a 2D tensor format suitable for the model.
     /// </summary>
-    /// <param name="text">Input text</param>
-    /// <param name="addBosToken">Whether to add BOS token</param>
-    /// <param name="addEosToken">Whether to add EOS token</param>
-    /// <returns>2D token array [batch_size=1, sequence_length]</returns>
     public long[,] EncodeToTensor(string text, bool addBosToken = true, bool addEosToken = true)
     {
         var tokens = Encode(text, addBosToken, addEosToken);
         var result = new long[1, tokens.Length];
-        
+
         for (int i = 0; i < tokens.Length; i++)
         {
             result[0, i] = tokens[i];
         }
-        
+
         return result;
     }
 
     /// <summary>
     /// Creates attention mask for the input tokens.
     /// </summary>
-    /// <param name="tokenIds">Input token IDs</param>
-    /// <returns>Attention mask (1s for valid tokens, 0s for padding)</returns>
     public long[,] CreateAttentionMask(long[,] tokenIds)
     {
         var batchSize = tokenIds.GetLength(0);
@@ -443,7 +612,6 @@ public class ChatterboxTokenizer : IDisposable
         {
             for (int j = 0; j < seqLength; j++)
             {
-                // All tokens are valid (no padding in this implementation)
                 mask[i, j] = 1;
             }
         }
@@ -457,7 +625,7 @@ public class ChatterboxTokenizer : IDisposable
     public (int totalTokens, Dictionary<string, int> specialTokenCounts) GetTokenInfo(long[] tokenIds)
     {
         var specialTokenCounts = new Dictionary<string, int>();
-        
+
         foreach (var tokenId in tokenIds)
         {
             if (_reverseVocab.TryGetValue((int)tokenId, out var token))
@@ -472,25 +640,16 @@ public class ChatterboxTokenizer : IDisposable
         return (tokenIds.Length, specialTokenCounts);
     }
 
-    /// <summary>
-    /// Validates if a token ID is valid.
-    /// </summary>
     public bool IsValidTokenId(int tokenId)
     {
         return _reverseVocab.ContainsKey(tokenId);
     }
 
-    /// <summary>
-    /// Gets the token string for a given ID.
-    /// </summary>
     public string? GetTokenString(int tokenId)
     {
         return _reverseVocab.GetValueOrDefault(tokenId);
     }
 
-    /// <summary>
-    /// Gets the token ID for a given string.
-    /// </summary>
     public int? GetTokenId(string token)
     {
         return _vocab.TryGetValue(token, out var id) ? id : null;

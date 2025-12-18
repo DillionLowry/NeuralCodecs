@@ -11,6 +11,13 @@ namespace NeuralCodecs.Onnx.Utils;
 /// Manages ONNX Runtime inference sessions with standardized configuration.
 /// Provides utilities for session creation, execution provider setup, and resource management.
 /// </summary>
+/// <remarks>
+/// This manager shares a single SessionOptions instance across all sessions it creates.
+/// This is efficient when all sessions use the same configuration. If you need different
+/// configurations per session, create separate OnnxSessionManager instances.
+/// 
+/// All sessions created through this manager are tracked and disposed when the manager is disposed.
+/// </remarks>
 public sealed class OnnxSessionManager : IDisposable
 {
     private readonly List<InferenceSession> _sessions = new();
@@ -31,6 +38,13 @@ public sealed class OnnxSessionManager : IDisposable
         /// Graph optimization level. Default: All.
         /// </summary>
         public GraphOptimizationLevel OptimizationLevel { get; set; } = GraphOptimizationLevel.ORT_ENABLE_ALL;
+
+        /// <summary>
+        /// Execution mode: Sequential (default) or Parallel.
+        /// Sequential is better for single-threaded scenarios.
+        /// Parallel enables parallel execution of operators within a graph.
+        /// </summary>
+        public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.ORT_SEQUENTIAL;
 
         /// <summary>
         /// Number of intra-op threads. 0 = auto-detect optimal count.
@@ -64,11 +78,13 @@ public sealed class OnnxSessionManager : IDisposable
 
         /// <summary>
         /// Options optimized for high-performance CPU execution.
+        /// Uses parallel execution mode for multi-threaded operator execution.
         /// </summary>
         public static OnnxSessionOptions HighPerformanceCpu => new()
         {
             IntraOpNumThreads = Environment.ProcessorCount,
             InterOpNumThreads = Math.Max(1, Environment.ProcessorCount / 4),
+            ExecutionMode = ExecutionMode.ORT_PARALLEL,
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             EnableMemoryPattern = true,
             EnableCpuMemArena = true
@@ -105,6 +121,7 @@ public sealed class OnnxSessionManager : IDisposable
         var sessionOptions = new SessionOptions
         {
             GraphOptimizationLevel = options.OptimizationLevel,
+            ExecutionMode = options.ExecutionMode,
             IntraOpNumThreads = options.IntraOpNumThreads,
             InterOpNumThreads = options.InterOpNumThreads,
             EnableMemoryPattern = options.EnableMemoryPattern,

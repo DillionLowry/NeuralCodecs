@@ -1,5 +1,5 @@
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Models.NeuTTS;
 using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Examples
@@ -35,7 +35,7 @@ namespace NeuralCodecs.Onnx.Examples
 
                 try
                 {
-                    referenceCodes = NeuTTSModel.LoadReferenceCodes(@"repos\snaconnx\samples\dave.json");
+                    referenceCodes = NeuTTS.LoadReferenceCodes(@"repos\snaconnx\samples\dave.json");
                     referenceText = File.ReadAllText(@"repos\snaconnx\samples\dave.txt");
                     Console.WriteLine($"✓ Loaded reference: {referenceCodes.Length} codes");
                     Console.WriteLine();
@@ -132,11 +132,11 @@ namespace NeuralCodecs.Onnx.Examples
         /// </summary>
         static async Task BasicTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
-            using var model = new NeuTTSModel(ttsModelPath, codecModelPath);
+            using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             var stopwatch = Stopwatch.StartNew();
             //var options = NeuTTSModel.GenerationOptions.Fp16Default;
-            var options = NeuTTSModel.GenerationOptions.Default;
+            var options = NeuTTS.GenerationOptions.Default;
             float[] result = model.Synthesize(text, refCodes, refText);
             stopwatch.Stop();
 
@@ -156,10 +156,10 @@ namespace NeuralCodecs.Onnx.Examples
         }
         static async Task BasicTTSExampleFp16(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
-            using var model = new NeuTTSModel(ttsModelPath, codecModelPath);
+            using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             //var stopwatch = Stopwatch.StartNew();
-            var options = NeuTTSModel.GenerationOptions.Fp16Default;
+            var options = NeuTTS.GenerationOptions.Fp16Default;
             
             var topKOptions = new[] { 5, 10, 15, 25, 35, 50 };
 
@@ -184,7 +184,7 @@ namespace NeuralCodecs.Onnx.Examples
         /// </summary>
         static async Task StreamingTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
         {
-            using var model = new NeuTTSModel(ttsModelPath, codecModelPath);
+            using var model = new NeuTTS(ttsModelPath, codecModelPath);
             using var audioStreamer = new RealTimeAudioStreamer();
             
             var allChunks = new List<float[]>();
@@ -202,7 +202,7 @@ namespace NeuralCodecs.Onnx.Examples
             // Initialize audio streaming
             await audioStreamer.InitializeAsync(NeuCodecDecoder.SampleRate);
 
-            await foreach (var audioChunk in model.SynthesizeStreamAsync(text, refCodes, refText))
+            await foreach (var audioChunk in model.GenerateStreamAsync(text, refCodes, refText))
             {
                 var chunkTime = stopwatch.Elapsed;
                 chunkTimes.Add(chunkTime);
@@ -446,7 +446,7 @@ namespace NeuralCodecs.Onnx.Examples
                 "Voice cloning technology enables personalized speech synthesis."
             };
 
-            using var model = new NeuTTSModel(ttsModelPath, codecModelPath);
+            using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             var totalStopwatch = Stopwatch.StartNew();
             var results = new List<float[]>();
@@ -504,7 +504,7 @@ namespace NeuralCodecs.Onnx.Examples
         static async Task AdvancedConfigExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
         {
             // Create custom synthesis options for high-quality synthesis
-            var options = new SynthesisOptions
+            var options = new NeuTTSGenerationOptions
             {
                 //TtsOptions = new GenerationOptions
                 //{
@@ -525,7 +525,7 @@ namespace NeuralCodecs.Onnx.Examples
                 OptimizationLevel = Microsoft.ML.OnnxRuntime.GraphOptimizationLevel.ORT_ENABLE_ALL
             };
 
-            using var model = new NeuTTSModel(ttsModelPath, codecModelPath);
+            using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             var result = model.Synthesize(text, refCodes, refText);
 
@@ -552,7 +552,7 @@ namespace NeuralCodecs.Onnx.Examples
             Console.WriteLine("1. Loading from JSON file:");
             try
             {
-                var codes = NeuTTSModel.LoadReferenceCodes(@"repos\snaconnx\samples\dave.json");
+                var codes = NeuTTS.LoadReferenceCodes(@"repos\snaconnx\samples\dave.json");
                 var refText = File.ReadAllText(@"repos\snaconnx\samples\dave.txt");
                 Console.WriteLine($"   ✓ Loaded {codes.Length} codes for reference: \"{refText.Substring(0, 50)}...\"");
                 Console.WriteLine($"   Code range: [{codes.Min()}, {codes.Max()}]");

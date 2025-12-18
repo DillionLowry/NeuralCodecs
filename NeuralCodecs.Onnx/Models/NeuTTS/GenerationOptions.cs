@@ -1,6 +1,6 @@
 namespace NeuralCodecs.Onnx.Models;
 
-public partial class NeuTTSModel
+public partial class NeuTTS
 {
     /// <summary>
     /// Configuration options for NeuTTS generation.

@@ -21,9 +21,15 @@ public static class OrtValueUtils
     /// The array is pinned until the OrtValue is disposed.
     /// </summary>
     /// <typeparam name="T">Element type (float, int64, etc.)</typeparam>
-    /// <param name="data">Source data array</param>
+    /// <param name="data">Source data array - MUST remain alive and unmodified while OrtValue is in use</param>
     /// <param name="shape">Tensor shape</param>
     /// <returns>OrtValue that pins the managed array</returns>
+    /// <remarks>
+    /// WARNING: The source array is pinned, not copied. The array must:
+    /// 1. Remain alive (not garbage collected) while the OrtValue exists
+    /// 2. Not be modified after binding if modifications shouldn't be seen by inference
+    /// 3. Be disposed BEFORE the array goes out of scope
+    /// </remarks>
     public static OrtValue CreateTensorFromArray<T>(T[] data, long[] shape) where T : unmanaged
     {
         return OrtValue.CreateTensorValueFromMemory(data, shape);
@@ -71,10 +77,16 @@ public static class OrtValueUtils
 
     /// <summary>
     /// Extracts data from an OrtValue tensor as a Memory&lt;T&gt;.
+    /// WARNING: This method COPIES the data. For zero-copy access, use GetTensorSpan instead.
     /// </summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
-    /// <returns>Memory view of tensor data</returns>
+    /// <returns>Memory containing a COPY of tensor data</returns>
+    /// <remarks>
+    /// This method allocates a new array and copies data. Prefer GetTensorSpan or 
+    /// GetTensorDataAsSpan for zero-copy read access, or GetTensorMutableDataAsSpan 
+    /// for zero-copy write access.
+    /// </remarks>
     public static Memory<T> GetTensorMemory<T>(this OrtValue ortValue) where T : unmanaged
     {
         var span = ortValue.GetTensorDataAsSpan<T>();
@@ -310,10 +322,8 @@ public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
         // Only pool if we haven't exceeded max size
         if (_pool.Count < _maxPoolSize)
         {
-            // Clear the tensor data for security/consistency
-            var span = ortValue.GetTensorMutableDataAsSpan<T>();
-            span.Clear();
-            
+            // Note: We don't clear the tensor data as it will be overwritten before next use.
+            // If security is a concern (e.g., sensitive data), add span.Clear() here.
             _pool.Add(ortValue);
         }
         else

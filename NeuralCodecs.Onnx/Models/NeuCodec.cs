@@ -3,6 +3,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Utils;
 using System.Buffers;
 using System.Collections.Concurrent;

@@ -1,5 +1,7 @@
-using NeuralCodecs.Onnx.Models;
+using Microsoft.ML.OnnxRuntimeGenAI;
+using NAudio.Wave;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Models;
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -18,8 +20,8 @@ public static class ChatterboxExample
     /// <param name="modelDirectory">Path to the chatterbox-ONNX model directory</param>
     /// <param name="outputDirectory">Directory to save output files</param>
     /// <returns>Task</returns>
-    public static async Task RunBasicInferenceAsync(
-        string modelDirectory = @"models\chatterbox-ONNX", 
+    public static async Task RunBasicInference(
+        string modelDirectory = @"repos\NeuralCodecs_WIP\converted\onnx", // @"models\chatterbox-ONNX", 
         string outputDirectory = "output")
     {
         Console.WriteLine("=== Chatterbox TTS Example ===");
@@ -34,31 +36,30 @@ public static class ChatterboxExample
             Console.WriteLine("Chatterbox model initialized successfully");
 
             // Configure generation options
-            var options = new ChatterboxConfig.GenerationOptions
-            {
-                MaxNewTokens = 256,
-                Exaggeration = 0.5f,
-                Temperature = 0.8f,
-                RepetitionPenalty = 1.2f,
-                ApplyWatermark = false
-            };
+            //var options = new ChatterboxConfig.GenerationOptions
+            //{
+            //    MaxNewTokens = 256,
+            //    Exaggeration = 0.5f,
+            //    Temperature = 0.8f,
+            //    RepetitionPenalty = 1.2f,
+            //    ApplyWatermark = false
+            //};
 
             // Text to synthesize (from the Python example)
             var text = "Ezreal and Jinx teamed up with Ahri, Yasuo, and Teemo to take down the enemy's Nexus in an epic late-game pentakill.";
 
             // Generate speech
             Console.WriteLine($"Generating speech for: \"{text}\"");
-            var audioSamples = await chatterbox.GenerateSpeechAsync(text, options: options);
+            var audioSamples = chatterbox.GenerateSpeech(text, targetVoicePath: @"models\chatterbox-ONNX\default_voice.wav");
 
             // Save to WAV file (this would require implementing audio file saving)
             var outputPath = Path.Combine(outputDirectory, "chatterbox_output.wav");
             
-            // NOTE: In a complete implementation, you would save the audio samples to a WAV file here
-            // For example, using NAudio or a similar library:
-            // await SaveAudioToWavAsync(audioSamples, outputPath, ChatterboxConfig.ModelConstants.SampleRate);
+
+            SaveAudioToWavAsync(audioSamples, outputPath);
             
             Console.WriteLine($"Audio generated: {audioSamples.Length} samples");
-            Console.WriteLine($"Duration: {audioSamples.Length / (double)ChatterboxConfig.ModelConstants.SampleRate:F2} seconds");
+            Console.WriteLine($"Duration: {audioSamples.Length / (double)24000:F2} seconds");
             Console.WriteLine($"Output would be saved to: {outputPath}");
         }
         catch (Exception ex)
@@ -66,6 +67,13 @@ public static class ChatterboxExample
             Console.WriteLine($"Error: {ex.Message}");
             throw;
         }
+    }
+
+    private static void SaveAudioToWavAsync(float[] audioSamples, string outputPath, int sampleRate=24000)
+    {
+        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
+        using var writer = new WaveFileWriter(outputPath, waveFormat);
+        writer.WriteSamples(audioSamples, 0, audioSamples.Length);
     }
 
     /// <summary>
@@ -152,11 +160,11 @@ public static class ChatterboxExample
                 Console.WriteLine($"  Exaggeration: {options.Exaggeration}");
 
                 var startTime = DateTime.Now;
-                var audio = await chatterbox.GenerateSpeechAsync(text, options: options);
+                var audio =  chatterbox.GenerateSpeech(text, options: options);
                 var duration = DateTime.Now - startTime;
 
                 Console.WriteLine($"  Generated {audio.Length} samples in {duration.TotalSeconds:F2}s");
-                Console.WriteLine($"  Audio duration: {audio.Length / (double)ChatterboxConfig.ModelConstants.SampleRate:F2}s");
+                Console.WriteLine($"  Audio duration: {audio.Length / (double)24000:F2}s");
             }
         }
         catch (Exception ex)
@@ -191,7 +199,7 @@ public static class ChatterboxExample
             }
 
             // Run basic inference example
-            await RunBasicInferenceAsync(modelDir);
+            await RunBasicInference(modelDir);
 
             // Run generation settings comparison
             await CompareGenerationSettingsAsync(modelDir);

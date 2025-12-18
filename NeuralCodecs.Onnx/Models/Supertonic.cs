@@ -46,7 +46,7 @@ public class Supertonic : INeuralCodec
     /// Initializes the Supertonic TTS model.
     /// </summary>
     /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and config files</param>
-    /// <param name="useGpu">Whether to use GPU acceleration (default: false, GPU not yet fully supported)</param>
+    /// <param name="useGpu">Whether to use GPU acceleration (default: false)</param>
     public Supertonic(string modelDirectory, bool useGpu = false)
     {
         if (string.IsNullOrEmpty(modelDirectory))
@@ -57,11 +57,9 @@ public class Supertonic : INeuralCodec
 
         try
         {
-            // Load configuration
             _config = LoadConfig(modelDirectory);
             _config.ModelPath = modelDirectory;
 
-            // Set up session options
             var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
             _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
             {
@@ -71,7 +69,6 @@ public class Supertonic : INeuralCodec
                 IntraOpNumThreads = 0
             });
 
-            // Load ONNX sessions
             var dpPath = Path.Combine(modelDirectory, "duration_predictor.onnx");
             var textEncPath = Path.Combine(modelDirectory, "text_encoder.onnx");
             var vectorEstPath = Path.Combine(modelDirectory, "vector_estimator.onnx");
@@ -84,7 +81,6 @@ public class Supertonic : INeuralCodec
             _vectorEstSession = _sessionManager.CreateSession(vectorEstPath);
             _vocoderSession = _sessionManager.CreateSession(vocoderPath);
 
-            // Load text processor
             var unicodeIndexerPath = Path.Combine(modelDirectory, "unicode_indexer.json");
             if (!File.Exists(unicodeIndexerPath))
                 throw new LoadException($"Unicode indexer file not found: {unicodeIndexerPath}", "Supertonic", modelDirectory);
@@ -99,9 +95,6 @@ public class Supertonic : INeuralCodec
         }
     }
 
-    /// <summary>
-    /// Loads the configuration from tts.json.
-    /// </summary>
     private static SupertonicConfig LoadConfig(string modelDirectory)
     {
         var cfgPath = Path.Combine(modelDirectory, "tts.json");
@@ -136,9 +129,6 @@ public class Supertonic : INeuralCodec
         return config;
     }
 
-    /// <summary>
-    /// Validates that all required model files exist.
-    /// </summary>
     private static void ValidateModelFiles(params string[] paths)
     {
         var missingFiles = paths.Where(p => !File.Exists(p)).ToList();
@@ -147,6 +137,8 @@ public class Supertonic : INeuralCodec
             throw new FileNotFoundException($"Missing required model files: {string.Join(", ", missingFiles)}");
         }
     }
+
+    #region Voice Style Loading
 
     /// <summary>
     /// Loads a voice style from a JSON file.
@@ -176,7 +168,6 @@ public class Supertonic : INeuralCodec
 
         int bsz = voiceStylePaths.Count;
 
-        // Read first file to get dimensions
         var firstJson = File.ReadAllText(voiceStylePaths[0]);
         using var firstDoc = JsonDocument.Parse(firstJson);
         var firstRoot = firstDoc.RootElement;
@@ -189,20 +180,17 @@ public class Supertonic : INeuralCodec
         long dpDim1 = dpDims[1];
         long dpDim2 = dpDims[2];
 
-        // Pre-allocate arrays with full batch size
         int ttlSize = (int)(bsz * ttlDim1 * ttlDim2);
         int dpSize = (int)(bsz * dpDim1 * dpDim2);
         var ttlFlat = new float[ttlSize];
         var dpFlat = new float[dpSize];
 
-        // Fill in the data
         for (int i = 0; i < bsz; i++)
         {
             var json = File.ReadAllText(voiceStylePaths[i]);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
-            // Flatten TTL data
             var ttlData3D = ParseFloat3DArray(root.GetProperty("style_ttl").GetProperty("data"));
             var ttlDataFlat = new List<float>();
             foreach (var batch in ttlData3D)
@@ -213,7 +201,6 @@ public class Supertonic : INeuralCodec
                 }
             }
 
-            // Flatten DP data
             var dpData3D = ParseFloat3DArray(root.GetProperty("style_dp").GetProperty("data"));
             var dpDataFlat = new List<float>();
             foreach (var batch in dpData3D)
@@ -224,7 +211,6 @@ public class Supertonic : INeuralCodec
                 }
             }
 
-            // Copy to pre-allocated arrays
             int ttlOffset = (int)(i * ttlDim1 * ttlDim2);
             ttlDataFlat.CopyTo(ttlFlat, ttlOffset);
 
@@ -268,20 +254,9 @@ public class Supertonic : INeuralCodec
         return result.ToArray();
     }
 
-    /// <summary>
-    /// Generates speech from text using a voice style file.
-    /// Convenience overload that loads the voice style from the specified path.
-    /// Long texts are automatically chunked and synthesized with natural pauses.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="voiceStylePath">Path to voice style JSON file</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <returns>Audio samples as float array</returns>
-    public float[] GenerateSpeech(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
-    {
-        var voiceStyle = LoadVoiceStyle(voiceStylePath);
-        return GenerateSpeech(text, voiceStyle, options);
-    }
+    #endregion
+
+    #region Speech Generation - Primary API
 
     /// <summary>
     /// Generates speech from text using the specified voice style.
@@ -293,6 +268,39 @@ public class Supertonic : INeuralCodec
     /// <returns>Audio samples as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public float[] GenerateSpeech(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
+    {
+        using var owner = GenerateSpeechPooled(text, voiceStyle, options);
+        return owner.Memory.ToArray();
+    }
+
+    /// <summary>
+    /// Generates speech from text using a voice style file (convenience overload).
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="voiceStylePath">Path to voice style JSON file</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <returns>Audio samples as float array</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float[] GenerateSpeech(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
+    {
+        var voiceStyle = LoadVoiceStyle(voiceStylePath);
+        return GenerateSpeech(text, voiceStyle, options);
+    }
+
+    #endregion
+
+    #region Speech Generation - Pooled API (Advanced)
+
+    /// <summary>
+    /// Generates speech with pooled memory for zero-copy performance.
+    /// Caller must dispose the returned IMemoryOwner.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <returns>IMemoryOwner containing audio samples - caller must dispose</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public IMemoryOwner<float> GenerateSpeechPooled(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
@@ -325,7 +333,6 @@ public class Supertonic : INeuralCodec
             }
             else
             {
-                // Add silence between chunks
                 int silenceLen = (int)(options.SilenceDuration * SampleRate);
                 var silence = new float[silenceLen];
                 wavCat.AddRange(silence);
@@ -339,8 +346,60 @@ public class Supertonic : INeuralCodec
             Console.WriteLine($"Generated {wavCat.Count} samples ({durCat:F2}s at {SampleRate}Hz)");
         }
 
-        return wavCat.ToArray();
+        var buffer = ArrayPool<float>.Shared.Rent(wavCat.Count);
+        wavCat.CopyTo(buffer);
+        return new PooledFloatMemoryOwner(buffer, wavCat.Count);
     }
+
+    /// <summary>
+    /// Generates speech with pooled memory (string path overload).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public IMemoryOwner<float> GenerateSpeechPooled(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
+    {
+        var voiceStyle = LoadVoiceStyle(voiceStylePath);
+        return GenerateSpeechPooled(text, voiceStyle, options);
+    }
+
+    /// <summary>
+    /// IMemoryOwner wrapper for float ArrayPool buffers.
+    /// </summary>
+    private sealed class PooledFloatMemoryOwner : IMemoryOwner<float>
+    {
+        private float[]? _array;
+        private readonly int _length;
+
+        public PooledFloatMemoryOwner(float[] array, int length)
+        {
+            _array = array;
+            _length = length;
+        }
+
+        public Memory<float> Memory
+        {
+            get
+            {
+                var array = _array;
+                if (array == null)
+                    throw new ObjectDisposedException(nameof(PooledFloatMemoryOwner));
+                return new Memory<float>(array, 0, _length);
+            }
+        }
+
+        public void Dispose()
+        {
+            var array = _array;
+            if (array != null)
+            {
+                _array = null;
+                ArrayPool<float>.Shared.Return(array);
+            }
+        }
+    }
+
+    #endregion
+
+    #region Batch Generation
 
     /// <summary>
     /// Generates speech from multiple texts in batch mode.
@@ -351,8 +410,8 @@ public class Supertonic : INeuralCodec
     /// <param name="options">Generation options (null for defaults)</param>
     /// <returns>Tuple of audio samples and durations</returns>
     public (float[] wav, float[] duration) GenerateSpeechBatch(
-        List<string> textList, 
-        SupertonicConfig.VoiceStyle voiceStyle, 
+        List<string> textList,
+        SupertonicConfig.VoiceStyle voiceStyle,
         SupertonicConfig.GenerationOptions? options = null)
     {
         if (textList == null || textList.Count == 0)
@@ -393,15 +452,53 @@ public class Supertonic : INeuralCodec
         return segments;
     }
 
+    #endregion
+
+    #region Async Generation
+
     /// <summary>
-    /// Core inference implementation.
+    /// Generates speech asynchronously for better UI responsiveness.
     /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Audio samples as float array</returns>
+    public Task<float[]> GenerateSpeechAsync(
+        string text,
+        SupertonicConfig.VoiceStyle voiceStyle,
+        SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() => GenerateSpeech(text, voiceStyle, options), cancellationToken);
+    }
+
+    /// <summary>
+    /// Generates speech asynchronously using a voice style file.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="voiceStylePath">Path to voice style JSON file</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Audio samples as float array</returns>
+    public Task<float[]> GenerateSpeechAsync(
+        string text,
+        string voiceStylePath,
+        SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() => GenerateSpeech(text, voiceStylePath, options), cancellationToken);
+    }
+
+    #endregion
+
+    #region Core Inference
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private (float[] wav, float[] duration) InferSingle(List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed)
     {
         int bsz = textList.Count;
 
-        // Process text
         var (textIds, textMask) = _textProcessor.Process(textList);
         var textIdsShape = new long[] { bsz, textIds[0].Length };
         var textMaskShape = new long[] { bsz, 1, textMask[0][0].Length };
@@ -412,7 +509,6 @@ public class Supertonic : INeuralCodec
         var styleTtlTensor = new DenseTensor<float>(style.Ttl, style.TtlShape.Select(x => (int)x).ToArray());
         var styleDpTensor = new DenseTensor<float>(style.Dp, style.DpShape.Select(x => (int)x).ToArray());
 
-        // Run duration predictor
         var dpInputs = new List<NamedOnnxValue>
         {
             NamedOnnxValue.CreateFromTensor("text_ids", textIdsTensor),
@@ -422,13 +518,11 @@ public class Supertonic : INeuralCodec
         using var dpOutputs = _dpSession.Run(dpInputs);
         var durOnnx = dpOutputs.First(o => o.Name == "duration").AsTensor<float>().ToArray();
 
-        // Apply speed factor to duration
         for (int i = 0; i < durOnnx.Length; i++)
         {
             durOnnx[i] /= speed;
         }
 
-        // Run text encoder
         var textEncInputs = new List<NamedOnnxValue>
         {
             NamedOnnxValue.CreateFromTensor("text_ids", textIdsTensor),
@@ -438,14 +532,12 @@ public class Supertonic : INeuralCodec
         using var textEncOutputs = _textEncSession.Run(textEncInputs);
         var textEmbTensor = textEncOutputs.First(o => o.Name == "text_emb").AsTensor<float>();
 
-        // Sample noisy latent
         var (xt, latentMask) = SampleNoisyLatent(durOnnx, bsz);
         var latentShape = new long[] { bsz, xt[0].Length, xt[0][0].Length };
         var latentMaskShape = new long[] { bsz, 1, latentMask[0][0].Length };
 
         var totalStepArray = Enumerable.Repeat((float)totalStep, bsz).ToArray();
 
-        // Iterative denoising
         for (int step = 0; step < totalStep; step++)
         {
             var currentStepArray = Enumerable.Repeat((float)step, bsz).ToArray();
@@ -464,7 +556,6 @@ public class Supertonic : INeuralCodec
             using var vectorEstOutputs = _vectorEstSession.Run(vectorEstInputs);
             var denoisedLatent = vectorEstOutputs.First(o => o.Name == "denoised_latent").AsTensor<float>();
 
-            // Update xt
             int idx = 0;
             for (int b = 0; b < bsz; b++)
             {
@@ -478,7 +569,6 @@ public class Supertonic : INeuralCodec
             }
         }
 
-        // Run vocoder
         var vocoderInputs = new List<NamedOnnxValue>
         {
             NamedOnnxValue.CreateFromTensor("latent", ArrayToTensor(xt, latentShape))
@@ -489,9 +579,6 @@ public class Supertonic : INeuralCodec
         return (wavTensor.ToArray(), durOnnx);
     }
 
-    /// <summary>
-    /// Samples noisy latent vectors for the diffusion process.
-    /// </summary>
     private (float[][][] noisyLatent, float[][][] latentMask) SampleNoisyLatent(float[] duration, int bsz)
     {
         float wavLenMax = duration.Max() * SampleRate;
@@ -500,7 +587,6 @@ public class Supertonic : INeuralCodec
         int latentLen = (int)((wavLenMax + chunkSize - 1) / chunkSize);
         int latentDim = _config.LatentDim * _config.ChunkCompressFactor;
 
-        // Generate random noise using Box-Muller transform
         var random = new Random();
         var noisyLatent = new float[bsz][][];
         for (int b = 0; b < bsz; b++)
@@ -520,7 +606,6 @@ public class Supertonic : INeuralCodec
 
         var latentMask = GetLatentMask(wavLengths);
 
-        // Apply mask
         for (int b = 0; b < bsz; b++)
         {
             for (int d = 0; d < latentDim; d++)
@@ -535,9 +620,6 @@ public class Supertonic : INeuralCodec
         return (noisyLatent, latentMask);
     }
 
-    /// <summary>
-    /// Creates a latent mask from wave lengths.
-    /// </summary>
     private float[][][] GetLatentMask(long[] wavLengths)
     {
         int latentSize = _config.BaseChunkSize * _config.ChunkCompressFactor;
@@ -545,9 +627,6 @@ public class Supertonic : INeuralCodec
         return LengthToMask(latentLengths);
     }
 
-    /// <summary>
-    /// Converts lengths to mask.
-    /// </summary>
     private static float[][][] LengthToMask(long[] lengths, long maxLen = -1)
     {
         if (maxLen == -1)
@@ -568,9 +647,6 @@ public class Supertonic : INeuralCodec
         return mask;
     }
 
-    /// <summary>
-    /// Converts a 3D float array to tensor.
-    /// </summary>
     private static DenseTensor<float> ArrayToTensor(float[][][] array, long[] dims)
     {
         var flat = new List<float>();
@@ -584,9 +660,6 @@ public class Supertonic : INeuralCodec
         return new DenseTensor<float>(flat.ToArray(), dims.Select(x => (int)x).ToArray());
     }
 
-    /// <summary>
-    /// Converts a 2D long array to tensor.
-    /// </summary>
     private static DenseTensor<long> IntArrayToTensor(long[][] array, long[] dims)
     {
         var flat = new List<long>();
@@ -597,12 +670,13 @@ public class Supertonic : INeuralCodec
         return new DenseTensor<long>(flat.ToArray(), dims.Select(x => (int)x).ToArray());
     }
 
+    #endregion
+
+    #region Utility Methods
+
     /// <summary>
     /// Writes audio data to a WAV file.
     /// </summary>
-    /// <param name="filename">Output filename</param>
-    /// <param name="audioData">Audio samples</param>
-    /// <param name="sampleRate">Sample rate (defaults to model sample rate)</param>
     public void WriteWavFile(string filename, float[] audioData, int? sampleRate = null)
     {
         sampleRate ??= SampleRate;
@@ -622,12 +696,9 @@ public class Supertonic : INeuralCodec
         short blockAlign = (short)(numChannels * bitsPerSample / 8);
         int dataSize = audioData.Length * bitsPerSample / 8;
 
-        // RIFF header
         writer.Write(Encoding.ASCII.GetBytes("RIFF"));
         writer.Write(36 + dataSize);
         writer.Write(Encoding.ASCII.GetBytes("WAVE"));
-
-        // fmt chunk
         writer.Write(Encoding.ASCII.GetBytes("fmt "));
         writer.Write(16);
         writer.Write((short)1);
@@ -637,11 +708,9 @@ public class Supertonic : INeuralCodec
         writer.Write(blockAlign);
         writer.Write((short)bitsPerSample);
 
-        // data chunk
         writer.Write(Encoding.ASCII.GetBytes("data"));
         writer.Write(dataSize);
 
-        // Write audio data
         foreach (var sample in audioData)
         {
             float clamped = Math.Max(-1.0f, Math.Min(1.0f, sample));
@@ -673,63 +742,9 @@ public class Supertonic : INeuralCodec
         return result.ToString();
     }
 
-    /// <summary>
-    /// Executes an action and returns the result along with elapsed time.
-    /// Useful for benchmarking synthesis performance.
-    /// </summary>
-    /// <typeparam name="T">Return type</typeparam>
-    /// <param name="name">Name of the operation for logging</param>
-    /// <param name="func">Function to execute</param>
-    /// <param name="verbose">Whether to print timing info</param>
-    /// <returns>Result of the function</returns>
-    public static T Timer<T>(string name, Func<T> func, bool verbose = true)
-    {
-        var start = DateTime.Now;
-        if (verbose) Console.WriteLine($"{name}...");
-        var result = func();
-        var elapsed = (DateTime.Now - start).TotalSeconds;
-        if (verbose) Console.WriteLine($"  -> {name} completed in {elapsed:F2} sec");
-        return result;
-    }
+    #endregion
 
-    /// <summary>
-    /// Generates speech asynchronously for better UI responsiveness.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Audio samples as float array</returns>
-    public Task<float[]> GenerateSpeechAsync(
-        string text, 
-        SupertonicConfig.VoiceStyle voiceStyle, 
-        SupertonicConfig.GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        return Task.Run(() => GenerateSpeech(text, voiceStyle, options), cancellationToken);
-    }
-
-    /// <summary>
-    /// Generates speech asynchronously using a voice style file.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="voiceStylePath">Path to voice style JSON file</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Audio samples as float array</returns>
-    public Task<float[]> GenerateSpeechAsync(
-        string text,
-        string voiceStylePath,
-        SupertonicConfig.GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        return Task.Run(() => GenerateSpeech(text, voiceStylePath, options), cancellationToken);
-    }
-
-    public void LoadWeights(string path)
-    {
-        throw new NotSupportedException("Supertonic models are loaded via ONNX Runtime. Use the constructor to load models.");
-    }
+    #region IDisposable
 
     protected virtual void Dispose(bool disposing)
     {
@@ -754,3 +769,5 @@ public class Supertonic : INeuralCodec
         GC.SuppressFinalize(this);
     }
 }
+
+#endregion

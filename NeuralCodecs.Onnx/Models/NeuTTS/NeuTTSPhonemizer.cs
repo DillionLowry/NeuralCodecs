@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace NeuralCodecs.Onnx.Models.NeuTTS
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Handles phonemization using espeak-ng for NeuTTS.

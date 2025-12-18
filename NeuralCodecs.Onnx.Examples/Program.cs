@@ -18,21 +18,34 @@ internal class Program
         int sampleRate = 24000;
         bool useGpu = true;
 
-        string orpheusModelPath = @"models\Prince1-OrpheusTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
+        string orpheusModelPath = @"models\Orpheus\Prince1-OrpheusTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
         //models\Prince1-OrpheusTTS-ONNX
         //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
-        
+        //ChatterboxTTSGLMExample();
+        //        return 1;
+
+        await ChatterboxExample.RunBasicInference();
+        //await ChatterboxTurboExample.RunAllAsync(args);
+        return 1;
+        //ChatterboxTTSTest.RunTest(
+        //    modelCachePath: @"models\chatterbox-ONNX",
+        //    referenceAudioPath: null,
+        //    outputPath: @"chatterbox_output.wav",
+        //    text: "Hello, this is a test of the Chatterbox text to speech system."
+        //);
+
         var outemodelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
         var outedecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        await DemoOrpheusFullPipelineAsync(orpheusModelPath, decoderPath, useGpu);
 
-        await NeuTTSExample.RunExamples();
-        return 1;
-        Maya1Example.MultiModelPerformanceTest();
+        //await NeuTTSExample.RunExamples();
+        //return 1;
+        //Maya1Example.MultiModelPerformanceTest();
         //var mayaModelPath = @"models\maya1\cuda-onnx\maya1-cuda-fp16-genai";
         //Maya1Example.RunBasicGeneration(mayaModelPath);
         //Maya1Example.RunPerformanceTest(mayaModelPath);
-        //return 1;
-        return 0;
+        return 1;
+        //return 0;
         // Run OuteTTS test
         Console.WriteLine("=== Testing OuteTTS Implementation ===");
         //OuteTTSCustomGeneratorExample.RunSimpleExample(outemodelPath, outedecoderPath);
@@ -59,18 +72,28 @@ internal class Program
 
         //await OuteTTSExample.RunCustomSpeakerAsync();
         //await OuteTTSExample.RunPromptFormattingTestAsync();
-        Console.WriteLine("=== OuteTTS Test Complete ===");
-        return 0;
+        //Console.WriteLine("=== OuteTTS Test Complete ===");
+        //return 0;
         // Use the new bypass-padding models with dynamic shape support
         await NeMoNanoExample.RunFullPipeline(
             @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\encoder.onnx",
             @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\decoder.onnx");
         //await MimiExample.RunPythonComparisonExample(executePython: true);
         //await TestDAC();
-        return 1;
-        return await DemoOrpheusFullPipelineAsync(orpheusModelPath, decoderPath, useGpu);
+        //return 1;
+        await DemoOrpheusFullPipelineAsync(orpheusModelPath, decoderPath, useGpu);
         return await SnacEncodeDecodeAsync(encoderPath, decoderPath, inputPath, outputPath, useGpu, sampleRate);
 
+    }
+    public static void ChatterboxTTSGLMExample()
+    {
+        string modelPath = @"models\chatterbox-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
+        using var chatterbox = new ChatterboxTTS(modelPath);
+        var options = ChatterboxConfig.GenerationOptions.HighQuality;
+        string text = "Hello, this is a test of the Chatterbox text to speech system.";
+        chatterbox.Generate(text, @"models\chatterbox-ONNX\default_voice.wav", "chatter-TTS-output.wav");
+        //Console.WriteLine($"Audio generated: {audioSamples.Length} samples");
+        //Console.WriteLine($"Duration: {audioSamples.Length / (double)24000:F2} seconds");
     }
     private static async Task<int> SnacEncodeDecodeAsync(string encoderPath, string decoderPath,
     string inputPath, string outputPath, bool useGpu, int sampleRate)
@@ -267,8 +290,8 @@ internal class Program
             // Demo 1: Basic text-to-speech
             Console.WriteLine("Demo 1: Basic Text-to-Speech");
             Console.WriteLine("-----------------------------");
-            //string text1 = "Hello, this is Orpheus text to speech. It uses neural audio codecs for high-quality speech synthesis.";
-            string text1 = File.ReadAllText(@"C:\Users\user\Documents\audio_gen_delete.txt");
+            string text1 = "Hello, this is Orpheus text to speech. It uses neural audio codecs for high-quality speech synthesis.";
+            //string text1 = File.ReadAllText(@"C:\Users\user\Documents\audio_gen_delete.txt");
 
             var options1 = new OrpheusConfig.GenerationOptions
             {
@@ -284,42 +307,41 @@ internal class Program
                 TopK = 40
             };
             //var audioWarmup = pipeline.GenerateSpeech("warmup this is a warmup", options1);
-            var audio = pipeline.GenerateSpeech(text1, options1);
-            await SaveAudioAsync("orpheus_basic.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
+            //var audio = pipeline.GenerateSpeech(text1, options1);
+            //await SaveAudioAsync($"orpheus_basic_{Guid.NewGuid()}.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
+            await GenerateSpeechToFileAsync(pipeline, text1, options1, $"orpheus_basic_{Guid.NewGuid()}.wav");
 
-            options1.Temperature = 1.0f;
-            audio = pipeline.GenerateSpeech(text1, options1);
-            await SaveAudioAsync("orpheus_basic_textdelete2.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
-
-
-            // decent for int4:
-            options1.Temperature = 0.8f;
-            options1.TopP = 0.95f;
-            audio = pipeline.GenerateSpeech(text1, options1);
-            await SaveAudioAsync("orpheus_basic_textdelete3.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
+            //options1.Temperature = 1.0f;
+            //audio = pipeline.GenerateSpeech(text1, options1);
+            //await SaveAudioAsync($"orpheus_basic_{Guid.NewGuid()}.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
 
 
-            // BEST for int4, max length around 8-10 seconds:
-            options1.TopP = 0.9f;
-            options1.Temperature = 0.8f;
-            options1.TopK = 40;
-            options1.RepetitionPenalty = 1.2f;
-            audio = pipeline.GenerateSpeech(text1, options1);
-            await SaveAudioAsync("orpheus_basic_textdelete4.wav", audio, 24000, 0);
+            //// decent for int4:
+            //options1.Temperature = 0.8f;
+            //options1.TopP = 0.95f;
+            //audio = pipeline.GenerateSpeech(text1, options1);
+            //await SaveAudioAsync("orpheus_basic_textdelete3.wav", audio, 24000, 0);// (int)Math.Ceiling(24000 * 1.5));
 
-            // decent for int4:
-            options1.TopP = 0.9f;
-            options1.Temperature = 1.1f;
-            options1.TopK = 40;
-            options1.RepetitionPenalty = 1.3f;
-            audio = pipeline.GenerateSpeech(text1, options1);
-            await SaveAudioAsync("orpheus_basic_textdelete5.wav", audio, 24000, 0);
 
-            string text1_2 = @"Orpheus is a state-of-the-art text-to-speech system.
-                    It uses neural audio codecs for high-quality speech synthesis.
-                    The system can generate expressive and natural-sounding speech.";
+            //// BEST for int4, max length around 8-10 seconds:
+            //options1.TopP = 0.9f;
+            //options1.Temperature = 0.8f;
+            //options1.TopK = 40;
+            //options1.RepetitionPenalty = 1.2f;
+            //audio = pipeline.GenerateSpeech(text1, options1);
+            //await SaveAudioAsync("orpheus_basic_textdelete4.wav", audio, 24000, 0);
 
-            //await pipeline.GenerateSpeechToFileAsync(text1_2, "orpheus_basic_long.wav", options1);
+            //// decent for int4:
+            //options1.TopP = 0.9f;
+            //options1.Temperature = 1.1f;
+            //options1.TopK = 40;
+            //options1.RepetitionPenalty = 1.3f;
+            //audio = pipeline.GenerateSpeech(text1, options1);
+            //await SaveAudioAsync("orpheus_basic_textdelete5.wav", audio, 24000, 0);
+
+            string text1_2 = @"Orpheus is a state-of-the-art text-to-speech system. It uses neural audio codecs for high-quality speech synthesis. The system can generate expressive and natural-sounding speech.";
+
+            await GenerateSpeechToFileAsync(pipeline, text1_2, options1, $"orpheus_basic_long_{Guid.NewGuid()}.wav");
             //return 1;
 
             //// Demo 2: Different voices
@@ -341,9 +363,9 @@ internal class Program
                 "That was really funny",
                 OrpheusConfig.EmotiveTags.Laugh,
                 -1);
-
+            string text3b = $"That was really funny {OrpheusConfig.EmotiveTags.Laugh}";
             Console.WriteLine($"Text with emotive tag: {text3}");
-            await GenerateSpeechToFileAsync(pipeline, text3, new OrpheusConfig.GenerationOptions(), "orpheus_emotive.wav");
+            await GenerateSpeechToFileAsync(pipeline, text3b, new OrpheusConfig.GenerationOptions(), $"orpheus_emotive_{Guid.NewGuid()}.wav");
 
             //// Demo 4: Streaming TTS
             //Console.WriteLine("\nDemo 4: Streaming Text-to-Speech");
@@ -423,7 +445,11 @@ internal class Program
 
     public static async Task GenerateSpeechToFileAsync(Orpheus model, string text, OrpheusConfig.GenerationOptions options, string outputPath)
     {
+        var timeStart = DateTime.UtcNow;
         var audio = model.GenerateSpeech(text, options);
+        var timeEnd = DateTime.UtcNow;
+        Console.WriteLine($"Generated {audio.Length} samples in {(timeEnd - timeStart).TotalSeconds:F2} seconds. Real-time factor: {(timeEnd - timeStart).TotalSeconds / (audio.Length / 24000f):F2}");
+        
         await SaveAudioAsync(outputPath, audio, 24000, 0);
     }
 

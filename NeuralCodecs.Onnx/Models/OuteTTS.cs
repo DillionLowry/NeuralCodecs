@@ -23,6 +23,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// OuteTTS (Oute Text-to-Speech) implementation.
 /// A Llama-backboned text-to-speech model that uses DAC (Descript Audio Codec) for audio generation.
 /// Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC speech encoding.
+/// Supports voice cloning via speaker profiles.
 /// </summary>
 public class OuteTTS : INeuralCodec
 {
@@ -71,38 +72,38 @@ public class OuteTTS : INeuralCodec
         _config = new OuteTTSConfig { ModelPath = modelPath };
         _hasEncoder = !string.IsNullOrEmpty(dacEncoderPath);
 
-        try  
+        try
         {
             Console.WriteLine($"Loading OuteTTS model from: {modelPath}");
             _model = new Model(modelPath);
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
             Console.WriteLine("✓ OuteTTS model and tokenizer loaded");
 
-            // Load DAC decoder
             Console.WriteLine($"Loading DAC decoder from: {dacDecoderPath}");
-            _dacDecoder = new DAC(dacDecoderPath, useGpu: useGpu, config: DACConfig.DAC24kHz);
+            _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
             Console.WriteLine("✓ DAC decoder loaded");
 
-            // Load DAC encoder if provided
             if (_hasEncoder && !string.IsNullOrEmpty(dacEncoderPath))
             {
                 if (!File.Exists(dacEncoderPath))
                     throw new LoadException($"DAC encoder not found: {dacEncoderPath}", "OuteTTS-DAC", dacEncoderPath);
 
                 Console.WriteLine($"Loading DAC encoder from: {dacEncoderPath}");
-                _dacEncoder = new DAC(dacEncoderPath, dacDecoderPath, useGpu: useGpu, config: DACConfig.DAC24kHz);
+                _dacEncoder = new DAC(dacEncoderPath, dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
                 Console.WriteLine("✓ DAC encoder loaded");
             }
         }
         catch (Exception ex) when (ex is not LoadException)
         {
-                throw new LoadException($"Failed to load OuteTTS model: {ex.Message}", ex, "OuteTTS", modelPath);
+            throw new LoadException($"Failed to load OuteTTS model: {ex.Message}", ex, "OuteTTS", modelPath);
         }
     }
 
+    #region Prompt Formatting
+
     /// <summary>
     /// Formats a text prompt for OuteTTS generation.
-    /// OuteTTS v1 format: <|im_start|>\n<|text_start|>{text}<|text_end|>\n<|audio_start|>\n
+    /// OuteTTS v1 format: &lt;|im_start|&gt;\n&lt;|text_start|&gt;{text}&lt;|text_end|&gt;\n&lt;|audio_start|&gt;\n
     /// When a speaker profile is provided, it includes speaker codes for voice cloning.
     /// </summary>
     /// <param name="text">Text to synthesize (normalized, readable text without newlines recommended)</param>
@@ -115,40 +116,40 @@ public class OuteTTS : INeuralCodec
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
-        // Use the tested PromptFormatter to create the completion prompt
         return PromptFormatter.GetCompletionPrompt(text, speaker);
     }
 
+    #endregion
+
+    #region Token Generation - Primary API
+
     /// <summary>
     /// Generates audio tokens from text using the OuteTTS model.
-    /// Returns a span-backed token buffer for efficient downstream processing.
+    /// Returns ReadOnlyMemory for efficient, span-backed storage.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
     /// <param name="speaker">Optional speaker profile for voice cloning</param>
-    /// <returns>Memory of generated tokens (includes both text and audio tokens)</returns>
+    /// <returns>ReadOnlyMemory containing generated tokens</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
     {
         options ??= GenerationOptions.Default;
 
-        // Format prompt
         string prompt = FormatPrompt(text, options.Language, speaker);
 #if DEBUG
         Console.WriteLine($"Formatted prompt: {prompt}");
 #endif
 
-        // Encode prompt to tokens
         var sequences = _tokenizer.Encode(prompt);
 #if DEBUG
         var inputTokenCount = sequences.NumSequences > 0 ? sequences[0].Length : 0;
         Console.WriteLine($"Input token shape: ({inputTokenCount})");
 #endif
 
-        // Configure generator parameters
         using var generatorParams = new GeneratorParams(_model);
         ConfigureGeneratorParams(generatorParams, options);
 
-        // Generate tokens with optimized collection
         using var generator = new Generator(_model, generatorParams);
         generator.AppendTokenSequences(sequences);
 
@@ -176,19 +177,16 @@ public class OuteTTS : INeuralCodec
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
 
         // CRITICAL: Enable graph capture for significant performance improvement on CUDA
-        // This captures the computation graph for optimized execution
         generatorParams.TryGraphCaptureWithMaxBatchSize(1);
     }
 
     /// <summary>
     /// Optimized token generation loop using ArrayPool and returning ReadOnlyMemory.
     /// Updated for ONNX GenAI v0.11.0+ with GetNextTokens() API - MAJOR PERFORMANCE IMPROVEMENT.
-    /// GetNextTokens() returns only new tokens instead of entire sequence, eliminating O(n²) overhead.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private ReadOnlyMemory<long> GenerateTokensOptimized(Generator generator)
     {
-        // Rent buffer from pool with initial capacity
         const int InitialCapacity = 4096;
         long[] buffer = ArrayPool<long>.Shared.Rent(InitialCapacity);
         int count = 0;
@@ -196,13 +194,11 @@ public class OuteTTS : INeuralCodec
 
         try
         {
-            // v0.11.0+ API pattern: check IsDone() INSIDE the loop
             while (true)
             {
                 generator.GenerateNextToken();
                 step++;
 
-                // Check if generation is complete BEFORE retrieving tokens
                 if (generator.IsDone())
                 {
 #if DEBUG
@@ -211,14 +207,11 @@ public class OuteTTS : INeuralCodec
                     break;
                 }
 
-                // CRITICAL v0.11.0 OPTIMIZATION: GetNextTokens() returns only new tokens
-                // This eliminates the need to retrieve the entire sequence every iteration
                 var newTokens = generator.GetNextTokens();
                 if (newTokens.Length > 0)
                 {
                     long newToken = newTokens[0];
 
-                    // Grow buffer if needed (more aggressive growth)
                     if (count >= buffer.Length)
                     {
                         GrowBuffer(ref buffer, count + 1);
@@ -226,8 +219,7 @@ public class OuteTTS : INeuralCodec
 
                     buffer[count++] = newToken;
 
-                    // Check for EOS token (early exit)
-                    if (newToken == OuteTTSConfig.EosTokenId || 
+                    if (newToken == OuteTTSConfig.EosTokenId ||
                         newToken == OuteTTSConfig.AudioEndTokenId)
                     {
 #if DEBUG
@@ -237,7 +229,6 @@ public class OuteTTS : INeuralCodec
                     }
                 }
 
-                // Reduced frequency progress logging (only in debug builds)
 #if DEBUG
                 if (step % 500 == 0)
                 {
@@ -250,26 +241,22 @@ public class OuteTTS : INeuralCodec
             Console.WriteLine($"Total tokens collected: {count}");
 #endif
 
-            // Copy to final array (we need to return owned memory)
             var result = new long[count];
             Array.Copy(buffer, 0, result, 0, count);
             return result;
         }
         finally
         {
-            // Return buffer to pool
             ArrayPool<long>.Shared.Return(buffer);
         }
     }
 
     /// <summary>
     /// Grows the token buffer aggressively to minimize reallocations.
-    /// Doubles capacity or uses required size + 25% headroom, whichever is larger.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void GrowBuffer(ref long[] buffer, int requiredSize)
     {
-        // Grow more aggressively: use larger of (2x current, required + 25%)
         int newCapacity = Math.Max(buffer.Length * 2, requiredSize + (requiredSize / 4));
         long[] newBuffer = ArrayPool<long>.Shared.Rent(newCapacity);
         Array.Copy(buffer, 0, newBuffer, 0, Math.Min(buffer.Length, requiredSize));
@@ -277,33 +264,434 @@ public class OuteTTS : INeuralCodec
         buffer = newBuffer;
     }
 
+    #endregion
+
+    #region Token Generation - Pooled API (Advanced)
+
+    /// <summary>
+    /// Generates audio tokens with pooled memory for zero-copy performance.
+    /// Caller must dispose the returned IMemoryOwner.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="speaker">Optional speaker profile for voice cloning</param>
+    /// <returns>IMemoryOwner containing generated tokens - caller must dispose</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public IMemoryOwner<long> GenerateTokensPooled(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
+    {
+        var tokens = GenerateTokens(text, options, speaker);
+
+        // Rent buffer and copy
+        var buffer = ArrayPool<long>.Shared.Rent(tokens.Length);
+        tokens.Span.CopyTo(buffer);
+
+        return new PooledMemoryOwner(buffer, tokens.Length);
+    }
+
+    /// <summary>
+    /// IMemoryOwner wrapper for ArrayPool buffers.
+    /// </summary>
+    private sealed class PooledMemoryOwner : IMemoryOwner<long>
+    {
+        private long[]? _array;
+        private readonly int _length;
+
+        public PooledMemoryOwner(long[] array, int length)
+        {
+            _array = array;
+            _length = length;
+        }
+
+        public Memory<long> Memory
+        {
+            get
+            {
+                var array = _array;
+                if (array == null)
+                    throw new ObjectDisposedException(nameof(PooledMemoryOwner));
+                return new Memory<long>(array, 0, _length);
+            }
+        }
+
+        public void Dispose()
+        {
+            var array = _array;
+            if (array != null)
+            {
+                _array = null;
+                ArrayPool<long>.Shared.Return(array);
+            }
+        }
+    }
+
+    #endregion
+
+    #region Audio Token Extraction
+
     /// <summary>
     /// Extracts only audio tokens from a sequence of tokens.
     /// Audio tokens are those >= OuteTTSTokenConverter.AUDIO_TOKEN_OFFSET.
-    /// Returns a span-backed result for efficient processing.
     /// </summary>
-    /// <param name="allTokens">All generated tokens</param>
-    /// <returns>Only the audio tokens</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
     {
         return OuteTTSTokenConverter.ExtractAudioTokens(allTokens.Span);
     }
 
+    #endregion
+
+    #region Speech Generation - Primary API
+
+    /// <summary>
+    /// Generates speech from text and returns audio samples.
+    /// When a speaker profile is provided, the generated voice will match the speaker's characteristics.
+    /// This is the primary speech generation method.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="speaker">Optional speaker profile for voice cloning</param>
+    /// <returns>Audio samples as float array</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public float[] GenerateSpeech(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
+    {
+        using var owner = GenerateSpeechPooled(text, options, speaker);
+        return owner.Memory.ToArray();
+    }
+
+    #endregion
+
+    #region Speech Generation - Pooled API (Advanced)
+
+    /// <summary>
+    /// Generates speech with pooled memory for zero-copy performance.
+    /// Caller must dispose the returned IMemoryOwner.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="speaker">Optional speaker profile for voice cloning</param>
+    /// <returns>IMemoryOwner containing audio samples - caller must dispose</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public IMemoryOwner<float> GenerateSpeechPooled(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
+    {
+        options ??= GenerationOptions.Default;
+
+        try
+        {
+            return options.GenerationType switch
+            {
+                GenerationType.Regular => GenerateSpeechRegularPooled(text, options, speaker),
+                GenerationType.Chunked => GenerateSpeechChunkedPooled(text, options, speaker),
+                GenerationType.Batch => throw new NotSupportedException(
+                    "Batch generation requires async API. Use GenerateSpeechBatchAsync instead."),
+                GenerationType.GuidedWords => throw new NotImplementedException(
+                    "Guided words generation not yet implemented in C#"),
+                GenerationType.Stream => throw new NotImplementedException(
+                    "Streaming generation not yet implemented"),
+                _ => throw new ArgumentOutOfRangeException(nameof(options.GenerationType))
+            };
+        }
+        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not NotImplementedException)
+        {
+            throw new CodecException(
+                $"Error generating speech: {ex.Message}",
+                "OuteTTS",
+                CodecOperation.Encoding,
+                innerException: ex);
+        }
+    }
+
+    /// <summary>
+    /// Regular generation for shorter texts (single pass) - pooled version.
+    /// </summary>
+    private IMemoryOwner<float> GenerateSpeechRegularPooled(string text, GenerationOptions options, SpeakerProfile? speaker)
+    {
+#if DEBUG
+        Console.WriteLine("Using regular generation");
+#endif
+
+        var allTokens = GenerateTokens(text, options, speaker);
+        return DecodeTokensToAudioPooled(allTokens.Span);
+    }
+
+    /// <summary>
+    /// Chunked generation for longer texts - pooled version.
+    /// </summary>
+    private IMemoryOwner<float> GenerateSpeechChunkedPooled(string text, GenerationOptions options, SpeakerProfile? speaker)
+    {
+        var chunks = TextChunker.ChunkText(text);
+#if DEBUG
+        Console.WriteLine($"Created {chunks.Length} text chunks");
+#endif
+
+        var allAudioChunks = new List<float[]>();
+
+        for (int i = 0; i < chunks.Length; i++)
+        {
+#if DEBUG
+            Console.WriteLine($"Processing chunk {i + 1} / {chunks.Length}");
+#endif
+
+            var tokens = GenerateTokens(chunks[i], options, speaker);
+
+            using var audioChunkOwner = DecodeTokensToAudioPooled(tokens.Span);
+            allAudioChunks.Add(audioChunkOwner.Memory.ToArray());
+        }
+
+        var concatenated = ConcatenateAudio(allAudioChunks.ToArray());
+        var buffer = ArrayPool<float>.Shared.Rent(concatenated.Length);
+        concatenated.CopyTo(buffer, 0);
+
+        return new PooledFloatMemoryOwner(buffer, concatenated.Length);
+    }
+
+    /// <summary>
+    /// Decodes tokens to audio samples - pooled version.
+    /// </summary>
+    private IMemoryOwner<float> DecodeTokensToAudioPooled(ReadOnlySpan<long> allTokens)
+    {
+        var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(allTokens);
+
+        if (dacCodes == null || dacCodes.Count == 0)
+        {
+            throw new CodecException(
+                "No audio tokens were generated",
+                "OuteTTS",
+                CodecOperation.Encoding);
+        }
+
+        var audio = _dacDecoder.Decode(dacCodes);
+
+        var buffer = ArrayPool<float>.Shared.Rent(audio.Length);
+        audio.CopyTo(buffer, 0);
+
+        return new PooledFloatMemoryOwner(buffer, audio.Length);
+    }
+
+    /// <summary>
+    /// IMemoryOwner wrapper for float ArrayPool buffers.
+    /// </summary>
+    private sealed class PooledFloatMemoryOwner : IMemoryOwner<float>
+    {
+        private float[]? _array;
+        private readonly int _length;
+
+        public PooledFloatMemoryOwner(float[] array, int length)
+        {
+            _array = array;
+            _length = length;
+        }
+
+        public Memory<float> Memory
+        {
+            get
+            {
+                var array = _array;
+                if (array == null)
+                    throw new ObjectDisposedException(nameof(PooledFloatMemoryOwner));
+                return new Memory<float>(array, 0, _length);
+            }
+        }
+
+        public void Dispose()
+        {
+            var array = _array;
+            if (array != null)
+            {
+                _array = null;
+                ArrayPool<float>.Shared.Return(array);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Empty memory owner for zero-length results.
+    /// </summary>
+    private sealed class EmptyMemoryOwner : IMemoryOwner<float>
+    {
+        public Memory<float> Memory => Memory<float>.Empty;
+        public void Dispose() { }
+    }
+
+    #endregion
+
+    #region Batch Generation (Async)
+
+    /// <summary>
+    /// Batch generation for processing multiple text chunks in parallel (async).
+    /// Optimized for throughput when generating speech from long texts.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (must have GenerationType.Batch)</param>
+    /// <param name="speaker">Optional speaker profile for voice cloning</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Audio samples as float array</returns>
+    public async Task<float[]> GenerateSpeechBatchAsync(
+        string text,
+        GenerationOptions? options = null,
+        SpeakerProfile? speaker = null,
+        CancellationToken cancellationToken = default)
+    {
+        options ??= GenerationOptions.Default;
+        options.GenerationType = GenerationType.Batch;
+
+        try
+        {
+            var textChunks = TextChunker.ChunkText(text);
+#if DEBUG
+            Console.WriteLine($"Total text batches created: {textChunks.Length}");
+#endif
+
+            if (textChunks.Length == 0)
+                throw new ArgumentException("Text produced no valid chunks", nameof(text));
+
+            using var batchGenerator = new OuteTTSBatchGenerator(this, options, speaker);
+
+            var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken);
+
+#if DEBUG
+            Console.WriteLine("\nBatch generation finished!");
+#endif
+
+            var allC1 = new List<int>();
+            var allC2 = new List<int>();
+
+            foreach (var result in results.OrderBy(r => r.Id))
+            {
+                var (c1, c2) = result.Output;
+
+                if (c1.Length == 0 || c2.Length == 0)
+                {
+#if DEBUG
+                    Console.WriteLine($"Warning: Batch {result.Id} produced empty codebooks, skipping...");
+#endif
+                    continue;
+                }
+
+                allC1.AddRange(c1);
+                allC2.AddRange(c2);
+            }
+
+            if (allC1.Count == 0 || allC2.Count == 0)
+            {
+                throw new CodecException(
+                    "No valid audio codes generated from batch processing",
+                    "OuteTTS",
+                    CodecOperation.Encoding);
+            }
+
+#if DEBUG
+            Console.WriteLine("Decoding audio from batch results");
+#endif
+
+            var dacCodes = new int[1, 2, allC1.Count];
+            for (int i = 0; i < allC1.Count; i++)
+            {
+                dacCodes[0, 0, i] = allC1[i];
+                dacCodes[0, 1, i] = allC2[i];
+            }
+
+            var ortCodes = OuteTTSTokenConverter.ConvertIntArrayToDacCodes(dacCodes);
+            var audioSamples = _dacDecoder.Decode(ortCodes);
+
+#if DEBUG
+            Console.WriteLine($"Generated audio duration: {audioSamples.Length / (float)_config.SampleRate:F2}s");
+#endif
+
+            return audioSamples;
+        }
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException(
+                $"Error in batch speech generation: {ex.Message}",
+                "OuteTTS",
+                CodecOperation.Encoding,
+                innerException: ex);
+        }
+    }
+
+    /// <summary>
+    /// Internal batch generator for OuteTTS.
+    /// </summary>
+    private class OuteTTSBatchGenerator : AsyncBatchGenerator<string, (int[] c1, int[] c2)>
+    {
+        private readonly OuteTTS _parent;
+        private readonly GenerationOptions _options;
+        private readonly SpeakerProfile? _speaker;
+
+        public OuteTTSBatchGenerator(OuteTTS parent, GenerationOptions options, SpeakerProfile? speaker)
+            : base(options.MaxBatchSize)
+        {
+            _parent = parent;
+            _options = options;
+            _speaker = speaker;
+        }
+
+        protected override async Task<(int[] c1, int[] c2)> GenerateSingleAsync(string textChunk, int id, CancellationToken cancellationToken)
+        {
+            return await Task.Run(() =>
+            {
+                var tokens = _parent.GenerateTokens(textChunk, _options, _speaker);
+                var audioTokens = _parent.ExtractAudioTokens(tokens);
+
+                if (audioTokens.Length == 0)
+                {
+#if DEBUG
+                    Console.WriteLine($"Warning: Batch {id} generated no audio tokens");
+#endif
+                    return (Array.Empty<int>(), Array.Empty<int>());
+                }
+
+                var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(audioTokens.Span);
+                var (c1, c2) = ExtractCodesFromOrtValue(dacCodes);
+
+#if DEBUG
+                Console.WriteLine($"Batch {id} extracted {c1.Length} DAC code pairs");
+#endif
+
+                return (c1, c2);
+            }, cancellationToken);
+        }
+
+        private static (int[] c1, int[] c2) ExtractCodesFromOrtValue(IReadOnlyCollection<OrtValue> dacCodes)
+        {
+            if (dacCodes == null || dacCodes.Count == 0)
+                return (Array.Empty<int>(), Array.Empty<int>());
+
+            var ortValue = dacCodes.First();
+            var tensorData = ortValue.GetTensorDataAsSpan<long>();
+            var shape = ortValue.GetTensorTypeAndShape().Shape;
+
+            if (shape.Length != 3 || shape[0] != 1 || shape[1] != 2)
+                throw new InvalidOperationException($"Unexpected DAC codes shape: [{string.Join(", ", shape)}]");
+
+            int timeSteps = (int)shape[2];
+            var c1 = new int[timeSteps];
+            var c2 = new int[timeSteps];
+
+            for (int t = 0; t < timeSteps; t++)
+            {
+                c1[t] = (int)tensorData[t];
+                c2[t] = (int)tensorData[timeSteps + t];
+            }
+
+            return (c1, c2);
+        }
+    }
+
+    #endregion
+
+    #region Utility Methods
+
     /// <summary>
     /// Decodes tokens back to text (for debugging).
-    /// Optimized version using ValueStringBuilder for reduced allocations.
     /// </summary>
-    /// <param name="tokens">Tokens to decode</param>
-    /// <returns>Decoded text</returns>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         if (tokens.IsEmpty)
             return string.Empty;
 
         using var tokenizerStream = _tokenizer.CreateStream();
-        
-        // Use ValueStringBuilder for efficient string building
+
         var vsb = new ValueStringBuilder(stackalloc char[256]);
         try
         {
@@ -331,396 +719,10 @@ public class OuteTTS : INeuralCodec
     }
 
     /// <summary>
-    /// Generates speech from text and returns audio samples.
-    /// When a speaker profile is provided, the generated voice will match the speaker's characteristics.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="speaker">Optional speaker profile for voice cloning (load via LoadSpeakerProfileAsync or LoadDefaultSpeakerAsync)</param>
-    /// <returns>Audio samples as float array</returns>
-    public float[] GenerateSpeech(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
-    {
-        options ??= GenerationOptions.Default;
-
-        try
-        {
-            // Route to appropriate generation method based on generation type
-            return options.GenerationType switch
-            {
-                GenerationType.Regular => GenerateSpeechRegular(text, options, speaker),
-                GenerationType.Chunked => GenerateSpeechChunked(text, options, speaker),
-                GenerationType.Batch => throw new NotSupportedException(
-                    "Batch generation requires async API. Use GenerateSpeechBatchAsync instead."),
-                GenerationType.GuidedWords => throw new NotImplementedException(
-                    "Guided words generation not yet implemented in C#"),
-                GenerationType.Stream => throw new NotImplementedException(
-                    "Streaming generation not yet implemented"),
-                _ => throw new ArgumentOutOfRangeException(nameof(options.GenerationType))
-            };
-        }
-        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not NotImplementedException)
-        {
-            throw new CodecException(
-                $"Error generating speech: {ex.Message}",
-                "OuteTTS",
-                CodecOperation.Encoding,
-                innerException: ex);
-        }
-    }
-
-    /// <summary>
-    /// Regular generation for shorter texts (single pass).
-    /// </summary>
-    private float[] GenerateSpeechRegular(string text, GenerationOptions options, SpeakerProfile? speaker)
-    {
-#if DEBUG
-        Console.WriteLine("Using regular generation");
-#endif
-        
-        // Generate tokens from text
-        var allTokens = GenerateTokens(text, options, speaker);
-
-        // Extract and decode audio
-        return DecodeTokensToAudio(allTokens.Span);
-    }
-
-    /// <summary>
-    /// Chunked generation for longer texts (splits into manageable chunks).
-    /// </summary>
-    private float[] GenerateSpeechChunked(string text, GenerationOptions options, SpeakerProfile? speaker)
-    {
-        // Split text into chunks
-        var chunks = TextChunker.ChunkText(text);
-#if DEBUG
-        Console.WriteLine($"Created {chunks.Length} text chunks");
-#endif
-
-        var allAudioChunks = new List<float[]>();
-
-        for (int i = 0; i < chunks.Length; i++)
-        {
-#if DEBUG
-            Console.WriteLine($"Processing chunk {i + 1} / {chunks.Length}");
-#endif
-            
-            // Generate tokens for this chunk
-            var tokens = GenerateTokens(chunks[i], options, speaker);
-            
-            // Decode to audio
-            var audioChunk = DecodeTokensToAudio(tokens.Span);
-            allAudioChunks.Add(audioChunk);
-        }
-
-        // Concatenate all audio chunks
-        return ConcatenateAudio(allAudioChunks.ToArray());
-    }
-
-    /// <summary>
-    /// Batch generation for processing multiple text chunks in parallel (async).
-    /// Optimized for throughput when generating speech from long texts.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="options">Generation options (must have GenerationType.Batch)</param>
-    /// <param name="speaker">Optional speaker profile for voice cloning</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Audio samples as float array</returns>
-    public async Task<float[]> GenerateSpeechBatchAsync(
-        string text,
-        GenerationOptions? options = null,
-        SpeakerProfile? speaker = null,
-        CancellationToken cancellationToken = default)
-    {
-        options ??= GenerationOptions.Default;
-        options.GenerationType = GenerationType.Batch; // Ensure batch mode
-
-        try
-        {
-            // Split text into chunks
-            var textChunks = TextChunker.ChunkText(text);
-#if DEBUG
-            Console.WriteLine($"Total text batches created: {textChunks.Length}");
-#endif
-
-            if (textChunks.Length == 0)
-                throw new ArgumentException("Text produced no valid chunks", nameof(text));
-
-            // Create batch generator
-            using var batchGenerator = new OuteTTSBatchGenerator(this, options, speaker);
-            
-            // Generate all chunks in parallel
-            var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken);
-
-#if DEBUG
-            Console.WriteLine("\nBatch generation finished!");
-#endif
-
-            // Extract audio codes from all results
-            var allC1 = new List<int>();
-            var allC2 = new List<int>();
-
-            foreach (var result in results.OrderBy(r => r.Id))
-            {
-                var (c1, c2) = result.Output;
-                
-                if (c1.Length == 0 || c2.Length == 0)
-                {
-#if DEBUG
-                    Console.WriteLine($"Warning: Batch {result.Id} produced empty codebooks, skipping...");
-#endif
-                    continue;
-                }
-
-                allC1.AddRange(c1);
-                allC2.AddRange(c2);
-            }
-
-            if (allC1.Count == 0 || allC2.Count == 0)
-            {
-                throw new CodecException(
-                    "No valid audio codes generated from batch processing",
-                    "OuteTTS",
-                    CodecOperation.Encoding);
-            }
-
-#if DEBUG
-            Console.WriteLine("Decoding audio from batch results");
-#endif
-
-            // Create DAC codes tensor from collected c1 and c2 values
-            var dacCodes = new int[1, 2, allC1.Count];
-            for (int i = 0; i < allC1.Count; i++)
-            {
-                dacCodes[0, 0, i] = allC1[i];
-                dacCodes[0, 1, i] = allC2[i];
-            }
-
-            // Convert int array to OrtValue for DAC decoding
-            var ortCodes = OuteTTSTokenConverter.ConvertIntArrayToDacCodes(dacCodes);
-
-            // Decode audio
-            var audioSamples = _dacDecoder.DecodeAudioWithBinding(ortCodes);
-#if DEBUG
-            Console.WriteLine($"Generated audio duration: {audioSamples.Length / (float)_config.SampleRate:F2}s");
-#endif
-
-            return audioSamples;
-        }
-        catch (Exception ex) when (ex is not CodecException)
-        {
-            throw new CodecException(
-                $"Error in batch speech generation: {ex.Message}",
-                "OuteTTS",
-                CodecOperation.Encoding,
-                innerException: ex);
-        }
-    }
-
-    /// <summary>
-    /// Extracts DAC codebook values (c1 and c2) from generated text.
-    /// Text format: &lt;|c1_123|&gt; &lt;|c2_456|&gt; ...
-    /// </summary>
-    private (int[] c1, int[] c2) ExtractCodebooksFromText(string text)
-    {
-        var c1List = new List<int>();
-        var c2List = new List<int>();
-
-        // Extract c1 values
-        var c1Matches = Regex.Matches(text, @"<\|c1_(\d+)\|>");
-        foreach (Match match in c1Matches)
-        {
-            if (int.TryParse(match.Groups[1].Value, out int value))
-                c1List.Add(value);
-        }
-
-        // Extract c2 values
-        var c2Matches = Regex.Matches(text, @"<\|c2_(\d+)\|>");
-        foreach (Match match in c2Matches)
-        {
-            if (int.TryParse(match.Groups[1].Value, out int value))
-                c2List.Add(value);
-        }
-
-        // Ensure equal length
-        int minLength = Math.Min(c1List.Count, c2List.Count);
-        return (c1List.Take(minLength).ToArray(), c2List.Take(minLength).ToArray());
-    }
-
-    /// <summary>
-    /// Decodes tokens to audio samples.
-    /// Optimized to convert tokens directly to DAC codes without intermediate extraction.
-    /// </summary>
-    private float[] DecodeTokensToAudio(ReadOnlySpan<long> allTokens)
-    {   
-        // Convert tokens directly to DAC codes (handles filtering internally)
-        var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(allTokens);
-
-        if (dacCodes == null || dacCodes.Count == 0)
-        {
-            throw new CodecException(
-                "No audio tokens were generated",
-                "OuteTTS",
-                CodecOperation.Encoding);
-        }
-
-        // Decode DAC codes to audio
-        return _dacDecoder.DecodeAudioWithBinding(dacCodes);
-    }    /// <summary>
-    /// Concatenates multiple audio arrays into a single array.
-    /// </summary>
-    private float[] ConcatenateAudio(float[][] audioChunks)
-    {
-        int totalLength = audioChunks.Sum(chunk => chunk.Length);
-        var result = new float[totalLength];
-        int offset = 0;
-
-        foreach (var chunk in audioChunks)
-        {
-            Array.Copy(chunk, 0, result, offset, chunk.Length);
-            offset += chunk.Length;
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Internal batch generator for OuteTTS.
-    /// Simulates async batch processing similar to EXL2Async, VLLM, and LlamaCPP async server.
-    /// Returns DAC codes directly instead of text, since we're using ONNX GenAI (not a server).
-    /// </summary>
-    private class OuteTTSBatchGenerator : AsyncBatchGenerator<string, (int[] c1, int[] c2)>
-    {
-        private readonly OuteTTS _parent;
-        private readonly GenerationOptions _options;
-        private readonly SpeakerProfile? _speaker;
-
-        public OuteTTSBatchGenerator(OuteTTS parent, GenerationOptions options, SpeakerProfile? speaker)
-            : base(options.MaxBatchSize)
-        {
-            _parent = parent;
-            _options = options;
-            _speaker = speaker;
-        }
-
-        protected override async Task<(int[] c1, int[] c2)> GenerateSingleAsync(string textChunk, int id, CancellationToken cancellationToken)
-        {
-            // Run token generation on thread pool to avoid blocking
-            return await Task.Run(() =>
-            {
-                // Generate tokens for this chunk
-                var tokens = _parent.GenerateTokens(textChunk, _options, _speaker);
-                
-                // Extract only audio tokens
-                var audioTokens = _parent.ExtractAudioTokens(tokens);
-                
-                if (audioTokens.Length == 0)
-                {
-#if DEBUG
-                    Console.WriteLine($"Warning: Batch {id} generated no audio tokens");
-#endif
-                    return (Array.Empty<int>(), Array.Empty<int>());
-                }
-                
-                // Convert audio tokens directly to DAC codes
-                var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(audioTokens.Span);
-                
-                // Extract c1 and c2 arrays from OrtValue
-                var (c1, c2) = ExtractCodesFromOrtValue(dacCodes);
-                
-#if DEBUG
-                Console.WriteLine($"Batch {id} extracted {c1.Length} DAC code pairs");
-#endif
-                
-                return (c1, c2);
-            }, cancellationToken);
-        }
-        
-        /// <summary>
-        /// Extracts c1 and c2 integer arrays from OrtValue DAC codes.
-        /// </summary>
-        private static (int[] c1, int[] c2) ExtractCodesFromOrtValue(IReadOnlyCollection<OrtValue> dacCodes)
-        {
-            if (dacCodes == null || dacCodes.Count == 0)
-                return (Array.Empty<int>(), Array.Empty<int>());
-            
-            var ortValue = dacCodes.First();
-            var tensorData = ortValue.GetTensorDataAsSpan<long>();
-            var shape = ortValue.GetTensorTypeAndShape().Shape;
-            
-            // Shape should be [batch=1, num_codebooks=2, time_steps]
-            if (shape.Length != 3 || shape[0] != 1 || shape[1] != 2)
-                throw new InvalidOperationException($"Unexpected DAC codes shape: [{string.Join(", ", shape)}]");
-            
-            int timeSteps = (int)shape[2];
-            var c1 = new int[timeSteps];
-            var c2 = new int[timeSteps];
-            
-            // Extract c1 and c2 from tensor
-            for (int t = 0; t < timeSteps; t++)
-            {
-                c1[t] = (int)tensorData[t];                    // c1 is first codebook
-                c2[t] = (int)tensorData[timeSteps + t];        // c2 is second codebook
-            }
-            
-            return (c1, c2);
-        }
-    }
-
-    /// <summary>
-    /// Creates a speaker profile from reference audio for voice cloning.
-    /// </summary>
-    /// <param name="referenceAudioPath">Path to reference audio (minimum 10 seconds recommended)</param>
-    /// <returns>Speaker profile identifier</returns>
-    public async Task<string> CreateSpeakerProfileAsync(string referenceAudioPath)
-    {
-        throw new NotImplementedException("Speaker profile creation not implemented yet");
-    }
-
-    /// <summary>
-    /// Extracts c1 and c2 codebook values from DAC codes tensor.
-    /// </summary>
-    private (int[] c1, int[] c2) ExtractDacCodebooks(OrtValue dacCodes)
-    {
-        throw new NotImplementedException("DAC codebook extraction not implemented yet");
-    }
-
-    /// <summary>
-    /// Loads reference audio for speaker profiling.
-    /// </summary>
-    private async Task<float[]> LoadReferenceAudioAsync(string audioPath)
-    {
-        throw new NotImplementedException("Reference audio loading not implemented yet");
-    }
-
-    /// <summary>
-    /// Splits text into sentences for long-form processing.
-    /// OuteTTS can handle up to 8192 tokens (~42 seconds of audio).
-    /// Optimized version using spans and minimal allocations.
-    /// </summary>
-    private ReadOnlySpan<string> SplitIntoSentences(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return ReadOnlySpan<string>.Empty;
-
-        // Use stack allocation for separators
-        ReadOnlySpan<char> separatorChars = stackalloc char[] { '.', '!', '?', '\n', '。', '！', '？' };
-        
-        var parts = text.Split(new string[] { ". ", "! ", "? ", "\n", "。", "！", "？" }, 
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        return parts.AsSpan();
-    }
-
-    /// <summary>
     /// Gets the available languages for speech synthesis.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string[] GetAvailableLanguages() => Languages.All;
-
-    ///// <summary>
-    ///// Gets the available default speakers.
-    ///// </summary>
-    //[MethodImpl(MethodImplOptions.AggressiveInlining)]
-    //public static string[] GetAvailableSpeakers() => Speakers.Default;
 
     /// <summary>
     /// Gets token statistics for debugging.
@@ -743,8 +745,6 @@ public class OuteTTS : INeuralCodec
     /// <summary>
     /// Loads a speaker profile from a JSON file.
     /// </summary>
-    /// <param name="profilePath">Path to the speaker profile JSON file</param>
-    /// <returns>Loaded speaker profile</returns>
     public static async Task<SpeakerProfile> LoadSpeakerProfileAsync(string profilePath)
     {
         if (!File.Exists(profilePath))
@@ -754,26 +754,26 @@ public class OuteTTS : INeuralCodec
     }
 
     /// <summary>
-    /// Loads a default speaker profile by name.
-    /// Checks in model directory under speakers/ subdirectory.
+    /// Concatenates multiple audio arrays into a single array.
     /// </summary>
-    /// <param name="modelPath">Path to the OuteTTS model directory</param>
-    /// <param name="speakerName">Name of the default speaker (e.g., "male_1", "female_1")</param>
-    /// <returns>Loaded speaker profile</returns>
-    //public static async Task<SpeakerProfile> LoadDefaultSpeakerAsync(string modelPath, string speakerName)
-    //{
-    //    var speakersDir = Path.Combine(modelPath, "speakers");
-    //    var profilePath = Path.Combine(speakersDir, $"{speakerName}.json");
+    private float[] ConcatenateAudio(float[][] audioChunks)
+    {
+        int totalLength = audioChunks.Sum(chunk => chunk.Length);
+        var result = new float[totalLength];
+        int offset = 0;
 
-    //    if (!File.Exists(profilePath))
-    //    {
-    //        throw new FileNotFoundException(
-    //            $"Default speaker '{speakerName}' not found. Available speakers: {string.Join(", ", Speakers.Default)}",
-    //            profilePath);
-    //    }
+        foreach (var chunk in audioChunks)
+        {
+            Array.Copy(chunk, 0, result, offset, chunk.Length);
+            offset += chunk.Length;
+        }
 
-    //    return await LoadSpeakerProfileAsync(profilePath);
-    //}
+        return result;
+    }
+
+    #endregion
+
+    #region IDisposable
 
     protected void Dispose(bool disposing)
     {
@@ -798,11 +798,12 @@ public class OuteTTS : INeuralCodec
         Dispose(true);
         GC.SuppressFinalize(this);
     }
+
+    #endregion
 }
 
 /// <summary>
 /// ValueStringBuilder for efficient string building with minimal allocations.
-/// Uses stack-allocated buffer when possible, falls back to ArrayPool for larger strings.
 /// </summary>
 internal ref struct ValueStringBuilder
 {
@@ -847,7 +848,7 @@ internal ref struct ValueStringBuilder
     {
         const int ArrayMaxLength = 0x7FFFFFC7;
         int newCapacity = Math.Max(_chars.Length * 2, _chars.Length + additionalCapacityRequired);
-        
+
         if ((uint)newCapacity > ArrayMaxLength)
             newCapacity = Math.Max(_chars.Length + additionalCapacityRequired, ArrayMaxLength);
 
