@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <Compile Remove="Examples\OuteTTSExample.cs" />
+    <Compile Remove="Examples\Qwen3TTSExample.cs" />
+    <Compile Remove="Examples\Qwen3TTSManagedExample.cs" />
     <Compile Remove="Models\ChatterboxTTSTest.cs" />
     <Compile Remove="Models\maya1_opt.cs" />
     <Compile Remove="Models\maya1_opt2.cs" />
@@ -48,6 +50,23 @@
     <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntimegenai\0.10.0\build\net8.0\..\..\runtimes\win-x64\native\onnxruntime-genai.dll" />
     <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime\1.23.1\build\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime.dll" />
     <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime\1.23.1\build\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_shared.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="WIP\qwen3\Audio.cs" />
+    <Compile Include="WIP\DllApi.cs" />
+    <Compile Include="WIP\qwen3\qwen3_bpe_tokenizer.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_config.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_core.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_embeddings.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_inputs.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_program.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_sampling.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_talker.cs" />
+    <Compile Include="WIP\qwen3\qwen3_tts_tokenizer.cs" />
+    <Compile Include="WIP\qwen3\SynthesisOptions.cs" />
+    <Compile Include="WIP\qwen3\SynthesisResult.cs" />
   </ItemGroup>
 
   <ItemGroup>
