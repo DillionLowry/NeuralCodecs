@@ -24,6 +24,50 @@ internal class Program
         //ChatterboxTTSGLMExample();
         //        return 1;
 
+        //var lTok = Qwen3TTS.BpeTokenizer.Create(new Qwen3TTS.TokenizerConfig
+        //{
+        //    MergesPath = @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base\merges.txt",
+        //    VocabPath = @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base\vocab.json",
+        //    TokenizerConfigPath = @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base\tokenizer_config.json"
+        //});
+
+        //var rustTok = new Qwen3TTS.DllApi(@"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\qwen3_tts_rust.dll");
+
+        //var testSentences = new List<string>()
+        //{
+        //    "Hello, this is a test of the Qwen3 TTS system.",
+        //    "The quick brown fox jumps over the lazy dog.",
+        //    "Pack my box with five dozen liquor jugs.",
+        //    "How vexingly quick daft zebras jump!",
+        //    "Sphinx of black quartz judge my vow."
+        //};
+
+        //var longSentences = new List<string>()
+        //{
+        //    "Orpheus is a state-of-the-art text-to-speech system. It uses neural audio codecs for high-quality speech synthesis. The system can generate expressive and natural-sounding speech.",
+        //    "In a village of La Mancha, the name of which I have no desire to call to mind, there lived not long since one of those gentlemen that keep a lance in the lance-rack, an old buckler, a lean hack, and a greyhound for coursing."
+
+        //};
+
+        //foreach (var sentence in testSentences)
+        //{
+        //    var encodedL = lTok.Encode(sentence);
+        //    var encodedR = rustTok.EncodeTokenizer(rustTok.CreateTokenizer(
+        //        @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base\vocab.json",
+        //        @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base\merges.txt",
+        //        @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base\tokenizer_config.json"),
+        //        sentence);
+
+        //    Console.WriteLine($"\nSentence: {sentence}");
+        //    Console.WriteLine("Local Tokenizer: " + string.Join(", ", encodedL));
+        //    Console.WriteLine("Rust Tokenizer: " + string.Join(", ", encodedR.Cast<long>()));
+        //}
+        
+
+
+        //Qwen3TTSManagedExample.Main([]);
+        Qwen3TTS.Qwen3TtsProg.Main(new string[] { });
+        return 1;
         await ChatterboxExample.RunBasicInference();
         //await ChatterboxTurboExample.RunAllAsync(args);
         return 1;
