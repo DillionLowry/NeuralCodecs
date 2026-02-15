@@ -1,6 +1,7 @@
 ﻿using NAudio.Wave;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.WIP.qwen3;
 
 namespace NeuralCodecs.Onnx.Examples;
 
@@ -19,10 +20,10 @@ internal class Program
         bool useGpu = true;
 
         string orpheusModelPath = @"models\Orpheus\Prince1-OrpheusTTS-ONNX"; //Path.Combine(@"models\onnx-community-orpheus-3b-0.1-ft-ONNX\", $"model{options[4]}.onnx");
-        //models\Prince1-OrpheusTTS-ONNX
-        //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
-        //ChatterboxTTSGLMExample();
-        //        return 1;
+                                                                                //models\Prince1-OrpheusTTS-ONNX
+                                                                                //string orpheusModelPath = @"models\Prince1-orpheus_3b_0.1_ft_16bit\onnx-int4";//@"models\Prince1-OrpheusTTS-ONNX";
+                                                                                //ChatterboxTTSGLMExample();
+                                                                                //        return 1;
 
         //var lTok = Qwen3TTS.BpeTokenizer.Create(new Qwen3TTS.TokenizerConfig
         //{
@@ -62,11 +63,11 @@ internal class Program
         //    Console.WriteLine("Local Tokenizer: " + string.Join(", ", encodedL));
         //    Console.WriteLine("Rust Tokenizer: " + string.Join(", ", encodedR.Cast<long>()));
         //}
-        
+
 
 
         //Qwen3TTSManagedExample.Main([]);
-        Qwen3TTS.Qwen3TtsProg.Main(new string[] { });
+        Qwen3TtsProg.Main(new string[] { });
         return 1;
         await ChatterboxExample.RunBasicInference();
         //await ChatterboxTurboExample.RunAllAsync(args);

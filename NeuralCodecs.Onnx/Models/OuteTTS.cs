@@ -177,7 +177,7 @@ public class OuteTTS : INeuralCodec
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
 
         // CRITICAL: Enable graph capture for significant performance improvement on CUDA
-        generatorParams.TryGraphCaptureWithMaxBatchSize(1);
+        //generatorParams.TryGraphCaptureWithMaxBatchSize(1);
     }
 
     /// <summary>
