@@ -504,7 +504,7 @@ public partial class Qwen3TTS
                 };
 
                 using var subOutputs = _codePredictorSession.Run(subInputs);
-                var subLogits = subOutputs.First().AsTensor<float>();
+                var subLogits = subOutputs[0].AsTensor<float>();
 
                 // Sample sub-code
                 var subLogitsArray = new float[subLogits.Dimensions[1]];
