@@ -10,13 +10,12 @@ using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Config
+namespace NeuralCodecs.Onnx.Config;
+
+public enum ExecutionProvider
 {
-    public enum ExecutionProvider
-    {
-        CPU,
-        CUDA,
-        DirectML,
-        CoreML
-    }
+    CPU,
+    CUDA,
+    DirectML,
+    CoreML
 }

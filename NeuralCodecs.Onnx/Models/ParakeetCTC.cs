@@ -136,7 +136,7 @@ public class ParakeetCTC : IDisposable
             };
 
             using var outputs = _session!.Run(inputs);
-            var logits = outputs.First().AsTensor<float>();
+            var logits = outputs[0].AsTensor<float>();
 
             return DecodeCTC(logits);
         }

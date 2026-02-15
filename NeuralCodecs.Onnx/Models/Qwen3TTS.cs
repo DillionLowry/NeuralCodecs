@@ -536,7 +536,7 @@ public partial class Qwen3TTS : INeuralCodec
         };
 
         using var outputs = _speakerEncoderSession.Run(inputs);
-        var embedding = outputs.First().AsTensor<float>();
+        var embedding = outputs[0].AsTensor<float>();
 
         // Return flattened embedding
         return embedding.ToArray();
@@ -581,7 +581,7 @@ public partial class Qwen3TTS : INeuralCodec
         };
 
         using var outputs = _tokenizerEncodeSession.Run(inputs);
-        var audioCodes = outputs.First().AsTensor<long>();
+        var audioCodes = outputs[0].AsTensor<long>();
 
         // Calculate output length
         var outputLen = (int)Math.Ceiling((double)audio.Length / EncodeDownsampleRate);
@@ -625,7 +625,7 @@ public partial class Qwen3TTS : INeuralCodec
         };
 
         using var outputs = _tokenizerDecodeSession.Run(inputs);
-        var audioValues = outputs.First().AsTensor<float>();
+        var audioValues = outputs[0].AsTensor<float>();
 
         // Calculate actual output length
         var targetLen = seqLen * DecodeUpsampleRate;
@@ -658,7 +658,7 @@ public partial class Qwen3TTS : INeuralCodec
         };
 
         using var outputs = _textProjectSession.Run(inputs);
-        return outputs.First().AsTensor<float>().Clone() as DenseTensor<float>
+        return outputs[0].AsTensor<float>().Clone() as DenseTensor<float>
             ?? throw new InvalidOperationException("Failed to get text projection output");
     }
 
@@ -676,7 +676,7 @@ public partial class Qwen3TTS : INeuralCodec
         };
 
         using var outputs = _codecEmbedSession.Run(inputs);
-        return outputs.First().AsTensor<float>().Clone() as DenseTensor<float>
+        return outputs[0].AsTensor<float>().Clone() as DenseTensor<float>
             ?? throw new InvalidOperationException("Failed to get codec embedding output");
     }
 
@@ -696,7 +696,7 @@ public partial class Qwen3TTS : INeuralCodec
         };
 
         using var outputs = _codePredictorEmbedSession.Run(inputs);
-        return outputs.First().AsTensor<float>().Clone() as DenseTensor<float>
+        return outputs[0].AsTensor<float>().Clone() as DenseTensor<float>
             ?? throw new InvalidOperationException("Failed to get code predictor embedding output");
     }
 
