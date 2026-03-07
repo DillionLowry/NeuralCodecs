@@ -4,9 +4,8 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for Qwen3-TTS model.
-/// Qwen3-TTS is an autoregressive text-to-speech model using a 12Hz audio tokenizer
-/// with 16 codebook layers and transformer-based talker for code generation.
+/// Configuration class for Qwen3-TTS model. Qwen3-TTS is an autoregressive text-to-speech model
+/// using a 12Hz audio tokenizer with 16 codebook layers and transformer-based talker for code generation.
 /// </summary>
 public class Qwen3TTSConfig : IModelConfig
 {
@@ -41,7 +40,7 @@ public class Qwen3TTSConfig : IModelConfig
     [JsonIgnore]
     public int SampleRate { get; set; } = 24000;
 
-    #endregion
+    #endregion IModelConfig Implementation
 
     #region Model Configuration
 
@@ -69,7 +68,7 @@ public class Qwen3TTSConfig : IModelConfig
     [JsonPropertyName("tts_model_type")]
     public string TtsModelType { get; set; } = "base";
 
-    #endregion
+    #endregion Model Configuration
 
     #region Text Tokenizer Special Tokens
 
@@ -109,7 +108,7 @@ public class Qwen3TTSConfig : IModelConfig
     [JsonPropertyName("tts_pad_token_id")]
     public int TtsPadTokenId { get; set; } = 151671;
 
-    #endregion
+    #endregion Text Tokenizer Special Tokens
 
     #region Nested Configurations
 
@@ -125,7 +124,7 @@ public class Qwen3TTSConfig : IModelConfig
     [JsonPropertyName("talker_config")]
     public TalkerConfig Talker { get; set; } = new();
 
-    #endregion
+    #endregion Nested Configurations
 
     #region Computed Properties
 
@@ -141,7 +140,7 @@ public class Qwen3TTSConfig : IModelConfig
     [JsonIgnore]
     public string OnnxDirSuffix => Is06BModel ? "onnx_kv_06b" : "onnx_kv";
 
-    #endregion
+    #endregion Computed Properties
 }
 
 /// <summary>
@@ -265,7 +264,7 @@ public class TalkerConfig
     [JsonPropertyName("text_hidden_size")]
     public int TextHiddenSize { get; set; } = 2048;
 
-    #endregion
+    #endregion Model Architecture
 
     #region Codec Token IDs
 
@@ -311,7 +310,7 @@ public class TalkerConfig
     [JsonPropertyName("codec_think_eos_id")]
     public int CodecThinkEosId { get; set; } = 2157;
 
-    #endregion
+    #endregion Codec Token IDs
 
     #region Language IDs
 
@@ -333,7 +332,7 @@ public class TalkerConfig
         ["russian"] = 2069
     };
 
-    #endregion
+    #endregion Language IDs
 
     #region RoPE Configuration
 
@@ -349,7 +348,7 @@ public class TalkerConfig
     [JsonPropertyName("max_position_embeddings")]
     public int MaxPositionEmbeddings { get; set; } = 32768;
 
-    #endregion
+    #endregion RoPE Configuration
 }
 
 /// <summary>
@@ -423,9 +422,9 @@ public class Qwen3TTSGenerationOptions
     public bool Verbose { get; set; } = false;
 
     /// <summary>
-    /// Non-streaming mode generates the full sequence before any output.
-    /// When enabled, text and codec embeddings are aligned differently for better quality
-    /// at the cost of not supporting streaming output.
+    /// Non-streaming mode generates the full sequence before any output. When enabled, text and
+    /// codec embeddings are aligned differently for better quality at the cost of not supporting
+    /// streaming output.
     /// </summary>
     public bool NonStreamingMode { get; set; } = false;
 
@@ -461,14 +460,13 @@ public class Qwen3TTSGenerationOptions
 public enum VoiceCloneMode
 {
     /// <summary>
-    /// X-Vector only mode: uses only speaker embedding.
-    /// Faster but less accurate voice cloning.
+    /// X-Vector only mode: uses only speaker embedding. Faster but less accurate voice cloning.
     /// </summary>
     XVectorOnly,
 
     /// <summary>
-    /// In-Context Learning mode: uses speaker embedding AND reference audio codes.
-    /// Higher quality voice cloning but requires reference text transcript.
+    /// In-Context Learning mode: uses speaker embedding AND reference audio codes. Higher quality
+    /// voice cloning but requires reference text transcript.
     /// </summary>
     InContextLearning
 }
@@ -479,8 +477,7 @@ public enum VoiceCloneMode
 public class VoiceClonePrompt
 {
     /// <summary>
-    /// Reference audio codes from the 12Hz tokenizer [T, 16].
-    /// Required for ICL mode.
+    /// Reference audio codes from the 12Hz tokenizer [T, 16]. Required for ICL mode.
     /// </summary>
     public long[,]? RefCodes { get; set; }
 

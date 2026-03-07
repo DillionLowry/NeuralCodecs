@@ -1,33 +1,36 @@
 ﻿using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Utils;
 using System.Buffers;
-using System.Collections.Concurrent;
-using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// NeuCodec ONNX decoder for converting FSQ codes to audio.
-/// Provides high-performance neural audio decoding using ONNX Runtime.
+/// NeuCodec ONNX decoder for converting FSQ codes to audio. Provides high-performance neural audio
+/// decoding using ONNX Runtime.
 /// </summary>
-public class NeuCodecDecoder : IDisposable
+public class NeuCodecDecoder : INeuralCodec
 {
     private readonly InferenceSession _session;
     private readonly OnnxSessionManager _sessionManager;
+    private readonly NeuCodecConfig _config;
     private readonly string _modelPath;
     private bool _disposed = false;
 
     // Model constants
     public const int SampleRate = 24000;
+
     public const int HopLength = 480;
     private const int MaxStackAllocSize = 256;
+
+    public IModelConfig Config => _config;
 
     /// <summary>
     /// Initializes the NeuCodec ONNX decoder.
@@ -48,8 +51,8 @@ public class NeuCodecDecoder : IDisposable
         try
         {
             // Determine device configuration from provider
-            var deviceConfig = options.Provider == ExecutionProvider.CUDA 
-                ? DeviceConfiguration.CUDA(0) 
+            var deviceConfig = options.Provider == ExecutionProvider.CUDA
+                ? DeviceConfiguration.CUDA(0)
                 : DeviceConfiguration.CPU;
 
             _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
@@ -68,7 +71,36 @@ public class NeuCodecDecoder : IDisposable
             throw new LoadException($"Failed to load NeuCodec decoder: {ex.Message}", ex, "NeuCodec-Decoder", modelPath);
         }
     }
+    public NeuCodecDecoder(string modelPath, NeuCodecConfig config = null, DecodingOptions? options = null)
+    {
+        if (string.IsNullOrEmpty(modelPath))
+            throw new ArgumentNullException(nameof(modelPath));
 
+        if (!File.Exists(modelPath))
+            throw new FileNotFoundException($"Model file not found: {modelPath}");
+
+        _modelPath = modelPath;
+        _config = config ?? new NeuCodecConfig();
+        options ??= DecodingOptions.Default;
+
+        try
+        {
+            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+            {
+                Device = _config.Device,
+                OptimizationLevel = options.OptimizationLevel,
+                EnableMemoryPattern = true,
+                IntraOpNumThreads = options.IntraOpNumThreads,
+                InterOpNumThreads = options.InterOpNumThreads
+            });
+
+            _session = _sessionManager.CreateSession(modelPath);
+        }
+        catch (Exception ex) when (ex is not LoadException)
+        {
+            throw new LoadException($"Failed to load NeuCodec decoder: {ex.Message}", ex, "NeuCodec-Decoder", modelPath);
+        }
+    }
     /// <summary>
     /// Encodes audio to FSQ codes (placeholder - encoder not yet implemented).
     /// </summary>
@@ -102,14 +134,14 @@ public class NeuCodecDecoder : IDisposable
 
             // Rent buffer from pool
             var flatCodes = ArrayPool<int>.Shared.Rent(totalElements);
-            
+
             try
             {
                 // Use optimized flattening
                 FlattenCodesOptimized(codes, flatCodes.AsSpan(0, totalElements));
 
                 // Create ONNX tensor from flattened codes
-                var inputTensor = new DenseTensor<int>(flatCodes.AsMemory(0, totalElements), 
+                var inputTensor = new DenseTensor<int>(flatCodes.AsMemory(0, totalElements),
                     new[] { batchSize, channels, seqLength });
                 var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("codes", inputTensor) };
 
@@ -125,7 +157,7 @@ public class NeuCodecDecoder : IDisposable
                 int audioLength = outputTensor.Dimensions[2];
 
                 var outputArray = new float[outputBatch, outputChannels, audioLength];
-                
+
                 // Use optimized tensor to array conversion
                 CopyTensorToArrayOptimized(outputTensor, outputArray);
 
@@ -153,24 +185,24 @@ public class NeuCodecDecoder : IDisposable
         int channels = codes.GetLength(1);
         int seqLength = codes.GetLength(2);
         int totalElements = batchSize * channels * seqLength;
-        
-        // For multidimensional arrays, we need to use unsafe pointer arithmetic
-        // This is the fastest way to copy contiguous 3D array data
+
+        // For multidimensional arrays, we need to use unsafe pointer arithmetic This is the fastest
+        // way to copy contiguous 3D array data
         unsafe
         {
             fixed (int* pSource = codes)
             fixed (int* pDest = destination)
             {
-                Buffer.MemoryCopy(pSource, pDest, 
-                    totalElements * sizeof(int), 
+                Buffer.MemoryCopy(pSource, pDest,
+                    totalElements * sizeof(int),
                     totalElements * sizeof(int));
             }
         }
     }
 
     /// <summary>
-    /// Optimized method to copy tensor to 3D array using direct memory operations.
-    /// This eliminates nested loops for massive performance improvement.
+    /// Optimized method to copy tensor to 3D array using direct memory operations. This eliminates
+    /// nested loops for massive performance improvement.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void CopyTensorToArrayOptimized(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> tensor, float[,,] destination)
@@ -182,15 +214,15 @@ public class NeuCodecDecoder : IDisposable
 
         // Get tensor data as array for fastest access
         var tensorBuffer = tensor.ToArray();
-        
+
         // Use unsafe memory copy for optimal performance
         unsafe
         {
             fixed (float* pSource = tensorBuffer)
             fixed (float* pDest = destination)
             {
-                Buffer.MemoryCopy(pSource, pDest, 
-                    totalElements * sizeof(float), 
+                Buffer.MemoryCopy(pSource, pDest,
+                    totalElements * sizeof(float),
                     totalElements * sizeof(float));
             }
         }
@@ -203,7 +235,6 @@ public class NeuCodecDecoder : IDisposable
     /// <returns>Decoded mono audio waveform</returns>
     public float[] DecodeToMonoAudio(int[] codes)
     {
-        
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
@@ -216,10 +247,10 @@ public class NeuCodecDecoder : IDisposable
     {
         int seqLength = codes.Length;
         var reshapedCodes = new int[1, 1, seqLength];
-        
+
         // Use optimized copy for reshaping
         var destSpan = MemoryMarshal.CreateSpan(
-            ref reshapedCodes[0, 0, 0], 
+            ref reshapedCodes[0, 0, 0],
             seqLength);
         codes.CopyTo(destSpan);
 
@@ -229,7 +260,7 @@ public class NeuCodecDecoder : IDisposable
         // Extract mono channel - use optimized array copy
         int audioLength = audioArray.GetLength(2);
         var monoAudio = new float[audioLength];
-        
+
         // Use Buffer.BlockCopy for faster copying
         Buffer.BlockCopy(audioArray, 0, monoAudio, 0, audioLength * sizeof(float));
 
@@ -270,18 +301,18 @@ public class NeuCodecDecoder : IDisposable
     {
         int length = codes.Length;
         var intCodes = ArrayPool<int>.Shared.Rent(length);
-        
+
         try
         {
             var intCodesSpan = intCodes.AsSpan(0, length);
-            
+
             // Use vectorized conversion if available
             if (System.Numerics.Vector.IsHardwareAccelerated && length >= System.Numerics.Vector<long>.Count)
             {
                 // Process in chunks using SIMD
                 int vectorSize = System.Numerics.Vector<long>.Count;
                 int i = 0;
-                
+
                 for (; i <= length - vectorSize; i += vectorSize)
                 {
                     var longVector = new System.Numerics.Vector<long>(codes.Slice(i, vectorSize));
@@ -291,7 +322,7 @@ public class NeuCodecDecoder : IDisposable
                         intCodesSpan[i + j] = (int)longVector[j];
                     }
                 }
-                
+
                 // Handle remaining elements
                 for (; i < length; i++)
                 {
@@ -306,7 +337,7 @@ public class NeuCodecDecoder : IDisposable
                     intCodesSpan[i] = (int)codes[i];
                 }
             }
-            
+
             return DecodeToMonoAudio(intCodesSpan);
         }
         finally
@@ -338,7 +369,7 @@ public class NeuCodecDecoder : IDisposable
         {
             var codes = batchCodes[b];
             int codeLength = codes.Length;
-            
+
             // Use optimized copy instead of element-by-element
             var sourceSpan = codes.AsSpan();
             var destSpan = MemoryMarshal.CreateSpan(ref paddedCodes[b, 0, 0], codeLength);
@@ -356,12 +387,12 @@ public class NeuCodecDecoder : IDisposable
 
             int outputLength = decodedBatch.GetLength(2);
             int copyLength = Math.Min(actualLength, outputLength);
-            
+
             // Use Buffer.BlockCopy for faster extraction
-            Buffer.BlockCopy(decodedBatch, 
-                b * outputLength * sizeof(float), 
-                audioSeq, 
-                0, 
+            Buffer.BlockCopy(decodedBatch,
+                b * outputLength * sizeof(float),
+                audioSeq,
+                0,
                 copyLength * sizeof(float));
 
             results.Add(audioSeq);
@@ -397,7 +428,7 @@ public class NeuCodecDecoder : IDisposable
         {
             var codes = batchCodes[b].AsSpan();
             int codeLength = codes.Length;
-            
+
             // Use optimized copy
             var destSpan = MemoryMarshal.CreateSpan(ref paddedCodes[b, 0, 0], codeLength);
             codes.CopyTo(destSpan);
@@ -412,12 +443,12 @@ public class NeuCodecDecoder : IDisposable
 
             int outputLength = decodedBatch.GetLength(2);
             int copyLength = Math.Min(actualLength, outputLength);
-            
+
             // Use Buffer.BlockCopy for faster extraction
-            Buffer.BlockCopy(decodedBatch, 
-                b * outputLength * sizeof(float), 
-                audioSeq, 
-                0, 
+            Buffer.BlockCopy(decodedBatch,
+                b * outputLength * sizeof(float),
+                audioSeq,
+                0,
                 copyLength * sizeof(float));
 
             results.Add(audioSeq);
@@ -434,8 +465,7 @@ public class NeuCodecDecoder : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CalculateActualAudioLength(int codeLength)
     {
-        // FSQ codes are at 50Hz, audio is at 24kHz
-        // Each code represents hop_length (480) samples
+        // FSQ codes are at 50Hz, audio is at 24kHz Each code represents hop_length (480) samples
         return codeLength * HopLength;
     }
 

@@ -1,23 +1,20 @@
-using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 using NeuralCodecs.Onnx.Modules.OuteTTS;
-using System;
 using System.Diagnostics;
-using System.IO;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example demonstrating OuteTTS batch processing for efficient long-form text-to-speech generation.
-/// Batch processing is inspired by the Python implementations (EXL2Async, VLLM, LlamaCPP async server).
+/// Example demonstrating OuteTTS batch processing for efficient long-form text-to-speech
+/// generation. Batch processing is inspired by the Python implementations (EXL2Async, VLLM,
+/// LlamaCPP async server).
 /// </summary>
 public static class OuteTTSBatchExample
 {
     /// <summary>
-    /// Example demonstrating regular (non-batch) chunked generation.
-    /// Good for: Single text generation with moderate length.
+    /// Example demonstrating regular (non-batch) chunked generation. Good for: Single text
+    /// generation with moderate length.
     /// </summary>
     public static async Task<float[]> ChunkedGenerationExample()
     {
@@ -26,10 +23,10 @@ public static class OuteTTSBatchExample
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
-        var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation, 
+        var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation,
             where long texts are automatically split into manageable chunks for better processing.";
-        /*Each chunk is 
-            processed sequentially, and the audio is concatenated at the end. This approach works well for 
+        /*Each chunk is
+            processed sequentially, and the audio is concatenated at the end. This approach works well for
             moderate-length texts and provides good quality results.";
         */
         var options = new OuteTTSConfig.GenerationOptions
@@ -57,6 +54,7 @@ public static class OuteTTSBatchExample
         SaveWav(outputPath, audio, 24000);
         return audio;
     }
+
     public static async Task<float[]> RegularGenerationExample()
     {
         string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
@@ -64,10 +62,10 @@ public static class OuteTTSBatchExample
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
-        var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation, 
+        var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation,
             where long texts are automatically split into manageable chunks for better processing.";
-        /*Each chunk is 
-            processed sequentially, and the audio is concatenated at the end. This approach works well for 
+        /*Each chunk is
+            processed sequentially, and the audio is concatenated at the end. This approach works well for
             moderate-length texts and provides good quality results.";
         */
 
@@ -96,10 +94,11 @@ public static class OuteTTSBatchExample
         SaveWav(outputPath, audio, 24000);
         return audio;
     }
+
     /// <summary>
-    /// Example demonstrating async batch generation for maximum throughput.
-    /// Good for: Long texts, multiple documents, or high-throughput scenarios.
-    /// Processes multiple chunks in parallel for faster generation.
+    /// Example demonstrating async batch generation for maximum throughput. Good for: Long texts,
+    /// multiple documents, or high-throughput scenarios. Processes multiple chunks in parallel for
+    /// faster generation.
     /// </summary>
     public static async Task<float[]> BatchGenerationExample()
     {
@@ -109,15 +108,15 @@ public static class OuteTTSBatchExample
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
         // Long-form text example
-        var text = @"Batch processing in OuteTTS enables efficient parallel generation of audio from long texts. 
-            This approach is inspired by the Python implementations used in backends like EXL2Async, VLLM, 
-            and LlamaCPP async server. The text is automatically split into chunks, and multiple chunks are 
-            processed simultaneously, constrained only by the maximum batch size. This dramatically improves 
-            throughput for long documents or when generating speech from multiple texts. The system uses 
-            semaphores to control parallelism and provides real-time progress tracking. Each chunk generates 
-            audio tokens independently, which are then decoded using the DAC decoder. The final audio is 
-            assembled by concatenating all decoded chunks in the correct order. This makes batch processing 
-            ideal for applications like audiobook generation, long-form content narration, or high-volume 
+        var text = @"Batch processing in OuteTTS enables efficient parallel generation of audio from long texts.
+            This approach is inspired by the Python implementations used in backends like EXL2Async, VLLM,
+            and LlamaCPP async server. The text is automatically split into chunks, and multiple chunks are
+            processed simultaneously, constrained only by the maximum batch size. This dramatically improves
+            throughput for long documents or when generating speech from multiple texts. The system uses
+            semaphores to control parallelism and provides real-time progress tracking. Each chunk generates
+            audio tokens independently, which are then decoded using the DAC decoder. The final audio is
+            assembled by concatenating all decoded chunks in the correct order. This makes batch processing
+            ideal for applications like audiobook generation, long-form content narration, or high-volume
             text-to-speech services.";
 
         var options = new OuteTTSConfig.GenerationOptions
@@ -160,8 +159,8 @@ public static class OuteTTSBatchExample
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
-        var text = @"This is a test to compare batch processing versus regular chunked generation. 
-            Both methods will generate the same audio content, but batch processing should be significantly 
+        var text = @"This is a test to compare batch processing versus regular chunked generation.
+            Both methods will generate the same audio content, but batch processing should be significantly
             faster due to parallel execution. The quality should be identical between both methods.";
 
         var speaker = SpeakerProfile.Default;
@@ -205,7 +204,6 @@ public static class OuteTTSBatchExample
 
         string outputPath2 = $"comparison_chunked_{Guid.NewGuid()}.wav";
         SaveWav(outputPath2, audio2, 24000);
-
     }
 
     /// <summary>
@@ -218,8 +216,8 @@ public static class OuteTTSBatchExample
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
-        var text = @"This example demonstrates custom batch size configuration. You can adjust the max batch size 
-            to optimize for your hardware. Larger batch sizes can improve throughput but require more GPU memory. 
+        var text = @"This example demonstrates custom batch size configuration. You can adjust the max batch size
+            to optimize for your hardware. Larger batch sizes can improve throughput but require more GPU memory.
             Smaller batch sizes are more conservative and work well on systems with limited resources.";
 
         var speaker = SpeakerProfile.None;

@@ -1,8 +1,6 @@
-using System;
-using System.IO;
-using System.Diagnostics;
-using NeuralCodecs.Onnx.Models;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Models;
+using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.TestConsole;
 
@@ -43,7 +41,7 @@ public class TestParakeetEnhanced
 
         // Use the actual ONNX model path
         string modelPath = @"models\parakeet-ctc-0.6b-ONNX\onnx\model.onnx";
-        
+
         if (!File.Exists(modelPath))
         {
             Console.WriteLine($"❌ Model not found at: {modelPath}");
@@ -82,7 +80,7 @@ public class TestParakeetEnhanced
 
         try
         {
-            using var parakeet = new ParakeetCTC(modelPath, options:options);
+            using var parakeet = new ParakeetCTC(modelPath, options: options);
             Console.WriteLine("✅ Model loaded successfully!");
             Console.WriteLine($"⏱️ Load time: {stopwatch.ElapsedMilliseconds}ms");
             Console.WriteLine();
@@ -97,7 +95,7 @@ public class TestParakeetEnhanced
         catch (Exception ex)
         {
             Console.WriteLine($"❌ Error testing enhanced implementation: {ex.Message}");
-            
+
             if (ex.Message.Contains("ONNX") || ex.Message.Contains("model"))
             {
                 Console.WriteLine("💡 Tip: Ensure the ONNX model is compatible and not corrupted.");
@@ -168,17 +166,17 @@ public class TestParakeetEnhanced
         // Test cases based on the Rust implementation test cases
         var testCases = new[]
         {
-            new { 
+            new {
                 Name = "Simple Hello",
                 Input = new[] { "<pad>", "<pad>", "h", "e", "e", "l", "l", "<pad>", "l", "o", "o", "o", "<pad>" },
                 Expected = "hello"
             },
-            new { 
+            new {
                 Name = "Hello World with delimiter",
                 Input = new[] { "<pad>", "<pad>", "h", "e", "e", "l", "l", "<pad>", "l", "o", "o", "o", "<pad>", "<pad>", "|", "<pad>", "w", "o", "o", "o", "r", "<pad>", "<pad>", "l", "l", "d", "<pad>" },
                 Expected = "hello world"
             },
-            new { 
+            new {
                 Name = "Duplicate tokens",
                 Input = new[] { "a", "a", "a", "b", "b", "c", "c", "c", "c" },
                 Expected = "abc"
@@ -192,11 +190,11 @@ public class TestParakeetEnhanced
             {
                 var decoded = DecodeCTCChainTest(testCase.Input.ToList());
                 var result = string.Join("", decoded).Replace("|", " ").Trim();
-                
+
                 Console.WriteLine($"   Input:    {string.Join(", ", testCase.Input)}");
                 Console.WriteLine($"   Expected: '{testCase.Expected}'");
                 Console.WriteLine($"   Got:      '{result}'");
-                
+
                 if (result.Equals(testCase.Expected, StringComparison.OrdinalIgnoreCase))
                 {
                     Console.WriteLine("   ✅ PASS");
@@ -223,7 +221,7 @@ public class TestParakeetEnhanced
     private static async Task TestPerformanceComparison()
     {
         Console.WriteLine("⚡ Testing Performance Comparison");
-       // Console.WriteLine("=" * 50);
+        // Console.WriteLine("=" * 50);
 
         // Generate test audio
         float[] testAudio = GenerateTestSineWave(16000, 5.0f, 440.0f); // 5 seconds
@@ -241,21 +239,21 @@ public class TestParakeetEnhanced
 
         // Simulate processing time (since we can't run full model without ONNX)
         Console.WriteLine("🔄 Simulating processing time comparison...");
-        
+
         var sw = Stopwatch.StartNew();
         // Simulate enhanced preprocessing
         var preemphasized = ApplyPreemphasisTest(testAudio, config.Preemphasis);
         var window = CreateHannWindowTest(config.WinLength, config.FFTSize);
         var melFilters = CreateMelFilterbankTest(config);
         sw.Stop();
-        
+
         Console.WriteLine($"📈 Enhanced preprocessing: {sw.ElapsedMilliseconds}ms");
         Console.WriteLine($"📊 Memory usage estimate: ~{EstimateMemoryUsage(testAudio.Length, config)} MB");
         Console.WriteLine();
 
         Console.WriteLine("📋 Enhancement Summary:");
         Console.WriteLine("  ✅ Proper preemphasis filter (Parakeet-style)");
-        Console.WriteLine("  ✅ Hann windowing with center padding");  
+        Console.WriteLine("  ✅ Hann windowing with center padding");
         Console.WriteLine("  ✅ Mel filterbank with Slaney normalization");
         Console.WriteLine("  ✅ CTC decoding with deduplication and cleanup");
         Console.WriteLine("  ✅ Word delimiter handling");
@@ -267,17 +265,16 @@ public class TestParakeetEnhanced
     private static async Task TestAudioFile(ParakeetCTC parakeet, string filename, string description)
     {
         Console.WriteLine($"🎵 Testing {description}: {filename}");
-        
+
         // For demonstration, we'll simulate the test since we don't have actual audio files
         Console.WriteLine($"   📁 File: {filename} (simulated)");
         Console.WriteLine($"   🔄 Processing...");
-        
+
         try
         {
-            // In real implementation:
-            // var transcription = await parakeet.TranscribeAsync(filename);
-            // Console.WriteLine($"   📝 Transcription: \"{transcription}\"");
-            
+            // In real implementation: var transcription = await parakeet.TranscribeAsync(filename);
+            // Console.WriteLine($" 📝 Transcription: \"{transcription}\"");
+
             Console.WriteLine($"   📝 Transcription: \"[Simulated transcription result]\"");
             Console.WriteLine($"   ✅ Success!");
         }
@@ -291,16 +288,15 @@ public class TestParakeetEnhanced
     private static async Task TestSyntheticAudio(ParakeetCTC parakeet)
     {
         Console.WriteLine("🔬 Testing with synthetic audio (sine wave)");
-        
+
         var testAudio = GenerateTestSineWave(16000, 2.0f, 440.0f);
         Console.WriteLine($"   📊 Generated: {testAudio.Length} samples, 2 seconds");
-        
+
         try
         {
-            // In real implementation:
-            // var transcription = await parakeet.TranscribeAsync(testAudio);
-            // Console.WriteLine($"   📝 Transcription: \"{transcription}\"");
-            
+            // In real implementation: var transcription = await
+            // parakeet.TranscribeAsync(testAudio); Console.WriteLine($" 📝 Transcription: \"{transcription}\"");
+
             Console.WriteLine($"   📝 Expected: [No speech detected - sine wave]");
             Console.WriteLine($"   ✅ Synthetic audio test completed!");
         }
@@ -316,12 +312,12 @@ public class TestParakeetEnhanced
     {
         int numSamples = (int)(sampleRate * durationSeconds);
         var audio = new float[numSamples];
-        
+
         for (int i = 0; i < numSamples; i++)
         {
             audio[i] = (float)Math.Sin(2 * Math.PI * frequency * i / sampleRate) * 0.5f;
         }
-        
+
         return audio;
     }
 
@@ -329,12 +325,12 @@ public class TestParakeetEnhanced
     {
         var filtered = new double[audio.Length];
         filtered[0] = audio[0];
-        
+
         for (int i = audio.Length - 1; i >= 1; i--)
         {
             filtered[i] = audio[i] - preemphasis * audio[i - 1];
         }
-        
+
         return filtered;
     }
 
@@ -342,12 +338,12 @@ public class TestParakeetEnhanced
     {
         var window = new double[fftSize];
         int offset = (fftSize - windowLength) / 2;
-        
+
         for (int i = 0; i < windowLength; i++)
         {
             window[offset + i] = 0.5 * (1 - Math.Cos(2 * Math.PI * i / windowLength));
         }
-        
+
         return window;
     }
 
@@ -361,20 +357,20 @@ public class TestParakeetEnhanced
     {
         var result = new List<string>();
         string? previousToken = null;
-        
+
         foreach (var token in tokens)
         {
             if (token == previousToken) continue;
-            
+
             var processedToken = token.Replace("<pad>", "");
             if (!string.IsNullOrEmpty(processedToken))
             {
                 result.Add(processedToken);
             }
-            
+
             previousToken = token;
         }
-        
+
         return result;
     }
 
@@ -384,7 +380,7 @@ public class TestParakeetEnhanced
         double audioSize = audioLength * sizeof(float) / (1024.0 * 1024.0);
         double melSpecSize = (audioLength / config.HopLength) * config.NumMelBins * sizeof(float) / (1024.0 * 1024.0);
         double filterbankSize = config.NumMelBins * (config.FFTSize / 2 + 1) * sizeof(float) / (1024.0 * 1024.0);
-        
+
         return audioSize + melSpecSize + filterbankSize;
     }
 }

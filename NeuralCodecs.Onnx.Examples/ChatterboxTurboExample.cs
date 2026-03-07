@@ -1,13 +1,8 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
+﻿using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Config;
-using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
+using System.Diagnostics;
+using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 
 namespace NeuralCodecs.Onnx.Examples;
 
@@ -113,7 +108,7 @@ public class ChatterboxTurboExample
         Console.WriteLine("✓ PASSED");
     }
 
-    #endregion
+    #endregion Basic Tests
 
     #region Standard Model Tests
 
@@ -172,9 +167,9 @@ public class ChatterboxTurboExample
     {
         Console.Write("Test: Standard model long text... ");
 
-        var text = @"This is a longer piece of text to test the model's ability to handle 
-                     extended input. The quick brown fox jumps over the lazy dog. 
-                     She sells seashells by the seashore. How much wood would a woodchuck 
+        var text = @"This is a longer piece of text to test the model's ability to handle
+                     extended input. The quick brown fox jumps over the lazy dog.
+                     She sells seashells by the seashore. How much wood would a woodchuck
                      chuck if a woodchuck could chuck wood?";
 
         var options = GenerationOptions.Default;
@@ -209,7 +204,7 @@ public class ChatterboxTurboExample
         Console.WriteLine("✓ PASSED");
     }
 
-    #endregion
+    #endregion Standard Model Tests
 
     #region Turbo Model Tests
 
@@ -319,7 +314,7 @@ public class ChatterboxTurboExample
         Console.WriteLine($"✓ PASSED (Avg: {avgTime:F0}ms, Min: {minTime}ms, Max: {maxTime}ms)");
     }
 
-    #endregion
+    #endregion Turbo Model Tests
 
     #region Comparison Tests
 
@@ -375,7 +370,7 @@ public class ChatterboxTurboExample
         Console.WriteLine($"✓ PASSED (Length ratio: {lengthRatio:F2})");
     }
 
-    #endregion
+    #endregion Comparison Tests
 
     #region Stress Tests
 
@@ -465,7 +460,7 @@ public class ChatterboxTurboExample
         Console.WriteLine("✓ PASSED");
     }
 
-    #endregion
+    #endregion Stress Tests
 
     #region Tokenizer Tests
 
@@ -546,7 +541,7 @@ public class ChatterboxTurboExample
         Console.WriteLine("✓ PASSED");
     }
 
-    #endregion
+    #endregion Tokenizer Tests
 
     #region Config Tests
 
@@ -599,7 +594,7 @@ public class ChatterboxTurboExample
         Console.WriteLine("✓ PASSED");
     }
 
-    #endregion
+    #endregion Config Tests
 
     #region Utility Methods
 
@@ -646,5 +641,5 @@ public class ChatterboxTurboExample
         }
     }
 
-    #endregion
+    #endregion Utility Methods
 }

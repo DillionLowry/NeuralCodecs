@@ -1,27 +1,45 @@
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Modules.OuteTTS;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the OuteTTS model.
-/// OuteTTS is a Llama-backbone text-to-speech model that uses DAC for audio decoding.
-/// Based on OuteAI/Llama-OuteTTS-1.0-1B.
+/// Configuration class for the OuteTTS model. OuteTTS is a Llama-backbone text-to-speech model that
+/// uses DAC for audio decoding. Based on OuteAI/Llama-OuteTTS-1.0-1B.
 /// </summary>
 public class OuteTTSConfig : IModelConfig
 {
+    /// <summary>
+    /// Token ID for beginning-of-sequence marker.
+    /// </summary>
     public const int BosTokenId = 133309;
+
+    /// <summary>
+    /// Token ID for end-of-sequence marker.
+    /// </summary>
     public const int EosTokenId = 133310;
+
+    /// <summary>
+    /// Token ID for text input start marker.
+    /// </summary>
     public const int TextStartTokenId = 133311;
+
+    /// <summary>
+    /// Token ID for text input end marker.
+    /// </summary>
     public const int TextEndTokenId = 133312;
+
+    /// <summary>
+    /// Token ID for audio output start marker.
+    /// </summary>
     public const int AudioStartTokenId = 133317;
+
+    /// <summary>
+    /// Token ID for audio output end marker.
+    /// </summary>
     public const int AudioEndTokenId = 133318;
+
     /// <summary>
     /// Total vocabulary size including special tokens.
     /// </summary>
@@ -36,6 +54,7 @@ public class OuteTTSConfig : IModelConfig
     /// Original max position embeddings before RoPE scaling.
     /// </summary>
     public const int OriginalMaxPositionEmbeddings = 8192;
+
     /// <summary>
     /// Gets or sets the device configuration for model execution.
     /// </summary>
@@ -86,6 +105,7 @@ public class OuteTTSConfig : IModelConfig
     {
         // High training data languages
         public const string English = "en";
+
         public const string Arabic = "ar";
         public const string Chinese = "zh";
         public const string Dutch = "nl";
@@ -100,6 +120,7 @@ public class OuteTTSConfig : IModelConfig
 
         // Moderate training data languages
         public const string Portuguese = "pt";
+
         public const string Belarusian = "be";
         public const string Bengali = "bn";
         public const string Georgian = "ka";
@@ -111,14 +132,14 @@ public class OuteTTSConfig : IModelConfig
         public const string Tamil = "ta";
         public const string Ukrainian = "uk";
 
-        public static readonly string[] HighQuality = { 
-            English, Arabic, Chinese, Dutch, French, German, Italian, 
-            Japanese, Korean, Lithuanian, Russian, Spanish 
+        public static readonly string[] HighQuality = {
+            English, Arabic, Chinese, Dutch, French, German, Italian,
+            Japanese, Korean, Lithuanian, Russian, Spanish
         };
 
-        public static readonly string[] Moderate = { 
-            Portuguese, Belarusian, Bengali, Georgian, Hungarian, 
-            Latvian, Persian, Polish, Swahili, Tamil, Ukrainian 
+        public static readonly string[] Moderate = {
+            Portuguese, Belarusian, Bengali, Georgian, Hungarian,
+            Latvian, Persian, Polish, Swahili, Tamil, Ukrainian
         };
 
         public static readonly string[] All = [.. HighQuality, .. Moderate];
@@ -135,13 +156,14 @@ public class OuteTTSConfig : IModelConfig
         Regular,
 
         /// <summary>
-        /// Splits text into chunks for better processing of longer texts (recommended for single-text generation).
+        /// Splits text into chunks for better processing of longer texts (recommended for
+        /// single-text generation).
         /// </summary>
         Chunked,
 
         /// <summary>
-        /// Optimized batch generation for processing multiple text chunks simultaneously.
-        /// Requires async batch-capable backends. Uses parallel processing.
+        /// Optimized batch generation for processing multiple text chunks simultaneously. Requires
+        /// async batch-capable backends. Uses parallel processing.
         /// </summary>
         Batch,
 
@@ -157,8 +179,8 @@ public class OuteTTSConfig : IModelConfig
     }
 
     /// <summary>
-    /// Configuration options for OuteTTS generation.
-    /// Based on the recommended sampling configuration from the model documentation.
+    /// Configuration options for OuteTTS generation. Based on the recommended sampling
+    /// configuration from the model documentation.
     /// </summary>
     public class GenerationOptions
     {
@@ -173,8 +195,8 @@ public class OuteTTSConfig : IModelConfig
         public SpeakerProfile? Speaker { get; set; } = SpeakerProfile.None;
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 8192 (OuteTTS max context).
-        /// Recommended to stay under 7000 tokens for best results.
+        /// Maximum number of tokens to generate. Default: 8192 (OuteTTS max context). Recommended
+        /// to stay under 7000 tokens for best results.
         /// </summary>
         public int MaxLength { get; set; } = 7000;
 
@@ -185,8 +207,8 @@ public class OuteTTSConfig : IModelConfig
         public float RepetitionPenalty { get; set; } = 1.1f;
 
         /// <summary>
-        /// Temperature for sampling. Default: 0.4 (recommended by OuteTTS documentation).
-        /// Higher values increase expressiveness but may reduce accuracy.
+        /// Temperature for sampling. Default: 0.4 (recommended by OuteTTS documentation). Higher
+        /// values increase expressiveness but may reduce accuracy.
         /// </summary>
         public float Temperature { get; set; } = 0.4f;
 
@@ -206,8 +228,8 @@ public class OuteTTSConfig : IModelConfig
         public float MinP { get; set; } = 0.05f;
 
         /// <summary>
-        /// Repetition penalty range (critical for OuteTTS). Default: 64 tokens.
-        /// OuteTTS requires penalization applied to recent 64-token window, not entire context.
+        /// Repetition penalty range (critical for OuteTTS). Default: 64 tokens. OuteTTS requires
+        /// penalization applied to recent 64-token window, not entire context.
         /// </summary>
         public int RepetitionPenaltyRange { get; set; } = 64;
 
@@ -224,8 +246,7 @@ public class OuteTTSConfig : IModelConfig
 
         /// <summary>
         /// DAC decoding chunk size for processing audio in batches.
-        /// Default: 2048 (matches Python implementation).
-        /// Larger values use more memory but may be faster.
+        /// Default: 2048 (matches Python implementation). Larger values use more memory but may be faster.
         /// </summary>
         public int DacDecodingChunk { get; set; } = 2048;
 
@@ -239,14 +260,44 @@ public class OuteTTSConfig : IModelConfig
         /// </summary>
         public string? ReferenceAudioPath { get; set; }
 
-        // ONNX Runtime GenAI parameters
+        /// <summary>
+        /// Diversity penalty for diverse beam search. Default: 0.0.
+        /// </summary>
         public float DiversityPenalty { get; set; } = 0.0f;
+
+        /// <summary>
+        /// Whether to use sampling instead of greedy decoding. Default: true.
+        /// </summary>
         public bool DoSample { get; set; } = true;
+
+        /// <summary>
+        /// Whether to stop generation early when all beams finish. Default: true.
+        /// </summary>
         public bool EarlyStopping { get; set; } = true;
+
+        /// <summary>
+        /// Length penalty applied to the sequence length. Default: 1.0 (no penalty).
+        /// </summary>
         public float LengthPenalty { get; set; } = 1.0f;
+
+        /// <summary>
+        /// Minimum number of tokens to generate. Default: 0.
+        /// </summary>
         public int MinLength { get; set; } = 0;
+
+        /// <summary>
+        /// Number of beams for beam search. Default: 1 (greedy).
+        /// </summary>
         public int NumBeams { get; set; } = 1;
+
+        /// <summary>
+        /// Number of independent sequence candidates to return. Default: 1.
+        /// </summary>
         public int NumReturnSequences { get; set; } = 1;
+
+        /// <summary>
+        /// Whether to share buffer between past and present KV cache. Default: true (memory optimization).
+        /// </summary>
         public bool PastPresentShareBuffer { get; set; } = true;
 
         /// <summary>
@@ -286,5 +337,4 @@ public class OuteTTSConfig : IModelConfig
             MaxLength = 5000
         };
     }
-
 }

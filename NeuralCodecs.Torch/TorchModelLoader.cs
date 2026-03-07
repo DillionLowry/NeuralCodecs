@@ -16,8 +16,8 @@ using System.Text.Json;
 namespace NeuralCodecs.Torch;
 
 /// <summary>
-/// Provides functionality to load and manage PyTorch-based neural network models.
-/// Handles both local and remote model loading, caching, and validation.
+/// Provides functionality to load and manage PyTorch-based neural network models. Handles both
+/// local and remote model loading, caching, and validation.
 /// </summary>
 public class TorchModelLoader : IModelLoader
 {
@@ -68,7 +68,9 @@ public class TorchModelLoader : IModelLoader
     /// <summary>
     /// Clears the model cache for a specific model or all models.
     /// </summary>
-    /// <param name="modelId">Optional model ID to clear specific model cache. If null, clears entire cache.</param>
+    /// <param name="modelId">
+    /// Optional model ID to clear specific model cache. If null, clears entire cache.
+    /// </param>
     public void ClearCache(string? modelId = null)
     {
         try
@@ -225,6 +227,58 @@ public class TorchModelLoader : IModelLoader
     }
 
     /// <summary>
+    /// Loads a model asynchronously without requiring a configuration. The model will be created
+    /// with its built-in class defaults.
+    /// </summary>
+    /// <typeparam name="TModel">The type of model to load.</typeparam>
+    /// <param name="path">The path or identifier of the model to load.</param>
+    /// <param name="options">Optional loading options.</param>
+    /// <returns>The loaded model instance.</returns>
+    public async Task<TModel> LoadModelAsync<TModel>(string path, ModelLoadOptions? options = null)
+        where TModel : class, INeuralCodec
+    {
+        options ??= new ModelLoadOptions { ValidateModel = false };
+
+        // Get the model path (handle remote models)
+        string modelPath = path;
+        if (!IsLocalPath(path))
+        {
+            modelPath = await GetRemoteModelPath(path, options);
+        }
+
+        // Verify the model file exists
+        if (!File.Exists(modelPath))
+        {
+            if (modelPath.Contains(".cache"))
+            {
+                _cache.ClearCache();
+                throw new CacheException($"Model file not found at {modelPath}. Clearing Cache.");
+            }
+            throw new LoadException($"Model file not found at {modelPath}");
+        }
+
+        try
+        {
+            // Instantiate the model using its default constructor
+            var model = Activator.CreateInstance<TModel>();
+
+            // Load the weights
+            await LoadWeights(model, modelPath, options.ValidateModel);
+
+            return model;
+        }
+        catch (MissingMethodException)
+        {
+            throw new LoadException($"Model type {typeof(TModel).Name} must have a parameterless constructor to load without configuration");
+        }
+        catch (Exception ex) when (ex is not (LoadException or CacheException))
+        {
+            OnError?.Invoke(this, new LoadErrorEventArgs(path, ex));
+            throw new LoadException($"Failed to load model: {path}. {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
     /// Registers a validator for a specific model configuration type.
     /// </summary>
     /// <typeparam name="TConfig">The type of configuration to validate.</typeparam>
@@ -305,6 +359,92 @@ public class TorchModelLoader : IModelLoader
             OnError?.Invoke(this, new LoadErrorEventArgs(source, ex));
             return null;
         }
+    }
+
+    /// <summary>
+    /// Gets the appropriate model repository for the given source.
+    /// </summary>
+    /// <param name="source">The model source URL or identifier.</param>
+    /// <returns>An IModelRepository implementation suitable for the source.</returns>
+    private IModelRepository GetRepositoryForSource(string source)
+    {
+        if (Uri.TryCreate(source, UriKind.Absolute, out var uri))
+        {
+            // Direct URL repositories by domain
+            if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return new GitHubRepository();
+            }
+
+            // For dl.fbaipublicfiles.com or any other direct URL
+            var directUrlRepo = new DirectUrlRepository();
+            if (directUrlRepo.CanHandleUrl(source))
+            {
+                return directUrlRepo;
+            }
+        }
+
+        // Handle Hugging Face model ID format (owner/repo)
+        if (source.Count(c => c == '/') == 1 && !source.Contains(':'))
+        {
+            return new HuggingFaceRepository();
+        }
+
+        throw new InvalidDataException($"Unsupported model source: {source}");
+    }
+
+    /// <summary>
+    /// Downloads a remote model and returns the local path
+    /// </summary>
+    private async Task<string> GetRemoteModelPath(string source, ModelLoadOptions options)
+    {
+        var modelPath = !options.ForceReload
+            ? await _cache.GetCachedPath(source, options.Revision)
+            : null;
+
+        if (modelPath == null)
+        {
+            // Get the appropriate repository for this source
+            var repository = GetRepositoryForSource(source);
+
+            // Path of the model file in the repository
+            var modelMetadata = await repository.GetModelInfo(source, options.Revision);
+
+            var tempDir = Path.Combine(Path.GetTempPath(), $"neural_codecs_{Guid.NewGuid()}");
+            Directory.CreateDirectory(tempDir);
+
+            try
+            {
+                var progress = new Progress<double>(p =>
+                    OnProgress?.Invoke(this, new LoadProgressEventArgs(source, p)));
+
+                await repository.DownloadModel(source, tempDir, progress, options);
+
+                // If we don't require config files, we can skip passing the config filename
+                string configFileName = options.RequireConfig ? modelMetadata.ConfigFileName : "";
+
+                modelPath = await _cache.CacheModel(
+                    modelMetadata.Source,
+                    tempDir,
+                    options.Revision,
+                    modelMetadata.FileName,
+                    configFileName
+                    );
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    try
+                    {
+                        Directory.Delete(tempDir, recursive: true);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        return modelPath;
     }
 
     private async Task<TConfig> LoadAndValidateConfig<TConfig>(string path)
@@ -449,38 +589,6 @@ public class TorchModelLoader : IModelLoader
         }
     }
 
-    /// <summary>
-    /// Gets the appropriate model repository for the given source.
-    /// </summary>
-    /// <param name="source">The model source URL or identifier.</param>
-    /// <returns>An IModelRepository implementation suitable for the source.</returns>
-    private IModelRepository GetRepositoryForSource(string source)
-    {
-        if (Uri.TryCreate(source, UriKind.Absolute, out var uri))
-        {
-            // Direct URL repositories by domain
-            if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-            {
-                return new GitHubRepository();
-            }
-
-            // For dl.fbaipublicfiles.com or any other direct URL
-            var directUrlRepo = new DirectUrlRepository();
-            if (directUrlRepo.CanHandleUrl(source))
-            {
-                return directUrlRepo;
-            }
-        }
-
-        // Handle Hugging Face model ID format (owner/repo)
-        if (source.Count(c => c == '/') == 1 && !source.Contains(':'))
-        {
-            return new HuggingFaceRepository();
-        }
-
-        throw new InvalidDataException($"Unsupported model source: {source}");
-    }
-
     private async Task LoadWeights(INeuralCodec model, string path, bool validate)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -501,112 +609,4 @@ public class TorchModelLoader : IModelLoader
             }
         }
     }
-
-    /// <summary>
-    /// Loads a model asynchronously without requiring a configuration.
-    /// The model will be created with its built-in class defaults.
-    /// </summary>
-    /// <typeparam name="TModel">The type of model to load.</typeparam>
-    /// <param name="path">The path or identifier of the model to load.</param>
-    /// <param name="options">Optional loading options.</param>
-    /// <returns>The loaded model instance.</returns>
-    public async Task<TModel> LoadModelAsync<TModel>(string path, ModelLoadOptions? options = null)
-        where TModel : class, INeuralCodec
-    {
-        options ??= new ModelLoadOptions { ValidateModel = false };
-
-        // Get the model path (handle remote models)
-        string modelPath = path;
-        if (!IsLocalPath(path))
-        {
-            modelPath = await GetRemoteModelPath(path, options);
-        }
-
-        // Verify the model file exists
-        if (!File.Exists(modelPath))
-        {
-            if (modelPath.Contains(".cache"))
-            {
-                _cache.ClearCache();
-                throw new CacheException($"Model file not found at {modelPath}. Clearing Cache.");
-            }
-            throw new LoadException($"Model file not found at {modelPath}");
-        }
-
-        try
-        {
-            // Instantiate the model using its default constructor
-            var model = Activator.CreateInstance<TModel>();
-
-            // Load the weights
-            await LoadWeights(model, modelPath, options.ValidateModel);
-
-            return model;
-        }
-        catch (MissingMethodException)
-        {
-            throw new LoadException($"Model type {typeof(TModel).Name} must have a parameterless constructor to load without configuration");
-        }
-        catch (Exception ex) when (ex is not (LoadException or CacheException))
-        {
-            OnError?.Invoke(this, new LoadErrorEventArgs(path, ex));
-            throw new LoadException($"Failed to load model: {path}. {ex.Message}", ex);
-        }
-    }
-
-    /// <summary>
-    /// Downloads a remote model and returns the local path
-    /// </summary>
-    private async Task<string> GetRemoteModelPath(string source, ModelLoadOptions options)
-    {
-        var modelPath = !options.ForceReload
-            ? await _cache.GetCachedPath(source, options.Revision)
-            : null;
-
-        if (modelPath == null)
-        {
-            // Get the appropriate repository for this source
-            var repository = GetRepositoryForSource(source);
-
-            // Path of the model file in the repository
-            var modelMetadata = await repository.GetModelInfo(source, options.Revision);
-
-            var tempDir = Path.Combine(Path.GetTempPath(), $"neural_codecs_{Guid.NewGuid()}");
-            Directory.CreateDirectory(tempDir);
-
-            try
-            {
-                var progress = new Progress<double>(p =>
-                    OnProgress?.Invoke(this, new LoadProgressEventArgs(source, p)));
-
-                await repository.DownloadModel(source, tempDir, progress, options);
-
-                // If we don't require config files, we can skip passing the config filename
-                string configFileName = options.RequireConfig ? modelMetadata.ConfigFileName : "";
-
-                modelPath = await _cache.CacheModel(
-                    modelMetadata.Source,
-                    tempDir,
-                    options.Revision,
-                    modelMetadata.FileName,
-                    configFileName
-                    );
-            }
-            finally
-            {
-                if (Directory.Exists(tempDir))
-                {
-                    try
-                    {
-                        Directory.Delete(tempDir, recursive: true);
-                    }
-                    catch { }
-                }
-            }
-        }
-
-        return modelPath;
-    }
-
-
 }

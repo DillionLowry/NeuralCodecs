@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
@@ -22,7 +23,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Supports FastConformer-CTC architecture for speech-to-text conversion.
 /// This is an ASR model (speech-to-text), not a TTS model.
 /// </summary>
-public class ParakeetCTC : IDisposable
+public class ParakeetCTC : INeuralCodec
 {
     private readonly OnnxSessionManager _sessionManager;
     private InferenceSession? _session;
@@ -386,6 +387,8 @@ public class ParakeetCTC : IDisposable
     }
 
     private static readonly Dictionary<string, float[,]> _melFilterbankCache = new();
+
+    public IModelConfig Config => throw new NotImplementedException();
 
     private float[,] GetMelFilterbank(ParakeetConfig.AudioPreprocessConfig config)
     {

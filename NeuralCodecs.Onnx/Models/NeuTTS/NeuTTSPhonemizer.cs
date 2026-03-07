@@ -4,8 +4,8 @@ using System.Text;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Handles phonemization using espeak-ng for NeuTTS.
-/// This is a lightweight class that doesn't hold any ONNX resources.
+/// Handles phonemization using espeak-ng for NeuTTS. This is a lightweight class that doesn't hold
+/// any ONNX resources.
 /// </summary>
 public class NeuTTSPhonemizer : IDisposable
 {
@@ -29,7 +29,9 @@ public class NeuTTSPhonemizer : IDisposable
     /// <summary>
     /// Initializes the NeuTTS phonemizer.
     /// </summary>
-    /// <param name="espeakPath">Path to the espeak-ng executable (optional, defaults to system PATH)</param>
+    /// <param name="espeakPath">
+    /// Path to the espeak-ng executable (optional, defaults to system PATH)
+    /// </param>
     /// <param name="maxCacheSize">Maximum number of phonemization results to cache (default: 1000)</param>
     public NeuTTSPhonemizer(string? espeakPath = null, int maxCacheSize = 1000)
     {
@@ -97,16 +99,16 @@ public class NeuTTSPhonemizer : IDisposable
                 throw new InvalidOperationException($"espeak-ng failed with exit code {process.ExitCode}: {error}");
             }
 
-            // Process the output to match Python format exactly
-            // Python phonemizer does: phones = phones[0].split(); phones = " ".join(phones)
+            // Process the output to match Python format exactly Python phonemizer does: phones =
+            // phones[0].split(); phones = " ".join(phones)
             output = output.Trim();
             if (string.IsNullOrEmpty(output))
             {
                 return "";
             }
 
-            // Split by whitespace and rejoin with single spaces (matches Python behavior)
-            // Use span-based approach for better performance
+            // Split by whitespace and rejoin with single spaces (matches Python behavior) Use
+            // span-based approach for better performance
             var phonesArray = output.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             string result = string.Join(" ", phonesArray);
 

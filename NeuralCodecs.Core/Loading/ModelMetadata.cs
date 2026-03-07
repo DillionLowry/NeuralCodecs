@@ -33,7 +33,7 @@ namespace NeuralCodecs.Core.Loading
         /// <summary>
         /// Gets or sets the backend framework used by the model.
         /// </summary>
-        public string Backend { get; set; } = "";
+        public BackendType Backend { get; set; } = BackendType.Unknown;
 
         /// <summary>
         /// Gets or sets the size of the model in bytes.
@@ -51,5 +51,12 @@ namespace NeuralCodecs.Core.Loading
         public string ConfigFileName { get; set; }
 
         public string Description { get; set; }
+    }
+
+    public enum BackendType
+    {
+        Unknown,
+        Torch,
+        Onnx
     }
 }

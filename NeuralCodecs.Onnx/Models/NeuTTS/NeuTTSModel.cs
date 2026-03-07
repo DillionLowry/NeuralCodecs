@@ -164,7 +164,7 @@ public sealed partial class NeuTTS : IDisposable
         using var sequences = _tokenizer.Encode(promptText);
 
         CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null )
+        if (generator is null)
         {
             generator?.Dispose();
 
@@ -172,7 +172,6 @@ public sealed partial class NeuTTS : IDisposable
             ConfigureGeneratorParams(generatorParams, options);
             generator = new CachedGenerator(new Generator(_model, generatorParams));
         }
-
 
         var eosTokenId = GetTokenId(SPEECH_GENERATION_END_TAG);
 
@@ -249,7 +248,7 @@ public sealed partial class NeuTTS : IDisposable
         }
     }
 
-    #endregion
+    #endregion Token Generation
 
     #region Async Token Generation
 
@@ -469,7 +468,7 @@ public sealed partial class NeuTTS : IDisposable
         }
     }
 
-    #endregion
+    #endregion Async Token Generation
 
     #region Generation Methods
 
@@ -598,7 +597,7 @@ public sealed partial class NeuTTS : IDisposable
         Console.WriteLine("Streaming synthesis completed");
     }
 
-    #endregion
+    #endregion Generation Methods
 
     #region Speech Code Extraction
 
@@ -634,7 +633,7 @@ public sealed partial class NeuTTS : IDisposable
         return result.ToArray();
     }
 
-    #endregion
+    #endregion Speech Code Extraction
 
     #region Utility Methods
 
@@ -682,7 +681,7 @@ public sealed partial class NeuTTS : IDisposable
             null;
     }
 
-    #endregion
+    #endregion Utility Methods
 
     #region Static Utility Methods
 
@@ -781,7 +780,7 @@ public sealed partial class NeuTTS : IDisposable
         File.WriteAllBytes(filePath, bytes);
     }
 
-    #endregion
+    #endregion Static Utility Methods
 
     #region Private Methods
 
@@ -803,7 +802,7 @@ public sealed partial class NeuTTS : IDisposable
         generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
     }
 
-    #endregion
+    #endregion Private Methods
 
     #region Supporting Types
 
@@ -826,13 +825,18 @@ public sealed partial class NeuTTS : IDisposable
     private sealed class YieldAwaiter : INotifyCompletion
     {
         public static YieldAwaiter Instance { get; } = new();
+
         public YieldAwaiter GetAwaiter() => this;
+
         public bool IsCompleted => false;
+
         public void OnCompleted(Action continuation) => Task.Run(continuation);
-        public void GetResult() { }
+
+        public void GetResult()
+        { }
     }
 
-    #endregion
+    #endregion Supporting Types
 
     #region IDisposable
 
@@ -869,5 +873,5 @@ public sealed partial class NeuTTS : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    #endregion
+    #endregion IDisposable
 }

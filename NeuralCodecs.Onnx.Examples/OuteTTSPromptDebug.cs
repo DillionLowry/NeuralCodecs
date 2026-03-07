@@ -19,7 +19,7 @@ public static class OuteTTSPromptDebug
 
         // Load speaker
         var speaker = SpeakerProfile.Default;
-        
+
         Console.WriteLine($"Speaker profile loaded:");
         Console.WriteLine($"  Text: {speaker.Text}");
         Console.WriteLine($"  Words: {speaker.Words.Count}");
@@ -37,7 +37,7 @@ public static class OuteTTSPromptDebug
         Console.WriteLine($"Input text: '{inputText}'");
         Console.WriteLine($"Prompt length: {prompt.Length} characters");
         Console.WriteLine();
-        
+
         Console.WriteLine("=== FIRST 800 CHARACTERS ===");
         Console.WriteLine(prompt.Substring(0, Math.Min(800, prompt.Length)));
         Console.WriteLine();
@@ -71,7 +71,7 @@ public static class OuteTTSPromptDebug
         string expectedWord = $"<|word_start|>{w.Word}<|features|><|t_{w.Duration:0.00}|>" +
                              $"<|energy_{w.Features.Energy}|><|spectral_centroid_{w.Features.SpectralCentroid}|>" +
                              $"<|pitch_{w.Features.Pitch}|><|code|><|c1_{w.C1[0]}|><|c2_{w.C2[0]}|>";
-        
+
         Console.WriteLine("=== EXPECTED FORMAT FOR FIRST WORD (first c1/c2 only) ===");
         Console.WriteLine(expectedWord);
         Console.WriteLine();
@@ -79,7 +79,7 @@ public static class OuteTTSPromptDebug
         // Check if format exists in prompt
         bool hasCorrectFormat = prompt.Contains($"<|t_{w.Duration:0.00}|>");
         Console.WriteLine($"Prompt contains correct time format: {hasCorrectFormat}");
-        
+
         Console.WriteLine("\n=== SEARCHING FOR FIRST WORD IN PROMPT ===");
         int wordStartIdx = prompt.IndexOf($"<|word_start|>{w.Word}");
         if (wordStartIdx >= 0)

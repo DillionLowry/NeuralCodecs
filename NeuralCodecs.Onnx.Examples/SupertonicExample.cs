@@ -5,20 +5,29 @@ using NeuralCodecs.Onnx.Models;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example demonstrating Supertonic text-to-speech with voice style-based synthesis.
-/// Supertonic is a latent diffusion-based TTS model with iterative denoising.
+/// Example demonstrating Supertonic text-to-speech with voice style-based synthesis. Supertonic is
+/// a latent diffusion-based TTS model with iterative denoising.
 /// </summary>
 public static class SupertonicExample
 {
     /// <summary>
+    /// Legacy method for backward compatibility.
+    /// </summary>
+    [Obsolete("Use RunBasicGenerationAsync instead")]
+    public static void RunBasicGeneration()
+    {
+        RunBasicGenerationAsync().Wait();
+    }
+
+    /// <summary>
     /// Basic Supertonic TTS example with default settings.
     /// </summary>
-    public static void RunBasicGeneration()
+    public static async Task RunBasicGenerationAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Supertonic Basic Generation Example ===\n");
 
         // Paths to models and voice styles
-        string modelPath = @"path\to\supertonic\onnx";  // Directory containing ONNX models
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";  // Directory containing ONNX models
         string voiceStylePath = @"path\to\voice_styles\M1.json";  // Voice style file
 
         Console.WriteLine("Loading Supertonic model...");
@@ -49,11 +58,11 @@ public static class SupertonicExample
     /// <summary>
     /// Example using the convenience overload with voice style path.
     /// </summary>
-    public static void RunConvenienceOverload()
+    public static async Task RunConvenienceOverloadAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Supertonic Convenience Overload Example ===\n");
 
-        string modelPath = @"path\to\supertonic\onnx";
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
         string voiceStylePath = @"path\to\voice_styles\F1.json";  // Female voice style
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
@@ -74,11 +83,11 @@ public static class SupertonicExample
     /// <summary>
     /// Example demonstrating custom generation options.
     /// </summary>
-    public static void RunCustomOptionsExample()
+    public static async Task RunCustomOptionsExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Supertonic Custom Options Example ===\n");
 
-        string modelPath = @"path\to\supertonic\onnx";
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
         string voiceStylePath = @"path\to\voice_styles\M1.json";
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
@@ -113,27 +122,27 @@ public static class SupertonicExample
     /// <summary>
     /// Example demonstrating long text synthesis with automatic chunking.
     /// </summary>
-    public static void RunLongTextExample()
+    public static async Task RunLongTextExampleAsync(string? modelDirectory = null)
     {
-        Console.WriteLine("=== Supertonic Long Text Example ===\n");
+        Console.WriteLine("=== Supertonic Long-Form Text Example ===\n");
 
-        string modelPath = @"path\to\supertonic\onnx";
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
         string voiceStylePath = @"path\to\voice_styles\M1.json";
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
 
         // Long text that will be automatically chunked
-        string longText = @"Once upon a time, in a small village nestled between rolling hills, 
-there lived a young artist named Clara. Every morning, she would wake up before dawn 
-to capture the first light of day. The golden rays streaming through her window inspired 
-countless paintings. Her work was known throughout the region for its vibrant colors and 
-emotional depth. People from far and wide came to see her gallery, and many said her 
+        string longText = @"Once upon a time, in a small village nestled between rolling hills,
+there lived a young artist named Clara. Every morning, she would wake up before dawn
+to capture the first light of day. The golden rays streaming through her window inspired
+countless paintings. Her work was known throughout the region for its vibrant colors and
+emotional depth. People from far and wide came to see her gallery, and many said her
 paintings could tell stories that words never could.
 
-One day, a mysterious traveler arrived in the village. He carried an ancient book filled 
-with tales of faraway lands and magical creatures. Clara was fascinated by his stories 
-and began to paint scenes from his adventures. These new paintings were unlike anything 
+One day, a mysterious traveler arrived in the village. He carried an ancient book filled
+with tales of faraway lands and magical creatures. Clara was fascinated by his stories
+and began to paint scenes from his adventures. These new paintings were unlike anything
 she had created before, blending the real world with fantastical elements.";
 
         var options = new SupertonicConfig.GenerationOptions
@@ -158,12 +167,12 @@ she had created before, blending the real world with fantastical elements.";
     /// <summary>
     /// Example demonstrating batch processing with multiple voice styles.
     /// </summary>
-    public static void RunBatchProcessingExample()
+    public static async Task RunBatchProcessingExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Supertonic Batch Processing Example ===\n");
 
-        string modelPath = @"path\to\supertonic\onnx";
-        
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
+
         // Multiple voice styles for batch processing
         var voiceStylePaths = new List<string>
         {
@@ -178,7 +187,7 @@ she had created before, blending the real world with fantastical elements.";
         };
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
-        
+
         // Load multiple voice styles for batch processing
         var voiceStyle = Supertonic.LoadVoiceStyles(voiceStylePaths);
 
@@ -210,11 +219,11 @@ she had created before, blending the real world with fantastical elements.";
     /// <summary>
     /// Example demonstrating async generation.
     /// </summary>
-    public static async Task RunAsyncExample()
+    public static async Task RunAsyncExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Supertonic Async Example ===\n");
 
-        string modelPath = @"path\to\supertonic\onnx";
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
         string voiceStylePath = @"path\to\voice_styles\M1.json";
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
@@ -223,15 +232,15 @@ she had created before, blending the real world with fantastical elements.";
         string text = "This speech is being generated asynchronously, which keeps the UI responsive.";
 
         Console.WriteLine("Starting async generation...");
-        
+
         using var cts = new CancellationTokenSource();
-        
+
         // Can be cancelled if needed
         var audioTask = supertonic.GenerateSpeechAsync(text, voiceStyle, cancellationToken: cts.Token);
 
         // Do other work while generating...
         Console.WriteLine("Doing other work while generating...");
-        
+
         var audioSamples = await audioTask;
 
         string outputPath = "supertonic_async.wav";
@@ -242,11 +251,11 @@ she had created before, blending the real world with fantastical elements.";
     /// <summary>
     /// Example demonstrating speed variations.
     /// </summary>
-    public static void RunSpeedVariationExample()
+    public static async Task RunSpeedVariationExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Supertonic Speed Variation Example ===\n");
 
-        string modelPath = @"path\to\supertonic\onnx";
+        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
         string voiceStylePath = @"path\to\voice_styles\M1.json";
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
@@ -284,7 +293,7 @@ she had created before, blending the real world with fantastical elements.";
     private static void SaveWav(string path, float[] samples, int sampleRate)
     {
         using var writer = new WaveFileWriter(path, new WaveFormat(sampleRate, 16, 1));
-        
+
         // Convert float samples to 16-bit PCM
         var buffer = new byte[samples.Length * 2];
         for (int i = 0; i < samples.Length; i++)
@@ -301,17 +310,17 @@ she had created before, blending the real world with fantastical elements.";
     /// <summary>
     /// Run all examples.
     /// </summary>
-    public static async Task RunAll()
+    public static async Task RunAll(string? modelDirectory = null)
     {
         try
         {
-            RunBasicGeneration();
-            RunConvenienceOverload();
-            RunCustomOptionsExample();
-            RunLongTextExample();
-            RunBatchProcessingExample();
-            await RunAsyncExample();
-            RunSpeedVariationExample();
+            await RunBasicGenerationAsync(modelDirectory);
+            await RunConvenienceOverloadAsync(modelDirectory);
+            await RunCustomOptionsExampleAsync(modelDirectory);
+            await RunLongTextExampleAsync(modelDirectory);
+            await RunBatchProcessingExampleAsync(modelDirectory);
+            await RunAsyncExampleAsync(modelDirectory);
+            await RunSpeedVariationExampleAsync(modelDirectory);
 
             Console.WriteLine("\n=== All Supertonic examples completed! ===");
         }

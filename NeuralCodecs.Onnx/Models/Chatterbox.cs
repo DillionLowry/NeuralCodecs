@@ -11,8 +11,22 @@ using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Chatterbox TTS model - faithful port of Python reference implementation
+/// Chatterbox Text-to-Speech model using ONNX Runtime.
+/// Faithful port of the Python reference implementation with support for both standard and turbo modes.
 /// </summary>
+/// <remarks>
+/// Chatterbox is a full TTS pipeline that includes:
+/// - Speech encoding from reference audio
+/// - Text embedding with optional exaggeration
+/// - Autoregressive language model token generation
+/// - Conditional decoding to audio waveforms
+/// 
+/// The model supports two modes:
+/// - Standard: Greedy token sampling with exaggeration control
+/// - Turbo: Faster inference with temperature, top-k, and top-p sampling
+/// 
+/// Uses ONNX Runtime for cross-platform inference with optional GPU acceleration.
+/// </remarks>
 public class Chatterbox : INeuralCodec
 {
     private InferenceSession? _speechEncoderSession;
@@ -36,11 +50,30 @@ public class Chatterbox : INeuralCodec
     private bool _disposed = false;
     private string _modelDirectory;
 
+    /// <summary>
+    /// Gets the model configuration.
+    /// </summary>
     public IModelConfig Config => _config;
+
+    /// <summary>
+    /// Gets the model version (Standard or Turbo).
+    /// </summary>
     public ModelVersion Version => _config.MVersion;
+
+    /// <summary>
+    /// Gets a value indicating whether this model is running in Turbo mode.
+    /// </summary>
     public bool IsTurbo => _config.MVersion == ModelVersion.Turbo;
 
-    public Chatterbox(string modelDirectory, bool useGpu = true)
+    // TODO: Move useGpu to config and remove from constructor, as it is not a model property but an inference property.
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Chatterbox"/> class from a model directory.
+    /// </summary>
+    /// <param name="modelDirectory">The directory path containing the Chatterbox model files and configuration.</param>
+    /// <param name="useGpu">Whether to use GPU acceleration via CUDA. Defaults to true.</param>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="modelDirectory"/> is null or empty.</exception>
+    /// <exception cref="LoadException">Thrown when the model directory is not found or model loading fails.</exception>
+    public Chatterbox(string modelDirectory, bool useGpu = true) 
     {
         if (string.IsNullOrEmpty(modelDirectory))
             throw new ArgumentNullException(nameof(modelDirectory));
@@ -86,6 +119,18 @@ public class Chatterbox : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Chatterbox"/> class with pre-instantiated ONNX sessions.
+    /// </summary>
+    /// <param name="speechEncoder">The ONNX session for speech encoding.</param>
+    /// <param name="embedTokens">The ONNX session for token embedding.</param>
+    /// <param name="languageModel">The ONNX session for language model inference.</param>
+    /// <param name="conditionalDecoder">The ONNX session for conditional audio decoding.</param>
+    /// <param name="tokenizer">The tokenizer for text encoding. Can be null if text encoding is handled externally.</param>
+    /// <param name="config">The Chatterbox model configuration.</param>
+    /// <param name="ownsSessions">Whether this instance owns the session lifecycle. Defaults to true.</param>
+    /// <param name="ownsTokenizer">Whether this instance owns the tokenizer lifecycle. Defaults to true.</param>
+    /// <exception cref="ArgumentNullException">Thrown when required sessions or configuration are null.</exception>
     public Chatterbox(
         InferenceSession speechEncoder,
         InferenceSession embedTokens,
@@ -112,6 +157,10 @@ public class Chatterbox : INeuralCodec
         _sessionManager = null!;
     }
 
+    /// <summary>
+    /// Validates that all required ONNX model files exist in the expected locations.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">Thrown when one or more required model files are missing.</exception>
     private void ValidateModelFiles()
     {
         var requiredFiles = new[] { _speechEncoderPath, _embedTokensPath, _languageModelPath, _conditionalDecoderPath };
@@ -121,6 +170,11 @@ public class Chatterbox : INeuralCodec
             throw new FileNotFoundException($"Missing required model files: {string.Join(", ", missingFiles)}");
     }
 
+    /// <summary>
+    /// Initializes the tokenizer from the model directory if available.
+    /// </summary>
+    /// <param name="modelDirectory">The model directory to search for tokenizer.json.</param>
+    /// <returns>The initialized tokenizer, or null if tokenizer.json is not found or initialization fails.</returns>
     private ChatterboxTokenizer? InitializeTokenizer(string modelDirectory)
     {
         var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
@@ -140,6 +194,17 @@ public class Chatterbox : INeuralCodec
 
     #region Speech Generation
 
+    /// <summary>
+    /// Generates audio samples asynchronously for the given text using a reference voice.
+    /// </summary>
+    /// <param name="text">The text to synthesize into speech.</param>
+    /// <param name="targetVoicePath">Path to a reference audio file to clone the voice from. If null, uses default voice.</param>
+    /// <param name="options">Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode defaults if null.</param>
+    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
+    /// <returns>A task that represents the asynchronous operation and returns an array of audio samples.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="text"/> is null or empty.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if the instance has been disposed.</exception>
+    /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     public Task<float[]> GenerateSpeechAsync(
         string text,
         string? targetVoicePath = null,
@@ -156,6 +221,17 @@ public class Chatterbox : INeuralCodec
         return Task.Run(() => GenerateSpeechCore(text, targetVoicePath, options, cancellationToken), cancellationToken);
     }
 
+    /// <summary>
+    /// Generates audio samples synchronously for the given text using a reference voice.
+    /// </summary>
+    /// <param name="text">The text to synthesize into speech.</param>
+    /// <param name="targetVoicePath">Path to a reference audio file to clone the voice from. If null, uses default voice.</param>
+    /// <param name="options">Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode defaults if null.</param>
+    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
+    /// <returns>An array of audio samples (float values, typically in the range [-1.0, 1.0]).</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="text"/> is null or empty.</exception>
+    /// <exception cref="ObjectDisposedException">Thrown if the instance has been disposed.</exception>
+    /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     public float[] GenerateSpeech(
         string text,
         string? targetVoicePath = null,
@@ -172,6 +248,20 @@ public class Chatterbox : INeuralCodec
         return GenerateSpeechCore(text, targetVoicePath, options, cancellationToken);
     }
 
+    /// <summary>
+    /// Core implementation of speech generation that orchestrates the full TTS pipeline.
+    /// </summary>
+    /// <param name="text">The text to synthesize into speech.</param>
+    /// <param name="targetVoicePath">Path to a reference audio file for voice cloning.</param>
+    /// <param name="options">Generation options.</param>
+    /// <param name="cancellationToken">Cancellation token for early termination.</param>
+    /// <returns>An array of audio samples.</returns>
+    /// <remarks>
+    /// Performs the complete TTS pipeline:
+    /// 1. Loads and processes the target voice audio
+    /// 2. Runs text-to-audio inference to generate speech tokens
+    /// 3. Decodes speech tokens to audio waveform
+    /// </remarks>
     private float[] GenerateSpeechCore(
         string text,
         string? targetVoicePath,
@@ -195,7 +285,21 @@ public class Chatterbox : INeuralCodec
 
     #region Core Inference Pipeline
 
-    // output confirmed same as python
+    /// <summary>
+    /// Loads and processes a target voice audio file for voice cloning.
+    /// </summary>
+    /// <param name="targetVoicePath">Path to the reference audio file. If null or empty, uses default_voice.wav.</param>
+    /// <param name="options">Generation options (currently unused but available for future expansion).</param>
+    /// <returns>A 2D array of shape [1, sampleCount] containing normalized audio samples.</returns>
+    /// <remarks>
+    /// Performs the following preprocessing:
+    /// - Loads audio using NAudio (equivalent to librosa.load)
+    /// - Resamples to the model's sample rate if needed
+    /// - Converts to mono if the audio is stereo
+    /// - Returns as 2D array with shape [1, samples]
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">Thrown when the target voice file is not found.</exception>
+    /// <exception cref="CodecException">Thrown when the loaded audio is empty.</exception>
     private float[,] LoadTargetVoice(string? targetVoicePath, GenerationOptions options)
     {
         if (string.IsNullOrEmpty(targetVoicePath))
@@ -253,8 +357,25 @@ public class Chatterbox : INeuralCodec
     }
 
     /// <summary>
-    /// Main inference loop - matches Python reference exactly
+    /// Executes the complete text-to-audio inference pipeline using the language model.
     /// </summary>
+    /// <param name="text">The text to synthesize into speech tokens.</param>
+    /// <param name="audioValues">The preprocessed reference voice audio of shape [1, samples].</param>
+    /// <param name="options">Generation options including max tokens, temperature, sampling parameters, and mode-specific settings.</param>
+    /// <param name="cancellationToken">Cancellation token for early termination.</param>
+    /// <returns>A tuple containing the generated speech tokens, speaker embeddings, and speaker features.</returns>
+    /// <remarks>
+    /// This method implements the main inference loop that:
+    /// 1. Encodes the reference voice to get speaker embeddings and conditioning
+    /// 2. Tokenizes the input text
+    /// 3. Generates speech tokens autoregressively using the language model
+    /// 4. Handles model-specific sampling (greedy for Standard, temperature/top-k/top-p for Turbo)
+    /// 5. Detects and stops at the end-of-speech token
+    /// 6. Post-processes tokens (Turbo-specific filtering and silence padding)
+    /// 
+    /// The implementation matches the Python reference exactly for consistency.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Thrown when the tokenizer is not initialized.</exception>
     private (long[,] speechTokens, float[,] speakerEmbeddings, float[,,] speakerFeatures)
         ExecuteTextToAudioInference(
             string text,
@@ -374,45 +495,37 @@ public class Chatterbox : INeuralCodec
         // Cleanup
         DisposeKVCache(pastKeyValues!);
 
-        // DEBUG: Log generation results
-        Console.WriteLine($"[DEBUG] Generation loop completed:");
-        Console.WriteLine($"  - generateTokens shape: [{generateTokens.GetLength(0)}, {generateTokens.GetLength(1)}]");
-        Console.WriteLine($"  - First 10 tokens: [{string.Join(", ", Enumerable.Range(0, Math.Min(10, generateTokens.GetLength(1))).Select(j => generateTokens[0, j]))}]");
-        Console.WriteLine($"  - Last 10 tokens: [{string.Join(", ", Enumerable.Range(Math.Max(0, generateTokens.GetLength(1) - 10), Math.Min(10, generateTokens.GetLength(1))).Select(j => generateTokens[0, j]))}]");
-        Console.WriteLine($"  - promptToken shape: [{promptToken!.GetLength(0)}, {promptToken.GetLength(1)}]");
-
         // Extract speech tokens
         var speechTokens = ExtractSpeechTokens(generateTokens, promptToken!);
-
-        Console.WriteLine($"  - speechTokens after ExtractSpeechTokens: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
 
         // Post-process for Turbo
         if (IsTurbo)
         {
             speechTokens = FilterOutOfVocabTokens(speechTokens);
-            Console.WriteLine($"  - speechTokens after FilterOutOfVocabTokens: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
             speechTokens = AppendSilenceTokens(speechTokens);
-            Console.WriteLine($"  - speechTokens after AppendSilenceTokens: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
         }
-
-        Console.WriteLine($"  - Final speechTokens first 10: [{string.Join(", ", Enumerable.Range(0, Math.Min(10, speechTokens.GetLength(1))).Select(j => speechTokens[0, j]))}]");
-        Console.WriteLine($"  - Final speechTokens last 10: [{string.Join(", ", Enumerable.Range(Math.Max(0, speechTokens.GetLength(1) - 10), Math.Min(10, speechTokens.GetLength(1))).Select(j => speechTokens[0, j]))}]");
 
         return (speechTokens, speakerEmbeddings!, speakerFeatures!);
     }
 
+    /// <summary>
+    /// Decodes generated speech tokens to audio waveform using the conditional decoder.
+    /// </summary>
+    /// <param name="speechTokens">The speech tokens from generation, shape [1, tokenCount].</param>
+    /// <param name="speakerEmbeddings">The speaker embeddings extracted from reference voice, shape [1, embeddingDim].</param>
+    /// <param name="speakerFeatures">The speaker features from speech encoding, shape [1, seqLen, featureDim].</param>
+    /// <param name="options">Generation options including CFM timesteps.</param>
+    /// <returns>A 1D array of audio samples.</returns>
+    /// <remarks>
+    /// Converts discrete speech tokens back to continuous audio waveform using the conditional flow matching decoder.
+    /// For models with Meanflow enabled, uses the specified number of CFM timesteps for improved quality.
+    /// </remarks>
     private float[] DecodeToAudio(
         long[,] speechTokens,
         float[,] speakerEmbeddings,
         float[,,] speakerFeatures,
         GenerationOptions options)
     {
-        Console.WriteLine($"[DEBUG] DecodeToAudio:");
-        Console.WriteLine($"  - speechTokens shape: [{speechTokens.GetLength(0)}, {speechTokens.GetLength(1)}]");
-        Console.WriteLine($"  - speakerEmbeddings shape: [{speakerEmbeddings.GetLength(0)}, {speakerEmbeddings.GetLength(1)}]");
-        Console.WriteLine($"  - speakerFeatures shape: [{speakerFeatures.GetLength(0)}, {speakerFeatures.GetLength(1)}, {speakerFeatures.GetLength(2)}]");
-        Console.WriteLine($"  - UseMeanflow: {_config.UseMeanflow}, NumCfmTimesteps: {options.NumCfmTimesteps}");
-
         var inputs = new Dictionary<string, OrtValue>
         {
             ["speech_tokens"] = CreateOrtValue(speechTokens),
@@ -426,10 +539,7 @@ public class Chatterbox : INeuralCodec
         }
 
         var outputs = RunSession(_conditionalDecoderSession!, inputs);
-        var outputShape = outputs[0].GetTensorTypeAndShape().Shape;
-        Console.WriteLine($"  - Decoder raw output shape: [{string.Join(", ", outputShape)}]");
         var wav = ToFloat2D(outputs[0]);
-        Console.WriteLine($"  - wav after ToFloat2D: [{wav.GetLength(0)}, {wav.GetLength(1)}]");
         DisposeOrtValues(inputs);
         DisposeOrtValues(outputs);
 
@@ -440,6 +550,11 @@ public class Chatterbox : INeuralCodec
 
     #region ONNX Session Runners
 
+    /// <summary>
+    /// Runs the embed_tokens session to get token embeddings (Turbo mode).
+    /// </summary>
+    /// <param name="inputIds">The input token IDs of shape [batch, seqLen].</param>
+    /// <returns>The token embeddings of shape [batch, seqLen, hiddenDim].</returns>
     private float[,,] RunEmbedTokens(long[,] inputIds)
     {
         var inputs = new Dictionary<string, OrtValue>
@@ -456,6 +571,13 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Runs the embed_tokens session with position IDs and exaggeration (Standard mode).
+    /// </summary>
+    /// <param name="inputIds">The input token IDs of shape [batch, seqLen].</param>
+    /// <param name="positionIds">The position IDs for position-aware embeddings, shape [batch, seqLen].</param>
+    /// <param name="exaggeration">Exaggeration factor for emphasis in the embeddings.</param>
+    /// <returns>The token embeddings of shape [batch, seqLen, hiddenDim].</returns>
     private float[,,] RunEmbedTokensStandard(long[,] inputIds, long[,] positionIds, float exaggeration)
     {
         var inputs = new Dictionary<string, OrtValue>
@@ -474,6 +596,16 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Runs the speech_encoder session to extract speaker embeddings and conditioning from audio.
+    /// </summary>
+    /// <param name="audioValues">The input audio samples of shape [1, audioSamples].</param>
+    /// <returns>A tuple containing:
+    /// - condEmb: Conditioning embeddings from speech encoding
+    /// - promptToken: The prompt token for initialization
+    /// - speakerEmbeddings: Speaker identity embeddings
+    /// - speakerFeatures: Frame-level speaker features
+    /// </returns>
     private (float[,,] condEmb, long[,] promptToken, float[,] speakerEmbeddings, float[,,] speakerFeatures)
         RunSpeechEncoder(float[,] audioValues)
     {
@@ -495,6 +627,14 @@ public class Chatterbox : INeuralCodec
         return (condEmb, promptToken, speakerEmbeddings, speakerFeatures);
     }
 
+    /// <summary>
+    /// Runs the language_model session to generate next-token logits.
+    /// </summary>
+    /// <param name="inputsEmbeds">The input embeddings of shape [batch, seqLen, hiddenDim].</param>
+    /// <param name="attentionMask">Attention mask of shape [batch, seqLen].</param>
+    /// <param name="pastKV">Dictionary of cached key-value pairs from previous steps for efficient generation.</param>
+    /// <param name="positionIds">Optional position IDs for Turbo mode, shape [batch, seqLen].</param>
+    /// <returns>A tuple containing the logits and updated key-value cache.</returns>
     private (float[,] logits, Dictionary<string, OrtValue> presentKV)
         RunLanguageModel(float[,,] inputsEmbeds, long[,] attentionMask, Dictionary<string, OrtValue> pastKV, long[,]? positionIds)
     {
@@ -542,6 +682,16 @@ public class Chatterbox : INeuralCodec
         return (logits, presentKV);
     }
 
+    /// <summary>
+    /// Executes an ONNX session with thread-safe execution.
+    /// </summary>
+    /// <param name="session">The ONNX inference session to run.</param>
+    /// <param name="inputs">Dictionary of input names to OrtValue tensors.</param>
+    /// <returns>A list of output OrtValue tensors in the session's output order.</returns>
+    /// <remarks>
+    /// Uses locking to ensure thread-safe session execution, as ONNX Runtime sessions
+    /// may not be safe for concurrent access.
+    /// </remarks>
     private List<OrtValue> RunSession(InferenceSession session, Dictionary<string, OrtValue> inputs)
     {
         lock (_lockObject)
@@ -558,6 +708,11 @@ public class Chatterbox : INeuralCodec
 
     #region Tensor Operations
 
+    /// <summary>
+    /// Calculates position IDs for position-aware embeddings, resetting at speech token start.
+    /// </summary>
+    /// <param name="inputIds">Input token IDs of shape [batch, seqLen].</param>
+    /// <returns>Position IDs of shape [batch, seqLen] where positions reset at speech tokens.</returns>
     private long[,] CalculatePositionIds(long[,] inputIds)
     {
         var batchSize = inputIds.GetLength(0);
@@ -575,11 +730,22 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Creates a single position ID tensor for a specific position.
+    /// </summary>
+    /// <param name="position">The position value.</param>
+    /// <returns>A 2D array of shape [1, 1] containing the position.</returns>
     private long[,] CreatePositionIdsSingle(int position)
     {
         return new long[,] { { position } };
     }
 
+    /// <summary>
+    /// Creates an arange tensor of position indices for all positions.
+    /// </summary>
+    /// <param name="batchSize">The batch size.</param>
+    /// <param name="seqLen">The sequence length.</param>
+    /// <returns>A 2D array of shape [batchSize, seqLen] with values [0, seqLen).</returns>
     private long[,] CreateArange(int batchSize, int seqLen)
     {
         var result = new long[batchSize, seqLen];
@@ -593,6 +759,11 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Creates new position IDs with the last position incremented by 1.
+    /// </summary>
+    /// <param name="positionIds">Current position IDs of shape [batch, seqLen].</param>
+    /// <returns>New position IDs of shape [batch, 1] with the last position incremented.</returns>
     private long[,] IncrementLastPosition(long[,] positionIds)
     {
         var batchSize = positionIds.GetLength(0);
@@ -607,6 +778,15 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Initializes an empty key-value cache for the language model.
+    /// </summary>
+    /// <param name="batchSize">The batch size.</param>
+    /// <returns>A dictionary of empty cache tensors for each layer's key-value pairs.</returns>
+    /// <remarks>
+    /// Creates empty cache tensors of shape [batchSize, numHeads, 0, headDim] to be populated
+    /// during autoregressive generation.
+    /// </remarks>
     private Dictionary<string, OrtValue> InitializeKVCache(int batchSize)
     {
         var cache = new Dictionary<string, OrtValue>();
@@ -624,6 +804,10 @@ public class Chatterbox : INeuralCodec
         return cache;
     }
 
+    /// <summary>
+    /// Disposes all OrtValue tensors in the key-value cache dictionary.
+    /// </summary>
+    /// <param name="cache">The key-value cache dictionary to dispose.</param>
     private void DisposeKVCache(Dictionary<string, OrtValue> cache)
     {
         foreach (var value in cache.Values)
@@ -632,6 +816,12 @@ public class Chatterbox : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Creates a 2D array filled with ones (used for attention masks).
+    /// </summary>
+    /// <param name="dim0">First dimension size.</param>
+    /// <param name="dim1">Second dimension size.</param>
+    /// <returns>A 2D array of shape [dim0, dim1] filled with 1s.</returns>
     private long[,] CreateOnes(int dim0, int dim1)
     {
         var result = new long[dim0, dim1];
@@ -645,6 +835,12 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Appends ones to the second dimension of an attention mask.
+    /// </summary>
+    /// <param name="mask">The existing mask of shape [batchSize, oldLen].</param>
+    /// <param name="count">The number of ones to append.</param>
+    /// <returns>The extended mask of shape [batchSize, oldLen + count].</returns>
     private long[,] AppendOnes(long[,] mask, int count)
     {
         var batchSize = mask.GetLength(0);
@@ -667,6 +863,12 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Concatenates two 3D arrays along the second dimension (sequence dimension).
+    /// </summary>
+    /// <param name="a">First 3D array of shape [batch, seqA, hidden].</param>
+    /// <param name="b">Second 3D array of shape [batch, seqB, hidden].</param>
+    /// <returns>Concatenated array of shape [batch, seqA + seqB, hidden].</returns>
     private float[,,] ConcatenateAlongDim1(float[,,] a, float[,,] b)
     {
         var batch = Math.Max(a.GetLength(0), b.GetLength(0));
@@ -696,6 +898,11 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Extracts the logits of the last token in the sequence.
+    /// </summary>
+    /// <param name="logits">Logits of shape [batchSize, vocabSize].</param>
+    /// <returns>The last token's logits as a 2D array of shape [1, vocabSize].</returns>
     private float[,] ExtractLastToken(float[,] logits)
     {
         var batchSize = logits.GetLength(0);
@@ -710,6 +917,13 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Applies repetition penalty to the logits based on previously generated tokens.
+    /// </summary>
+    /// <param name="processor">The repetition penalty processor.</param>
+    /// <param name="generateTokens">Previously generated tokens of shape [batch, tokenCount].</param>
+    /// <param name="logits">Current logits of shape [1, vocabSize].</param>
+    /// <returns>Modified logits with repetition penalty applied.</returns>
     private float[,] ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, long[,] generateTokens, float[,] logits)
     {
         var vocabSize = logits.GetLength(1);
@@ -738,6 +952,12 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Applies temperature scaling to logits for sampling control.
+    /// </summary>
+    /// <param name="logits">Input logits of shape [1, vocabSize].</param>
+    /// <param name="temperature">Temperature value (>0). Lower values make distribution sharper, higher values softer.</param>
+    /// <returns>Temperature-scaled logits.</returns>
     private float[,] ApplyTemperature(float[,] logits, float temperature)
     {
         if (temperature <= 0 || Math.Abs(temperature - 1.0f) < 1e-6f)
@@ -754,6 +974,12 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Applies top-k filtering to logits, keeping only the k highest probability tokens.
+    /// </summary>
+    /// <param name="logits">Input logits of shape [1, vocabSize].</param>
+    /// <param name="topK">Number of top tokens to keep. If ≤0, no filtering is applied.</param>
+    /// <returns>Filtered logits with non-top-k values set to negative infinity.</returns>
     private float[,] ApplyTopK(float[,] logits, int topK)
     {
         if (topK <= 0)
@@ -775,6 +1001,12 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Applies nucleus (top-p) filtering to logits, keeping tokens until cumulative probability reaches p.
+    /// </summary>
+    /// <param name="logits">Input logits of shape [1, vocabSize].</param>
+    /// <param name="topP">Cumulative probability threshold in range (0, 1). If ≥1, no filtering is applied.</param>
+    /// <returns>Filtered logits with tokens outside the nucleus set to negative infinity.</returns>
     private float[,] ApplyTopP(float[,] logits, float topP)
     {
         if (topP >= 1.0f)
@@ -829,6 +1061,11 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Returns the index of the maximum logit value (greedy sampling).
+    /// </summary>
+    /// <param name="logits">Logits of shape [1, vocabSize].</param>
+    /// <returns>The index of the maximum value.</returns>
     private long ArgMax(float[,] logits)
     {
         var vocabSize = logits.GetLength(1);
@@ -847,6 +1084,14 @@ public class Chatterbox : INeuralCodec
         return maxIdx;
     }
 
+    /// <summary>
+    /// Samples a token index from the logits distribution using multinomial sampling.
+    /// </summary>
+    /// <param name="logits">Logits of shape [1, vocabSize].</param>
+    /// <returns>A sampled token index.</returns>
+    /// <remarks>
+    /// Converts logits to probabilities using softmax, then performs weighted random sampling.
+    /// </remarks>
     private long SampleMultinomial(float[,] logits)
     {
         var vocabSize = logits.GetLength(1);
@@ -879,6 +1124,12 @@ public class Chatterbox : INeuralCodec
         return vocabSize - 1;
     }
 
+    /// <summary>
+    /// Appends a new token to the end of a token sequence.
+    /// </summary>
+    /// <param name="tokens">Current tokens of shape [batch, seqLen].</param>
+    /// <param name="newToken">Token value to append.</param>
+    /// <returns>Extended token sequence of shape [batch, seqLen + 1].</returns>
     private long[,] AppendTokenToSequence(long[,] tokens, long newToken)
     {
         var batchSize = tokens.GetLength(0);
@@ -897,6 +1148,16 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Extracts speech tokens from the generated token sequence.
+    /// </summary>
+    /// <param name="generateTokens">All generated tokens of shape [batch, seqLen].</param>
+    /// <param name="promptToken">The initial prompt token of shape [batch, seqLen].</param>
+    /// <returns>Extracted speech tokens (prompt + generated) of shape [1, totalLen].</returns>
+    /// <remarks>
+    /// Skips the start token at index 0, stops at the stop token, and concatenates
+    /// the prompt token with generated tokens.
+    /// </remarks>
     private long[,] ExtractSpeechTokens(long[,] generateTokens, long[,] promptToken)
     {
         var genLen = generateTokens.GetLength(1);
@@ -932,6 +1193,11 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Filters out-of-vocabulary tokens from speech tokens (Turbo mode post-processing).
+    /// </summary>
+    /// <param name="speechTokens">Speech tokens of shape [1, seqLen].</param>
+    /// <returns>Filtered tokens containing only valid tokens.</returns>
     private long[,] FilterOutOfVocabTokens(long[,] speechTokens)
     {
         var seqLen = speechTokens.GetLength(1);
@@ -958,6 +1224,11 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Appends silence tokens to the end of speech tokens (Turbo mode post-processing).
+    /// </summary>
+    /// <param name="speechTokens">Speech tokens of shape [1, seqLen].</param>
+    /// <returns>Extended tokens with 3 silence tokens appended, shape [1, seqLen + 3].</returns>
     private long[,] AppendSilenceTokens(long[,] speechTokens)
     {
         var oldLen = speechTokens.GetLength(1);
@@ -975,6 +1246,11 @@ public class Chatterbox : INeuralCodec
         return result;
     }
 
+    /// <summary>
+    /// Converts a 2D array to a 1D array by removing the batch dimension.
+    /// </summary>
+    /// <param name="array">2D array of shape [1, length].</param>
+    /// <returns>1D array of shape [length].</returns>
     private float[] Squeeze(float[,] array)
     {
         var cols = array.GetLength(1);
@@ -990,6 +1266,11 @@ public class Chatterbox : INeuralCodec
 
     #region OrtValue Helpers
 
+    /// <summary>
+    /// Creates an OrtValue tensor from a 2D long array.
+    /// </summary>
+    /// <param name="array">2D array to convert.</param>
+    /// <returns>OrtValue tensor with shape [dim0, dim1].</returns>
     private OrtValue CreateOrtValue(long[,] array)
     {
         var dim0 = array.GetLength(0);
@@ -999,6 +1280,11 @@ public class Chatterbox : INeuralCodec
         return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1 });
     }
 
+    /// <summary>
+    /// Creates an OrtValue tensor from a 2D float array.
+    /// </summary>
+    /// <param name="array">2D array to convert.</param>
+    /// <returns>OrtValue tensor with shape [dim0, dim1].</returns>
     private OrtValue CreateOrtValue(float[,] array)
     {
         var dim0 = array.GetLength(0);
@@ -1008,6 +1294,11 @@ public class Chatterbox : INeuralCodec
         return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1 });
     }
 
+    /// <summary>
+    /// Creates an OrtValue tensor from a 3D float array.
+    /// </summary>
+    /// <param name="array">3D array to convert.</param>
+    /// <returns>OrtValue tensor with shape [dim0, dim1, dim2].</returns>
     private OrtValue CreateOrtValue(float[,,] array)
     {
         var dim0 = array.GetLength(0);
@@ -1018,6 +1309,11 @@ public class Chatterbox : INeuralCodec
         return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2 });
     }
 
+    /// <summary>
+    /// Creates an OrtValue tensor from a 4D float array.
+    /// </summary>
+    /// <param name="array">4D array to convert.</param>
+    /// <returns>OrtValue tensor with shape [dim0, dim1, dim2, dim3].</returns>
     private OrtValue CreateOrtValue(float[,,,] array)
     {
         var dim0 = array.GetLength(0);
@@ -1044,16 +1340,34 @@ public class Chatterbox : INeuralCodec
         return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2, dim3 });
     }
 
+    /// <summary>
+    /// Creates an OrtValue tensor from a 1D float array.
+    /// </summary>
+    /// <param name="array">1D array to convert.</param>
+    /// <returns>OrtValue tensor with shape [length].</returns>
     private OrtValue CreateOrtValue(float[] array)
     {
         return OrtValue.CreateTensorValueFromMemory(array, new long[] { array.Length });
     }
 
+    /// <summary>
+    /// Creates an OrtValue tensor from a scalar integer value.
+    /// </summary>
+    /// <param name="value">Integer value to wrap.</param>
+    /// <returns>OrtValue tensor with shape [1].</returns>
     private OrtValue CreateOrtValue(int value)
     {
         return OrtValue.CreateTensorValueFromMemory(new int[] { value }, new long[] { 1 });
     }
 
+    /// <summary>
+    /// Converts an OrtValue tensor to a 3D float array.
+    /// </summary>
+    /// <param name="value">OrtValue tensor to convert.</param>
+    /// <returns>3D float array of shape [dim0, dim1, dim2].</returns>
+    /// <remarks>
+    /// Handles tensors of shape [d0, d1, d2] or expands 2D tensors to 3D.
+    /// </remarks>
     private float[,,] ToFloat3D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
@@ -1093,6 +1407,14 @@ public class Chatterbox : INeuralCodec
         throw new ArgumentException($"Cannot convert shape [{string.Join(", ", shape)}] to 3D");
     }
 
+    /// <summary>
+    /// Converts an OrtValue tensor to a 2D float array.
+    /// </summary>
+    /// <param name="value">OrtValue tensor to convert.</param>
+    /// <returns>2D float array of shape [dim0, dim1].</returns>
+    /// <remarks>
+    /// Handles tensors of shapes [length], [d0, d1], or [d0, d1, d2] (flattening first two dims).
+    /// </remarks>
     private float[,] ToFloat2D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
@@ -1140,6 +1462,14 @@ public class Chatterbox : INeuralCodec
         throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]");
     }
 
+    /// <summary>
+    /// Converts an OrtValue tensor to a 2D long array.
+    /// </summary>
+    /// <param name="value">OrtValue tensor to convert.</param>
+    /// <returns>2D long array of shape [dim0, dim1].</returns>
+    /// <remarks>
+    /// Handles tensors of shapes [length] or [d0, d1].
+    /// </remarks>
     private long[,] ToLong2D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
@@ -1171,6 +1501,10 @@ public class Chatterbox : INeuralCodec
         throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]");
     }
 
+    /// <summary>
+    /// Disposes all OrtValue tensors in a dictionary.
+    /// </summary>
+    /// <param name="values">Dictionary of OrtValue tensors to dispose.</param>
     private void DisposeOrtValues(Dictionary<string, OrtValue> values)
     {
         foreach (var value in values.Values)
@@ -1179,6 +1513,10 @@ public class Chatterbox : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Disposes all OrtValue tensors in a list.
+    /// </summary>
+    /// <param name="values">List of OrtValue tensors to dispose.</param>
     private void DisposeOrtValues(List<OrtValue> values)
     {
         foreach (var value in values)
@@ -1191,6 +1529,10 @@ public class Chatterbox : INeuralCodec
 
     #region IDisposable
 
+    /// <summary>
+    /// Releases the unmanaged resources and optionally releases managed resources.
+    /// </summary>
+    /// <param name="disposing">True to release both managed and unmanaged resources; false to release only unmanaged resources.</param>
     private void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
@@ -1221,6 +1563,14 @@ public class Chatterbox : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Releases all resources used by the <see cref="Chatterbox"/> instance.
+    /// </summary>
+    /// <remarks>
+    /// This method disposes all ONNX sessions (if owned), the tokenizer (if owned),
+    /// and the session manager. Call this method when the instance is no longer needed
+    /// to free GPU and CPU resources.
+    /// </remarks>
     public void Dispose()
     {
         Dispose(true);

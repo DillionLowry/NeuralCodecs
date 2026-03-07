@@ -1,16 +1,11 @@
 ﻿using NeuralCodecs.Core.Configuration;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
 using System.Text.Json.Serialization;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the Orpheus TTS model.
-/// Orpheus is a text-to-speech model that uses SNAC for audio decoding.
+/// Configuration class for the Orpheus TTS model. Orpheus is a text-to-speech model that uses SNAC
+/// for audio decoding.
 /// </summary>
 public class OrpheusConfig : IModelConfig
 {
@@ -89,7 +84,6 @@ public class OrpheusConfig : IModelConfig
         public static readonly string[] All = { Laugh, Chuckle, Sigh, Cough, Sniffle, Groan, Yawn, Gasp };
     }
 
-
     /// <summary>
     /// Configuration options for Orpheus TTS generation.
     /// </summary>
@@ -106,14 +100,14 @@ public class OrpheusConfig : IModelConfig
         public int MaxLength { get; set; } = 2048;
 
         /// <summary>
-        /// Repetition penalty (must be >= 1.1 for stable generation). Default: 1.15.
-        /// Higher values make the model speak faster.
+        /// Repetition penalty (must be &gt;= 1.1 for stable generation). Default: 1.15. Higher
+        /// values make the model speak faster.
         /// </summary>
         public float RepetitionPenalty { get; set; } = 1.15f;
 
         /// <summary>
-        /// Temperature for sampling (higher = more random). Default: 0.8.
-        /// Higher values make the model speak faster and more varied.
+        /// Temperature for sampling (higher = more random). Default: 0.8. Higher values make the
+        /// model speak faster and more varied.
         /// </summary>
         public float Temperature { get; set; } = 0.6f;
 
@@ -128,8 +122,8 @@ public class OrpheusConfig : IModelConfig
         public int TopK { get; set; } = 50;
 
         /// <summary>
-        /// Stop token ID to end generation. Default: 128258 (Orpheus standard).
-        /// Set to null to disable stop tokens.
+        /// Stop token ID to end generation. Default: 128258 (Orpheus standard). Set to null to
+        /// disable stop tokens.
         /// </summary>
         public int? StopTokenId { get; set; } = 128258;
 
@@ -137,7 +131,6 @@ public class OrpheusConfig : IModelConfig
         /// Whether to include special tokens in the prompt (advanced). Default: true.
         /// </summary>
         public bool UseSpecialTokens { get; set; } = true;
-
 
         /*
                  "diversity_penalty": 0.0,
@@ -164,7 +157,6 @@ public class OrpheusConfig : IModelConfig
         public int NumBeams { get; set; } = 1;
         public int NumReturnSequences { get; set; } = 1;
         public bool PastPresentShareBuffer { get; set; } = true;
-
 
         /// <summary>
         /// Default options optimized for balanced quality and speed.

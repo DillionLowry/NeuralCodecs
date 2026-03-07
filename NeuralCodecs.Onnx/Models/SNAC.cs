@@ -15,8 +15,8 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the SNAC (Specialized Neural Audio Codec) model for efficient audio compression and reconstruction.
-/// SNAC uses a hierarchical vector quantization approach with three levels of audio codes.
+/// Implements the SNAC (Specialized Neural Audio Codec) model for efficient audio compression and
+/// reconstruction. SNAC uses a hierarchical vector quantization approach with three levels of audio codes.
 /// </summary>
 public partial class SNAC : INeuralCodec
 {
@@ -25,6 +25,7 @@ public partial class SNAC : INeuralCodec
 
     // Input/Output tensor names
     private const string ENCODER_INPUT_NAME = "input_values";
+
     private const string ENCODER_OUTPUT_CODE0 = "audio_codes.0";
     private const string ENCODER_OUTPUT_CODE1 = "audio_codes.1";
     private const string ENCODER_OUTPUT_CODE2 = "audio_codes.2";
@@ -138,7 +139,9 @@ public partial class SNAC : INeuralCodec
     /// Loads the model weights from the specified file path.
     /// </summary>
     /// <param name="path">Path to the ONNX model file</param>
-    /// <exception cref="LoadException">Thrown when the model file is not found or loading fails</exception>
+    /// <exception cref="LoadException">
+    /// Thrown when the model file is not found or loading fails
+    /// </exception>
     public virtual void LoadWeights(string path)
     {
         if (!File.Exists(path))
@@ -165,8 +168,8 @@ public partial class SNAC : INeuralCodec
     #region Primary API - OrtValue-based (Recommended)
 
     /// <summary>
-    /// Encodes audio using optimized OrtValue for zero-copy performance.
-    /// This is the recommended encoding method.
+    /// Encodes audio using optimized OrtValue for zero-copy performance. This is the recommended
+    /// encoding method.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>OrtValue collection containing the three SNAC codebook levels</returns>
@@ -217,8 +220,8 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from SNAC codes using optimized OrtValue for zero-copy performance.
-    /// This is the recommended decoding method.
+    /// Decodes audio from SNAC codes using optimized OrtValue for zero-copy performance. This is
+    /// the recommended decoding method.
     /// </summary>
     /// <param name="codes">OrtValue collection containing the three SNAC codebook levels</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
@@ -274,13 +277,13 @@ public partial class SNAC : INeuralCodec
         return Decode(codes);
     }
 
-    #endregion
+    #endregion Primary API - OrtValue-based (Recommended)
 
     #region Legacy API - Tensor-based (For Compatibility)
 
     /// <summary>
-    /// Encodes audio using the SNAC encoder (legacy tensor-based API).
-    /// Consider using Encode() for better performance.
+    /// Encodes audio using the SNAC encoder (legacy tensor-based API). Consider using Encode() for
+    /// better performance.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>List of encoded representations at different hierarchical levels</returns>
@@ -334,8 +337,7 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from SNAC codes (legacy tensor-based API).
-    /// Consider using Decode() for better performance.
+    /// Decodes audio from SNAC codes (legacy tensor-based API). Consider using Decode() for better performance.
     /// </summary>
     /// <param name="codes">List of encoded representations from the encoder</param>
     /// <returns>Reconstructed audio waveform as float enumerable</returns>
@@ -429,7 +431,7 @@ public partial class SNAC : INeuralCodec
     [Obsolete("Use Decode() instead for better performance")]
     public float[] DecodeAudioWithBinding(IReadOnlyCollection<OrtValue> codes) => Decode(codes);
 
-    #endregion
+    #endregion Legacy API - Tensor-based (For Compatibility)
 
     #region Audio File Processing
 
@@ -529,7 +531,7 @@ public partial class SNAC : INeuralCodec
         });
     }
 
-    #endregion
+    #endregion Audio File Processing
 
     /// <summary>
     /// Gets metadata information about the loaded models.

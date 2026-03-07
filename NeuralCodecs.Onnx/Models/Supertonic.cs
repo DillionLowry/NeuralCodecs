@@ -86,8 +86,6 @@ public class Supertonic : INeuralCodec
                 throw new LoadException($"Unicode indexer file not found: {unicodeIndexerPath}", "Supertonic", modelDirectory);
 
             _textProcessor = new UnicodeProcessor(unicodeIndexerPath);
-
-            Console.WriteLine($"Supertonic model loaded successfully (SampleRate: {_config.SampleRate}Hz)");
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -100,7 +98,6 @@ public class Supertonic : INeuralCodec
         var cfgPath = Path.Combine(modelDirectory, "tts.json");
         if (!File.Exists(cfgPath))
         {
-            Console.WriteLine($"Warning: tts.json not found at {cfgPath}, using defaults");
             return new SupertonicConfig();
         }
 
