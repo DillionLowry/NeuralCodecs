@@ -45,7 +45,7 @@ public class CustomGenerator : IDisposable
         var seqLen = promptTokens.Length;
         var generated = new List<long>(promptTokens);
 
-        Console.WriteLine($"Starting generation from {seqLen} tokens, max_length={maxLength}");
+
 
         IDisposableReadOnlyCollection<DisposableNamedOnnxValue>? pastKeyValues = null;
 
@@ -133,18 +133,11 @@ public class CustomGenerator : IDisposable
             // Check for EOS
             if (eosTokenId.HasValue && nextToken == eosTokenId.Value)
             {
-                Console.WriteLine($"EOS token reached at step {step + 1}");
                 break;
-            }
-
-            if ((step + 1) % 100 == 0)
-            {
-                Console.WriteLine($"Generated {step + 1} tokens");
             }
         }
 
         pastKeyValues?.Dispose();
-        Console.WriteLine($"Generation complete: {generated.Count} total tokens");
         return generated.ToArray();
     }
 

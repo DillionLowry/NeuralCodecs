@@ -4,22 +4,32 @@ using NeuralCodecs.Onnx.Models;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example demonstrating usage of the Mimi neural audio codec.
-/// Mimi is a state-of-the-art audio codec by Kyutai that combines semantic and acoustic information
-/// into audio tokens running at 12.5Hz with a bitrate of 1.1kbps.
+/// Example demonstrating usage of the Mimi neural audio codec. Mimi is a state-of-the-art audio
+/// codec by Kyutai that combines semantic and acoustic information into audio tokens running at
+/// 12.5Hz with a bitrate of 1.1kbps.
 /// </summary>
 public static class MimiExample
 {
     /// <summary>
+    /// Legacy method for backward compatibility.
+    /// </summary>
+    [Obsolete("Use RunBasicExampleAsync instead")]
+    public static async Task RunBasicExample()
+    {
+        await RunBasicExampleAsync();
+    }
+
+    /// <summary>
     /// Basic example showing how to encode and decode audio using Mimi.
     /// </summary>
-    public static async Task RunBasicExample()
+    public static async Task RunBasicExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Mimi Codec Basic Example ===\n");
 
         // Define paths to the ONNX models
-        string encoderPath = @"models\kyutai-mimi-ONNX\onnx\encoder_model.onnx";
-        string decoderPath = @"models\kyutai-mimi-ONNX\onnx\decoder_model.onnx";
+        string basePath = modelDirectory ?? @"models\kyutai-mimi-ONNX\onnx";
+        string encoderPath = Path.Combine(basePath, "encoder_model.onnx");
+        string decoderPath = Path.Combine(basePath, "decoder_model.onnx");
 
         // Input and output paths
         string inputAudioPath = @"input.wav";
@@ -106,8 +116,8 @@ public static class MimiExample
     }
 
     /// <summary>
-    /// Example showing optimized encode/decode using OrtValue bindings.
-    /// This is faster for large audio files with dynamic shapes.
+    /// Example showing optimized encode/decode using OrtValue bindings. This is faster for large
+    /// audio files with dynamic shapes.
     /// </summary>
     public static async Task RunOptimizedExample()
     {
@@ -157,8 +167,8 @@ public static class MimiExample
         Console.WriteLine("Decoder-only instance created");
         Console.WriteLine("Note: This instance can only decode, not encode");
 
-        // In a real scenario, you would have pre-computed codes from elsewhere
-        // Here we would use codes from another source or a previous encoding step
+        // In a real scenario, you would have pre-computed codes from elsewhere Here we would use
+        // codes from another source or a previous encoding step
         Console.WriteLine("Use this when you only need to decode pre-computed audio codes");
     }
 
@@ -220,8 +230,9 @@ public static class MimiExample
     }
 
     /// <summary>
-    /// Example that generates Python comparison code and optionally runs it to validate C# implementation.
-    /// This helps verify that the C# ONNX implementation produces identical results to Python.
+    /// Example that generates Python comparison code and optionally runs it to validate C#
+    /// implementation. This helps verify that the C# ONNX implementation produces identical results
+    /// to Python.
     /// </summary>
     public static async Task RunPythonComparisonExample(bool executePython = false)
     {
@@ -238,14 +249,14 @@ public static class MimiExample
         // Run C# implementation
         Console.WriteLine("Running C# implementation...");
         using var mimi = new Mimi(encoderPath, decoderPath);
-        
+
         var audio = await mimi.LoadAudioAsync(inputPath, 24000);
         Console.WriteLine($"Loaded audio: {audio.Length} samples");
 
         var startTime = DateTime.UtcNow;
         var codes = mimi.EncodeAudio(audio);
         var csharpEncodeTime = DateTime.UtcNow - startTime;
-        
+
         Console.WriteLine($"C# Encoding time: {csharpEncodeTime.TotalMilliseconds:F1}ms");
         Console.WriteLine($"C# Codes shape: [{string.Join(", ", codes.Dimensions.ToArray())}]");
 
@@ -256,7 +267,7 @@ public static class MimiExample
         startTime = DateTime.UtcNow;
         var reconstructed = mimi.DecodeAudio(codes).ToArray();
         var csharpDecodeTime = DateTime.UtcNow - startTime;
-        
+
         Console.WriteLine($"C# Decoding time: {csharpDecodeTime.TotalMilliseconds:F1}ms");
         Console.WriteLine($"C# Total time: {(csharpEncodeTime + csharpDecodeTime).TotalMilliseconds:F1}ms");
 
@@ -265,8 +276,8 @@ public static class MimiExample
 
         // Generate Python comparison script
         string pythonScript = GeneratePythonComparisonScript(
-            inputPath, 
-            encoderPath, 
+            inputPath,
+            encoderPath,
             decoderPath,
             outputPython,
             codesOutputPython,
@@ -379,17 +390,17 @@ if Path(CODES_CSHARP_PATH).exists():
         codes_csharp = np.load(CODES_CSHARP_PATH)
         print(f"C# codes shape: {codes_csharp.shape}")
         print(f"Python codes shape: {codes.shape}")
-        
+
         if codes_csharp.shape == codes.shape:
             max_diff = np.abs(codes_csharp - codes).max()
             mean_diff = np.abs(codes_csharp - codes).mean()
             are_identical = np.array_equal(codes_csharp, codes)
-            
+
             print(f"Shapes match: ✓")
             print(f"Arrays identical: {'✓' if are_identical else '✗'}")
             print(f"Max absolute difference: {max_diff}")
             print(f"Mean absolute difference: {mean_diff}")
-            
+
             if max_diff < 1e-5:
                 print("✓ Results are virtually identical!")
             elif max_diff < 1.0:
@@ -417,38 +428,37 @@ print("Listen to both files to verify audio quality match!")
     {
         var dims = codes.Dimensions.ToArray();
         var data = codes.ToArray();
-        
-        // Create a simple numpy-compatible file
-        // For proper numpy format, we'll write a basic .npy file
+
+        // Create a simple numpy-compatible file For proper numpy format, we'll write a basic .npy file
         using var fs = new FileStream(outputPath, FileMode.Create);
         using var writer = new BinaryWriter(fs);
-        
+
         // Write numpy header (simplified version for int64)
         byte[] magic = { 0x93, 0x4E, 0x55, 0x4D, 0x50, 0x59 }; // \x93NUMPY
         writer.Write(magic);
         writer.Write((byte)1); // major version
         writer.Write((byte)0); // minor version
-        
+
         // Create header dict
         string descr = "'<i8'"; // little-endian int64
         string fortran_order = "False";
         string shape = $"({string.Join(", ", dims)},)";
         string header = $"{{'descr': {descr}, 'fortran_order': {fortran_order}, 'shape': {shape}, }}";
-        
+
         // Pad header to multiple of 64 bytes (including length field)
         int headerLen = header.Length + 1; // +1 for newline
         int padding = (64 - ((headerLen + 10) % 64)) % 64; // 10 = magic(6) + version(2) + len(2)
         header += new string(' ', padding) + '\n';
-        
+
         writer.Write((ushort)header.Length);
         writer.Write(System.Text.Encoding.ASCII.GetBytes(header));
-        
+
         // Write data
         foreach (var value in data)
         {
             writer.Write(value);
         }
-        
+
         Console.WriteLine($"Saved codes as numpy file: shape [{string.Join(", ", dims)}], dtype=int64");
     }
 
@@ -470,7 +480,7 @@ print("Listen to both files to verify audio quality match!")
             };
 
             using var process = new System.Diagnostics.Process { StartInfo = processStartInfo };
-            
+
             var outputBuilder = new System.Text.StringBuilder();
             var errorBuilder = new System.Text.StringBuilder();
 
@@ -495,7 +505,7 @@ print("Listen to both files to verify audio quality match!")
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            
+
             await process.WaitForExitAsync();
 
             if (process.ExitCode != 0)
@@ -525,18 +535,14 @@ print("Listen to both files to verify audio quality match!")
             Console.WriteLine("Mimi Neural Audio Codec Examples");
             Console.WriteLine("=================================\n");
 
-            // Run basic example
-            // await RunBasicExample();
+            // Run basic example await RunBasicExample();
 
-            // Uncomment to run other examples:
-            // await RunCustomConfigExample();
-            // await RunDirectEncodeDecodeExample();
-            // await RunOptimizedExample();
-            // await RunDecoderOnlyExample();
-            // await RunModelComparisonExample();
-            
-            // Run Python comparison example
-            // Set executePython: true to automatically run the generated Python script
+            // Uncomment to run other examples: await RunCustomConfigExample(); await
+            // RunDirectEncodeDecodeExample(); await RunOptimizedExample(); await
+            // RunDecoderOnlyExample(); await RunModelComparisonExample();
+
+            // Run Python comparison example Set executePython: true to automatically run the
+            // generated Python script
             await RunPythonComparisonExample(executePython: false);
         }
         catch (Exception ex)

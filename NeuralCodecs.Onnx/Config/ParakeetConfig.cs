@@ -1,5 +1,4 @@
 using NeuralCodecs.Core.Configuration;
-using System.Collections.Generic;
 
 namespace NeuralCodecs.Onnx.Config;
 
@@ -8,16 +7,23 @@ namespace NeuralCodecs.Onnx.Config;
 /// </summary>
 public class ParakeetConfig : IModelConfig
 {
+    /// <inheritdoc/>
     public DeviceConfiguration Device { get; set; } = new DeviceConfiguration();
-    
-    /// <summary>
-    /// Sample rate expected by the model. Parakeet models require 16kHz audio.
-    /// </summary>
+
+    /// <inheritdoc/>
+    /// <remarks>Parakeet models require 16kHz audio input.</remarks>
     public int SampleRate { get; set; } = 16000;
-    
+
+    /// <inheritdoc/>
     public string Architecture { get; set; } = "FastConformer-CTC";
+
+    /// <inheritdoc/>
     public string Version { get; set; } = "1.0.0";
+
+    /// <inheritdoc/>
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+
+    /// <inheritdoc/>
     public string? ModelPath { get; set; }
 
     /// <summary>
@@ -133,7 +139,8 @@ public class ParakeetConfig : IModelConfig
         public bool PreserveAlignments { get; set; } = false;
 
         /// <summary>
-        /// Whether to cleanup tokenization artifacts (spaces before punctuation, contractions). Default: true.
+        /// Whether to cleanup tokenization artifacts (spaces before punctuation, contractions).
+        /// Default: true.
         /// </summary>
         public bool CleanupEnabled { get; set; } = true;
 
@@ -239,8 +246,8 @@ public class ParakeetConfig : IModelConfig
     public static class ModelConfigs
     {
         /// <summary>
-        /// Configuration for Parakeet CTC 0.6B model (actual specs from config.json).
-        /// Note: The "0.6B" folder actually contains a 1.1B model based on architecture.
+        /// Configuration for Parakeet CTC 0.6B model (ONNX format). Specifications based on the
+        /// ONNX model config.
         /// </summary>
         public static ParakeetConfig Parakeet_CTC_0_6B_ONNX => new ParakeetConfig
         {
@@ -249,13 +256,13 @@ public class ParakeetConfig : IModelConfig
             Metadata = new Dictionary<string, string>
             {
                 ["model_type"] = "parakeet_ctc",
-                ["vocab_size"] = "1025", // Actual vocab size from config
-                ["encoder_layers"] = "24", // num_hidden_layers from config  
-                ["encoder_dim"] = "1024", // hidden_size from config
-                ["attention_heads"] = "8", // num_attention_heads from config
-                ["conv_kernel_size"] = "9", // conv_kernel_size from config
-                ["subsampling_factor"] = "8", // subsampling_factor from config
-                ["intermediate_size"] = "4096", // FFN size from config
+                ["vocab_size"] = "1025",
+                ["encoder_layers"] = "24",
+                ["encoder_dim"] = "1024",
+                ["attention_heads"] = "8",
+                ["conv_kernel_size"] = "9",
+                ["subsampling_factor"] = "8",
+                ["intermediate_size"] = "4096",
                 ["max_position_embeddings"] = "5000",
                 ["num_mel_bins"] = "80",
                 ["dtype"] = "bfloat16",
@@ -271,14 +278,14 @@ public class ParakeetConfig : IModelConfig
         /// </summary>
         public static ParakeetConfig Parakeet_CTC_0_6B => new ParakeetConfig
         {
-            Architecture = "ParakeetForCTC", 
+            Architecture = "ParakeetForCTC",
             Metadata = new Dictionary<string, string>
             {
                 ["model_size"] = "0.6B",
                 ["parameters"] = "600M",
                 ["vocab_size"] = "1025",
                 ["encoder_layers"] = "18",
-                ["encoder_dim"] = "512", 
+                ["encoder_dim"] = "512",
                 ["attention_heads"] = "8",
                 ["conv_kernel_size"] = "9",
                 ["subsampling_factor"] = "8"
@@ -286,18 +293,18 @@ public class ParakeetConfig : IModelConfig
         };
 
         /// <summary>
-        /// Configuration for Parakeet CTC 1.1B model (matches the actual ONNX model specs).
+        /// Configuration for Parakeet CTC 1.1B model. Specifications match the actual ONNX model architecture.
         /// </summary>
         public static ParakeetConfig Parakeet_CTC_1_1B => new ParakeetConfig
         {
             Architecture = "ParakeetForCTC",
             Metadata = new Dictionary<string, string>
             {
-                ["model_size"] = "1.1B", 
+                ["model_size"] = "1.1B",
                 ["parameters"] = "1100M",
-                ["vocab_size"] = "1025", // Corrected vocab size
+                ["vocab_size"] = "1025",
                 ["encoder_layers"] = "24",
-                ["encoder_dim"] = "1024", 
+                ["encoder_dim"] = "1024",
                 ["attention_heads"] = "8",
                 ["conv_kernel_size"] = "9",
                 ["subsampling_factor"] = "8",

@@ -100,7 +100,6 @@ public partial class Qwen3TTS
 
         // Build role embedding from first 3 tokens of input
         var roleIds = inputIds.Take(3).ToArray();
-        Console.WriteLine($"[BuildTalkerInputs] roleIds: [{string.Join(", ", roleIds)}]");
         var roleEmbed = TextProject(roleIds);
 
         // Build pad block for codec prefix
@@ -308,12 +307,6 @@ public partial class Qwen3TTS
         int eosTokenId,
         List<int> suppressTokens)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        Console.WriteLine($"[GenerateCodes] Starting - inputsEmbeds: [{string.Join(",", inputsEmbeds.Dimensions.ToArray())}], mask: [{string.Join(",", attentionMask.Dimensions.ToArray())}]");
-        Console.WriteLine($"[GenerateCodes] trailingTextHidden: [{string.Join(",", trailingTextHidden.Dimensions.ToArray())}], ttsPadEmbed: [{string.Join(",", ttsPadEmbed.Dimensions.ToArray())}]");
-        Console.WriteLine($"[GenerateCodes] trailingTextHidden[0,0,0:5]: [{trailingTextHidden[0,0,0]:F4}, {trailingTextHidden[0,0,1]:F4}, {trailingTextHidden[0,0,2]:F4}, {trailingTextHidden[0,0,3]:F4}, {trailingTextHidden[0,0,4]:F4}]");
-        Console.WriteLine($"[GenerateCodes] ttsPadEmbed[0,0,0:5]: [{ttsPadEmbed[0,0,0]:F4}, {ttsPadEmbed[0,0,1]:F4}, {ttsPadEmbed[0,0,2]:F4}, {ttsPadEmbed[0,0,3]:F4}, {ttsPadEmbed[0,0,4]:F4}]");
-        
         var rng = options.Seed.HasValue ? new Random(options.Seed.Value) : _random;
         var batch = inputsEmbeds.Dimensions[0];
         var numCodeGroups = _config.Talker.NumCodeGroups;
@@ -334,29 +327,18 @@ public partial class Qwen3TTS
         DenseTensor<float> lastHidden;
         var pastKvTensors = new List<DenseTensor<float>>();
 
-        // Debug: log input embeddings for first few positions
-        Console.WriteLine($"[GenerateCodes] inputsEmbeds[0,0,0:5]: [{inputsEmbeds[0,0,0]:F4}, {inputsEmbeds[0,0,1]:F4}, {inputsEmbeds[0,0,2]:F4}, {inputsEmbeds[0,0,3]:F4}, {inputsEmbeds[0,0,4]:F4}]");
-        Console.WriteLine($"[GenerateCodes] inputsEmbeds[0,1,0:5]: [{inputsEmbeds[0,1,0]:F4}, {inputsEmbeds[0,1,1]:F4}, {inputsEmbeds[0,1,2]:F4}, {inputsEmbeds[0,1,3]:F4}, {inputsEmbeds[0,1,4]:F4}]");
-        Console.WriteLine($"[GenerateCodes] inputsEmbeds[0,-1,0:5]: [{inputsEmbeds[0,inputsEmbeds.Dimensions[1]-1,0]:F4}, {inputsEmbeds[0,inputsEmbeds.Dimensions[1]-1,1]:F4}, {inputsEmbeds[0,inputsEmbeds.Dimensions[1]-1,2]:F4}, {inputsEmbeds[0,inputsEmbeds.Dimensions[1]-1,3]:F4}, {inputsEmbeds[0,inputsEmbeds.Dimensions[1]-1,4]:F4}]");
-        
-        Console.WriteLine($"[GenerateCodes] Running prefill at {sw.ElapsedMilliseconds}ms");
-        
         // Run prefill and extract outputs (must clone tensors before disposal)
         using (var prefillOutputs = _talkerPrefillSession.Run(prefillInputs))
         {
-            Console.WriteLine($"[GenerateCodes] Prefill completed at {sw.ElapsedMilliseconds}ms, extracting outputs...");
             var outputsList = prefillOutputs.ToList();
-            Console.WriteLine($"[GenerateCodes] Prefill returned {outputsList.Count} outputs");
 
             // Clone logits tensor
             logits = CopyTensor(outputsList[0].AsTensor<float>());
-            Console.WriteLine($"[GenerateCodes] Logits shape: [{string.Join(",", logits.Dimensions.ToArray())}]");
 
             // Clone last_hidden tensor and extract last position
             var fullHidden = outputsList[1].AsTensor<float>();
             var seqLenHidden = fullHidden.Dimensions[1];
             var hiddenSize = fullHidden.Dimensions[2];
-            Console.WriteLine($"[GenerateCodes] fullHidden shape: [{string.Join(",", fullHidden.Dimensions.ToArray())}]");
             
             // Extract last position: [batch, seq_len, hidden] -> [batch, 1, hidden]
             lastHidden = new DenseTensor<float>(new[] { batch, 1, (int)hiddenSize });
@@ -367,24 +349,13 @@ public partial class Qwen3TTS
                     lastHidden[b, 0, h] = fullHidden[b, seqLenHidden - 1, h];
                 }
             }
-            Console.WriteLine($"[GenerateCodes] lastHidden extracted shape: [{string.Join(",", lastHidden.Dimensions.ToArray())}]");
 
             // Clone past KV cache tensors
-            Console.WriteLine($"[GenerateCodes] Cloning {outputsList.Count - 2} KV cache tensors at {sw.ElapsedMilliseconds}ms...");
             for (int i = 2; i < outputsList.Count; i++)
             {
                 var kvTensor = outputsList[i].AsTensor<float>();
-                if (i == 2)
-                {
-                    Console.WriteLine($"[GenerateCodes] First KV tensor shape: [{string.Join(",", kvTensor.Dimensions.ToArray())}]");
-                }
                 pastKvTensors.Add(CopyTensor(kvTensor));
             }
-            Console.WriteLine($"[GenerateCodes] KV cache cloned at {sw.ElapsedMilliseconds}ms");
-            
-            // Log prefill output names for verification
-            var prefillOutputNames = outputsList.Select(o => o.Name).ToList();
-            Console.WriteLine($"[GenerateCodes] Prefill output names: {string.Join(", ", prefillOutputNames.Skip(2).Take(4))}...");
         }
 
         // Get decode session input names for KV cache
@@ -395,7 +366,6 @@ public partial class Qwen3TTS
         // Track total sequence length for attention mask
         var prefillSeqLen = attentionMask.Dimensions[1];
         var totalSeqLen = prefillSeqLen;
-        Console.WriteLine($"[GenerateCodes] Starting generation loop, prefillSeqLen={prefillSeqLen}, maxNewTokens={options.MaxNewTokens}");
 
         for (int step = 0; step < options.MaxNewTokens; step++)
         {
@@ -447,8 +417,9 @@ public partial class Qwen3TTS
             {
                 Console.WriteLine($"[Step {step}] sampled token={nextId}, eosTokenId={eosTokenId}, finished={finished}, elapsed={stepSw.ElapsedMilliseconds}ms");
             }
-            
-            // Debug: log logits statistics for first few steps
+
+            // TODO Debug: log logits statistics for first few steps
+#if DEBUG
             if (step < 3)
             {
                 var logitStats = $"logits stats: min={stepLogits.Min():F4}, max={stepLogits.Max():F4}, mean={stepLogits.Average():F4}";
@@ -470,6 +441,7 @@ public partial class Qwen3TTS
                     Console.WriteLine($"[Step {step}] EOS is close! delta={maxLogit - eosLogit:F4}");
                 }
             }
+#endif
 
             generatedFirstCodes.Add(nextId);
             if (nextId == eosTokenId)
@@ -669,8 +641,6 @@ public partial class Qwen3TTS
             }
         }
         
-        Console.WriteLine($"[GenerateCodes] Loop finished. Generated {generatedSteps.Count} steps in {sw.ElapsedMilliseconds}ms");
-
         // Convert generated steps to output format
         var codesList = new List<long[,]>();
         var hiddenList = new List<float[,]>();

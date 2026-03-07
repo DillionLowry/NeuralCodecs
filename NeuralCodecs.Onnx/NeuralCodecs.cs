@@ -22,6 +22,26 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>
+    /// Asynchronously creates a model of type <typeparamref name="TModel"/> by loading it from the specified file path.
+    /// </summary>
+    /// <typeparam name="TModel">The type of the model to be created. Must implement <see cref="INeuralCodec"/>.</typeparam>
+    /// <typeparam name="TConfig">The type of the configuration object. Must implement <see cref="IModelConfig"/>.</typeparam>
+    /// <param name="path">The file path to the model to be loaded.</param>
+    /// <param name="config">An optional configuration object of type <typeparamref name="TConfig"/> to customize the model's behavior. If null,
+    /// default configuration settings will be used.</param>
+    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/> to control how the model is loaded. If
+    /// null, default options will be applied.</param>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded model of type <typeparamref name="TModel"/>.</returns>
+    public static async Task<TModel> CreateModelAsync<TModel, TConfig>(string path? = null, TConfig? config = null, ModelLoadOptions? options = null)
+        where TModel : class, INeuralCodec
+        where TConfig : class, IModelConfig
+    {
+        var loader = new OnnxModelLoader();
+        var model = await loader.LoadModelAsync<TModel, TConfig>(path, config, options);
+        return model;
+    }
+
+    /// <summary>
     /// Asynchronously creates an instance of the <see cref="SNAC"/> model by loading it from the specified file path.
     /// </summary>
     /// <remarks>The returned <see cref="SNAC"/> model is set to evaluation mode after loading. This method is
@@ -34,12 +54,8 @@ public static partial class NeuralCodecs
     /// null, default options will be applied.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="SNAC"/> model
     /// instance.</returns>
-    public static async Task<SNAC> CreateSNACAsync(string path, SNACConfig? config = null, ModelLoadOptions? options = null)
-    {
-        var loader = new OnnxModelLoader();
-        var model = await loader.LoadModelAsync<SNAC, SNACConfig>(path, config, options);
-        return model;
-    }
+    public static async Task<SNAC> CreateSNACAsync(string path, SNACConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<SNAC, SNACConfig>(path, config, options);
 
     /// <summary>
     /// Asynchronously creates a new instance of the <see cref="DAC"/> model by loading it from the specified file path.
@@ -51,11 +67,36 @@ public static partial class NeuralCodecs
     /// null, default configuration settings will be used.</param>
     /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/>. If null, default options will be applied.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="DAC"/> model.</returns>
-    public static async Task<DAC> CreateDACAsync(string path, DACConfig? config = null, ModelLoadOptions? options = null)
-    {
-        var loader = new OnnxModelLoader();
-        options ??= new ModelLoadOptions() { HasConfigFile = false, ValidateModel = false };
-        var model = await loader.LoadModelAsync<DAC, DACConfig>(path, config, options);
-        return model;
-    }
+    public static async Task<DAC> CreateDACAsync(string? path, DACConfig? config = null, ModelLoadOptions? options = null)
+        => await CreateModelAsync<DAC, DACConfig>(path, config, options);
+
+    public static async Task<Orpheus> CreateOrpheusAsync(string path, OrpheusConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<Orpheus, OrpheusConfig>(path, config, options);
+
+    public static async Task<Chatterbox> CreateChatterboxAsync(string path, ChatterboxConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<Chatterbox, ChatterboxConfig>(path, config, options);
+
+    public static async Task<Maya1> CreateMaya1Async(string path, Maya1Config? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<Maya1, Maya1Config>(path, config, options);
+
+    public static async Task<Mimi> CreateMimiAsync(string path, MimiConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<Mimi, MimiConfig>(path, config, options);
+
+    public static async Task<NeMoNano> CreateNeMoNanoAsync(string path, NeMoNanoConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<NeMoNano, NeMoNanoConfig>(path, config, options);
+
+    public static async Task<NeuCodecDecoder> CreateNeuCodecDecoderAsync(string path, NeuCodecConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<NeuCodecDecoder, NeuCodecConfig>(path, config, options);
+
+    public static async Task<OuteTTS> CreateOuteTTSAsync(string path, OuteTTSConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<OuteTTS, OuteTTSConfig>(path, config, options);
+
+    public static async Task<ParakeetCTC> CreateParakeetCTCAsync(string path, ParakeetConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<ParakeetCTC, ParakeetConfig>(path, config, options);
+
+    public static async Task<Qwen3TTS> CreateQwen3TTSAsync(string path, Qwen3TTSConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<Qwen3TTS, Qwen3TTSConfig>(path, config, options);
+
+    public static async Task<Supertonic> CreateSupertonicAsync(string path, SupertonicConfig? config = null, ModelLoadOptions? options = null) =>
+        await CreateModelAsync<Supertonic, SupertonicConfig>(path, config, options);
 }

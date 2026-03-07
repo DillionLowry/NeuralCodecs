@@ -14,21 +14,21 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the NeMo Nano neural audio codec with external padding support.
-/// This codec uses bypassed internal padding to enable dynamic input/output shapes.
-/// 
+/// Implements the NeMo Nano neural audio codec with external padding support. This codec uses
+/// bypassed internal padding to enable dynamic input/output shapes.
+///
 /// Supported Variants:
 /// - 0.6kbps @ 12.5fps: 4 codebooks, 1764 samples/frame (4032 tokens, for fine-tuning)
 /// - 1.78kbps @ 12.5fps: 13 codebooks, 1764 samples/frame (2016 tokens, recommended)
 /// - 1.89kbps @ 21.5fps: 8 codebooks, 1024 samples/frame (2016 tokens, best with Magpie TTS)
-/// 
+///
 /// Common Features:
 /// - Sample Rate: 22,050 Hz (all variants)
 /// - Dynamic input/output shapes
 /// - Finite Scalar Quantization (FSQ)
-/// 
-/// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames.
-/// Audio must be padded to multiples of samplesPerFrame before encoding.
+///
+/// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames. Audio must
+/// be padded to multiples of samplesPerFrame before encoding.
 /// </summary>
 public class NeMoNano : INeuralCodec
 {
@@ -37,11 +37,13 @@ public class NeMoNano : INeuralCodec
 
     // Model parameters (set from config)
     private readonly int _samplesPerFrame;
+
     private readonly int _numCodebooks;
     private const int SAMPLE_RATE = 22050; // All variants use 22050 Hz
 
     // Input/Output names for the ONNX models (with bypassed padding)
     private const string ENCODER_INPUT_AUDIO = "audio";
+
     private const string ENCODER_INPUT_AUDIO_LEN = "audio_len";
     private const string ENCODER_OUTPUT_TOKENS = "tokens";
     private const string ENCODER_OUTPUT_LEN = "tokens_len";
@@ -188,8 +190,8 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Pads audio to complete frames (multiples of _samplesPerFrame).
-    /// This is REQUIRED before encoding since the model has bypassed internal padding.
+    /// Pads audio to complete frames (multiples of _samplesPerFrame). This is REQUIRED before
+    /// encoding since the model has bypassed internal padding.
     /// </summary>
     /// <param name="audio">Input audio samples</param>
     /// <returns>Tuple of (padded audio, original length, number of frames)</returns>
@@ -216,13 +218,14 @@ public class NeMoNano : INeuralCodec
     #region Primary API - Standard Tensor-based (NeMoNano's natural format)
 
     /// <summary>
-    /// Encodes audio to discrete tokens using the NeMo Nano encoder.
-    /// Audio will be automatically padded to complete frames.
-    /// This is the primary encoding method for NeMoNano.
+    /// Encodes audio to discrete tokens using the NeMo Nano encoder. Audio will be automatically
+    /// padded to complete frames. This is the primary encoding method for NeMoNano.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>Tuple containing tokens tensor [batch, codebooks, frames] and frame count</returns>
-    /// <exception cref="CodecException">Thrown when encoder is not initialized or encoding fails</exception>
+    /// <exception cref="CodecException">
+    /// Thrown when encoder is not initialized or encoding fails
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
@@ -271,13 +274,15 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes discrete tokens back to audio using the NeMo Nano decoder.
-    /// This is the primary decoding method for NeMoNano.
+    /// Decodes discrete tokens back to audio using the NeMo Nano decoder. This is the primary
+    /// decoding method for NeMoNano.
     /// </summary>
     /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
     /// <param name="frameCount">Number of frames to decode</param>
     /// <returns>Reconstructed audio waveform</returns>
-    /// <exception cref="CodecException">Thrown when decoder is not initialized or decoding fails</exception>
+    /// <exception cref="CodecException">
+    /// Thrown when decoder is not initialized or decoding fails
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
@@ -325,8 +330,8 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Processes audio through the complete encode-decode pipeline.
-    /// Returns the reconstructed audio with frame metadata.
+    /// Processes audio through the complete encode-decode pipeline. Returns the reconstructed audio
+    /// with frame metadata.
     /// </summary>
     /// <param name="audio">Input audio waveform</param>
     /// <returns>Reconstructed audio waveform</returns>
@@ -343,14 +348,14 @@ public class NeMoNano : INeuralCodec
         return DecodeAudio(tokens, frameCount);
     }
 
-    #endregion
+    #endregion Primary API - Standard Tensor-based (NeMoNano's natural format)
 
     #region Legacy API - For Consistency with Other Codecs
 
     /// <summary>
-    /// Encodes audio (wrapper for consistency with other codec APIs).
-    /// Returns encoded data, but note that NeMoNano requires frame count for decoding.
-    /// Consider using EncodeAudio() directly for full control.
+    /// Encodes audio (wrapper for consistency with other codec APIs). Returns encoded data, but
+    /// note that NeMoNano requires frame count for decoding. Consider using EncodeAudio() directly
+    /// for full control.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     [Obsolete("Use EncodeAudio() for NeMoNano as it returns necessary frame count")]
@@ -383,7 +388,7 @@ public class NeMoNano : INeuralCodec
         return await Task.Run(() => Run(audio));
     }
 
-    #endregion
+    #endregion Legacy API - For Consistency with Other Codecs
 
     #region Audio File Processing
 
@@ -392,7 +397,9 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     /// <param name="inputPath">Path to input audio file</param>
     /// <param name="outputPath">Path to save reconstructed audio</param>
-    /// <param name="targetSampleRate">Target sample rate for processing (default: 22050Hz for NeMo Nano)</param>
+    /// <param name="targetSampleRate">
+    /// Target sample rate for processing (default: 22050Hz for NeMo Nano)
+    /// </param>
     /// <returns>Reconstructed audio as float array</returns>
     public async Task<float[]> ProcessAudioFileAsync(
         string inputPath,
@@ -511,7 +518,7 @@ public class NeMoNano : INeuralCodec
         });
     }
 
-    #endregion
+    #endregion Audio File Processing
 
     /// <summary>
     /// Gets metadata information about the loaded models.

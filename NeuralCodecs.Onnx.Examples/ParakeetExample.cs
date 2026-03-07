@@ -1,8 +1,5 @@
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using System;
-using System.IO;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Examples;
 
@@ -12,27 +9,36 @@ namespace NeuralCodecs.Onnx.Examples;
 public static class ParakeetExample
 {
     /// <summary>
+    /// Legacy method for backward compatibility.
+    /// </summary>
+    [Obsolete("Use BasicTranscriptionExampleAsync instead")]
+    public static async Task BasicTranscriptionExample()
+    {
+        await BasicTranscriptionExampleAsync();
+    }
+
+    /// <summary>
     /// Demonstrates basic speech-to-text transcription using Parakeet CTC.
     /// </summary>
-    public static async Task BasicTranscriptionExample()
+    public static async Task BasicTranscriptionExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Parakeet CTC Basic Transcription Example ===\n");
 
         // Configure the model (adjust path to your ONNX model)
-        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B_ONNX; // Use actual ONNX model config  
+        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B_ONNX; // Use actual ONNX model config
         var options = ParakeetConfig.InferenceOptions.Default;
-        
-        var modelPath = @"path\to\parakeet-ctc-0.6b.onnx";
-        
+
+        var modelPath = modelDirectory ?? @"path\to\parakeet-ctc-0.6b.onnx";
+
         // Initialize the model
         using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
-        
+
         Console.WriteLine(parakeet.GetModelInfo());
         Console.WriteLine();
 
         // Example 1: Transcribe from audio file
         var audioFilePath = @"path\to\audio\sample.wav";
-        
+
         if (File.Exists(audioFilePath))
         {
             Console.WriteLine($"Transcribing audio file: {audioFilePath}");
@@ -50,14 +56,14 @@ public static class ParakeetExample
     /// <summary>
     /// Demonstrates batch transcription of multiple audio files.
     /// </summary>
-    public static async Task BatchTranscriptionExample()
+    public static async Task BatchTranscriptionExampleAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Parakeet CTC Batch Transcription Example ===\n");
 
         var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_1_1B; // Use larger model for better accuracy
         var options = ParakeetConfig.InferenceOptions.HighAccuracy; // Use high-accuracy settings
 
-        var modelPath = @"path\to\parakeet-ctc-1.1b.onnx";
+        var modelPath = modelDirectory ?? @"path\to\parakeet-ctc-1.1b.onnx";
 
         using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
 
@@ -70,7 +76,7 @@ public static class ParakeetExample
         };
 
         Console.WriteLine($"Batch transcribing {audioFiles.Length} audio files...");
-        
+
         var transcriptions = parakeet.TranscribeFiles(audioFiles);
 
         Console.WriteLine("\nTranscription Results:");
@@ -110,7 +116,7 @@ public static class ParakeetExample
             var startTime = DateTime.UtcNow;
             var transcription = parakeetFast.TranscribeFile(audioFile);
             var elapsed = DateTime.UtcNow - startTime;
-            
+
             Console.WriteLine($"   Transcription: \"{transcription}\"");
             Console.WriteLine($"   Time taken: {elapsed.TotalMilliseconds:F0}ms");
         }
@@ -124,7 +130,7 @@ public static class ParakeetExample
             var startTime = DateTime.UtcNow;
             var transcription = parakeetAccurate.TranscribeFile(audioFile);
             var elapsed = DateTime.UtcNow - startTime;
-            
+
             Console.WriteLine($"   Transcription: \"{transcription}\"");
             Console.WriteLine($"   Time taken: {elapsed.TotalMilliseconds:F0}ms");
         }
@@ -149,7 +155,7 @@ public static class ParakeetExample
         var sampleRate = 16000;
         var durationSeconds = 2.0f;
         var frequency = 440.0f; // A4 note
-        
+
         var audioData = GenerateSineWave(frequency, durationSeconds, sampleRate);
 
         Console.WriteLine($"Generated {audioData.Length} audio samples ({durationSeconds}s at {sampleRate}Hz)");
@@ -158,7 +164,7 @@ public static class ParakeetExample
         if (ParakeetCTC.ValidateAudioInput(audioData, sampleRate, out var errorMessage))
         {
             Console.WriteLine("Audio validation passed");
-            
+
             var transcription = parakeet.Transcribe(audioData, sampleRate);
             Console.WriteLine($"Transcription: \"{transcription}\"");
             Console.WriteLine("(Note: Sine wave audio won't produce meaningful text transcription)");
@@ -248,7 +254,7 @@ public static class ParakeetExample
 
         // Show different model configurations
         Console.WriteLine("Available Model Configurations:");
-        
+
         Console.WriteLine("\n1. Parakeet CTC 0.6B:");
         var config06B = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         PrintModelConfig(config06B);
@@ -279,12 +285,12 @@ public static class ParakeetExample
     {
         Console.WriteLine("Running all Parakeet CTC examples...\n");
 
-        await BasicTranscriptionExample();
-        await BatchTranscriptionExample();
-        await QualityComparisonExample();
-        await RawAudioExample();
-        await ErrorHandlingExample();
-        await ConfigurationExample();
+        await BasicTranscriptionExampleAsync();
+        await BatchTranscriptionExampleAsync();
+        //await QualityComparisonExample();
+        //await RawAudioExample();
+        //await ErrorHandlingExample();
+        //await ConfigurationExample();
 
         Console.WriteLine("All examples completed!");
     }
@@ -316,7 +322,7 @@ public static class ParakeetExample
         Console.WriteLine($"   Architecture: {config.Architecture}");
         Console.WriteLine($"   Sample Rate: {config.SampleRate}Hz");
         Console.WriteLine($"   Version: {config.Version}");
-        
+
         if (config.Metadata.Any())
         {
             Console.WriteLine("   Metadata:");
@@ -341,5 +347,5 @@ public static class ParakeetExample
         Console.WriteLine($"   Language: {options.Language}");
     }
 
-    #endregion
+    #endregion Helper Methods
 }

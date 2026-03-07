@@ -26,7 +26,6 @@ public class OuteTTSTokenizer : IDisposable
     public const string GlobalFeaturesStartToken = "<|global_features_start|>";
     public const string GlobalFeaturesEndToken = "<|global_features_end|>";
     
-    // Token IDs discovered from testing
     public const int BosTokenId = 133309;
     public const int EosTokenId = 133310;
     public const int TextStartTokenId = 133311;
@@ -67,8 +66,6 @@ public class OuteTTSTokenizer : IDisposable
         
         // Load added tokens (special tokens)
         LoadAddedTokens(tokenizerData);
-
-        Console.WriteLine($"OuteTTS Tokenizer loaded: {VocabSize} tokens, {_addedTokens.Count} special tokens");
     }
 
     /// <summary>

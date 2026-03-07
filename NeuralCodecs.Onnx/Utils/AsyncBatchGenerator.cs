@@ -73,10 +73,6 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         if (inputs == null || inputs.Length == 0)
             throw new ArgumentException("Inputs cannot be null or empty", nameof(inputs));
 
-#if DEBUG
-        Console.WriteLine($"Starting batch generation for {inputs.Length} items with max parallelism {_maxBatchSize}");
-#endif
-
         var stopwatch = Stopwatch.StartNew();
         int completedCount = 0;
         var lockObject = new object();
@@ -90,10 +86,6 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         var results = await Task.WhenAll(tasks);
 
         stopwatch.Stop();
-#if DEBUG
-        Console.WriteLine($"\nBatch generation complete! Total time: {stopwatch.ElapsedMilliseconds}ms");
-        Console.WriteLine($"Average time per item: {stopwatch.ElapsedMilliseconds / (double)inputs.Length:F2}ms");
-#endif
 
         return results;
     }
@@ -112,9 +104,6 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         await _semaphore.WaitAsync(cancellationToken);
         try
         {
-#if DEBUG
-            Console.WriteLine($"Started batch {id}");
-#endif
             var itemStopwatch = Stopwatch.StartNew();
 
             var output = await GenerateSingleAsync(input, id, cancellationToken);
@@ -134,10 +123,6 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
                 : 0.0;
 
             ProgressCallback?.Invoke(currentCompleted, totalItems, rtf);
-
-#if DEBUG
-            Console.WriteLine($"Batch {id} finished. Time: {itemStopwatch.ElapsedMilliseconds}ms, RTF: {rtf:F4}");
-#endif
 
             return new BatchGenerationResult<TOutput>
             {

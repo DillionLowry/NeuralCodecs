@@ -1,33 +1,35 @@
-using Microsoft.ML.OnnxRuntimeGenAI;
 using NAudio.Wave;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using System;
-using System.IO;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example usage of the Chatterbox TTS model, based on the Python implementation.
-/// This demonstrates how to use the Chatterbox model for text-to-speech synthesis with voice cloning.
+/// Example usage of the Chatterbox TTS model, based on the Python implementation. This demonstrates
+/// how to use the Chatterbox model for text-to-speech synthesis with voice cloning.
 /// </summary>
 public static class ChatterboxExample
 {
     /// <summary>
     /// Runs a basic Chatterbox TTS inference example.
     /// </summary>
-    /// <param name="modelDirectory">Path to the chatterbox-ONNX model directory</param>
+    /// <param name="modelDirectory">
+    /// Path to the directory containing Chatterbox model files. If null, uses default path.
+    /// </param>
     /// <param name="outputDirectory">Directory to save output files</param>
     /// <returns>Task</returns>
     public static async Task RunBasicInference(
-        string modelDirectory = @"repos\NeuralCodecs_WIP\converted\onnx", // @"models\chatterbox-ONNX", 
-        string outputDirectory = "output")
+        string? modelDirectory = null,
+        string? outputDirectory = null)
     {
         Console.WriteLine("=== Chatterbox TTS Example ===");
 
         try
         {
+            // Use provided directory or fall back to default
+            modelDirectory ??= @"repos\NeuralCodecs_WIP\converted\onnx";
+            outputDirectory ??= "output";
+
             // Ensure output directory exists
             Directory.CreateDirectory(outputDirectory);
 
@@ -54,10 +56,9 @@ public static class ChatterboxExample
 
             // Save to WAV file (this would require implementing audio file saving)
             var outputPath = Path.Combine(outputDirectory, "chatterbox_output.wav");
-            
 
             SaveAudioToWavAsync(audioSamples, outputPath);
-            
+
             Console.WriteLine($"Audio generated: {audioSamples.Length} samples");
             Console.WriteLine($"Duration: {audioSamples.Length / (double)24000:F2} seconds");
             Console.WriteLine($"Output would be saved to: {outputPath}");
@@ -69,7 +70,7 @@ public static class ChatterboxExample
         }
     }
 
-    private static void SaveAudioToWavAsync(float[] audioSamples, string outputPath, int sampleRate=24000)
+    private static void SaveAudioToWavAsync(float[] audioSamples, string outputPath, int sampleRate = 24000)
     {
         var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
         using var writer = new WaveFileWriter(outputPath, waveFormat);
@@ -79,19 +80,25 @@ public static class ChatterboxExample
     /// <summary>
     /// Runs voice cloning example with a target voice file.
     /// </summary>
-    /// <param name="modelDirectory">Path to the chatterbox-ONNX model directory</param>
+    /// <param name="modelDirectory">
+    /// Path to the directory containing Chatterbox model files. If null, uses default path.
+    /// </param>
     /// <param name="targetVoicePath">Path to target voice WAV file</param>
     /// <param name="outputDirectory">Directory to save output files</param>
     /// <returns>Task</returns>
     public static async Task RunVoiceCloningAsync(
-        string modelDirectory,
-        string targetVoicePath,
-        string outputDirectory = "output")
+        string? modelDirectory = null,
+        string? targetVoicePath = null,
+        string? outputDirectory = null)
     {
         Console.WriteLine("=== Chatterbox Voice Cloning Example ===");
 
         try
         {
+            modelDirectory ??= @"repos\NeuralCodecs_WIP\converted\onnx";
+            targetVoicePath ??= @"models\chatterbox-ONNX\default_voice.wav";
+            outputDirectory ??= "output";
+
             Directory.CreateDirectory(outputDirectory);
 
             using var chatterbox = new Chatterbox(modelDirectory, useGpu: true);
@@ -110,17 +117,17 @@ public static class ChatterboxExample
             for (int i = 0; i < texts.Length; i++)
             {
                 Console.WriteLine($"\nProcessing text {i + 1}: \"{texts[i]}\"");
-                
+
                 var audio = await chatterbox.GenerateSpeechAsync(
-                    texts[i], 
-                    targetVoicePath, 
+                    texts[i],
+                    targetVoicePath,
                     options);
 
                 var outputPath = Path.Combine(outputDirectory, $"cloned_voice_{i + 1}.wav");
                 Console.WriteLine($"Generated {audio.Length} samples for output {i + 1}");
-                
 
-                // await SaveAudioToWavAsync(audio, outputPath, ChatterboxConfig.ModelConstants.SampleRate);
+
+                // outputPath, ChatterboxConfig.ModelConstants.SampleRate);
             }
         }
         catch (Exception ex)
@@ -133,17 +140,21 @@ public static class ChatterboxExample
     /// <summary>
     /// Compares different generation settings.
     /// </summary>
-    /// <param name="modelDirectory">Path to the chatterbox-ONNX model directory</param>
+    /// <param name="modelDirectory">
+    /// Path to the directory containing Chatterbox model files. If null, uses default path.
+    /// </param>
     /// <returns>Task</returns>
-    public static async Task CompareGenerationSettingsAsync(string modelDirectory)
+    public static async Task CompareGenerationSettingsAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== Chatterbox Generation Settings Comparison ===");
+
+        modelDirectory ??= @"repos\NeuralCodecs_WIP\converted\onnx";
 
         var text = "This is a test to compare different generation settings.";
         var settingsToTest = new[]
         {
             ("Default", ChatterboxConfig.GenerationOptions.Default),
-            ("Fast", ChatterboxConfig.GenerationOptions.Fast), 
+            ("Fast", ChatterboxConfig.GenerationOptions.Fast),
             ("High Quality", ChatterboxConfig.GenerationOptions.HighQuality),
             ("Conservative", ChatterboxConfig.GenerationOptions.Conservative)
         };
@@ -160,7 +171,7 @@ public static class ChatterboxExample
                 Console.WriteLine($"  Exaggeration: {options.Exaggeration}");
 
                 var startTime = DateTime.Now;
-                var audio =  chatterbox.GenerateSpeech(text, options: options);
+                var audio = chatterbox.GenerateSpeech(text, options: options);
                 var duration = DateTime.Now - startTime;
 
                 Console.WriteLine($"  Generated {audio.Length} samples in {duration.TotalSeconds:F2}s");
@@ -205,9 +216,9 @@ public static class ChatterboxExample
             await CompareGenerationSettingsAsync(modelDir);
 
             Console.WriteLine("\n=== Examples completed successfully! ===");
-            
-            // Note: Voice cloning example requires a target voice file
-            // await RunVoiceCloningAsync(modelDir, "path/to/target/voice.wav");
+
+            // Note: Voice cloning example requires a target voice file await
+            // RunVoiceCloningAsync(modelDir, "path/to/target/voice.wav");
         }
         catch (Exception ex)
         {
@@ -216,15 +227,10 @@ public static class ChatterboxExample
         }
     }
 
-    // TODO: Implement audio file saving
-    // private static async Task SaveAudioToWavAsync(float[] samples, string outputPath, int sampleRate)
-    // {
-    //     // Use NAudio or similar library to save WAV file
-    //     // Example with NAudio:
-    //     // using var writer = new WaveFileWriter(outputPath, new WaveFormat(sampleRate, 1));
-    //     // var buffer = new byte[samples.Length * sizeof(float)];
-    //     // Buffer.BlockCopy(samples, 0, buffer, 0, buffer.Length);
-    //     // await writer.WriteAsync(buffer, 0, buffer.Length);
-    //     throw new NotImplementedException("Audio file saving not yet implemented");
-    // }
+    // TODO: Implement audio file saving private static async Task SaveAudioToWavAsync(float[]
+    // samples, string outputPath, int sampleRate) { // Use NAudio or similar library to save WAV
+    // file // Example with NAudio: // using var writer = new WaveFileWriter(outputPath, new
+    // WaveFormat(sampleRate, 1)); // var buffer = new byte[samples.Length * sizeof(float)]; //
+    // Buffer.BlockCopy(samples, 0, buffer, 0, buffer.Length); // await writer.WriteAsync(buffer, 0,
+    // buffer.Length); throw new NotImplementedException("Audio file saving not yet implemented"); }
 }

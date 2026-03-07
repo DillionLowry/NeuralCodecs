@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 
 namespace NeuralCodecs.Onnx.Tests;
@@ -35,7 +30,7 @@ public class ChatterboxTokenizerTests
         try
         {
             using var tokenizer = new ChatterboxTokenizer(TokenizerPath);
-            
+
             Console.WriteLine("✅ Tokenizer loaded successfully");
             Console.WriteLine($"   Vocabulary size: {tokenizer.VocabSize:N0}");
             Console.WriteLine($"   Model max length: {tokenizer.ModelMaxLength:N0}");
@@ -67,7 +62,7 @@ public class ChatterboxTokenizerTests
     private static async Task TestBasicTokenization(ChatterboxTokenizer tokenizer)
     {
         Console.WriteLine("🧪 Testing Basic Tokenization");
-        
+
         var testCases = new (string text, string description)[]
         {
             ("Hello world!", "Simple greeting"),
@@ -82,7 +77,7 @@ public class ChatterboxTokenizerTests
         foreach (var (text, description) in testCases)
         {
             Console.WriteLine($"  📝 {description}: \"{text}\"");
-            
+
             try
             {
                 // Test encoding
@@ -99,7 +94,7 @@ public class ChatterboxTokenizerTests
                 // Test decoding
                 var decoded = tokenizer.Decode(tokens, skipSpecialTokens: true);
                 var decodedWithSpecial = tokenizer.Decode(tokens, skipSpecialTokens: false);
-                
+
                 Console.WriteLine($"     Decoded (skip special): \"{decoded}\"");
                 Console.WriteLine($"     Decoded (with special): \"{decodedWithSpecial}\"");
 
@@ -143,7 +138,7 @@ public class ChatterboxTokenizerTests
         var specialTokenTests = new (int expectedId, string expectedToken, string description)[]
         {
             (ChatterboxTokenizer.StandardBosTokenId, "<s>", "BOS token"),
-            (ChatterboxTokenizer.StandardEosTokenId, "</s>", "EOS token"), 
+            (ChatterboxTokenizer.StandardEosTokenId, "</s>", "EOS token"),
             (ChatterboxTokenizer.StandardUnknownTokenId, "[UNK]", "Unknown token"),
             (ChatterboxTokenizer.StandardStartTokenId, "[START]", "Start token"),
             (ChatterboxTokenizer.StandardStopTokenId, "[STOP]", "Stop token")
@@ -152,15 +147,15 @@ public class ChatterboxTokenizerTests
         foreach (var (expectedId, expectedToken, description) in specialTokenTests)
         {
             Console.WriteLine($"  🎯 {description}:");
-            
+
             // Test token ID lookup
             var tokenString = tokenizer.GetTokenString(expectedId);
             var tokenId = tokenizer.GetTokenId(expectedToken);
-            
+
             Console.WriteLine($"     Expected ID: {expectedId}, Token: \"{expectedToken}\"");
             Console.WriteLine($"     Lookup by ID: \"{tokenString}\"");
             Console.WriteLine($"     Lookup by token: {tokenId}");
-            
+
             if (tokenString == expectedToken && tokenId == expectedId)
             {
                 Console.WriteLine($"     ✅ Special token mapping correct");
@@ -169,7 +164,7 @@ public class ChatterboxTokenizerTests
             {
                 Console.WriteLine($"     ❌ Special token mapping incorrect");
             }
-            
+
             // Test validation
             var isValid = tokenizer.IsValidTokenId(expectedId);
             Console.WriteLine($"     Valid token ID: {isValid}");
@@ -178,11 +173,11 @@ public class ChatterboxTokenizerTests
 
         // Test special token behavior in encoding/decoding
         Console.WriteLine("  🔄 Testing special token encoding/decoding:");
-        
+
         var textWithSpecialConcepts = "Hello [SPACE] world!";
         var tokens = tokenizer.Encode(textWithSpecialConcepts, addBosToken: true, addEosToken: true);
         var (totalTokens, specialCounts) = tokenizer.GetTokenInfo(tokens);
-        
+
         Console.WriteLine($"     Input: \"{textWithSpecialConcepts}\"");
         Console.WriteLine($"     Total tokens: {totalTokens}");
         Console.WriteLine($"     Special token counts:");
@@ -227,27 +222,27 @@ public class ChatterboxTokenizerTests
         {
             Console.WriteLine($"  🔤 {description}:");
             Console.WriteLine($"     Input: \"{input}\"");
-            
+
             try
             {
                 var normalized = tokenizer.NormalizeText(input);
                 Console.WriteLine($"     Normalized: \"{normalized}\"");
-                
+
                 // Test that normalized text can be encoded
                 var tokens = tokenizer.Encode(normalized, addBosToken: false, addEosToken: false);
                 Console.WriteLine($"     Token count: {tokens.Length}");
-                
+
                 // Test round-trip
                 var decoded = tokenizer.Decode(tokens, skipSpecialTokens: true);
                 Console.WriteLine($"     Round-trip: \"{decoded}\"");
-                
+
                 Console.WriteLine($"     ✅ Normalization successful");
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"     ❌ Normalization failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
     }
@@ -280,29 +275,29 @@ public class ChatterboxTokenizerTests
         {
             Console.WriteLine($"  🧩 {description}:");
             Console.WriteLine($"     Input: \"{input}\"");
-            
+
             try
             {
                 // Encode without normalization to see raw BPE
                 var tokens = tokenizer.Encode(input, addBosToken: false, addEosToken: false);
                 Console.WriteLine($"     Token IDs: [{string.Join(", ", tokens)}]");
-                
+
                 // Show token strings
                 var tokenStrings = tokens.Select(id => tokenizer.GetTokenString((int)id) ?? $"UNK({id})")
                                         .ToArray();
                 Console.WriteLine($"     Token strings: [{string.Join(", ", tokenStrings.Select(s => $"\"{s}\""))}]");
-                
+
                 // Calculate compression ratio
                 var compressionRatio = tokens.Length / (double)input.Length;
                 Console.WriteLine($"     Compression ratio: {compressionRatio:F2} (tokens/char)");
-                
+
                 Console.WriteLine($"     ✅ BPE encoding successful");
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"     ❌ BPE encoding failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
     }
@@ -337,21 +332,21 @@ public class ChatterboxTokenizerTests
         {
             Console.WriteLine($"  🔤 {description}:");
             Console.WriteLine($"     Input: \"{input}\" (Length: {input.Length})");
-            
+
             try
             {
                 // Test normalization
                 var normalized = tokenizer.NormalizeText(input);
                 Console.WriteLine($"     Normalized: \"{normalized}\" (Length: {normalized.Length})");
-                
+
                 // Test encoding
                 var tokens = tokenizer.Encode(input, addBosToken: false, addEosToken: false);
                 Console.WriteLine($"     Tokens: [{string.Join(", ", tokens)}] (Count: {tokens.Length})");
-                
+
                 // Test decoding
                 var decoded = tokenizer.Decode(tokens, skipSpecialTokens: true);
                 Console.WriteLine($"     Decoded: \"{decoded}\"");
-                
+
                 // Check if round-trip is close to original (after normalization)
                 var normalizedDecoded = tokenizer.NormalizeText(decoded);
                 if (normalized.Equals(normalizedDecoded, StringComparison.OrdinalIgnoreCase))
@@ -369,13 +364,13 @@ public class ChatterboxTokenizerTests
             {
                 Console.WriteLine($"     ❌ Unicode handling failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
     }
 
     /// <summary>
-    /// Tests round-trip consistency (encode -> decode -> encode).
+    /// Tests round-trip consistency (encode -&gt; decode -&gt; encode).
     /// </summary>
     private static async Task TestRoundtripConsistency(ChatterboxTokenizer tokenizer)
     {
@@ -403,22 +398,22 @@ public class ChatterboxTokenizerTests
         foreach (var (text, index) in roundtripTests.Select((t, i) => (t, i)))
         {
             Console.WriteLine($"  🔁 Test {index + 1}/{totalTests}: \"{text}\"");
-            
+
             try
             {
                 // First encoding
                 var tokens1 = tokenizer.Encode(text, addBosToken: true, addEosToken: true);
-                
+
                 // Decode
                 var decoded = tokenizer.Decode(tokens1, skipSpecialTokens: true);
-                
+
                 // Second encoding
                 var tokens2 = tokenizer.Encode(decoded, addBosToken: true, addEosToken: true);
-                
+
                 Console.WriteLine($"     Original tokens: [{string.Join(", ", tokens1)}]");
                 Console.WriteLine($"     Decoded: \"{decoded}\"");
                 Console.WriteLine($"     Re-encoded tokens: [{string.Join(", ", tokens2)}]");
-                
+
                 // Compare token sequences
                 if (tokens1.SequenceEqual(tokens2))
                 {
@@ -428,14 +423,14 @@ public class ChatterboxTokenizerTests
                 else
                 {
                     Console.WriteLine($"     ❌ Round-trip inconsistent");
-                    
+
                     // Find differences
                     var maxLen = Math.Max(tokens1.Length, tokens2.Length);
                     for (int i = 0; i < maxLen; i++)
                     {
                         var t1 = i < tokens1.Length ? tokens1[i].ToString() : "END";
                         var t2 = i < tokens2.Length ? tokens2[i].ToString() : "END";
-                        
+
                         if (t1 != t2)
                         {
                             Console.WriteLine($"        Diff at position {i}: {t1} != {t2}");
@@ -447,10 +442,10 @@ public class ChatterboxTokenizerTests
             {
                 Console.WriteLine($"     ❌ Round-trip test failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
-        
+
         Console.WriteLine($"📊 Round-trip Summary: {successCount}/{totalTests} tests passed ({100.0 * successCount / totalTests:F1}%)");
         Console.WriteLine();
     }
@@ -484,15 +479,15 @@ public class ChatterboxTokenizerTests
         {
             Console.WriteLine($"  ⚡ {description}:");
             Console.WriteLine($"     Input length: {input.Length}");
-            
+
             try
             {
                 var normalized = tokenizer.NormalizeText(input);
                 Console.WriteLine($"     Normalized length: {normalized.Length}");
-                
+
                 var tokens = tokenizer.Encode(input, addBosToken: false, addEosToken: false);
                 Console.WriteLine($"     Token count: {tokens.Length}");
-                
+
                 if (tokens.Length > 0)
                 {
                     var decoded = tokenizer.Decode(tokens, skipSpecialTokens: true);
@@ -508,7 +503,7 @@ public class ChatterboxTokenizerTests
             {
                 Console.WriteLine($"     ❌ Edge case failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
     }
@@ -532,37 +527,37 @@ public class ChatterboxTokenizerTests
         {
             Console.WriteLine($"  📊 Performance test - {description}:");
             Console.WriteLine($"     Text length: {text.Length} characters");
-            
+
             try
             {
                 // Measure encoding time
                 var encodeStart = DateTime.UtcNow;
                 var tokens = tokenizer.Encode(text, addBosToken: true, addEosToken: true);
                 var encodeTime = DateTime.UtcNow - encodeStart;
-                
+
                 Console.WriteLine($"     Encoding time: {encodeTime.TotalMilliseconds:F2} ms");
                 Console.WriteLine($"     Tokens generated: {tokens.Length}");
                 Console.WriteLine($"     Encoding speed: {text.Length / encodeTime.TotalSeconds:F0} chars/sec");
-                
+
                 // Measure decoding time
                 var decodeStart = DateTime.UtcNow;
                 var decoded = tokenizer.Decode(tokens, skipSpecialTokens: true);
                 var decodeTime = DateTime.UtcNow - decodeStart;
-                
+
                 Console.WriteLine($"     Decoding time: {decodeTime.TotalMilliseconds:F2} ms");
                 Console.WriteLine($"     Decoding speed: {tokens.Length / decodeTime.TotalSeconds:F0} tokens/sec");
-                
+
                 // Calculate efficiency metrics
                 var compressionRatio = tokens.Length / (double)text.Length;
                 Console.WriteLine($"     Compression ratio: {compressionRatio:F3} tokens/char");
-                
+
                 Console.WriteLine($"     ✅ Performance test completed");
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"     ❌ Performance test failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
     }
@@ -590,26 +585,26 @@ public class ChatterboxTokenizerTests
         foreach (var (text, index) in originalExamples.Select((t, i) => (t, i)))
         {
             Console.WriteLine($"  📄 Example {index + 1}: \"{text}\"");
-            
+
             try
             {
                 // Test with different configurations matching Python usage
                 var standardTokens = tokenizer.Encode(text, addBosToken: true, addEosToken: false);
                 var fullTokens = tokenizer.Encode(text, addBosToken: true, addEosToken: true);
                 var minimalTokens = tokenizer.Encode(text, addBosToken: false, addEosToken: false);
-                
+
                 Console.WriteLine($"     Standard (BOS only): {standardTokens.Length} tokens");
-                Console.WriteLine($"     Full (BOS+EOS): {fullTokens.Length} tokens");  
+                Console.WriteLine($"     Full (BOS+EOS): {fullTokens.Length} tokens");
                 Console.WriteLine($"     Minimal (no special): {minimalTokens.Length} tokens");
-                
+
                 // Test normalization behavior
                 var normalized = tokenizer.NormalizeText(text);
                 Console.WriteLine($"     Normalized: \"{normalized}\"");
-                
+
                 // Test tensor encoding (as used in the model)
                 var tensorTokens = tokenizer.EncodeToTensor(text, addBosToken: true, addEosToken: false);
                 Console.WriteLine($"     Tensor shape: [{tensorTokens.GetLength(0)}, {tensorTokens.GetLength(1)}]");
-                
+
                 // Test attention mask
                 var attentionMask = tokenizer.CreateAttentionMask(tensorTokens);
                 var maskSum = 0L;
@@ -621,18 +616,18 @@ public class ChatterboxTokenizerTests
                     }
                 }
                 Console.WriteLine($"     Attention mask sum: {maskSum} (should equal sequence length)");
-                
+
                 // Decode and compare
                 var decoded = tokenizer.Decode(standardTokens, skipSpecialTokens: true);
                 Console.WriteLine($"     Round-trip decode: \"{decoded}\"");
-                
+
                 Console.WriteLine($"     ✅ Example processed successfully");
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"     ❌ Example processing failed: {ex.Message}");
             }
-            
+
             Console.WriteLine();
         }
     }
@@ -644,21 +639,21 @@ public class ChatterboxTokenizerTests
     {
         var words = new[]
         {
-            "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog", "and", "runs", 
+            "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog", "and", "runs",
             "through", "forest", "with", "great", "speed", "while", "animals", "watch", "from",
-            "distance", "this", "is", "test", "text", "for", "performance", "evaluation", 
+            "distance", "this", "is", "test", "text", "for", "performance", "evaluation",
             "natural", "language", "processing", "requires", "careful", "tokenization", "to",
             "ensure", "proper", "model", "behavior", "machine", "learning", "algorithms"
         };
-        
+
         var random = new Random(42); // Fixed seed for reproducibility
         var result = new List<string>();
-        
+
         for (int i = 0; i < wordCount; i++)
         {
             result.Add(words[random.Next(words.Length)]);
         }
-        
+
         return string.Join(" ", result) + ".";
     }
 
@@ -668,7 +663,7 @@ public class ChatterboxTokenizerTests
     public static async Task Run(string[] args)
     {
         await RunAllTests();
-        
+
         Console.WriteLine("Press any key to exit...");
         Console.ReadKey();
     }

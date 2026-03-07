@@ -4,9 +4,8 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the Supertonic TTS model.
-/// Supertonic is a latent diffusion-based text-to-speech model that uses
-/// iterative denoising and a vocoder for high-quality speech synthesis.
+/// Configuration class for the Supertonic TTS model. Supertonic is a latent diffusion-based
+/// text-to-speech model that uses iterative denoising and a vocoder for high-quality speech synthesis.
 /// </summary>
 public class SupertonicConfig : IModelConfig
 {
@@ -67,7 +66,7 @@ public class SupertonicConfig : IModelConfig
     /// Gets or sets the model path.
     /// </summary>
     [JsonIgnore]
-    public string? ModelPath { get; set; }
+    public string? ModelPath { get; set; } = "Supertone/supertonic";
 
     /// <summary>
     /// Configuration options for Supertonic TTS generation.
@@ -75,8 +74,8 @@ public class SupertonicConfig : IModelConfig
     public class GenerationOptions
     {
         /// <summary>
-        /// Path to the voice style JSON file. Required for synthesis.
-        /// Voice styles define the speaker characteristics (TTL and DP embeddings).
+        /// Path to the voice style JSON file. Required for synthesis. Voice styles define the
+        /// speaker characteristics (TTL and DP embeddings).
         /// </summary>
         public string? VoiceStylePath { get; set; }
 
@@ -87,21 +86,20 @@ public class SupertonicConfig : IModelConfig
         public int TotalSteps { get; set; } = 5;
 
         /// <summary>
-        /// Speech speed factor. Default: 1.05.
-        /// Lower values = slower speech, higher values = faster speech.
-        /// Recommended range: 0.9-1.5.
+        /// Speech speed factor. Default: 1.05. Lower values = slower speech, higher values = faster
+        /// speech. Recommended range: 0.9-1.5.
         /// </summary>
         public float Speed { get; set; } = 1.05f;
 
         /// <summary>
-        /// Duration of silence between text chunks (in seconds). Default: 0.3.
-        /// Used when synthesizing long texts that are automatically chunked.
+        /// Duration of silence between text chunks (in seconds). Default: 0.3. Used when
+        /// synthesizing long texts that are automatically chunked.
         /// </summary>
         public float SilenceDuration { get; set; } = 0.3f;
 
         /// <summary>
-        /// Maximum text chunk length in characters. Default: 300.
-        /// Long texts are automatically split into smaller chunks.
+        /// Maximum text chunk length in characters. Default: 300. Long texts are automatically
+        /// split into smaller chunks.
         /// </summary>
         public int MaxChunkLength { get; set; } = 300;
 
@@ -175,6 +173,7 @@ public class SupertonicConfig : IModelConfig
         /// <summary>
         /// Default constructor for deserialization.
         /// </summary>
-        public VoiceStyle() { }
+        public VoiceStyle()
+        { }
     }
 }

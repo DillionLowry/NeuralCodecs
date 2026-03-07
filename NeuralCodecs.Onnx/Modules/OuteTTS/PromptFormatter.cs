@@ -71,7 +71,6 @@ public class PromptFormatter
 {
     /// <summary>
     /// Creates a basic prompt for text-only generation (no speaker).
-    /// This is the tested and working version.
     /// </summary>
     public static string CreateBasicPrompt(string text)
     {

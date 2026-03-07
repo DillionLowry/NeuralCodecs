@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the NeuCodec decoder.
-/// NeuCodec is an FSQ-based audio codec operating at 24kHz with 50Hz frame rate.
+/// Configuration class for the NeuCodec decoder. NeuCodec is an FSQ-based audio codec operating at
+/// 24kHz with 50Hz frame rate.
 /// </summary>
 [method: JsonConstructor]
 public class NeuCodecConfig() : IModelConfig
@@ -46,8 +46,8 @@ public class NeuCodecConfig() : IModelConfig
     public int SampleRate { get; set; } = 24000;
 
     /// <summary>
-    /// Gets or sets the hop length between frames (in samples).
-    /// NeuCodec uses 480 samples per hop at 24kHz = 50Hz frame rate.
+    /// Gets or sets the hop length between frames (in samples). NeuCodec uses 480 samples per hop
+    /// at 24kHz = 50Hz frame rate.
     /// </summary>
     [JsonPropertyName("hop_length")]
     public int HopLength { get; set; } = 480;
@@ -59,15 +59,14 @@ public class NeuCodecConfig() : IModelConfig
     public float FrameRate => SampleRate / (float)HopLength; // 50Hz
 
     /// <summary>
-    /// Gets or sets the FSQ codebook levels.
-    /// NeuCodec uses 8 levels per dimension: [4,4,4,4,4,4,4,4].
+    /// Gets or sets the FSQ codebook levels. NeuCodec uses 8 levels per dimension: [4,4,4,4,4,4,4,4].
     /// </summary>
     [JsonPropertyName("fsq_levels")]
     public int[] FSQLevels { get; set; } = [4, 4, 4, 4, 4, 4, 4, 4];
 
     /// <summary>
-    /// Gets or sets the total number of possible FSQ codes.
-    /// For levels [4,4,4,4,4,4,4,4], this is 4^8 = 65536.
+    /// Gets or sets the total number of possible FSQ codes. For levels [4,4,4,4,4,4,4,4], this is
+    /// 4^8 = 65536.
     /// </summary>
     [JsonIgnore]
     public int TotalCodes => FSQLevels.Aggregate(1, (acc, level) => acc * level);

@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the DAC (Descript Audio Codec) model.
-/// Contains parameters for both the encoder and decoder architectures.
+/// Configuration class for the DAC (Descript Audio Codec) model. Contains parameters for both the
+/// encoder and decoder architectures.
 /// </summary>
 [method: JsonConstructor]
 public class DACConfig() : IModelConfig

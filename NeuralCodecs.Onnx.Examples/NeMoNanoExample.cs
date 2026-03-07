@@ -1,4 +1,3 @@
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 
 namespace NeuralCodecs.Onnx.Examples;
@@ -10,6 +9,28 @@ public class NeMoNanoExample
 {
     /// <summary>
     /// Runs the NeMo Nano codec example with encoder and decoder.
+    /// </summary>
+    public static async Task RunFullPipelineAsync(string? modelDirectory = null, string? inputAudioPath = null)
+    {
+        // Default paths for NeMo Nano models
+        string encoderPath, decoderPath;
+        if (modelDirectory != null)
+        {
+            encoderPath = Path.Combine(modelDirectory, "encoder.onnx");
+            decoderPath = Path.Combine(modelDirectory, "decoder.onnx");
+        }
+        else
+        {
+            encoderPath = @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\encoder.onnx";
+            decoderPath = @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\decoder.onnx";
+        }
+        inputAudioPath ??= @"repos\tab0_Speech_EARS_3_Clean.wav";
+
+        await RunFullPipeline(encoderPath, decoderPath, inputAudioPath);
+    }
+
+    /// <summary>
+    /// Internal implementation of the NeMo Nano codec pipeline.
     /// </summary>
     public static async Task RunFullPipeline(string encoderPath, string decoderPath, string inputAudioPath = @"repos\tab0_Speech_EARS_3_Clean.wav")
     {

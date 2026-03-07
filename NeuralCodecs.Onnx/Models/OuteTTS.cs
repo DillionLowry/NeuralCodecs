@@ -74,23 +74,17 @@ public class OuteTTS : INeuralCodec
 
         try
         {
-            Console.WriteLine($"Loading OuteTTS model from: {modelPath}");
             _model = new Model(modelPath);
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
-            Console.WriteLine("✓ OuteTTS model and tokenizer loaded");
 
-            Console.WriteLine($"Loading DAC decoder from: {dacDecoderPath}");
             _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
-            Console.WriteLine("✓ DAC decoder loaded");
 
             if (_hasEncoder && !string.IsNullOrEmpty(dacEncoderPath))
             {
                 if (!File.Exists(dacEncoderPath))
                     throw new LoadException($"DAC encoder not found: {dacEncoderPath}", "OuteTTS-DAC", dacEncoderPath);
 
-                Console.WriteLine($"Loading DAC encoder from: {dacEncoderPath}");
                 _dacEncoder = new DAC(dacEncoderPath, dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
-                Console.WriteLine("✓ DAC encoder loaded");
             }
         }
         catch (Exception ex) when (ex is not LoadException)
@@ -137,15 +131,8 @@ public class OuteTTS : INeuralCodec
         options ??= GenerationOptions.Default;
 
         string prompt = FormatPrompt(text, options.Language, speaker);
-#if DEBUG
-        Console.WriteLine($"Formatted prompt: {prompt}");
-#endif
 
         var sequences = _tokenizer.Encode(prompt);
-#if DEBUG
-        var inputTokenCount = sequences.NumSequences > 0 ? sequences[0].Length : 0;
-        Console.WriteLine($"Input token shape: ({inputTokenCount})");
-#endif
 
         using var generatorParams = new GeneratorParams(_model);
         ConfigureGeneratorParams(generatorParams, options);
@@ -175,9 +162,6 @@ public class OuteTTS : INeuralCodec
         generatorParams.SetSearchOption("num_beams", options.NumBeams);
         generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
-
-        // CRITICAL: Enable graph capture for significant performance improvement on CUDA
-        //generatorParams.TryGraphCaptureWithMaxBatchSize(1);
     }
 
     /// <summary>
@@ -201,9 +185,6 @@ public class OuteTTS : INeuralCodec
 
                 if (generator.IsDone())
                 {
-#if DEBUG
-                    Console.WriteLine($"Generation complete at step {step}");
-#endif
                     break;
                 }
 
@@ -222,24 +203,10 @@ public class OuteTTS : INeuralCodec
                     if (newToken == OuteTTSConfig.EosTokenId ||
                         newToken == OuteTTSConfig.AudioEndTokenId)
                     {
-#if DEBUG
-                        Console.WriteLine($"EOS token generated at step {step}");
-#endif
                         break;
                     }
                 }
-
-#if DEBUG
-                if (step % 500 == 0)
-                {
-                    Console.WriteLine($"Generated {step} tokens...");
-                }
-#endif
             }
-
-#if DEBUG
-            Console.WriteLine($"Total tokens collected: {count}");
-#endif
 
             var result = new long[count];
             Array.Copy(buffer, 0, result, 0, count);
@@ -405,10 +372,6 @@ public class OuteTTS : INeuralCodec
     /// </summary>
     private IMemoryOwner<float> GenerateSpeechRegularPooled(string text, GenerationOptions options, SpeakerProfile? speaker)
     {
-#if DEBUG
-        Console.WriteLine("Using regular generation");
-#endif
-
         var allTokens = GenerateTokens(text, options, speaker);
         return DecodeTokensToAudioPooled(allTokens.Span);
     }
@@ -419,17 +382,10 @@ public class OuteTTS : INeuralCodec
     private IMemoryOwner<float> GenerateSpeechChunkedPooled(string text, GenerationOptions options, SpeakerProfile? speaker)
     {
         var chunks = TextChunker.ChunkText(text);
-#if DEBUG
-        Console.WriteLine($"Created {chunks.Length} text chunks");
-#endif
-
         var allAudioChunks = new List<float[]>();
 
         for (int i = 0; i < chunks.Length; i++)
         {
-#if DEBUG
-            Console.WriteLine($"Processing chunk {i + 1} / {chunks.Length}");
-#endif
 
             var tokens = GenerateTokens(chunks[i], options, speaker);
 

@@ -1,16 +1,13 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Onnx.Utils;
-using System;
 using System.Buffers;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Examples demonstrating high-performance patterns using OrtValue operations and IO Binding.
-/// These patterns are essential for low-latency, high-throughput audio codec inference.
+/// Examples demonstrating high-performance patterns using OrtValue operations and IO Binding. These
+/// patterns are essential for low-latency, high-throughput audio codec inference.
 /// </summary>
 public static class OrtValueIoBindingExamples
 {
@@ -49,7 +46,7 @@ public static class OrtValueIoBindingExamples
         {
             // Access the underlying OrtValue
             var ortValue = pooledOrtValue.Value;
-            
+
             // Fill with data using mutable span
             var span = ortValue.GetTensorMutableDataAsSpan<float>();
             for (int i = 0; i < span.Length; i++)
@@ -77,15 +74,14 @@ public static class OrtValueIoBindingExamples
         for (int call = 0; call < 10; call++)
         {
             using var ortValue = pool.RentScoped();
-            
+
             // Fill with input data
             var span = ortValue.Span;
             span.Fill(call * 1.0f);
 
             Console.WriteLine($"Inference {call}: Rented tensor, filled with {span[0]}");
-            
+
             // Do inference here...
-            
         } // OrtValue automatically returned to pool
 
         var (available, total) = pool.GetStats();
@@ -119,7 +115,7 @@ public static class OrtValueIoBindingExamples
 
             // Read output (zero-copy)
             var outputData = binding.GetOutputData<long>("codes");
-            
+
             Console.WriteLine($"Processed chunk {chunk}, output shape: {outputData.Length}");
         }
 
@@ -180,7 +176,7 @@ public static class OrtValueIoBindingExamples
         using var outputs = IoBindingUtils.RunWithBinding(session, ioBinding, runOptions);
 
         Console.WriteLine($"Manual binding executed, output count: {outputs.Count}");
-        
+
         // Get outputs as dictionary (use the safe copy version for demonstration)
         var outputDict = IoBindingUtils.GetOutputDictCopy(session, ioBinding);
         foreach (var (name, (type, shape, data)) in outputDict)
@@ -321,7 +317,7 @@ public static class OrtValueIoBindingExamples
 
         encoderBinding.AllocateInput<float>("audio", new long[] { 1, 16000 });
         encoderBinding.AllocateOutput<long>("codes", new long[] { 1, 8, 100 });
-        
+
         decoderBinding.AllocateInput<long>("codes", new long[] { 1, 8, 100 });
         decoderBinding.AllocateOutput<float>("audio", new long[] { 1, 16000 });
 
@@ -372,57 +368,57 @@ public static class BestPractices
 {
     /*
      * PERFORMANCE TIPS:
-     * 
+     *
      * 1. REUSE BUFFERS: Create OrtValue instances once and reuse them across multiple
      *    inference calls. This eliminates allocation overhead.
-     * 
+     *
      * 2. USE IO BINDING: For fixed-shape models, pre-allocate input/output buffers
      *    and use IO binding. This provides the best performance.
-     * 
+     *
      * 3. PREFER ORTVALUE OVER NAMEONNXVALUE: OrtValue provides zero-copy access and
      *    better control over memory. NamedOnnxValue creates additional overhead.
-     * 
+     *
      * 4. PIN MANAGED ARRAYS: Use CreateTensorValueFromMemory to pin managed arrays
      *    instead of copying data. The array must remain alive while OrtValue exists.
-     * 
+     *
      * 5. USE ARRAYPOOL: For temporary buffers, rent from ArrayPool<T> to reduce GC
      *    pressure. Use PooledOrtValue for automatic return to pool.
-     * 
+     *
      * 6. BATCH WHEN POSSIBLE: Process multiple inputs in a single batch rather than
      *    individual inference calls. This amortizes overhead.
-     * 
+     *
      * 7. WARM UP THE MODEL: Run a dummy inference first to JIT compile and allocate
      *    internal caches. Exclude this from performance measurements.
-     * 
+     *
      * 8. VALIDATE TENSORS: Use ValidateTensor to catch shape mismatches early rather
      *    than cryptic native errors from ONNX Runtime.
-     * 
+     *
      * 9. DISPOSE PROPERLY: All OrtValue, OrtIoBinding, and related objects are
      *    IDisposable. Use 'using' statements to ensure proper cleanup.
-     * 
+     *
      * 10. PROFILE FIRST: Use RunOptions with profiling enabled to identify bottlenecks
      *     before optimizing. The actual model inference may dominate any overhead.
-     * 
-     * 
+     *
+     *
      * AUDIO CODEC SPECIFIC:
-     * 
+     *
      * - For real-time streaming, use ReusableIoBinding with pre-allocated buffers
      * - For batch processing, use OrtValuePool to reuse tensors across files
      * - Chain encoder-decoder models with ModelChain to avoid intermediate copies
      * - Use GetTensorMutableDataAsSpan for in-place audio preprocessing
      * - Consider frame alignment when pre-allocating output buffers
-     * 
-     * 
+     *
+     *
      * MEMORY PATTERNS:
-     * 
+     *
      * Short-lived tensors:  Use stack allocation or ArrayPool
      * Long-lived tensors:   Use OrtValuePool for reuse
      * Fixed shapes:         Use ReusableIoBinding
      * Dynamic shapes:       Create OrtValue per inference, dispose after
-     * 
-     * 
+     *
+     *
      * GPU CONSIDERATIONS:
-     * 
+     *
      * - Use BindOutputToDevice to keep data on GPU between model stages
      * - Minimize CPU-GPU transfers by chaining models with IO binding
      * - Pre-allocate GPU buffers when possible

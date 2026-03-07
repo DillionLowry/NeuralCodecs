@@ -5,24 +5,30 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Examples
 {
     /// <summary>
-    /// Example program demonstrating the usage of NeuTTS and NeuCodec models
-    /// for text-to-speech synthesis with voice cloning capabilities.
+    /// Example program demonstrating the usage of NeuTTS and NeuCodec models for text-to-speech
+    /// synthesis with voice cloning capabilities.
     /// </summary>
     public class NeuTTSExample
-    {
+    {        /// <summary>
+             /// Legacy method for backward compatibility. </summary>
+        [Obsolete("Use RunExamplesAsync instead")]
         public static async Task RunExamples()
+        {
+            await RunExamplesAsync();
+        }
+
+        public static async Task RunExamplesAsync(string? modelDirectory = null)
         {
             try
             {
                 Console.WriteLine("=== NeuTTS + NeuCodec Example ===");
                 Console.WriteLine();
 
-
                 // fp32-olive-opt is the same as the official onnx hf mod el
 
                 // Configuration - Using real samples from neutts-source
                 //var ttsModelPath = @"models\NeuTTS\neutts-cuda-fp32-olive-opt";
-                var ttsModelPath = @"models\NeuTTS\neutts-air-onnx";
+                var ttsModelPath = modelDirectory ?? @"models\NeuTTS\neutts-air-onnx";
                 var codecModelPath = @"models\NeuCodec\neucodec-onnx-decoder-int8\model.onnx";
 
                 // First, demonstrate reference loading
@@ -89,13 +95,9 @@ namespace NeuralCodecs.Onnx.Examples
                 catch (Exception ex)
                 {
                     Console.WriteLine($"Basic TTS Synthesis failed: {ex}");
-
                 }
                 //return;
                 //await BasicTTSExample(@"models\NeuTTS\neutts-onnx-genai-fp16", codecModelPath, targetText, referenceCodes, referenceText);
-
-
-
 
                 //Example 2: Streaming synthesis
                 //Console.WriteLine("2. Streaming TTS Synthesis");
@@ -124,13 +126,12 @@ namespace NeuralCodecs.Onnx.Examples
                 Console.WriteLine(ex);
                 Console.WriteLine($"Stack trace: {ex.StackTrace}");
             }
-
         }
 
         /// <summary>
         /// Example 1: Basic text-to-speech synthesis
         /// </summary>
-        static async Task BasicTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
+        private static async Task BasicTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
@@ -144,7 +145,7 @@ namespace NeuralCodecs.Onnx.Examples
             Console.WriteLine($"  Audio duration: {result.Length / (float)NeuCodecDecoder.SampleRate:F2}s");
             //Console.WriteLine($"  Generated codes: {result.CodeCount}");
             Console.WriteLine($"  Processing time: {stopwatch.ElapsedMilliseconds}ms");
-            Console.WriteLine($"  Real-time factor: { stopwatch.Elapsed.TotalSeconds / (result.Length / (float)NeuCodecDecoder.SampleRate):F2}x");
+            Console.WriteLine($"  Real-time factor: {stopwatch.Elapsed.TotalSeconds / (result.Length / (float)NeuCodecDecoder.SampleRate):F2}x");
 
             if (!string.IsNullOrEmpty(tag))
             {
@@ -154,13 +155,14 @@ namespace NeuralCodecs.Onnx.Examples
             await SaveAudioToWav(result, $"neutts_basic_synthesis{tag}_{Guid.NewGuid()}.wav");
             //Console.WriteLine("  Saved to: basic_synthesis.wav");
         }
-        static async Task BasicTTSExampleFp16(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
+
+        private static async Task BasicTTSExampleFp16(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             //var stopwatch = Stopwatch.StartNew();
             var options = NeuTTS.GenerationOptions.Fp16Default;
-            
+
             var topKOptions = new[] { 5, 10, 15, 25, 35, 50 };
 
             foreach (var topK in topKOptions)
@@ -177,16 +179,16 @@ namespace NeuralCodecs.Onnx.Examples
                     await SaveAudioToWav(result.Audio, $"basic_synthesis{tag}_topk{topK}_{Guid.NewGuid()}.wav");
                 }
             }
-
         }
+
         /// <summary>
         /// Example 2: Streaming synthesis for real-time applications
         /// </summary>
-        static async Task StreamingTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
+        private static async Task StreamingTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
         {
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
             using var audioStreamer = new RealTimeAudioStreamer();
-            
+
             var allChunks = new List<float[]>();
             var stopwatch = Stopwatch.StartNew();
             var firstChunkTime = TimeSpan.Zero;
@@ -206,7 +208,7 @@ namespace NeuralCodecs.Onnx.Examples
             {
                 var chunkTime = stopwatch.Elapsed;
                 chunkTimes.Add(chunkTime);
-                
+
                 if (chunkCount == 0)
                 {
                     firstChunkTime = chunkTime;
@@ -216,15 +218,15 @@ namespace NeuralCodecs.Onnx.Examples
 
                 chunkCount++;
                 allChunks.Add(audioChunk);
-                
+
                 var audioDurationMs = (double)audioChunk.Length / NeuCodecDecoder.SampleRate * 1000;
                 var latencyMs = chunkTime.TotalMilliseconds;
-                
+
                 Console.WriteLine($"  📦 Chunk #{chunkCount}: {audioChunk.Length} samples ({audioDurationMs:F0}ms audio) - Latency: {latencyMs:F0}ms");
-                
+
                 // Stream audio chunk immediately to audio output
                 await audioStreamer.StreamAudioChunkAsync(audioChunk);
-                
+
                 // Show real-time performance
                 if (chunkCount % 3 == 0) // Every 3rd chunk, show performance
                 {
@@ -266,7 +268,7 @@ namespace NeuralCodecs.Onnx.Examples
             Console.WriteLine($"     Overall RTF: {overallRTF:F2}x");
             Console.WriteLine($"     Time to first chunk: {firstChunkTime.TotalMilliseconds:F0}ms");
             Console.WriteLine($"     Average chunk latency: {avgChunkLatency:F0}ms");
-            
+
             if (overallRTF < 1.0)
             {
                 Console.WriteLine($"     ✅ Real-time capable! (RTF < 1.0)");
@@ -298,11 +300,11 @@ namespace NeuralCodecs.Onnx.Examples
             {
                 _sampleRate = sampleRate;
                 _cancellationTokenSource = new CancellationTokenSource();
-                
+
                 // Start the audio playback task
                 _playbackTask = Task.Run(AudioPlaybackLoop);
                 _isInitialized = true;
-                
+
                 Console.WriteLine($"       🎧 Audio streamer initialized (Sample rate: {sampleRate}Hz)");
                 await Task.Delay(100); // Give time for initialization
             }
@@ -321,9 +323,9 @@ namespace NeuralCodecs.Onnx.Examples
                 var audioDurationMs = (double)audioChunk.Length / _sampleRate * 1000;
                 var rms = Math.Sqrt(audioChunk.Select(s => s * s).Average());
                 var peak = audioChunk.Max(Math.Abs);
-                
+
                 Console.WriteLine($"       🔊 Streaming {audioChunk.Length} samples ({audioDurationMs:F0}ms) - RMS: {rms:F3}, Peak: {peak:F3}");
-                
+
                 // Small delay to prevent overwhelming the console and allow audio processing
                 await Task.Delay(10);
             }
@@ -342,7 +344,7 @@ namespace NeuralCodecs.Onnx.Examples
                 // Wait for queue to empty
                 var timeout = TimeSpan.FromSeconds(30);
                 var start = DateTime.Now;
-                
+
                 while (DateTime.Now - start < timeout)
                 {
                     bool isEmpty;
@@ -350,26 +352,26 @@ namespace NeuralCodecs.Onnx.Examples
                     {
                         isEmpty = _audioQueue.Count == 0;
                     }
-                    
+
                     if (isEmpty && !_isPlaying)
                         break;
-                        
+
                     await Task.Delay(100);
                 }
-                
+
                 Console.WriteLine($"       ✅ Audio playback completed");
             }
 
             private async Task AudioPlaybackLoop()
             {
                 Console.WriteLine($"       🎵 Audio playback thread started");
-                
+
                 try
                 {
                     while (!_cancellationTokenSource!.Token.IsCancellationRequested)
                     {
                         float[]? chunk = null;
-                        
+
                         lock (_queueLock)
                         {
                             if (_audioQueue.Count > 0)
@@ -396,7 +398,7 @@ namespace NeuralCodecs.Onnx.Examples
                 {
                     // Expected when shutting down
                 }
-                
+
                 Console.WriteLine($"       🛑 Audio playback thread stopped");
             }
 
@@ -407,20 +409,17 @@ namespace NeuralCodecs.Onnx.Examples
                 // - PortAudio for cross-platform audio
                 // - DirectSound/WASAPI for low-latency Windows audio
                 // - CoreAudio for macOS
-                
+
                 // For this example, we'll simulate playback timing
                 var playbackDurationMs = (double)audioChunk.Length / _sampleRate * 1000;
-                
+
                 // Write audio to system (simulated with delay matching audio duration)
                 Console.WriteLine($"       ▶️  Playing {audioChunk.Length} samples ({playbackDurationMs:F0}ms)");
                 await Task.Delay(TimeSpan.FromMilliseconds(playbackDurationMs * 0.95)); // Slightly faster to prevent buffer underrun
-                
-                // In real implementation:
-                // var waveOut = new WaveOutEvent();
-                // var provider = new SampleToWaveProvider(audioChunk, sampleRate);
-                // waveOut.Init(provider);
-                // waveOut.Play();
-                // await WaitForPlaybackCompletion(waveOut);
+
+                // In real implementation: var waveOut = new WaveOutEvent(); var provider = new
+                // SampleToWaveProvider(audioChunk, sampleRate); waveOut.Init(provider);
+                // waveOut.Play(); await WaitForPlaybackCompletion(waveOut);
             }
 
             public void Dispose()
@@ -428,7 +427,7 @@ namespace NeuralCodecs.Onnx.Examples
                 _cancellationTokenSource?.Cancel();
                 _playbackTask?.Wait(TimeSpan.FromSeconds(5));
                 _cancellationTokenSource?.Dispose();
-                
+
                 Console.WriteLine($"       �️  Audio streamer disposed");
             }
         }
@@ -436,7 +435,7 @@ namespace NeuralCodecs.Onnx.Examples
         /// <summary>
         /// Example 3: Batch processing multiple texts
         /// </summary>
-        static async Task BatchProcessingExample(string ttsModelPath, string codecModelPath, long[] refCodes, string refText)
+        private static async Task BatchProcessingExample(string ttsModelPath, string codecModelPath, long[] refCodes, string refText)
         {
             var texts = new[]
             {
@@ -454,7 +453,7 @@ namespace NeuralCodecs.Onnx.Examples
             for (int i = 0; i < texts.Length; i++)
             {
                 Console.WriteLine($"  Processing text {i + 1}/{texts.Length}: \"{texts[i][..Math.Min(50, texts[i].Length)]}...\"");
-                
+
                 var result = model.Synthesize(texts[i], refCodes, refText);
                 results.Add(result);
 
@@ -501,7 +500,7 @@ namespace NeuralCodecs.Onnx.Examples
         /// <summary>
         /// Example 5: Advanced configuration with custom options
         /// </summary>
-        static async Task AdvancedConfigExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
+        private static async Task AdvancedConfigExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
         {
             // Create custom synthesis options for high-quality synthesis
             var options = new NeuTTSGenerationOptions
@@ -543,7 +542,7 @@ namespace NeuralCodecs.Onnx.Examples
         /// <summary>
         /// Demonstrates loading reference codes from different sources.
         /// </summary>
-        static void DemonstrateReferenceLoading()
+        private static void DemonstrateReferenceLoading()
         {
             Console.WriteLine("=== Loading Reference Codes ===");
             Console.WriteLine();
@@ -586,20 +585,20 @@ namespace NeuralCodecs.Onnx.Examples
         }
 
         /// <summary>
-        /// Saves audio data to WAV file format.
-        /// This is a simplified implementation - for production, use a proper audio library.
+        /// Saves audio data to WAV file format. This is a simplified implementation - for
+        /// production, use a proper audio library.
         /// </summary>
-        static async Task SaveAudioToWav(float[] audio, string filename)
+        private static async Task SaveAudioToWav(float[] audio, string filename)
         {
             try
             {
-                // This is a very basic WAV file writer
-                // For production use, consider using NAudio or similar library
-                
+                // This is a very basic WAV file writer For production use, consider using NAudio or
+                // similar library
+
                 var sampleRate = 24000;
                 var bitsPerSample = 16;
                 var channels = 1;
-                
+
                 using var fs = new FileStream(filename, FileMode.Create);
                 using var writer = new BinaryWriter(fs);
 
@@ -633,6 +632,5 @@ namespace NeuralCodecs.Onnx.Examples
                 Console.WriteLine($"    Failed to save audio: {ex.Message}");
             }
         }
-
     }
 }

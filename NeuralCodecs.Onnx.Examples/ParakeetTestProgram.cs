@@ -1,9 +1,5 @@
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Examples;
 using NeuralCodecs.Onnx.Models;
-using System;
-using System.IO;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.TestConsole;
 
@@ -51,7 +47,7 @@ public class ParakeetTestProgram
         try
         {
             using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
-            
+
             Console.WriteLine("Model loaded successfully!");
             Console.WriteLine(parakeet.GetModelInfo());
 
@@ -153,25 +149,25 @@ public class ParakeetTestProgram
         Console.WriteLine("=== Available Configurations ===\n");
 
         Console.WriteLine("1. Model Configurations:");
-        
+
         var config06B = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         Console.WriteLine($"   Parakeet CTC 0.6B: {config06B.Architecture}");
-       // Console.WriteLine($"   - Parameters: {config06B.Metadata.GetValueOrDefault("parameters", "600M")}");
+        // Console.WriteLine($" - Parameters: {config06B.Metadata.GetValueOrDefault("parameters", "600M")}");
         Console.WriteLine($"   - Sample Rate: {config06B.SampleRate}Hz");
 
-        var config11B = ParakeetConfig.ModelConfigs.Parakeet_CTC_1_1B; 
+        var config11B = ParakeetConfig.ModelConfigs.Parakeet_CTC_1_1B;
         Console.WriteLine($"   Parakeet CTC 1.1B: {config11B.Architecture}");
         //Console.WriteLine($"   - Parameters: {config11B.Metadata.GetValueOrDefault("parameters", "1100M")}");
         Console.WriteLine($"   - Sample Rate: {config11B.SampleRate}Hz");
 
         Console.WriteLine("\n2. Inference Options:");
-        
+
         var defaultOpts = ParakeetConfig.InferenceOptions.Default;
         Console.WriteLine($"   Default: {defaultOpts.Decoding.Strategy} decoding, batch size {defaultOpts.BatchSize}");
-        
+
         var fastOpts = ParakeetConfig.InferenceOptions.Fast;
         Console.WriteLine($"   Fast: {fastOpts.Decoding.Strategy} decoding, beam width {fastOpts.Decoding.BeamWidth}");
-        
+
         var accurateOpts = ParakeetConfig.InferenceOptions.HighAccuracy;
         Console.WriteLine($"   High Accuracy: {accurateOpts.Decoding.Strategy} decoding, beam width {accurateOpts.Decoding.BeamWidth}");
 

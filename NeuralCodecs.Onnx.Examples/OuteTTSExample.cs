@@ -10,13 +10,15 @@ namespace NeuralCodecs.Onnx.Examples;
 /// </summary>
 public static class OuteTTSExample
 {
-    public static async Task RunBasicGenerationAsync(string text = "Hello, this is a test of the OuteTTS text to speech system.")
+    public static async Task RunBasicGenerationAsync(
+        string? modelDirectory = null,
+        string text = "Hello, this is a test of the OuteTTS text to speech system.")
     {
         Console.WriteLine("=== OuteTTS Basic Generation Example ===\n");
 
         // Paths to models
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = modelDirectory ?? @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
+        string dacDecoderPath = Path.Combine(modelDirectory ?? @"models\OuteTTS", "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
 
         Console.WriteLine("Loading OuteTTS model...");
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
@@ -33,13 +35,13 @@ public static class OuteTTSExample
         Console.WriteLine($"Audio saved to: {outputPath}");
     }
 
-    public static async Task RunSpeakerCloningAsync()
+    public static async Task RunSpeakerCloningAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== OuteTTS Speaker Cloning Example ===\n");
 
         // Paths to models
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = modelDirectory ?? @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
+        string dacDecoderPath = Path.Combine(modelDirectory ?? @"models\OuteTTS", "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
 
         Console.WriteLine("Loading OuteTTS model...");
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
@@ -68,14 +70,14 @@ public static class OuteTTSExample
         Console.WriteLine($"Audio saved to: {outputPath}");
     }
 
-    public static async Task RunCustomSpeakerAsync()
+    public static async Task RunCustomSpeakerAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== OuteTTS Custom Speaker Example ===\n");
 
         // Paths to models
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
-        string customSpeakerPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX\en-female-1-neutral.json";
+        string modelPath = modelDirectory ?? @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
+        string dacDecoderPath = Path.Combine(modelDirectory ?? @"models\OuteTTS", "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
+        string customSpeakerPath = Path.Combine(modelPath, "en-female-1-neutral.json");
 
         Console.WriteLine("Loading OuteTTS model...");
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
@@ -96,9 +98,9 @@ public static class OuteTTSExample
             "Finally, this is the last sentence in the example."
         };
 
-
         // Generate speech with the custom speaker
-        for (int i = 0; i < texts.Count; i++) {
+        for (int i = 0; i < texts.Count; i++)
+        {
             var text = texts[i];
             Console.WriteLine($"Generating speech: \"{text}\"\n");
 
@@ -111,12 +113,12 @@ public static class OuteTTSExample
         }
     }
 
-    public static async Task RunPromptFormattingTestAsync()
+    public static async Task RunPromptFormattingTestAsync(string? modelDirectory = null)
     {
         Console.WriteLine("=== OuteTTS Prompt Formatting Test ===\n");
 
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = modelDirectory ?? @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
+        string dacDecoderPath = Path.Combine(modelDirectory ?? @"models\OuteTTS", "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
 
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -149,6 +151,7 @@ public static class OuteTTSExample
         using var writer = new WaveFileWriter(filename, waveFormat);
         writer.WriteSamples(samples, 0, samples.Length);
     }
+
     /// <summary>
     /// Advanced synthesis with custom options.
     /// </summary>
@@ -204,6 +207,7 @@ public static class OuteTTSExample
             Console.WriteLine($"{language}: Generated {audio.Length / 24000.0:F2} seconds of audio");
         }
     }
+
     /// <summary>
     /// Token analysis example.
     /// </summary>
