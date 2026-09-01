@@ -9,7 +9,9 @@ using NeuralCodecs.Onnx.Modules.Parakeet;
 using NeuralCodecs.Onnx.Utils;
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -48,7 +50,13 @@ public class ParakeetCTC : INeuralCodec
     /// <param name="config">Model configuration</param>
     /// <param name="options">Inference options</param>
     /// <param name="useGpu">Whether to use GPU acceleration</param>
-    public ParakeetCTC(string modelPath, ParakeetConfig? config = null, ParakeetConfig.InferenceOptions? options = null, bool useGpu = true)
+    /// <param name="gpuDeviceId">CUDA device ordinal, when GPU is used</param>
+    public ParakeetCTC(
+        string modelPath,
+        ParakeetConfig? config = null,
+        ParakeetConfig.InferenceOptions? options = null,
+        bool useGpu = true,
+        int gpuDeviceId = 0)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -59,7 +67,7 @@ public class ParakeetCTC : INeuralCodec
         _config = config ?? ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         _options = options ?? ParakeetConfig.InferenceOptions.Default;
 
-        var device = useGpu && _options.UseGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
+        var device = useGpu && _options.UseGpu ? DeviceConfiguration.CUDA(gpuDeviceId) : DeviceConfiguration.CPU;
 
         _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
         {
@@ -76,6 +84,8 @@ public class ParakeetCTC : INeuralCodec
         }
         catch (Exception ex)
         {
+            _session?.Dispose();
+            _sessionManager.Dispose();
             throw new LoadException($"Failed to load Parakeet model: {ex.Message}", ex, "ParakeetCTC", modelPath);
         }
     }
@@ -108,9 +118,14 @@ public class ParakeetCTC : INeuralCodec
     /// <param name="audioData">Audio samples (16kHz, mono)</param>
     /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
     /// <returns>Transcribed text</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string Transcribe(float[] audioData, int sampleRate = 16000)
+        => Transcribe(audioData, sampleRate, CancellationToken.None);
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private string Transcribe(float[] audioData, int sampleRate, CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         if (audioData == null || audioData.Length == 0)
             return string.Empty;
 
@@ -136,10 +151,26 @@ public class ParakeetCTC : INeuralCodec
                 NamedOnnxValue.CreateFromTensor(AttentionMaskInputName, attentionMask)
             };
 
-            using var outputs = _session!.Run(inputs);
-            var logits = outputs[0].AsTensor<float>();
+            using var runOptions = new RunOptions();
+            using var registration = cancellationToken.CanBeCanceled
+                ? cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, runOptions)
+                : default;
+
+            using var outputs = _session!.Run(inputs, _session.OutputMetadata.Keys, runOptions);
+
+            var logitsValue = outputs.FirstOrDefault(o => o.Name == LogitsOutputName)
+                ?? throw new CodecException(
+                    $"Model did not produce expected output '{LogitsOutputName}'",
+                    "ParakeetCTC",
+                    CodecOperation.Decoding);
+
+            var logits = logitsValue.AsTensor<float>();
 
             return DecodeCTC(logits);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is not CodecException)
         {
@@ -386,21 +417,15 @@ public class ParakeetCTC : INeuralCodec
         return powerSpectrum;
     }
 
-    private static readonly Dictionary<string, float[,]> _melFilterbankCache = new();
+    private static readonly ConcurrentDictionary<string, float[,]> _melFilterbankCache = new();
 
-    public IModelConfig Config => throw new NotImplementedException();
+    public IModelConfig Config => _config;
 
     private float[,] GetMelFilterbank(ParakeetConfig.AudioPreprocessConfig config)
     {
         string cacheKey = $"{config.NumMelBins}_{config.FFTSize}_{config.SampleRate}";
 
-        if (!_melFilterbankCache.TryGetValue(cacheKey, out var filterbank))
-        {
-            filterbank = CreateMelFilterbank(config);
-            _melFilterbankCache[cacheKey] = filterbank;
-        }
-
-        return filterbank;
+        return _melFilterbankCache.GetOrAdd(cacheKey, _ => CreateMelFilterbank(config));
     }
 
     private static float[,] CreateMelFilterbank(ParakeetConfig.AudioPreprocessConfig config)
@@ -711,6 +736,7 @@ public class ParakeetCTC : INeuralCodec
     {
         if (!_disposed && disposing)
         {
+            _tokenizer?.Dispose();
             _session?.Dispose();
             _sessionManager?.Dispose();
             _disposed = true;
