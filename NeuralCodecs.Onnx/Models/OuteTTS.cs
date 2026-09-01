@@ -132,7 +132,7 @@ public class OuteTTS : INeuralCodec
 
         string prompt = FormatPrompt(text, options.Language, speaker);
 
-        var sequences = _tokenizer.Encode(prompt);
+        using var sequences = _tokenizer.Encode(prompt);
 
         using var generatorParams = new GeneratorParams(_model);
         ConfigureGeneratorParams(generatorParams, options);
@@ -415,12 +415,22 @@ public class OuteTTS : INeuralCodec
                 CodecOperation.Encoding);
         }
 
-        var audio = _dacDecoder.Decode(dacCodes);
+        try
+        {
+            var audio = _dacDecoder.Decode(dacCodes);
 
-        var buffer = ArrayPool<float>.Shared.Rent(audio.Length);
-        audio.CopyTo(buffer, 0);
+            var buffer = ArrayPool<float>.Shared.Rent(audio.Length);
+            audio.CopyTo(buffer, 0);
 
-        return new PooledFloatMemoryOwner(buffer, audio.Length);
+            return new PooledFloatMemoryOwner(buffer, audio.Length);
+        }
+        finally
+        {
+            foreach (var ortValue in dacCodes)
+            {
+                ortValue.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -547,11 +557,22 @@ public class OuteTTS : INeuralCodec
             }
 
             var ortCodes = OuteTTSTokenConverter.ConvertIntArrayToDacCodes(dacCodes);
-            var audioSamples = _dacDecoder.Decode(ortCodes);
+            float[] audioSamples;
+            try
+            {
+                audioSamples = _dacDecoder.Decode(ortCodes);
 
 #if DEBUG
-            Console.WriteLine($"Generated audio duration: {audioSamples.Length / (float)_config.SampleRate:F2}s");
+                Console.WriteLine($"Generated audio duration: {audioSamples.Length / (float)_config.SampleRate:F2}s");
 #endif
+            }
+            finally
+            {
+                foreach (var ortValue in ortCodes)
+                {
+                    ortValue.Dispose();
+                }
+            }
 
             return audioSamples;
         }
@@ -598,13 +619,22 @@ public class OuteTTS : INeuralCodec
                 }
 
                 var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(audioTokens.Span);
-                var (c1, c2) = ExtractCodesFromOrtValue(dacCodes);
+                try
+                {
+                    var (c1, c2) = ExtractCodesFromOrtValue(dacCodes);
 
 #if DEBUG
-                Console.WriteLine($"Batch {id} extracted {c1.Length} DAC code pairs");
+                    Console.WriteLine($"Batch {id} extracted {c1.Length} DAC code pairs");
 #endif
-
-                return (c1, c2);
+                    return (c1, c2);
+                }
+                finally
+                {
+                    foreach (var ortValue in dacCodes)
+                    {
+                        ortValue.Dispose();
+                    }
+                }
             }, cancellationToken);
         }
 
