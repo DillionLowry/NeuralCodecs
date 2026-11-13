@@ -28,7 +28,7 @@ public static class ParakeetExample
         var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B_ONNX; // Use actual ONNX model config
         var options = ParakeetConfig.InferenceOptions.Default;
 
-        var modelPath = modelDirectory ?? @"path\to\parakeet-ctc-0.6b.onnx";
+        var modelPath = modelDirectory ?? ExampleSettings.Current.Parakeet.ModelPath;
 
         // Initialize the model
         using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
@@ -37,7 +37,7 @@ public static class ParakeetExample
         Console.WriteLine();
 
         // Example 1: Transcribe from audio file
-        var audioFilePath = @"path\to\audio\sample.wav";
+        var audioFilePath = ExampleSettings.Current.Parakeet.SampleAudioPath;
 
         if (File.Exists(audioFilePath))
         {
@@ -63,17 +63,12 @@ public static class ParakeetExample
         var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_1_1B; // Use larger model for better accuracy
         var options = ParakeetConfig.InferenceOptions.HighAccuracy; // Use high-accuracy settings
 
-        var modelPath = modelDirectory ?? @"path\to\parakeet-ctc-1.1b.onnx";
+        var modelPath = modelDirectory ?? ExampleSettings.Current.Parakeet.LargeModelPath;
 
         using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
 
         // List of audio files to transcribe
-        var audioFiles = new[]
-        {
-            @"path\to\audio\meeting_01.wav",
-            @"path\to\audio\meeting_02.wav",
-            @"path\to\audio\interview.wav"
-        };
+        var audioFiles = ExampleSettings.Current.Parakeet.BatchAudioPaths.ToArray();
 
         Console.WriteLine($"Batch transcribing {audioFiles.Length} audio files...");
 
@@ -98,8 +93,8 @@ public static class ParakeetExample
         Console.WriteLine("=== Parakeet CTC Quality Comparison Example ===\n");
 
         var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
-        var modelPath = @"path\to\parakeet-ctc-0.6b.onnx";
-        var audioFile = @"path\to\audio\test_sample.wav";
+        var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
+        var audioFile = ExampleSettings.Current.Parakeet.TestSampleAudioPath;
 
         if (!File.Exists(audioFile))
         {
@@ -147,7 +142,7 @@ public static class ParakeetExample
 
         var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         var options = ParakeetConfig.InferenceOptions.Default;
-        var modelPath = @"path\to\parakeet-ctc-0.6b.onnx";
+        var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
 
         using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
 
@@ -185,7 +180,7 @@ public static class ParakeetExample
         Console.WriteLine("=== Parakeet CTC Error Handling Example ===\n");
 
         var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
-        var modelPath = @"path\to\parakeet-ctc-0.6b.onnx";
+        var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
 
         try
         {

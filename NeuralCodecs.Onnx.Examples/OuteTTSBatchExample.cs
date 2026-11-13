@@ -18,8 +18,8 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task<float[]> ChunkedGenerationExample()
     {
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -57,8 +57,8 @@ public static class OuteTTSBatchExample
 
     public static async Task<float[]> RegularGenerationExample()
     {
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -102,8 +102,8 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task<float[]> BatchGenerationExample()
     {
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -154,8 +154,8 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task ComparisonExample()
     {
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -211,8 +211,8 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task CustomBatchSizeExample()
     {
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -260,9 +260,9 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task SaveAudioExample()
     {
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
-        string outputDir = @".\output";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string outputDir = ExampleSettings.Current.OuteTTS.OutputDirectory;
 
         Directory.CreateDirectory(outputDir);
 

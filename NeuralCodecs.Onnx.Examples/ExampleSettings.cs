@@ -1,0 +1,180 @@
+using Microsoft.Extensions.Configuration;
+
+namespace NeuralCodecs.Onnx.Examples;
+
+/// <summary>
+/// Strongly-typed view of appsettings.json for the example project. All model, sample and
+/// reference-file locations used by the examples live here instead of being hardcoded.
+///
+/// Configuration sources (later sources override earlier ones):
+///   1. appsettings.json        - shipped defaults, copied next to the executable
+///   2. appsettings.local.json  - optional, machine-specific overrides (git-ignored)
+/// </summary>
+public sealed class ExampleSettings
+{
+    private static readonly Lazy<ExampleSettings> _current = new(Load);
+
+    /// <summary>The settings loaded from appsettings.json (and appsettings.local.json, if present).</summary>
+    public static ExampleSettings Current => _current.Value;
+
+    public AudioSettings Audio { get; set; } = new();
+    public ChatterboxSettings Chatterbox { get; set; } = new();
+    public OuteTTSSettings OuteTTS { get; set; } = new();
+    public Maya1Settings Maya1 { get; set; } = new();
+    public NeuTTSSettings NeuTTS { get; set; } = new();
+    public ParakeetSettings Parakeet { get; set; } = new();
+    public SupertonicSettings Supertonic { get; set; } = new();
+    public DACSettings DAC { get; set; } = new();
+    public MimiSettings Mimi { get; set; } = new();
+    public NeMoNanoSettings NeMoNano { get; set; } = new();
+
+    public static ExampleSettings Load()
+    {
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json", optional: false, reloadOnChange: false)
+            .AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: false)
+            .Build();
+
+        return configuration.Get<ExampleSettings>() ?? new ExampleSettings();
+    }
+}
+
+public sealed class AudioSettings
+{
+    /// <summary>Generic input clip used by the codec round-trip examples (DAC, Mimi).</summary>
+    public string InputPath { get; set; } = "input.wav";
+
+    /// <summary>Clean speech sample used by the Mimi comparison and NeMo Nano examples.</summary>
+    public string SpeechSamplePath { get; set; } = "";
+}
+
+public sealed class ChatterboxSettings
+{
+    /// <summary>Directory used by the basic / cloning / streaming Chatterbox examples.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    /// <summary>Chatterbox ONNX model used by the validation examples.</summary>
+    public string OnnxModelDirectory { get; set; } = "";
+
+    /// <summary>tokenizer.json used by the tokenizer tests.</summary>
+    public string TokenizerPath { get; set; } = "";
+
+    /// <summary>Standard Chatterbox model (Chatterbox vs. Turbo examples).</summary>
+    public string StandardModelDirectory { get; set; } = "";
+
+    /// <summary>Chatterbox Turbo model.</summary>
+    public string TurboModelDirectory { get; set; } = "";
+
+    /// <summary>Default reference voice used for synthesis and cloning.</summary>
+    public string DefaultVoicePath { get; set; } = "";
+}
+
+public sealed class OuteTTSSettings
+{
+    /// <summary>Directory that contains the OuteTTS model and the DAC decoder model folders.</summary>
+    public string ModelsRoot { get; set; } = "";
+
+    /// <summary>OuteTTS language-model directory.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    /// <summary>DAC decoder (decoder_model.onnx) used to turn codes into audio.</summary>
+    public string DacDecoderPath { get; set; } = "";
+
+    /// <summary>Speaker profile JSON used by the custom-generator example.</summary>
+    public string SpeakerPath { get; set; } = "";
+
+    /// <summary>Output directory for the batch example.</summary>
+    public string OutputDirectory { get; set; } = "output";
+}
+
+public sealed class Maya1Settings
+{
+    /// <summary>Default Maya1 GenAI model directory.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    /// <summary>INT4 Maya1 GenAI model directory.</summary>
+    public string Int4ModelDirectory { get; set; } = "";
+
+    /// <summary>Optimized model directory used by the performance tests.</summary>
+    public string PerformanceModelDirectory { get; set; } = "";
+
+    /// <summary>SNAC decoder (decoder_model.onnx) used to turn tokens into audio.</summary>
+    public string SnacDecoderPath { get; set; } = "";
+
+    /// <summary>Model variants compared by the multi-model example.</summary>
+    public List<string> CandidateModelDirectories { get; set; } = new();
+}
+
+public sealed class NeuTTSSettings
+{
+    /// <summary>Default NeuTTS model directory.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    /// <summary>NeuCodec decoder model.</summary>
+    public string CodecModelPath { get; set; } = "";
+
+    /// <summary>Reference codes JSON used for voice cloning.</summary>
+    public string ReferenceCodesPath { get; set; } = "";
+
+    /// <summary>Transcript text matching the reference codes.</summary>
+    public string ReferenceTextPath { get; set; } = "";
+
+    /// <summary>Alternative model directories for side-by-side comparison runs.</summary>
+    public List<string> ComparisonModelDirectories { get; set; } = new();
+}
+
+public sealed class ParakeetSettings
+{
+    /// <summary>Parakeet CTC 0.6B model file.</summary>
+    public string ModelPath { get; set; } = "";
+
+    /// <summary>Parakeet CTC 1.1B model file.</summary>
+    public string LargeModelPath { get; set; } = "";
+
+    /// <summary>Model used by the enhanced test program.</summary>
+    public string EnhancedTestModelPath { get; set; } = "";
+
+    /// <summary>Single audio file for the basic transcription example.</summary>
+    public string SampleAudioPath { get; set; } = "";
+
+    /// <summary>Audio file used by the streaming / configuration examples.</summary>
+    public string TestSampleAudioPath { get; set; } = "";
+
+    /// <summary>Audio files for the batch transcription example.</summary>
+    public List<string> BatchAudioPaths { get; set; } = new();
+}
+
+public sealed class SupertonicSettings
+{
+    public string ModelDirectory { get; set; } = "";
+    public string MaleVoiceStylePath { get; set; } = "";
+    public string FemaleVoiceStylePath { get; set; } = "";
+}
+
+public sealed class DACSettings
+{
+    public string ModelDirectory { get; set; } = "";
+}
+
+public sealed class MimiSettings
+{
+    /// <summary>Directory containing encoder_model.onnx and the decoder variants.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    public string ConfigPath { get; set; } = "";
+    public string EncoderPath { get; set; } = "";
+    public string DecoderPath { get; set; } = "";
+}
+
+public sealed class NeMoNanoSettings
+{
+    /// <summary>Directory containing encoder.onnx and decoder.onnx.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    public string EncoderPath { get; set; } = "";
+    public string DecoderPath { get; set; } = "";
+
+    /// <summary>Standalone decoder used by the decoder-only example.</summary>
+    public string StandaloneDecoderPath { get; set; } = "";
+}

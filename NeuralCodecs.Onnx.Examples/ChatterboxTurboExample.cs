@@ -11,9 +11,9 @@ namespace NeuralCodecs.Onnx.Examples;
 /// </summary>
 public class ChatterboxTurboExample
 {
-    private const string STANDARD_MODEL_PATH = @"models\chatterbox-ONNX";
-    private const string TURBO_MODEL_PATH = @"models\chatterbox-turbo-ONNX";
-    private const string REFERENCE_AUDIO_PATH = @"models\chatterbox-ONNX\default_voice.wav";
+    private static readonly string STANDARD_MODEL_PATH = ExampleSettings.Current.Chatterbox.StandardModelDirectory;
+    private static readonly string TURBO_MODEL_PATH = ExampleSettings.Current.Chatterbox.TurboModelDirectory;
+    private static readonly string REFERENCE_AUDIO_PATH = ExampleSettings.Current.Chatterbox.DefaultVoicePath;
     private const string OUTPUT_DIR = "output";
 
     public static async Task RunAllAsync(string[] args)

@@ -103,39 +103,39 @@ internal class Program
         var (defaultPath, configOptions) = model switch
         {
             "Chatterbox TTS" => (
-                @"repos\NeuralCodecs_WIP\converted\onnx",
+                ExampleSettings.Current.Chatterbox.ModelDirectory,
                 new[] { "Default", "High Quality", "Fast" }
             ),
             "OuteTTS" => (
-                @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX",
+                ExampleSettings.Current.OuteTTS.ModelDirectory,
                 new[] { "Default", "Speaker Cloning", "Custom Prompt" }
             ),
             "Maya1 TTS" => (
-                @"models\maya1\genai_export",
+                ExampleSettings.Current.Maya1.ModelDirectory,
                 new[] { "Default", "Voice Description", "Long-form" }
             ),
             "NeuTTS" => (
-                @"models\NeuTTS\neutts-air-onnx",
+                ExampleSettings.Current.NeuTTS.ModelDirectory,
                 new[] { "Default", "High Quality" }
             ),
             "Parakeet (ASR)" => (
-                @"path\to\parakeet-ctc-0.6b.onnx",
+                ExampleSettings.Current.Parakeet.ModelPath,
                 new[] { "Basic", "Batch Processing" }
             ),
             "Supertonic TTS" => (
-                @"path\to\supertonic\onnx",
+                ExampleSettings.Current.Supertonic.ModelDirectory,
                 new[] { "Default", "Custom Options", "Batch Processing" }
             ),
             "DAC (Audio Codec)" => (
-                @"models\dac_16khz-ONNX\onnx",
+                ExampleSettings.Current.DAC.ModelDirectory,
                 new[] { "16kHz", "24kHz", "44.1kHz" }
             ),
             "Mimi (Audio Codec)" => (
-                @"models\kyutai-mimi-ONNX\onnx",
+                ExampleSettings.Current.Mimi.ModelDirectory,
                 new[] { "Default" }
             ),
             "NeMo Nano (Audio Codec)" => (
-                @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX",
+                ExampleSettings.Current.NeMoNano.ModelDirectory,
                 new[] { "Default" }
             ),
             _ => ((string?)null, Array.Empty<string>())
@@ -232,15 +232,15 @@ internal class Program
 
         var tests = new List<(string name, string modelPath, Func<string, Task> action)>
         {
-            ("Chatterbox", @"repos\NeuralCodecs_WIP\converted\onnx", p => ChatterboxExample.RunBasicInference(p)),
-            ("OuteTTS", @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX", p => OuteTTSExample.RunBasicGenerationAsync(p)),
-            ("Maya1", @"models\maya1\genai_export", p => Maya1Example.RunBasicGenerationAsync(p)),
-            ("NeuTTS", @"models\NeuTTS\neutts-air-onnx", p => NeuTTSExample.RunExamplesAsync(p)),
-            ("Parakeet", @"path\to\parakeet-ctc-0.6b.onnx", p => ParakeetExample.BasicTranscriptionExampleAsync(p)),
-            ("Supertonic", @"path\to\supertonic\onnx", p => SupertonicExample.RunBasicGenerationAsync(p)),
-            ("DAC", @"models\dac_16khz-ONNX\onnx", p => DACExample.RunDACExampleAsync(p)),
-            ("Mimi", @"models\kyutai-mimi-ONNX\onnx", p => MimiExample.RunBasicExampleAsync(p)),
-            ("NeMo Nano", @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX", p => NeMoNanoExample.RunFullPipelineAsync(p)),
+            ("Chatterbox", ExampleSettings.Current.Chatterbox.ModelDirectory, p => ChatterboxExample.RunBasicInference(p)),
+            ("OuteTTS", ExampleSettings.Current.OuteTTS.ModelDirectory, p => OuteTTSExample.RunBasicGenerationAsync(p)),
+            ("Maya1", ExampleSettings.Current.Maya1.ModelDirectory, p => Maya1Example.RunBasicGenerationAsync(p)),
+            ("NeuTTS", ExampleSettings.Current.NeuTTS.ModelDirectory, p => NeuTTSExample.RunExamplesAsync(p)),
+            ("Parakeet", ExampleSettings.Current.Parakeet.ModelPath, p => ParakeetExample.BasicTranscriptionExampleAsync(p)),
+            ("Supertonic", ExampleSettings.Current.Supertonic.ModelDirectory, p => SupertonicExample.RunBasicGenerationAsync(p)),
+            ("DAC", ExampleSettings.Current.DAC.ModelDirectory, p => DACExample.RunDACExampleAsync(p)),
+            ("Mimi", ExampleSettings.Current.Mimi.ModelDirectory, p => MimiExample.RunBasicExampleAsync(p)),
+            ("NeMo Nano", ExampleSettings.Current.NeMoNano.ModelDirectory, p => NeMoNanoExample.RunFullPipelineAsync(p)),
         };
 
         int passed = 0;
