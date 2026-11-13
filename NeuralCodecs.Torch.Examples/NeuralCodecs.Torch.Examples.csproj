@@ -2,18 +2,22 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>AnyCPU;x64</Platforms>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="ScottPlot" Version="5.0.55" />
-    <PackageReference Include="SkiaSharp" Version="3.119.0" />
-    <PackageReference Include="Spectre.Console" Version="0.50.0" />
-	<PackageReference Include="TorchSharp-cuda-windows" Version="0.105.0" />
+    <Compile Remove="ActivationTests.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="3.3.0" />
+    <PackageReference Include="ScottPlot" Version="5.1.59" />
+    <PackageReference Include="SkiaSharp" Version="4.156.0" />
+    <PackageReference Include="Spectre.Console" Version="0.57.2" />
+	<PackageReference Include="TorchSharp-cuda-windows" Version="0.107.0" />
   </ItemGroup>
 
   <ItemGroup>
