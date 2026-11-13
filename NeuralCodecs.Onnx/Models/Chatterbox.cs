@@ -336,7 +336,7 @@ public class Chatterbox : INeuralCodec
         var buffer = new float[4096];
         int samplesRead;
 
-        while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+        while ((samplesRead = sampleProvider.Read(buffer.AsSpan())) > 0)
         {
             for (int i = 0; i < samplesRead; i++)
             {

@@ -487,7 +487,7 @@ public partial class DAC : INeuralCodec
             var buffer = new float[8192];
             int samplesRead;
 
-            while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+            while ((samplesRead = sampleProvider.Read(buffer.AsSpan())) > 0)
             {
                 samples.AddRange(buffer.AsSpan(0, samplesRead).ToArray());
             }

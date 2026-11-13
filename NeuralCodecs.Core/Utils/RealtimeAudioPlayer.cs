@@ -99,9 +99,8 @@ public sealed class RealtimeAudioPlayer : IDisposable
         OutputType = outputType;
         _waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, channels);
 
-        _bufferedProvider = new BufferedWaveProvider(_waveFormat)
+        _bufferedProvider = new BufferedWaveProvider(_waveFormat, TimeSpan.FromSeconds(bufferDurationSeconds))
         {
-            BufferDuration = TimeSpan.FromSeconds(bufferDurationSeconds),
             DiscardOnBufferOverflow = true,
             ReadFully = true // pad with silence when buffer is empty to avoid crackling
         };
@@ -405,9 +404,12 @@ public sealed class RealtimeAudioPlayer : IDisposable
     {
         return outputType switch
         {
-            AudioOutputType.WaveOut => new WaveOutEvent
+            // WaveOutEvent was renamed to WaveOut in NAudio 3.0 and no longer has DesiredLatency;
+            // total latency is now NumberOfBuffers * BufferMilliseconds.
+            AudioOutputType.WaveOut => new WaveOut
             {
-                DesiredLatency = desiredLatencyMs
+                NumberOfBuffers = 2,
+                BufferMilliseconds = Math.Max(1, (desiredLatencyMs + 1) / 2)
             },
             AudioOutputType.WasapiShared => new WasapiOut(
                 AudioClientShareMode.Shared,
