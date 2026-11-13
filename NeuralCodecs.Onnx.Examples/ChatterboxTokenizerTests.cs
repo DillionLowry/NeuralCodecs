@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Examples;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 
 namespace NeuralCodecs.Onnx.Tests;
@@ -8,8 +9,8 @@ namespace NeuralCodecs.Onnx.Tests;
 /// </summary>
 public class ChatterboxTokenizerTests
 {
-    private const string ModelPath = @"models\chatterbox-ONNX";
-    private const string TokenizerPath = @"models\chatterbox-ONNX\tokenizer.json";
+    private static readonly string ModelPath = ExampleSettings.Current.Chatterbox.OnnxModelDirectory;
+    private static readonly string TokenizerPath = ExampleSettings.Current.Chatterbox.TokenizerPath;
 
     /// <summary>
     /// Runs all tokenizer tests and provides comprehensive comparison results.

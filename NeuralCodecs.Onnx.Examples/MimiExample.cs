@@ -27,12 +27,12 @@ public static class MimiExample
         Console.WriteLine("=== Mimi Codec Basic Example ===\n");
 
         // Define paths to the ONNX models
-        string basePath = modelDirectory ?? @"models\kyutai-mimi-ONNX\onnx";
+        string basePath = modelDirectory ?? ExampleSettings.Current.Mimi.ModelDirectory;
         string encoderPath = Path.Combine(basePath, "encoder_model.onnx");
         string decoderPath = Path.Combine(basePath, "decoder_model.onnx");
 
         // Input and output paths
-        string inputAudioPath = @"input.wav";
+        string inputAudioPath = ExampleSettings.Current.Audio.InputPath;
         string outputAudioPath = @"output_mimi_reconstructed.wav";
 
         // Create Mimi codec instance
@@ -60,7 +60,7 @@ public static class MimiExample
         Console.WriteLine("=== Mimi Codec Custom Config Example ===\n");
 
         // Load configuration from JSON file
-        string configPath = @"models\kyutai-mimi-ONNX\config.json";
+        string configPath = ExampleSettings.Current.Mimi.ConfigPath;
         var config = MimiConfig.FromJson(configPath);
 
         Console.WriteLine($"Loaded configuration:");
@@ -70,14 +70,14 @@ public static class MimiExample
         Console.WriteLine($"  Codebook Size: {config.CodebookSize}");
 
         // Define paths
-        string encoderPath = @"models\kyutai-mimi-ONNX\onnx\encoder_model.onnx";
-        string decoderPath = @"models\kyutai-mimi-ONNX\onnx\decoder_model.onnx";
+        string encoderPath = ExampleSettings.Current.Mimi.EncoderPath;
+        string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
 
         // Create Mimi with custom config
         using var mimi = new Mimi(encoderPath, decoderPath, config, useGpu: false);
 
         // Process audio
-        string inputPath = @"input.wav";
+        string inputPath = ExampleSettings.Current.Audio.InputPath;
         string outputPath = @"output_custom.wav";
         await mimi.ProcessAudioFileAsync(inputPath, outputPath);
     }
@@ -89,9 +89,9 @@ public static class MimiExample
     {
         Console.WriteLine("=== Mimi Direct Encode/Decode Example ===\n");
 
-        string encoderPath = @"models\kyutai-mimi-ONNX\onnx\encoder_model.onnx";
-        string decoderPath = @"models\kyutai-mimi-ONNX\onnx\decoder_model.onnx";
-        string inputPath = @"input.wav";
+        string encoderPath = ExampleSettings.Current.Mimi.EncoderPath;
+        string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
+        string inputPath = ExampleSettings.Current.Audio.InputPath;
 
         using var mimi = new Mimi(encoderPath, decoderPath);
 
@@ -123,9 +123,9 @@ public static class MimiExample
     {
         Console.WriteLine("=== Mimi Optimized Encode/Decode Example ===\n");
 
-        string encoderPath = @"models\kyutai-mimi-ONNX\onnx\encoder_model.onnx";
-        string decoderPath = @"models\kyutai-mimi-ONNX\onnx\decoder_model.onnx";
-        string inputPath = @"input.wav";
+        string encoderPath = ExampleSettings.Current.Mimi.EncoderPath;
+        string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
+        string inputPath = ExampleSettings.Current.Audio.InputPath;
 
         using var mimi = new Mimi(encoderPath, decoderPath);
 
@@ -159,7 +159,7 @@ public static class MimiExample
     {
         Console.WriteLine("=== Mimi Decoder-Only Example ===\n");
 
-        string decoderPath = @"models\kyutai-mimi-ONNX\onnx\decoder_model.onnx";
+        string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
 
         // Create decoder-only instance
         using var mimiDecoder = new Mimi(decoderPath);
@@ -179,8 +179,8 @@ public static class MimiExample
     {
         Console.WriteLine("=== Mimi Model Comparison Example ===\n");
 
-        string inputPath = @"repos\tab0_Speech_EARS_3_Clean.wav";
-        var modelsDir = @"models\kyutai-mimi-ONNX\onnx\";
+        string inputPath = ExampleSettings.Current.Audio.SpeechSamplePath;
+        var modelsDir = ExampleSettings.Current.Mimi.ModelDirectory;
 
         // Test different model variants (fp16, int8, q4, etc.)
         var models = new[]
@@ -238,9 +238,9 @@ public static class MimiExample
     {
         Console.WriteLine("=== Mimi C# vs Python Comparison ===\n");
 
-        string inputPath = @"repos\tab0_Speech_EARS_3_Clean.wav";
-        string encoderPath = @"models\kyutai-mimi-ONNX\onnx\encoder_model.onnx";
-        string decoderPath = @"models\kyutai-mimi-ONNX\onnx\decoder_model.onnx";
+        string inputPath = ExampleSettings.Current.Audio.SpeechSamplePath;
+        string encoderPath = ExampleSettings.Current.Mimi.EncoderPath;
+        string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
         string outputCSharp = @"output_csharp_mimi.wav";
         string outputPython = @"output_python_mimi.wav";
         string codesOutputCSharp = @"codes_csharp.npy";

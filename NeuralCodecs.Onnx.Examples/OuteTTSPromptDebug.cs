@@ -12,8 +12,8 @@ public static class OuteTTSPromptDebug
     {
         Console.WriteLine("=== OuteTTS Prompt Format Debug ===\n");
 
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 
@@ -98,8 +98,8 @@ public static class OuteTTSPromptDebug
     {
         Console.WriteLine("\n=== Testing WITHOUT Speaker ===\n");
 
-        string modelPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX";
-        string dacDecoderPath = @"models\OuteTTS\DAC-speech-v1.0-ONNX\onnx\decoder_model.onnx";
+        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 

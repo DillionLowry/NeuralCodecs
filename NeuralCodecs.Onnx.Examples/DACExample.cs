@@ -33,10 +33,10 @@ public static class DACExample
     public static async Task RunDACExampleAsync(string? modelDirectory = null, bool useGpu = false)
     {
         // Use provided directory or fall back to defaults
-        string encoderPath = modelDirectory ?? @"models\dac_16khz-ONNX\onnx";
+        string encoderPath = modelDirectory ?? ExampleSettings.Current.DAC.ModelDirectory;
         string decoderPath = Path.Combine(encoderPath, "decoder_model.onnx");
         encoderPath = Path.Combine(encoderPath, "encoder_model.onnx");
-        string inputAudioPath = @"input.wav";
+        string inputAudioPath = ExampleSettings.Current.Audio.InputPath;
         string outputAudioPath = "output_dac_reconstructed.wav";
 
         await RunDACExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu);

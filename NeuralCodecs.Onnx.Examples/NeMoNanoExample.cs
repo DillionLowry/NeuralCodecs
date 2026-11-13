@@ -21,10 +21,10 @@ public class NeMoNanoExample
         }
         else
         {
-            encoderPath = @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\encoder.onnx";
-            decoderPath = @"repos\NeuralCodecs_WIP\python_tools\nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX\decoder.onnx";
+            encoderPath = ExampleSettings.Current.NeMoNano.EncoderPath;
+            decoderPath = ExampleSettings.Current.NeMoNano.DecoderPath;
         }
-        inputAudioPath ??= @"repos\tab0_Speech_EARS_3_Clean.wav";
+        inputAudioPath ??= ExampleSettings.Current.Audio.SpeechSamplePath;
 
         await RunFullPipeline(encoderPath, decoderPath, inputAudioPath);
     }
@@ -32,8 +32,9 @@ public class NeMoNanoExample
     /// <summary>
     /// Internal implementation of the NeMo Nano codec pipeline.
     /// </summary>
-    public static async Task RunFullPipeline(string encoderPath, string decoderPath, string inputAudioPath = @"repos\tab0_Speech_EARS_3_Clean.wav")
+    public static async Task RunFullPipeline(string encoderPath, string decoderPath, string? inputAudioPath = null)
     {
+        inputAudioPath ??= ExampleSettings.Current.Audio.SpeechSamplePath;
         Console.WriteLine("========================================");
         Console.WriteLine("NeMo Nano Audio Codec - Full Pipeline");
         Console.WriteLine("========================================\n");
@@ -143,7 +144,7 @@ public class NeMoNanoExample
         Console.WriteLine("NeMo Nano Audio Codec - Decoder Only");
         Console.WriteLine("========================================\n");
 
-        var decoderPath = @"models\nemo-nano-ONNX\nano_codec_decoder.onnx";
+        var decoderPath = ExampleSettings.Current.NeMoNano.StandaloneDecoderPath;
 
         if (!File.Exists(decoderPath))
         {

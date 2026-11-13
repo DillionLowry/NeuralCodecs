@@ -27,7 +27,7 @@ public static class ChatterboxExample
         try
         {
             // Use provided directory or fall back to default
-            modelDirectory ??= @"repos\NeuralCodecs_WIP\converted\onnx";
+            modelDirectory ??= ExampleSettings.Current.Chatterbox.ModelDirectory;
             outputDirectory ??= "output";
 
             // Ensure output directory exists
@@ -52,7 +52,7 @@ public static class ChatterboxExample
 
             // Generate speech
             Console.WriteLine($"Generating speech for: \"{text}\"");
-            var audioSamples = chatterbox.GenerateSpeech(text, targetVoicePath: @"models\chatterbox-ONNX\default_voice.wav");
+            var audioSamples = chatterbox.GenerateSpeech(text, targetVoicePath: ExampleSettings.Current.Chatterbox.DefaultVoicePath);
 
             // Save to WAV file (this would require implementing audio file saving)
             var outputPath = Path.Combine(outputDirectory, "chatterbox_output.wav");
@@ -95,8 +95,8 @@ public static class ChatterboxExample
 
         try
         {
-            modelDirectory ??= @"repos\NeuralCodecs_WIP\converted\onnx";
-            targetVoicePath ??= @"models\chatterbox-ONNX\default_voice.wav";
+            modelDirectory ??= ExampleSettings.Current.Chatterbox.ModelDirectory;
+            targetVoicePath ??= ExampleSettings.Current.Chatterbox.DefaultVoicePath;
             outputDirectory ??= "output";
 
             Directory.CreateDirectory(outputDirectory);
@@ -148,7 +148,7 @@ public static class ChatterboxExample
     {
         Console.WriteLine("=== Chatterbox Generation Settings Comparison ===");
 
-        modelDirectory ??= @"repos\NeuralCodecs_WIP\converted\onnx";
+        modelDirectory ??= ExampleSettings.Current.Chatterbox.ModelDirectory;
 
         var text = "This is a test to compare different generation settings.";
         var settingsToTest = new[]
@@ -198,7 +198,7 @@ public static class ChatterboxExample
             Console.WriteLine("=======================");
 
             // Check if model directory exists
-            var modelDir = @"models\chatterbox-ONNX";
+            var modelDir = ExampleSettings.Current.Chatterbox.OnnxModelDirectory;
             if (args.Length > 0)
                 modelDir = args[0];
 

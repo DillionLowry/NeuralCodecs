@@ -78,8 +78,9 @@ public class OuteTTSCustomGeneratorExample
 
     //    Console.WriteLine("\n=== Example Complete ===");
     //}
-    public static void RunSimpleExample(string modelPath, string dacPath, string text = "Hello, this is a test of the custom generator with proper sampling.", string speakerPath = @"models\OuteTTS\Llama-OuteTTS-1.0-1B-ONNX\en-female-1-neutral.json")
+    public static void RunSimpleExample(string modelPath, string dacPath, string text = "Hello, this is a test of the custom generator with proper sampling.", string? speakerPath = null)
     {
+        speakerPath ??= ExampleSettings.Current.OuteTTS.SpeakerPath;
         Console.WriteLine("=== OuteTTS Custom Generator Example ===\n");
 
         Console.WriteLine($"Input text: {text}");

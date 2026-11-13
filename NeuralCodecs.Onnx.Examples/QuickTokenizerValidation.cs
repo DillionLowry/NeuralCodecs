@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Examples;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 
 namespace NeuralCodecs.Onnx.QuickTest;
@@ -12,7 +13,7 @@ internal class QuickTokenizerValidation
     {
         Console.WriteLine("=== Quick Chatterbox Tokenizer Validation ===");
 
-        var tokenizerPath = @"models\chatterbox-ONNX\tokenizer.json";
+        var tokenizerPath = ExampleSettings.Current.Chatterbox.TokenizerPath;
 
         if (!File.Exists(tokenizerPath))
         {

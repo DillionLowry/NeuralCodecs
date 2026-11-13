@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Examples;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 using System.Diagnostics;
@@ -40,7 +41,7 @@ public class TestParakeetEnhanced
         Console.WriteLine(new string('=', 50));
 
         // Use the actual ONNX model path
-        string modelPath = @"models\parakeet-ctc-0.6b-ONNX\onnx\model.onnx";
+        string modelPath = ExampleSettings.Current.Parakeet.EnhancedTestModelPath;
 
         if (!File.Exists(modelPath))
         {

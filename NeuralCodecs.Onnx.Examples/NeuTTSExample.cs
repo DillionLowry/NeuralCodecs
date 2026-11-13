@@ -28,8 +28,8 @@ namespace NeuralCodecs.Onnx.Examples
 
                 // Configuration - Using real samples from neutts-source
                 //var ttsModelPath = @"models\NeuTTS\neutts-cuda-fp32-olive-opt";
-                var ttsModelPath = modelDirectory ?? @"models\NeuTTS\neutts-air-onnx";
-                var codecModelPath = @"models\NeuCodec\neucodec-onnx-decoder-int8\model.onnx";
+                var ttsModelPath = modelDirectory ?? ExampleSettings.Current.NeuTTS.ModelDirectory;
+                var codecModelPath = ExampleSettings.Current.NeuTTS.CodecModelPath;
 
                 // First, demonstrate reference loading
                 //DemonstrateReferenceLoading();
@@ -41,8 +41,8 @@ namespace NeuralCodecs.Onnx.Examples
 
                 try
                 {
-                    referenceCodes = NeuTTS.LoadReferenceCodes(@"repos\snaconnx\samples\dave.json");
-                    referenceText = File.ReadAllText(@"repos\snaconnx\samples\dave.txt");
+                    referenceCodes = NeuTTS.LoadReferenceCodes(ExampleSettings.Current.NeuTTS.ReferenceCodesPath);
+                    referenceText = File.ReadAllText(ExampleSettings.Current.NeuTTS.ReferenceTextPath);
                     Console.WriteLine($"✓ Loaded reference: {referenceCodes.Length} codes");
                     Console.WriteLine();
                 }
@@ -63,18 +63,7 @@ namespace NeuralCodecs.Onnx.Examples
 
                 // Example 1: Basic TTS synthesis
                 Console.WriteLine("1. Basic TTS Synthesis");
-                var paths = new[]
-                {
-                    //@"models\NeuTTS\neutts-air-onnx\model_optimized\ort_basic",
-                   //@"models\NeuTTS\neutts-air-onnx\model_optimized\ort_extended",
-                    //@"models\NeuTTS\neutts-air-onnx\model_optimized\slim",
-                    //@"models\NeuTTS\neutts-air-onnx\model_optimized\quant_dynamic_int8",
-                    //@"models\NeuTTS\neutts-onnx-genai",
-                    @"models\NeuTTS\neutts-onnx-genai-fp16",
-                    //@"models\NeuTTS\neutts-onnx-genai-fp16",
-                    //@"models\NeuTTS\neutts-air-onnx-slim",
-                    //@"models\NeuTTS\neutts-onnx-genai-bfp16_onnx117"
-                };
+                var paths = ExampleSettings.Current.NeuTTS.ComparisonModelDirectories;
                 //foreach (var path in paths)
                 //{
                 //    try
@@ -551,8 +540,8 @@ namespace NeuralCodecs.Onnx.Examples
             Console.WriteLine("1. Loading from JSON file:");
             try
             {
-                var codes = NeuTTS.LoadReferenceCodes(@"repos\snaconnx\samples\dave.json");
-                var refText = File.ReadAllText(@"repos\snaconnx\samples\dave.txt");
+                var codes = NeuTTS.LoadReferenceCodes(ExampleSettings.Current.NeuTTS.ReferenceCodesPath);
+                var refText = File.ReadAllText(ExampleSettings.Current.NeuTTS.ReferenceTextPath);
                 Console.WriteLine($"   ✓ Loaded {codes.Length} codes for reference: \"{refText.Substring(0, 50)}...\"");
                 Console.WriteLine($"   Code range: [{codes.Min()}, {codes.Max()}]");
             }

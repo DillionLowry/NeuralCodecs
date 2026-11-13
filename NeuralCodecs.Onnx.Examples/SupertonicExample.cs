@@ -27,8 +27,8 @@ public static class SupertonicExample
         Console.WriteLine("=== Supertonic Basic Generation Example ===\n");
 
         // Paths to models and voice styles
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";  // Directory containing ONNX models
-        string voiceStylePath = @"path\to\voice_styles\M1.json";  // Voice style file
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;  // Directory containing ONNX models
+        string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;  // Voice style file
 
         Console.WriteLine("Loading Supertonic model...");
         using var supertonic = new Supertonic(modelPath, useGpu: false);
@@ -62,8 +62,8 @@ public static class SupertonicExample
     {
         Console.WriteLine("=== Supertonic Convenience Overload Example ===\n");
 
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
-        string voiceStylePath = @"path\to\voice_styles\F1.json";  // Female voice style
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
+        string voiceStylePath = ExampleSettings.Current.Supertonic.FemaleVoiceStylePath;  // Female voice style
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
 
@@ -87,8 +87,8 @@ public static class SupertonicExample
     {
         Console.WriteLine("=== Supertonic Custom Options Example ===\n");
 
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
-        string voiceStylePath = @"path\to\voice_styles\M1.json";
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
+        string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
@@ -126,8 +126,8 @@ public static class SupertonicExample
     {
         Console.WriteLine("=== Supertonic Long-Form Text Example ===\n");
 
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
-        string voiceStylePath = @"path\to\voice_styles\M1.json";
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
+        string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
@@ -171,13 +171,13 @@ she had created before, blending the real world with fantastical elements.";
     {
         Console.WriteLine("=== Supertonic Batch Processing Example ===\n");
 
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
 
         // Multiple voice styles for batch processing
         var voiceStylePaths = new List<string>
         {
-            @"path\to\voice_styles\M1.json",
-            @"path\to\voice_styles\F1.json"
+            ExampleSettings.Current.Supertonic.MaleVoiceStylePath,
+            ExampleSettings.Current.Supertonic.FemaleVoiceStylePath
         };
 
         var texts = new List<string>
@@ -223,8 +223,8 @@ she had created before, blending the real world with fantastical elements.";
     {
         Console.WriteLine("=== Supertonic Async Example ===\n");
 
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
-        string voiceStylePath = @"path\to\voice_styles\M1.json";
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
+        string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
@@ -255,8 +255,8 @@ she had created before, blending the real world with fantastical elements.";
     {
         Console.WriteLine("=== Supertonic Speed Variation Example ===\n");
 
-        string modelPath = modelDirectory ?? @"path\to\supertonic\onnx";
-        string voiceStylePath = @"path\to\voice_styles\M1.json";
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
+        string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
         using var supertonic = new Supertonic(modelPath, useGpu: false);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
