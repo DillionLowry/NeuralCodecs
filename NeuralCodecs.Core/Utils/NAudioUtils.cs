@@ -3,6 +3,7 @@ using NAudio.Wave.SampleProviders;
 
 namespace NeuralCodecs.Core.Utils;
 
+// TODO: update to use span throughout
 internal static class NAudioUtils
 {
     private static Func<string, WaveFileReader> _readerFactory = path => new WaveFileReader(path);
@@ -140,7 +141,7 @@ internal static class NAudioUtils
         }
 
         var output = new float[outputLength];
-        resampler.Read(output, 0, output.Length);
+        resampler.Read(output.AsSpan());
 
         return output;
     }
@@ -312,13 +313,18 @@ internal static class NAudioUtils
 
         public int Read(float[] buffer, int offset, int count)
         {
-            var availableSamples = Math.Min(count, _samples.Length - _position);
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public int Read(Span<float> buffer)
+        {
+            var availableSamples = Math.Min(buffer.Length, _samples.Length - _position);
             if (availableSamples > 0)
             {
-                Array.Copy(_samples, _position, buffer, offset, availableSamples);
+                _samples.AsSpan(_position, availableSamples).CopyTo(buffer);
                 _position += availableSamples;
             }
-            return availableSamples;
+            return Math.Max(availableSamples, 0);
         }
     }
 }

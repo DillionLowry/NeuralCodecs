@@ -495,7 +495,7 @@ public class NeMoNano : INeuralCodec
             var buffer = new float[1024];
             int samplesRead;
 
-            while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+            while ((samplesRead = sampleProvider.Read(buffer.AsSpan())) > 0)
             {
                 samples.AddRange(buffer.Take(samplesRead));
             }

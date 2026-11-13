@@ -216,7 +216,7 @@ public class ParakeetCTC : INeuralCodec
         var audioSamples = new List<float>();
         var buffer = new float[4096];
         int samplesRead;
-        while ((samplesRead = sourceProvider.Read(buffer, 0, buffer.Length)) > 0)
+        while ((samplesRead = sourceProvider.Read(buffer.AsSpan())) > 0)
         {
             audioSamples.AddRange(buffer.Take(samplesRead));
         }

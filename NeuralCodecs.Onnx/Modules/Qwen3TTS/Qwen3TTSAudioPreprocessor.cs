@@ -41,7 +41,7 @@ public static class Qwen3TTSAudioPreprocessor
         var samples = new List<float>();
         var buffer = new float[4096];
         int read;
-        while ((read = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+        while ((read = sampleProvider.Read(buffer.AsSpan())) > 0)
         {
             for (int i = 0; i < read; i++)
             {
@@ -88,7 +88,7 @@ public static class Qwen3TTSAudioPreprocessor
         // Calculate output length
         var outputLength = (int)((long)samples.Length * targetSampleRate / sourceSampleRate);
         var output = new float[outputLength];
-        resampler.Read(output, 0, output.Length);
+        resampler.Read(output.AsSpan());
 
         return output;
     }
@@ -112,11 +112,16 @@ public static class Qwen3TTSAudioPreprocessor
 
         public int Read(float[] buffer, int offset, int count)
         {
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public int Read(Span<float> buffer)
+        {
             int available = _samples.Length - _position;
-            int toRead = Math.Min(available, count);
+            int toRead = Math.Min(available, buffer.Length);
             if (toRead <= 0) return 0;
 
-            Array.Copy(_samples, _position, buffer, offset, toRead);
+            _samples.AsSpan(_position, toRead).CopyTo(buffer);
             _position += toRead;
             return toRead;
         }
