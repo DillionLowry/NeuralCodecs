@@ -42,6 +42,7 @@ public static class SmokeRunner
             ["maya1"] = RunMaya1,
             ["neutts"] = RunNeuTts,
             ["qwen3"] = RunQwen3,
+            ["kokoro"] = RunKokoro,
         };
 
     public static bool IsSmokeCommand(string[] args) => args.Contains("--smoke") || args.Contains("--list");
@@ -252,6 +253,15 @@ public static class SmokeRunner
         var referenceText = File.ReadAllText(settings.ReferenceTextPath);
         using var model = new NeuTTS(settings.ModelDirectory, settings.CodecModelPath, gpu);
         return Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, codes, referenceText), NeuCodecDecoder.SampleRate));
+    }
+
+    private static Task<SmokeOutput> RunKokoro(bool gpu, string _)
+    {
+        var settings = ExampleSettings.Current.Kokoro;
+        using var model = new global::NeuralCodecs.Onnx.Models.Kokoro.KokoroTts(
+            settings.ModelPath, settings.VoicesPath, useGpu: gpu);
+        var (audio, sampleRate) = model.Create(SpeechText, settings.Voice);
+        return Task.FromResult(new SmokeOutput(audio, sampleRate));
     }
 
     private static Task<SmokeOutput> RunQwen3(bool gpu, string _)

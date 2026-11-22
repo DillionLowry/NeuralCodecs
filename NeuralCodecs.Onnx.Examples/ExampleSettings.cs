@@ -30,6 +30,7 @@ public sealed class ExampleSettings
     public SNACSettings SNAC { get; set; } = new();
     public OrpheusSettings Orpheus { get; set; } = new();
     public Qwen3Settings Qwen3 { get; set; } = new();
+    public KokoroSettings Kokoro { get; set; } = new();
 
     public static ExampleSettings Load()
     {
@@ -183,6 +184,13 @@ public sealed class OrpheusSettings
 
     /// <summary>SNAC decoder (decoder_model.onnx) used to turn tokens into audio.</summary>
     public string SnacDecoderPath { get; set; } = "";
+}
+
+public sealed class KokoroSettings
+{
+    public string ModelPath { get; set; } = @"models\Kokoro\Kokoro-82M-v1.0-ONNX\onnx\model.onnx";
+    public string VoicesPath { get; set; } = @"models\Kokoro\Kokoro-82M-v1.0-ONNX\voices";
+    public string Voice { get; set; } = "af_heart";
 }
 
 public sealed class Qwen3Settings
