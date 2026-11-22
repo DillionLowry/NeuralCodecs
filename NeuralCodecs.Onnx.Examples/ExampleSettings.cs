@@ -31,6 +31,8 @@ public sealed class ExampleSettings
     public OrpheusSettings Orpheus { get; set; } = new();
     public Qwen3Settings Qwen3 { get; set; } = new();
     public KokoroSettings Kokoro { get; set; } = new();
+    public NemotronSettings Nemotron { get; set; } = new();
+    public PiperSettings Piper { get; set; } = new();
 
     public static ExampleSettings Load()
     {
@@ -184,6 +186,17 @@ public sealed class OrpheusSettings
 
     /// <summary>SNAC decoder (decoder_model.onnx) used to turn tokens into audio.</summary>
     public string SnacDecoderPath { get; set; } = "";
+}
+
+public sealed class PiperSettings
+{
+    public string ModelPath { get; set; } = @"models\TTS\piper\glados_high\en_US-glados-high.onnx";
+    public string EspeakDataPath { get; set; } = @"C:\Program Files\eSpeak NG";
+}
+
+public sealed class NemotronSettings
+{
+    public string ModelDirectory { get; set; } = @"models\nemotron-3.5-asr-streaming-0.6b-onnx-int4";
 }
 
 public sealed class KokoroSettings
