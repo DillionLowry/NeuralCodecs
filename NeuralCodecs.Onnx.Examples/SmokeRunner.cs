@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 using System.Diagnostics;
 using System.Text.Json;
-using QwenTts = NeuralCodecs.Onnx.WIP.qwen3.Qwen3TTS;
+using QwenTts = NeuralCodecs.Onnx.Models.Qwen3.Qwen3TTS;
 
 namespace NeuralCodecs.Onnx.Examples;
 
