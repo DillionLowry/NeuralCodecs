@@ -281,6 +281,39 @@ public class Chatterbox : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Generates speech tokens without running the conditional decoder.
+    /// </summary>
+    /// <param name="text">The text to synthesize.</param>
+    /// <param name="targetVoicePath">Path to a reference voice. If null, uses the default voice.</param>
+    /// <param name="options">Generation options. If null, uses the defaults for this model.</param>
+    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
+    /// <returns>The speech tokens that would be passed to the decoder.</returns>
+    public long[] GenerateTokens(
+        string text,
+        string? targetVoicePath = null,
+        GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        options ??= IsTurbo ? GenerationOptions.Turbo : GenerationOptions.Default;
+
+        try
+        {
+            var audioValues = LoadTargetVoice(targetVoicePath, options);
+            var (speechTokens, _, _) = ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
+            return speechTokens.Cast<long>().ToArray();
+        }
+        catch (Exception ex) when (ex is not CodecException)
+        {
+            throw new CodecException($"Error during token generation: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
+        }
+    }
+
     #endregion
 
     #region Core Inference Pipeline
@@ -402,6 +435,8 @@ public class Chatterbox : INeuralCodec
         long[,]? attentionMask = null;
         long[,]? positionIds = null;
 
+        var random = options.RandomSeed is int seed ? new Random(seed) : _random;
+
         // Generation loop
         for (int i = 0; i < options.MaxNewTokens; i++)
         {
@@ -463,7 +498,7 @@ public class Chatterbox : INeuralCodec
                 lastLogits = ApplyTemperature(lastLogits, options.Temperature);
                 lastLogits = ApplyTopK(lastLogits, options.TopK);
                 lastLogits = ApplyTopP(lastLogits, options.TopP);
-                nextToken = SampleMultinomial(lastLogits);
+                nextToken = SampleMultinomial(lastLogits, random);
             }
             else
             {
@@ -1089,11 +1124,12 @@ public class Chatterbox : INeuralCodec
     /// Samples a token index from the logits distribution using multinomial sampling.
     /// </summary>
     /// <param name="logits">Logits of shape [1, vocabSize].</param>
+    /// <param name="random">Random source for this generation.</param>
     /// <returns>A sampled token index.</returns>
     /// <remarks>
     /// Converts logits to probabilities using softmax, then performs weighted random sampling.
     /// </remarks>
-    private long SampleMultinomial(float[,] logits)
+    private static long SampleMultinomial(float[,] logits, Random random)
     {
         var vocabSize = logits.GetLength(1);
 
@@ -1110,7 +1146,7 @@ public class Chatterbox : INeuralCodec
             expSum += Math.Exp(logits[0, i] - maxLogit);
         }
 
-        var sample = _random.NextDouble();
+        var sample = random.NextDouble();
         double cumProb = 0;
 
         for (int i = 0; i < vocabSize; i++)
