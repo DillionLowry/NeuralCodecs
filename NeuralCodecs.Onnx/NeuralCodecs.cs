@@ -94,8 +94,38 @@ public static partial class NeuralCodecs
     public static async Task<ParakeetCTC> CreateParakeetCTCAsync(string path, ParakeetConfig? config = null, ModelLoadOptions? options = null) =>
         await CreateModelAsync<ParakeetCTC, ParakeetConfig>(path, config, options);
 
-    public static async Task<Qwen3TTS> CreateQwen3TTSAsync(string path, Qwen3TTSConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<Qwen3TTS, Qwen3TTSConfig>(path, config, options);
+    /// <summary>
+    /// Asynchronously creates the verified managed Qwen3-TTS implementation.
+    /// </summary>
+    /// <remarks>Model parameters are read from config.json in <paramref name="path"/>. From
+    /// <paramref name="config"/>, only <see cref="Qwen3TTSConfig.Device"/> and
+    /// <see cref="Qwen3TTSConfig.TtsModelSize"/> are used. The older native-DLL implementation remains
+    /// available by constructing <see cref="Models.Qwen3TTS"/> directly.</remarks>
+    /// <param name="path">Directory containing config.json, vocab.json, merges.txt, and tokenizer_config.json.</param>
+    /// <param name="config">Optional device and model-size selection.</param>
+    /// <param name="options">Optional load options. <see cref="ModelLoadOptions.Device"/> takes precedence over the config.</param>
+    /// <param name="onnxDirectory">ONNX model directory, or null to find it from the model size.</param>
+    /// <returns>The loaded model.</returns>
+    /// <exception cref="NotSupportedException">A CUDA device index other than 0 was requested.</exception>
+    public static Task<Models.Qwen3.Qwen3TTS> CreateQwen3TTSAsync(
+        string path,
+        Qwen3TTSConfig? config = null,
+        ModelLoadOptions? options = null,
+        string? onnxDirectory = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        var device = options?.Device ?? config?.Device ?? DeviceConfiguration.CPU;
+        if (device.Type == DeviceType.CUDA && device.Index != 0)
+            throw new NotSupportedException(
+                "Qwen3-TTS runs on the first visible CUDA device. Select another GPU with CUDA_VISIBLE_DEVICES.");
+
+        return Task.Run(() =>
+        {
+            var onnxPath = onnxDirectory ?? Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(path, config);
+            return new Models.Qwen3.Qwen3TTS(path, onnxPath, device.Type == DeviceType.CUDA ? "gpu" : "cpu");
+        });
+    }
 
     public static async Task<Supertonic> CreateSupertonicAsync(string path, SupertonicConfig? config = null, ModelLoadOptions? options = null) =>
         await CreateModelAsync<Supertonic, SupertonicConfig>(path, config, options);
