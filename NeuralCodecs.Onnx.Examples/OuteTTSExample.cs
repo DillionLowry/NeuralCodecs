@@ -18,7 +18,7 @@ public static class OuteTTSExample
 
         // Paths to models
         string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = Path.Combine(modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelsRoot, "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         Console.WriteLine("Loading OuteTTS model...");
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
@@ -41,7 +41,7 @@ public static class OuteTTSExample
 
         // Paths to models
         string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = Path.Combine(modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelsRoot, "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         Console.WriteLine("Loading OuteTTS model...");
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
@@ -76,7 +76,7 @@ public static class OuteTTSExample
 
         // Paths to models
         string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = Path.Combine(modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelsRoot, "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
         string customSpeakerPath = Path.Combine(modelPath, "en-female-1-neutral.json");
 
         Console.WriteLine("Loading OuteTTS model...");
@@ -118,7 +118,7 @@ public static class OuteTTSExample
         Console.WriteLine("=== OuteTTS Prompt Formatting Test ===\n");
 
         string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = Path.Combine(modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelsRoot, "DAC-speech-v1.0-ONNX", "onnx", "decoder_model.onnx");
+        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
 

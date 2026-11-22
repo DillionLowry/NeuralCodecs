@@ -30,7 +30,7 @@ public sealed partial class NeuTTS : IDisposable
     [GeneratedRegex(@"<\|speech_(\d+)\|>", RegexOptions.Compiled | RegexOptions.CultureInvariant)]
     private static partial Regex SpeechCodeRegex();
 
-    public NeuTTS(string modelPath, string codecModelPath)
+    public NeuTTS(string modelPath, string codecModelPath, bool useGpu = true)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -46,7 +46,7 @@ public sealed partial class NeuTTS : IDisposable
 
         _ownsModel = true;
         _ownsDecoder = true;
-        _model = new Model(modelPath);
+        _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
         _tokenizer = new Tokenizer(_model);
         _tokenizerStream = _tokenizer.CreateStream();
         _phonemizer = new NeuTTSPhonemizer();
@@ -56,7 +56,10 @@ public sealed partial class NeuTTS : IDisposable
             Console.WriteLine("Warning: espeak-ng validation failed. Phonemization may not work correctly.");
         }
 
-        _neuCodecDecoder = new NeuCodecDecoder(codecModelPath);
+        _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, options: new global::NeuralCodecs.Onnx.Config.DecodingOptions
+        {
+            Provider = useGpu ? global::NeuralCodecs.Onnx.Config.ExecutionProvider.CUDA : global::NeuralCodecs.Onnx.Config.ExecutionProvider.CPU
+        });
         Console.WriteLine($"NeuCodec decoder loaded from: {codecModelPath}");
         Console.WriteLine($"Sample Rate: {NeuCodecDecoder.SampleRate} Hz, Hop Length: {NeuCodecDecoder.HopLength} samples");
         Console.WriteLine("NeuTTS model loaded successfully");

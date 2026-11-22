@@ -54,18 +54,11 @@ public sealed class Maya1 : INeuralCodec
 
         try
         {
-            var genaiConfig = new Microsoft.ML.OnnxRuntimeGenAI.Config(modelPath);
-            genaiConfig.ClearProviders();
-            if (useGpu)
-            {
-                genaiConfig.AppendProvider("CUDAExecutionProvider");
-            }
-
             _ownsModel = true;
             _ownsDecoder = true;
-            _model = new Model(modelPath);
+            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
+            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, useGpu);
         }
         catch (Exception ex) when (ex is not LoadException)
         {

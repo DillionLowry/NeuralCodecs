@@ -28,10 +28,4 @@
     <ProjectReference Include="..\NeuralCodecs.Onnx.Linux.Gpu\NeuralCodecs.Onnx.GPU.Linux.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Reference Include="ElBruno.QwenTTS.Core">
-      <HintPath>..\..\ElBruno.QwenTTS\src\ElBruno.QwenTTS.Core\bin\Debug\net10.0\ElBruno.QwenTTS.Core.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-
 </Project>

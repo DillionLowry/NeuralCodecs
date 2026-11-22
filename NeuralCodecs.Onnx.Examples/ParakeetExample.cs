@@ -47,7 +47,7 @@ public static class ParakeetExample
         }
         else
         {
-            Console.WriteLine($"Audio file not found: {audioFilePath}");
+            throw new FileNotFoundException("Audio file not found.", audioFilePath);
         }
 
         Console.WriteLine("\n=== Basic Transcription Complete ===\n");

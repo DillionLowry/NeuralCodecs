@@ -92,22 +92,20 @@ public class ParakeetCTC : INeuralCodec
 
     private ParakeetCTCTokenizer InitializeTokenizer(string modelPath)
     {
-        var modelDir = Path.GetDirectoryName(modelPath);
-        var tokenizerPath = Path.Combine(modelDir ?? "", "tokenizer.json");
+        // Hugging Face exports keep model.onnx in onnx/ and tokenizer.json in the parent folder.
+        var modelDir = Path.GetDirectoryName(Path.GetFullPath(modelPath))!;
+        var candidates = new List<string> { Path.Combine(modelDir, "tokenizer.json") };
+        var parentDir = Path.GetDirectoryName(modelDir);
+        if (parentDir != null)
+            candidates.Add(Path.Combine(parentDir, "tokenizer.json"));
 
-        if (File.Exists(tokenizerPath))
-        {
-            try
-            {
-                return new ParakeetCTCTokenizer(tokenizerPath);
-            }
-            catch
-            {
-                // Fallback to test tokenizer
-            }
-        }
+        var tokenizerPath = candidates.FirstOrDefault(File.Exists)
+            ?? throw new LoadException(
+                $"tokenizer.json not found. Searched: {string.Join(", ", candidates)}",
+                "ParakeetCTC-Tokenizer",
+                modelPath);
 
-        return ParakeetCTCTokenizer.CreateTestTokenizer();
+        return new ParakeetCTCTokenizer(tokenizerPath);
     }
 
     #region Transcription - Primary API
@@ -156,7 +154,7 @@ public class ParakeetCTC : INeuralCodec
                 ? cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, runOptions)
                 : default;
 
-            using var outputs = _session!.Run(inputs, _session.OutputMetadata.Keys, runOptions);
+            using var outputs = _session!.Run(inputs, _session.OutputNames, runOptions);
 
             var logitsValue = outputs.FirstOrDefault(o => o.Name == LogitsOutputName)
                 ?? throw new CodecException(

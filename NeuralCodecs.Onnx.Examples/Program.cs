@@ -20,6 +20,9 @@ internal class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (SmokeRunner.IsSmokeCommand(args))
+            return await SmokeRunner.RunAsync(args);
+
         try
         {
             while (true)
