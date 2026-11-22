@@ -283,7 +283,7 @@ public static class SmokeRunner
     private static Task<SmokeOutput> RunQwen3(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Qwen3;
-        var model = new QwenTts(settings.ModelDirectory, settings.OnnxDirectory, gpu ? "gpu" : "cpu");
+        var model = new QwenTts(settings.ModelDirectory, settings.ResolveOnnxDirectory(gpu), gpu ? "gpu" : "cpu");
         try
         {
             var result = model.Generate(SpeechText, 400, 42);
