@@ -168,6 +168,11 @@ public class Maya1Config : IModelConfig
         public bool PastPresentShareBuffer { get; set; } = true;
 
         /// <summary>
+        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
+        /// </summary>
+        public int? RandomSeed { get; set; }
+
+        /// <summary>
         /// Whether to enable repetition loop detection. Default: true.
         /// Stops generation if the same 7-token frame repeats.
         /// </summary>

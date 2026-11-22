@@ -311,6 +311,7 @@ public class Supertonic : INeuralCodec
         options ??= SupertonicConfig.GenerationOptions.Default;
 
         var textChunks = SupertonicTextChunker.ChunkText(text, options.MaxChunkLength);
+        var random = CreateRandom(options);
         var wavCat = new List<float>();
         float durCat = 0.0f;
 
@@ -321,7 +322,7 @@ public class Supertonic : INeuralCodec
 
         foreach (var chunk in textChunks)
         {
-            var (wav, duration) = InferSingle(new List<string> { chunk }, voiceStyle, options.TotalSteps, options.Speed);
+            var (wav, duration) = InferSingle(new List<string> { chunk }, voiceStyle, options.TotalSteps, options.Speed, random);
 
             if (wavCat.Count == 0)
             {
@@ -422,7 +423,7 @@ public class Supertonic : INeuralCodec
 
         options ??= SupertonicConfig.GenerationOptions.Default;
 
-        return InferSingle(textList, voiceStyle, options.TotalSteps, options.Speed);
+        return InferSingle(textList, voiceStyle, options.TotalSteps, options.Speed, CreateRandom(options));
     }
 
     /// <summary>
@@ -491,8 +492,11 @@ public class Supertonic : INeuralCodec
 
     #region Core Inference
 
+    private static Random CreateRandom(SupertonicConfig.GenerationOptions options) =>
+        options.RandomSeed is int seed ? new Random(seed) : new Random();
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private (float[] wav, float[] duration) InferSingle(List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed)
+    private (float[] wav, float[] duration) InferSingle(List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed, Random random)
     {
         int bsz = textList.Count;
 
@@ -529,7 +533,7 @@ public class Supertonic : INeuralCodec
         using var textEncOutputs = _textEncSession.Run(textEncInputs);
         var textEmbTensor = textEncOutputs.First(o => o.Name == "text_emb").AsTensor<float>();
 
-        var (xt, latentMask) = SampleNoisyLatent(durOnnx, bsz);
+        var (xt, latentMask) = SampleNoisyLatent(durOnnx, bsz, random);
         var latentShape = new long[] { bsz, xt[0].Length, xt[0][0].Length };
         var latentMaskShape = new long[] { bsz, 1, latentMask[0][0].Length };
 
@@ -576,7 +580,7 @@ public class Supertonic : INeuralCodec
         return (wavTensor.ToArray(), durOnnx);
     }
 
-    private (float[][][] noisyLatent, float[][][] latentMask) SampleNoisyLatent(float[] duration, int bsz)
+    private (float[][][] noisyLatent, float[][][] latentMask) SampleNoisyLatent(float[] duration, int bsz, Random random)
     {
         float wavLenMax = duration.Max() * SampleRate;
         var wavLengths = duration.Select(d => (long)(d * SampleRate)).ToArray();
@@ -584,7 +588,6 @@ public class Supertonic : INeuralCodec
         int latentLen = (int)((wavLenMax + chunkSize - 1) / chunkSize);
         int latentDim = _config.LatentDim * _config.ChunkCompressFactor;
 
-        var random = new Random();
         var noisyLatent = new float[bsz][][];
         for (int b = 0; b < bsz; b++)
         {

@@ -567,6 +567,11 @@ public class ChatterboxConfig : IModelConfig
         public bool PastPresentShareBuffer { get; set; } = true;
 
         /// <summary>
+        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
+        /// </summary>
+        public int? RandomSeed { get; set; }
+
+        /// <summary>
         /// Whether to apply watermark to the generated audio. Default: false.
         /// </summary>
         public bool ApplyWatermark { get; set; } = false;

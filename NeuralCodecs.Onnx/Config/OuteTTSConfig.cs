@@ -302,6 +302,11 @@ public class OuteTTSConfig : IModelConfig
         public bool PastPresentShareBuffer { get; set; } = false;
 
         /// <summary>
+        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
+        /// </summary>
+        public int? RandomSeed { get; set; }
+
+        /// <summary>
         /// Default options optimized for quality (based on OuteTTS documentation).
         /// </summary>
         public static GenerationOptions Default => new();

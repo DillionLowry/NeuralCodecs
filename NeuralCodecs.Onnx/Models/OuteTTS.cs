@@ -162,6 +162,9 @@ public class OuteTTS : INeuralCodec
         generatorParams.SetSearchOption("num_beams", options.NumBeams);
         generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
+
+        if (options.RandomSeed is int seed)
+            generatorParams.SetSearchOption("random_seed", seed);
     }
 
     /// <summary>

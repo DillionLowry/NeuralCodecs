@@ -642,6 +642,9 @@ public sealed class Maya1 : INeuralCodec
         generatorParams.SetSearchOption("top_p", options.TopP);
         generatorParams.SetSearchOption("top_k", options.TopK);
         generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
+
+        if (options.RandomSeed is int seed)
+            generatorParams.SetSearchOption("random_seed", seed);
     }
 
     #endregion
