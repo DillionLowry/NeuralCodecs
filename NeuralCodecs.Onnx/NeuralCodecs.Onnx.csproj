@@ -26,6 +26,7 @@
   </ItemGroup>
   <ItemGroup>
 	<EmbeddedResource Include="Modules\OuteTTS\default-speaker.json" />
+	<EmbeddedResource Include="Models\OmniVoice\omnivoice_languages.json" />
   </ItemGroup>
 
   <ItemGroup>
