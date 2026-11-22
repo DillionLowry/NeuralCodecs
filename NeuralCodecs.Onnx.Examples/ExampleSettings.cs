@@ -27,6 +27,9 @@ public sealed class ExampleSettings
     public DACSettings DAC { get; set; } = new();
     public MimiSettings Mimi { get; set; } = new();
     public NeMoNanoSettings NeMoNano { get; set; } = new();
+    public SNACSettings SNAC { get; set; } = new();
+    public OrpheusSettings Orpheus { get; set; } = new();
+    public Qwen3Settings Qwen3 { get; set; } = new();
 
     public static ExampleSettings Load()
     {
@@ -165,6 +168,33 @@ public sealed class MimiSettings
     public string ConfigPath { get; set; } = "";
     public string EncoderPath { get; set; } = "";
     public string DecoderPath { get; set; } = "";
+}
+
+public sealed class SNACSettings
+{
+    public string EncoderPath { get; set; } = "";
+    public string DecoderPath { get; set; } = "";
+}
+
+public sealed class OrpheusSettings
+{
+    /// <summary>Orpheus GenAI model directory.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    /// <summary>SNAC decoder (decoder_model.onnx) used to turn tokens into audio.</summary>
+    public string SnacDecoderPath { get; set; } = "";
+}
+
+public sealed class Qwen3Settings
+{
+    /// <summary>Directory containing the nine Qwen3 ONNX components.</summary>
+    public string OnnxDirectory { get; set; } = "";
+
+    /// <summary>Directory containing config.json and the tokenizer files.</summary>
+    public string ModelDirectory { get; set; } = "";
+
+    public string ReferenceAudioPath { get; set; } = "";
+    public string ReferenceTextPath { get; set; } = "";
 }
 
 public sealed class NeMoNanoSettings

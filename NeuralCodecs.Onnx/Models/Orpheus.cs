@@ -45,20 +45,13 @@ public sealed class Orpheus : INeuralCodec
             throw new LoadException($"Model directory not found: {modelPath}", "Orpheus", modelPath);
 
         _config = new OrpheusConfig { ModelPath = modelPath };
-        var genAIConfig = new Microsoft.ML.OnnxRuntimeGenAI.Config(modelPath);
-
-        if (useGpu)
-        {
-            genAIConfig.ClearProviders();
-            genAIConfig.AppendProvider("CUDAExecutionProvider");
-        }
         try
         {
             _ownsModel = true;
             _ownsDecoder = true;
-            _model = new Model(modelPath);
+            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
+            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, useGpu);
         }
         catch (Exception ex) when (ex is not LoadException)
         {

@@ -45,18 +45,10 @@ public class NeMoNanoExample
 
         // Check if models exist
         if (!File.Exists(encoderPath))
-        {
-            Console.WriteLine($"Error: Encoder model not found at {encoderPath}");
-            Console.WriteLine("Please update the path to your NeMo Nano encoder model.");
-            return;
-        }
+            throw new FileNotFoundException("NeMo Nano encoder model not found.", encoderPath);
 
         if (!File.Exists(decoderPath))
-        {
-            Console.WriteLine($"Error: Decoder model not found at {decoderPath}");
-            Console.WriteLine("Please update the path to your NeMo Nano decoder model.");
-            return;
-        }
+            throw new FileNotFoundException("NeMo Nano decoder model not found.", decoderPath);
 
         try
         {
@@ -86,8 +78,7 @@ public class NeMoNanoExample
             }
             else
             {
-                Console.WriteLine($"Input audio file not found: {inputAudioPath}");
-                Console.WriteLine("Please provide a test audio file or update the path.");
+                throw new FileNotFoundException("Input audio file not found.", inputAudioPath);
             }
 
             // Example 2: Process raw audio array
@@ -132,6 +123,7 @@ public class NeMoNanoExample
         {
             Console.WriteLine($"\nError: {ex.Message}");
             Console.WriteLine($"Stack trace: {ex.StackTrace}");
+            throw;
         }
     }
 

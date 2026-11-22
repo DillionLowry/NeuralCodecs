@@ -51,10 +51,7 @@ namespace NeuralCodecs.Onnx.Examples
                     Console.WriteLine("ERROR: Reference files not found!");
                     Console.WriteLine("Please run: python scripts/convert_samples.py");
                     Console.WriteLine("This will convert the .pt files to JSON format.");
-                    Console.WriteLine();
-                    Console.WriteLine("Press any key to exit...");
-                    Console.ReadKey();
-                    return;
+                    throw;
                 }
 
                 var targetText = "Welcome to Neural TTS with voice cloning. This technology allows us to synthesize speech in different voices.";
@@ -84,6 +81,7 @@ namespace NeuralCodecs.Onnx.Examples
                 catch (Exception ex)
                 {
                     Console.WriteLine($"Basic TTS Synthesis failed: {ex}");
+                    throw;
                 }
                 //return;
                 //await BasicTTSExample(@"models\NeuTTS\neutts-onnx-genai-fp16", codecModelPath, targetText, referenceCodes, referenceText);
@@ -114,6 +112,7 @@ namespace NeuralCodecs.Onnx.Examples
                 Console.WriteLine($"Error: {ex.Message}");
                 Console.WriteLine(ex);
                 Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                throw;
             }
         }
 

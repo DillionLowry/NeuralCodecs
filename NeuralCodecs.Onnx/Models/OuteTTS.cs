@@ -74,7 +74,7 @@ public class OuteTTS : INeuralCodec
 
         try
         {
-            _model = new Model(modelPath);
+            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
 
             _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
