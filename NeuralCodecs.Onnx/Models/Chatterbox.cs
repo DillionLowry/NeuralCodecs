@@ -387,7 +387,7 @@ public class Chatterbox : INeuralCodec
             throw new InvalidOperationException("Tokenizer not initialized");
 
         // Prepare text input
-        var inputIds = _tokenizer.EncodeToTensor(text, addBosToken: true, addEosToken: false);
+        var inputIds = _tokenizer.EncodeForGenerationToTensor(text);
 
         // Initialize generation
         var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
@@ -533,7 +533,8 @@ public class Chatterbox : INeuralCodec
             ["speaker_features"] = CreateOrtValue(speakerFeatures)
         };
 
-        if (_config.UseMeanflow)
+        // Published Turbo exports bake the timestep schedule into the graph.
+        if (_config.UseMeanflow && _conditionalDecoderSession!.InputMetadata.ContainsKey("n_timesteps"))
         {
             inputs["n_timesteps"] = CreateOrtValue(options.NumCfmTimesteps);
         }
@@ -696,10 +697,9 @@ public class Chatterbox : INeuralCodec
     {
         lock (_lockObject)
         {
-            var inputNames = inputs.Keys.ToList();
-            var inputValues = inputs.Values.ToList();
-
-            var results = session.Run(new RunOptions(), inputs, outputNames: session.OutputNames);
+            // Keep RunOptions rooted for the whole native call; a temporary can be finalized mid-run.
+            using var runOptions = new RunOptions();
+            var results = session.Run(runOptions, inputs, outputNames: session.OutputNames);
             return results.ToList();
         }
     }
@@ -723,7 +723,8 @@ public class Chatterbox : INeuralCodec
         {
             for (int j = 0; j < seqLen; j++)
             {
-                result[i, j] = inputIds[i, j] >= _config.StartSpeechToken ? 0 : Math.Max(0, j);
+                // Matches the reference: np.where(input_ids >= START_SPEECH, 0, np.arange(n) - 1)
+                result[i, j] = inputIds[i, j] >= _config.StartSpeechToken ? 0 : j - 1;
             }
         }
 

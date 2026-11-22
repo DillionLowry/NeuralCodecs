@@ -38,6 +38,8 @@ public class ChatterboxTokenizer : IDisposable
     public const int StandardUnknownTokenId = 1;
     public const int StandardBosTokenId = 1;
     public const int StandardEosTokenId = 2;
+    public const int StandardStartSpeechTokenId = 6561;
+    public const int StandardExaggerationTokenId = 6563;
 
     // Token IDs for Turbo model (GPT-2 based)
     public const int TurboBosTokenId = 50256;  // <|endoftext|>
@@ -48,6 +50,7 @@ public class ChatterboxTokenizer : IDisposable
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
     private readonly List<string> _mergesList;
+    private Regex? _addedTokenRegex;
     private readonly Regex _preTokenizeRegex;
 
     public TokenizerType Type { get; }
@@ -200,18 +203,7 @@ public class ChatterboxTokenizer : IDisposable
         // Apply punctuation normalization
         text = ApplyPunctuationNormalization(text);
 
-        if (Type == TokenizerType.Standard)
-        {
-            // Standard model: Apply NFKD normalization and lowercase
-            text = text.Normalize(NormalizationForm.FormKD);
-            text = text.ToLowerInvariant();
-        }
-        else
-        {
-            // Turbo model: Keep case, only apply basic normalization
-            // GPT-2 style tokenization is case-sensitive
-        }
-
+        // Both vocabularies are case-sensitive; tokenizer.json defines no lowercase or NFKD step.
         return text;
     }
 
@@ -271,18 +263,15 @@ public class ChatterboxTokenizer : IDisposable
     {
         text = NormalizeText(text);
 
-        List<string> tokens;
-
-        if (Type == TokenizerType.Standard)
+        var tokens = new List<string>();
+        foreach (var (segment, isAddedToken) in SplitOnAddedTokens(text))
         {
-            // Standard: Replace spaces with SPACE token
-            text = text.Replace(" ", SpaceToken);
-            tokens = ApplyBpeEncoding(text);
-        }
-        else
-        {
-            // Turbo: Use GPT-2 style BPE
-            tokens = ApplyGpt2BpeEncoding(text);
+            if (isAddedToken)
+                tokens.Add(segment);
+            else if (Type == TokenizerType.Standard)
+                tokens.AddRange(ApplyBpeToToken(segment)); // No pre-tokenizer: BPE runs across spaces.
+            else
+                tokens.AddRange(ApplyGpt2BpeEncoding(segment));
         }
 
         var result = new List<long>();
@@ -310,6 +299,29 @@ public class ChatterboxTokenizer : IDisposable
         }
 
         return result.ToArray();
+    }
+
+    /// <summary>
+    /// Splits text around added tokens such as [laughter], which must stay atomic.
+    /// Longer tokens are matched first so overlapping names resolve correctly.
+    /// </summary>
+    private IEnumerable<(string Segment, bool IsAddedToken)> SplitOnAddedTokens(string text)
+    {
+        _addedTokenRegex ??= new Regex(
+            string.Join("|", _addedTokens.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape)),
+            RegexOptions.Compiled);
+
+        var position = 0;
+        foreach (Match match in _addedTokenRegex.Matches(text))
+        {
+            if (match.Index > position)
+                yield return (text[position..match.Index], false);
+            yield return (match.Value, true);
+            position = match.Index + match.Length;
+        }
+
+        if (position < text.Length)
+            yield return (text[position..], false);
     }
 
     /// <summary>
@@ -586,6 +598,45 @@ public class ChatterboxTokenizer : IDisposable
     /// <summary>
     /// Encodes text to a 2D tensor format suitable for the model.
     /// </summary>
+    /// <summary>
+    /// Encodes text with the post-processing template from the model's tokenizer.json, as
+    /// required for generation. Standard: [EXAGGERATION] [START] text [STOP] [START_SPEECH]
+    /// [START_SPEECH]. Turbo: text &lt;|endoftext|&gt; &lt;|endoftext|&gt;.
+    /// </summary>
+    public long[] EncodeForGeneration(string text)
+    {
+        var body = Encode(text, addBosToken: false, addEosToken: false);
+        var result = new List<long>(body.Length + 5);
+
+        if (Type == TokenizerType.Standard)
+        {
+            result.Add(StandardExaggerationTokenId);
+            result.Add(StandardStartTokenId);
+            result.AddRange(body);
+            result.Add(StandardStopTokenId);
+            result.Add(StandardStartSpeechTokenId);
+            result.Add(StandardStartSpeechTokenId);
+        }
+        else
+        {
+            result.AddRange(body);
+            result.Add(TurboBosTokenId);
+            result.Add(TurboBosTokenId);
+        }
+
+        return result.ToArray();
+    }
+
+    /// <summary>Encodes text for generation as a tensor of shape [1, tokenCount].</summary>
+    public long[,] EncodeForGenerationToTensor(string text)
+    {
+        var tokens = EncodeForGeneration(text);
+        var result = new long[1, tokens.Length];
+        for (int i = 0; i < tokens.Length; i++)
+            result[0, i] = tokens[i];
+        return result;
+    }
+
     public long[,] EncodeToTensor(string text, bool addBosToken = true, bool addEosToken = true)
     {
         var tokens = Encode(text, addBosToken, addEosToken);

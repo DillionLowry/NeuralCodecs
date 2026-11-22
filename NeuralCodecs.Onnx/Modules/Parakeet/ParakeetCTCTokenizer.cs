@@ -149,6 +149,14 @@ public class ParakeetCTCTokenizer : IDisposable
         {
             foreach (var merge in mergesElement.EnumerateArray())
             {
+                // Newer tokenizers exports store each merge as a [left, right] pair.
+                if (merge.ValueKind == JsonValueKind.Array)
+                {
+                    if (merge.GetArrayLength() == 2)
+                        mergesList.Add((merge[0].GetString() ?? "", merge[1].GetString() ?? ""));
+                    continue;
+                }
+
                 var mergeRule = merge.GetString();
                 if (!string.IsNullOrEmpty(mergeRule))
                 {

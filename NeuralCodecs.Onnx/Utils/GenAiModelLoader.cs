@@ -10,9 +10,18 @@ internal static class GenAiModelLoader
 {
     private const string CudaProvider = "cuda";
 
+    // GenAI must be shut down through OgaHandle before process exit, or native teardown can crash.
+    private static readonly Lazy<OgaHandle> Handle = new(() =>
+    {
+        var handle = new OgaHandle();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => handle.Dispose();
+        return handle;
+    });
+
     /// <summary>Loads a GenAI model on CUDA when <paramref name="useGpu"/> is true, otherwise on CPU.</summary>
     public static Model Load(string modelPath, bool useGpu)
     {
+        _ = Handle.Value;
         using var config = new Microsoft.ML.OnnxRuntimeGenAI.Config(modelPath);
         config.ClearProviders();
         if (useGpu)

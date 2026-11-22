@@ -482,6 +482,11 @@ public partial class DAC : INeuralCodec
                 sampleProvider = sampleProvider.ToMono();
             }
 
+            if (sampleProvider.WaveFormat.SampleRate != targetSampleRate)
+            {
+                sampleProvider = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(sampleProvider, targetSampleRate);
+            }
+
             // Read all samples
             var samples = new List<float>();
             var buffer = new float[8192];

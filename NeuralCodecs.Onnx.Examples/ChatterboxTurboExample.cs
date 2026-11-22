@@ -81,12 +81,12 @@ public class ChatterboxTurboExample
 
         var standardConfig = ChatterboxConfig.LoadFromDirectory(STANDARD_MODEL_PATH);
         Assert(standardConfig.MVersion == ModelVersion.Standard, "Should detect Standard");
-        Assert(standardConfig.VocabSize <= 6561, "Standard vocab should be ~6561");
+        Assert(standardConfig.VocabSize == 8194, "Standard language-model vocab should be 8194");
         Assert(!standardConfig.UseMeanflow, "Standard should not use meanflow");
 
         var turboConfig = ChatterboxConfig.LoadFromDirectory(TURBO_MODEL_PATH);
         Assert(turboConfig.MVersion == ModelVersion.Turbo, "Should detect Turbo");
-        Assert(turboConfig.VocabSize > 40000, "Turbo vocab should be ~50276");
+        Assert(turboConfig.VocabSize == 6563, "Turbo language-model vocab should be 6563");
         Assert(turboConfig.UseMeanflow, "Turbo should use meanflow");
 
         Console.WriteLine("✓ PASSED");
@@ -439,9 +439,17 @@ public class ChatterboxTurboExample
         var shortAudio = await model.GenerateSpeechAsync("Hi.", REFERENCE_AUDIO_PATH);
         Assert(shortAudio.Length > 0, "Should handle very short text");
 
-        // Empty text (should use default)
-        var emptyAudio = await model.GenerateSpeechAsync("", REFERENCE_AUDIO_PATH);
-        Assert(emptyAudio.Length > 0, "Should handle empty text with default");
+        // Empty text is rejected before inference starts
+        var emptyRejected = false;
+        try
+        {
+            await model.GenerateSpeechAsync("", REFERENCE_AUDIO_PATH);
+        }
+        catch (ArgumentException)
+        {
+            emptyRejected = true;
+        }
+        Assert(emptyRejected, "Empty text should throw ArgumentException");
 
         // Special characters
         var specialAudio = await model.GenerateSpeechAsync(
@@ -558,13 +566,13 @@ public class ChatterboxTurboExample
         Console.Write("Test: Config file detection... ");
 
         var standardConfig = ChatterboxConfig.LoadFromDirectory(STANDARD_MODEL_PATH);
-        Assert(standardConfig.VocabSize <= 6561, "Standard vocab size");
+        Assert(standardConfig.VocabSize == 8194, "Standard vocab size");
         Assert(standardConfig.StartSpeechToken == 6561, "Start token");
         Assert(standardConfig.StopSpeechToken == 6562, "Stop token");
         Assert(standardConfig.SilenceToken == 4299, "Silence token");
 
         var turboConfig = ChatterboxConfig.LoadFromDirectory(TURBO_MODEL_PATH);
-        Assert(turboConfig.VocabSize == 6563 || turboConfig.VocabSize == 50276, "Turbo vocab size");
+        Assert(turboConfig.VocabSize == 6563, "Turbo vocab size");
         Assert(turboConfig.UseMeanflow, "Should use meanflow");
 
         Console.WriteLine("✓ PASSED");
