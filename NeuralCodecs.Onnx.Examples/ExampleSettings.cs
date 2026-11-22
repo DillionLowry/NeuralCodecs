@@ -208,7 +208,7 @@ public sealed class KokoroSettings
 
 public sealed class Qwen3Settings
 {
-    /// <summary>Directory containing the nine Qwen3 ONNX components.</summary>
+    /// <summary>Directory containing the Qwen3 ONNX components, or empty to select the best downloaded export.</summary>
     public string OnnxDirectory { get; set; } = "";
 
     /// <summary>Directory containing config.json and the tokenizer files.</summary>
@@ -216,6 +216,11 @@ public sealed class Qwen3Settings
 
     public string ReferenceAudioPath { get; set; } = "";
     public string ReferenceTextPath { get; set; } = "";
+
+    /// <summary>Returns the configured ONNX directory, or the best downloaded export for the device.</summary>
+    public string ResolveOnnxDirectory(bool gpu) => string.IsNullOrWhiteSpace(OnnxDirectory)
+        ? global::NeuralCodecs.Onnx.Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(ModelDirectory, preferGpu: gpu)
+        : OnnxDirectory;
 }
 
 public sealed class NeMoNanoSettings
