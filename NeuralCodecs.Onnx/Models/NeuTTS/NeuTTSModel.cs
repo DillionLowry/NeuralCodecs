@@ -152,6 +152,27 @@ public sealed partial class NeuTTS : IDisposable
         return tokenId >= 0 ? tokenId : 0;
     }
 
+    private const int FirstSpeechTokenId = 151671;
+    private const int LastSpeechTokenId = 217206;
+    private const int MaxLeadingNonSpeechTokens = 32;
+
+    private static bool IsSpeechToken(long token) => token is >= FirstSpeechTokenId and <= LastSpeechTokenId;
+
+    /// <summary>
+    /// A healthy model begins emitting speech immediately. Exports that produce NaN logits instead
+    /// sample arbitrary non-speech tokens until the context is exhausted, so fail early and clearly.
+    /// </summary>
+    private void ThrowIfSpeechNeverStarted(List<long> tokens)
+    {
+        if (tokens.Count != MaxLeadingNonSpeechTokens || tokens.Exists(IsSpeechToken))
+            return;
+
+        throw new InvalidOperationException(
+            $"The model generated {MaxLeadingNonSpeechTokens} tokens without any speech codes. " +
+            $"The export at '{_modelPath}' is likely producing invalid (NaN) logits, as the local FP16 NeuTTS exports do. " +
+            "Use an FP32 export such as neutts-air-onnx.");
+    }
+
     #region Token Generation
 
     public long[] GenerateSpeechCodes(string text, long[] refCodes, string refText, GenerationOptions? options = null)
@@ -172,7 +193,7 @@ public sealed partial class NeuTTS : IDisposable
             generator?.Dispose();
 
             using var generatorParams = new GeneratorParams(_model);
-            ConfigureGeneratorParams(generatorParams, options);
+            ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
             generator = new CachedGenerator(new Generator(_model, generatorParams));
         }
 
@@ -217,6 +238,7 @@ public sealed partial class NeuTTS : IDisposable
                     }
 
                     tokenList.Add(currentToken);
+                    ThrowIfSpeechNeverStarted(tokenList);
 
                     if (currentToken == eosTokenId)
                         break;
@@ -273,7 +295,7 @@ public sealed partial class NeuTTS : IDisposable
             generator?.Dispose();
 
             using var generatorParams = new GeneratorParams(_model);
-            ConfigureGeneratorParams(generatorParams, options);
+            ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
             generator = new CachedGenerator(new Generator(_model, generatorParams));
         }
 
@@ -323,6 +345,7 @@ public sealed partial class NeuTTS : IDisposable
                     }
 
                     tokenList.Add(currentToken);
+                    ThrowIfSpeechNeverStarted(tokenList);
 
                     int extractInterval = options.Fp16Mode ? 5 : 10;
 
@@ -787,22 +810,27 @@ public sealed partial class NeuTTS : IDisposable
 
     #region Private Methods
 
-    private void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options)
+    private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options, int promptLength)
     {
-        try
-        {
-            generatorParams.SetSearchOption("max_length", options.MaxLength);
-        }
-        catch (OnnxRuntimeGenAIException)
-        {
-        }
+        // As in the reference implementation, max_length is the whole context, including the prompt.
+        if (promptLength >= options.MaxLength)
+            throw new ArgumentException(
+                $"Prompt has {promptLength} tokens, which leaves no room to generate within MaxLength {options.MaxLength}. " +
+                "Use shorter reference audio or text, or increase MaxLength.");
 
-        generatorParams.SetSearchOption("min_length", options.MinLength);
+        var minLength = Math.Min(Math.Max(options.MinLength, promptLength + options.MinNewTokens), options.MaxLength);
+
+        generatorParams.SetSearchOption("max_length", options.MaxLength);
+        generatorParams.SetSearchOption("min_length", minLength);
         generatorParams.SetSearchOption("do_sample", options.DoSample);
         generatorParams.SetSearchOption("temperature", options.Temperature);
         generatorParams.SetSearchOption("top_k", options.TopK);
         generatorParams.SetSearchOption("top_p", options.TopP);
         generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
+        generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
+
+        if (options.RandomSeed is int seed)
+            generatorParams.SetSearchOption("random_seed", seed);
     }
 
     #endregion Private Methods

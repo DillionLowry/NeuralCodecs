@@ -22,6 +22,7 @@ public class NeuCodecDecoder : INeuralCodec
     private readonly OnnxSessionManager _sessionManager;
     private readonly NeuCodecConfig _config;
     private readonly string _modelPath;
+    private readonly NeuCodecEncoder? _encoder;
     private bool _disposed = false;
 
     // Model constants
@@ -101,15 +102,43 @@ public class NeuCodecDecoder : INeuralCodec
             throw new LoadException($"Failed to load NeuCodec decoder: {ex.Message}", ex, "NeuCodec-Decoder", modelPath);
         }
     }
+
     /// <summary>
-    /// Encodes audio to FSQ codes (placeholder - encoder not yet implemented).
+    /// Initializes the decoder with an optional encoder model, which enables <see cref="EncodeAudio"/>.
     /// </summary>
-    /// <param name="audio">Audio waveform</param>
-    /// <returns>FSQ codes</returns>
-    /// <exception cref="NotImplementedException">Encoder not yet implemented</exception>
+    /// <param name="modelPath">Path to the NeuCodec ONNX decoder</param>
+    /// <param name="encoderModelPath">Path to the NeuCodec ONNX encoder</param>
+    /// <param name="config">Model configuration (null for defaults)</param>
+    /// <param name="options">Session options (null for defaults)</param>
+    public NeuCodecDecoder(string modelPath, string encoderModelPath, NeuCodecConfig? config, DecodingOptions? options)
+        : this(modelPath, config!, options)
+    {
+        try
+        {
+            _encoder = new NeuCodecEncoder(encoderModelPath, options);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Encodes mono 16 kHz audio to FSQ codes.
+    /// </summary>
+    /// <param name="audio">Mono audio waveform at 16 kHz</param>
+    /// <returns>FSQ codes at 50 Hz</returns>
+    /// <exception cref="InvalidOperationException">No encoder model was provided</exception>
     public int[] EncodeAudio(float[] audio)
     {
-        throw new NotImplementedException("NeuCodec encoder is not yet implemented. Only decoding is currently supported.");
+        ArgumentNullException.ThrowIfNull(audio);
+
+        if (_encoder is null)
+            throw new InvalidOperationException(
+                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderModelPath.");
+
+        return _encoder.Encode(audio);
     }
 
     /// <summary>
@@ -566,6 +595,7 @@ public class NeuCodecDecoder : INeuralCodec
     {
         if (!_disposed && disposing)
         {
+            _encoder?.Dispose();
             _session?.Dispose();
             _sessionManager?.Dispose();
             _disposed = true;
