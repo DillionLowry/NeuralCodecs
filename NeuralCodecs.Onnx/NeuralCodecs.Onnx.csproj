@@ -54,7 +54,6 @@
 
   <ItemGroup>
     <Compile Include="WIP\qwen3-before-opt\Audio.cs" />
-    <Compile Include="WIP\qwen3\IQwenTTS.cs" />
     <Compile Include="WIP\qwen3-before-opt\qwen3_bpe_tokenizer.cs" />
     <Compile Include="WIP\qwen3-before-opt\qwen3_tts.cs" />
     <Compile Include="WIP\qwen3-before-opt\qwen3_tts_config.cs" />
@@ -64,30 +63,7 @@
     <Compile Include="WIP\qwen3-before-opt\qwen3_tts_sampling.cs" />
     <Compile Include="WIP\qwen3-before-opt\qwen3_tts_talker.cs" />
     <Compile Include="WIP\qwen3-before-opt\qwen3_tts_tokenizer.cs" />
-    <Compile Include="WIP\qwen3\Audio.cs" />
     <Compile Include="WIP\DllApi.cs" />
-    <Compile Include="WIP\qwen3\BpeTokenizer.cs" />
-    <Compile Include="WIP\qwen3\EmbedSeqScratch.cs" />
-    <Compile Include="WIP\qwen3\GrowableBuffers.cs" />
-    <Compile Include="WIP\qwen3\InputBuilder.cs" />
-    <Compile Include="WIP\qwen3\MelSpectrogram.cs" />
-    <Compile Include="WIP\qwen3\OrtOps.cs" />
-    <Compile Include="WIP\qwen3\OrtTensor.cs" />
-    <Compile Include="WIP\qwen3\PromptBuilder.cs" />
-    <Compile Include="WIP\qwen3\Qwen3TTS.cs" />
-    <Compile Include="WIP\qwen3\Config.cs" />
-    <Compile Include="WIP\qwen3\OrtSession.cs" />
-    <Compile Include="WIP\qwen3\SessionOptionsExtensions.cs" />
-    <Compile Include="WIP\qwen3\TalkerEmbeddings.cs" />
-    <Compile Include="WIP\qwen3\qwen3_tts_program.cs" />
-    <Compile Include="WIP\qwen3\Talker.cs" />
-    <Compile Include="WIP\qwen3\Tokenizer12Hz.cs" />
-    <Compile Include="WIP\qwen3\SamplingScratch.cs" />
-    <Compile Include="WIP\qwen3\SamplingUtils.cs" />
-    <Compile Include="WIP\qwen3\SynthesisOptions.cs" />
-    <Compile Include="WIP\qwen3\SynthesisResult.cs" />
-    <Compile Include="WIP\qwen3\VoiceClonePrompt.cs" />
-    <Compile Include="WIP\qwen3\StreamingChunk.cs" />
   </ItemGroup>
 
   <ItemGroup>
