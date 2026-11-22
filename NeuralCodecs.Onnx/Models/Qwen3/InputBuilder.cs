@@ -238,8 +238,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
                     if (nonStreamingMode)
                     {
-                        using var trimmed = TalkerEmbeddings.SliceSeqOrt(talkerInput, 0, talkerInputSeq - 1);
-                        talkerInput.Dispose();
+                        // The whole header stays: its last position carries tts_bos.
+                        using var header = talkerInput;
 
                         int textTailLen = ids.Length - 8;
                         using var ttOrt = MakeIds2DOffset(ids, 3, 3 + textTailLen);
@@ -257,8 +257,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                         using var bosEmb = embeddings.CodecEmbed(bosIdOrt);
                         using var bosBlock = TalkerEmbeddings.AddOrt(ttsPadEmbed, bosEmb);
 
-                        finalEmbed = TalkerEmbeddings.ConcatSeqOrt([trimmed, textTailAdded, bosBlock]);
-                        finalEmbedSeq = talkerInputSeq - 1 + textTailLen + 1 + 1;
+                        finalEmbed = TalkerEmbeddings.ConcatSeqOrt([header, textTailAdded, bosBlock]);
+                        finalEmbedSeq = talkerInputSeq + textTailLen + 1 + 1;
                         trailEmbed = OrtTensor.CloneFloat(ttsPadEmbed);
                         trailSeq = 1;
                     }
@@ -400,19 +400,13 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 using var textPadded = TalkerEmbeddings.AddOrt(textWithEos, padIdsEmb);
                 textWithEos.Dispose();
 
-                OrtValue codecForAdd;
-                if (codecSeq < textSeq)
-                {
-                    int padCount = textSeq - codecSeq;
-                    using var padBlk = TalkerEmbeddings.RepeatSeqOrt(ttsPadEmbed, padCount);
-                    codecForAdd = TalkerEmbeddings.ConcatSeqOrt([codecFull, padBlk]);
-                    codecFull.Dispose();
-                }
-                else { codecForAdd = codecFull; }
+                // Text and reference codec frames are sequential in non-streaming mode.
+                using var codecPads = TalkerEmbeddings.RepeatSeqOrt(ttsPadEmbed, codecSeq);
+                using var codecPadded = TalkerEmbeddings.AddOrt(codecFull, codecPads);
+                codecFull.Dispose();
 
-                var iclOrt = TalkerEmbeddings.AddOrt(textPadded, codecForAdd);
-                codecForAdd.Dispose();
-                return (iclOrt, textSeq, OrtTensor.CloneFloat(ttsPadEmbed), 1);
+                var iclOrt = TalkerEmbeddings.ConcatSeqOrt([textPadded, codecPadded]);
+                return (iclOrt, textSeq + codecSeq, OrtTensor.CloneFloat(ttsPadEmbed), 1);
             }
 
             if (textSeq > codecSeq)

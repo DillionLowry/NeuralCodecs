@@ -255,12 +255,9 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             refIds = [_bpeTokenizer.Encode(refPrompt)];
         }
 
-        // Match Python defaults: voice clone with ICL uses streaming text mode (False)
-        // to leverage the dual-track architecture for ref_code+text interleaving.
-        // Plain generation and x-vector-only use non-streaming mode (True) so the model
-        // sees all text during prefill for better prosody planning.
-        bool iclActive = !opts.XVectorOnly && hasRef;
-        bool useNonStreamingMode = !iclActive;
+        // Match the official defaults: every voice clone, including x-vector-only, uses streaming
+        // text mode. CustomVoice, VoiceDesign, and plain generation see all text during prefill.
+        bool useNonStreamingMode = !hasRef;
 
         using var inputs = InputBuilder.BuildTalkerInputsNp(
             _config, _talker.Embeddings,
@@ -740,13 +737,9 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             }
         }
 
-        // Match Python defaults: voice clone with ICL uses streaming text mode.
-        // Batch items may mix ICL and non-ICL; use streaming mode if ANY item uses ICL
-        // since the batch shares a single prefill/generation loop.
-        bool anyIcl = false;
-        for (int i = 0; i < B; i++)
-            if (iclModes[i]) { anyIcl = true; break; }
-        bool batchNonStreaming = !anyIcl;
+        // Match the official defaults: voice clones use streaming text mode. The batch shares one
+        // generation loop, so streaming mode applies if any item has a reference voice.
+        bool batchNonStreaming = !hasRefs.Any(hasReference => hasReference);
 
         using var inputs = InputBuilder.BuildTalkerInputsNp(
             _config, _talker.Embeddings,
