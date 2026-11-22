@@ -298,7 +298,8 @@ public class OuteTTSConfig : IModelConfig
         /// <summary>
         /// Whether to share buffer between past and present KV cache. Default: true (memory optimization).
         /// </summary>
-        public bool PastPresentShareBuffer { get; set; } = true;
+        // A shared buffer is pre-sized to MaxLength, which makes every decode step far slower.
+        public bool PastPresentShareBuffer { get; set; } = false;
 
         /// <summary>
         /// Default options optimized for quality (based on OuteTTS documentation).

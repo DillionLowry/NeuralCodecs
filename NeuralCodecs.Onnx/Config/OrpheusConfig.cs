@@ -156,7 +156,8 @@ public class OrpheusConfig : IModelConfig
         public int MinLength { get; set; } = 0;
         public int NumBeams { get; set; } = 1;
         public int NumReturnSequences { get; set; } = 1;
-        public bool PastPresentShareBuffer { get; set; } = true;
+        // A shared buffer is pre-sized to MaxLength, which makes every decode step far slower.
+        public bool PastPresentShareBuffer { get; set; } = false;
 
         /// <summary>
         /// Default options optimized for balanced quality and speed.
