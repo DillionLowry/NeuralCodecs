@@ -70,10 +70,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         public string? TransformersVersion { get; set; }
 
         /// <summary>
-        /// Speaker encoder configuration.
+        /// Speaker encoder configuration. Null for CustomVoice and VoiceDesign models, which have no speaker encoder.
         /// </summary>
         [JsonPropertyName("speaker_encoder_config")]
-        public required SpeakerEncoderConfig SpeakerEncoder { get; set; }
+        public SpeakerEncoderConfig? SpeakerEncoder { get; set; }
 
         /// <summary>
         /// Talker (decoder) configuration.
