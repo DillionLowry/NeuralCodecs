@@ -12,14 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Models\old_neutts\**" />
-    <Compile Remove="prev_imp\**" />
     <Compile Remove="WIP\**" />
-    <EmbeddedResource Remove="Models\old_neutts\**" />
-    <EmbeddedResource Remove="prev_imp\**" />
     <EmbeddedResource Remove="WIP\**" />
-    <None Remove="Models\old_neutts\**" />
-    <None Remove="prev_imp\**" />
     <None Remove="WIP\**" />
   </ItemGroup>
 
@@ -27,43 +21,11 @@
     <Compile Remove="Examples\OuteTTSExample.cs" />
     <Compile Remove="Examples\Qwen3TTSExample.cs" />
     <Compile Remove="Examples\Qwen3TTSManagedExample.cs" />
-    <Compile Remove="Models\ChatterboxTTSTest.cs" />
-    <Compile Remove="Models\maya1_opt.cs" />
-    <Compile Remove="Models\maya1_opt2.cs" />
-    <Compile Remove="Models\NeuTTS\ModelInfo.cs" />
-    <Compile Remove="Models\NeuTTS\TestNeuTTSDebug.cs" />
-    <Compile Remove="Models\NeuTTS\TTSDiagnostics.cs" />
     <Compile Remove="Modules\OuteTTS\CustomGenerator.cs" />
     <Compile Remove="Modules\OuteTTS\OuteTTSTokenizer.cs" />
   </ItemGroup>
   <ItemGroup>
 	<EmbeddedResource Include="Modules\OuteTTS\default-speaker.json" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_cuda.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_shared.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime.gpu.windows\1.23.1\buildTransitive\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_tensorrt.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntimegenai.cuda\0.10.0\build\net8.0\..\..\runtimes\win-x64\native\onnxruntime-genai-cuda.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntimegenai.cuda\0.10.0\build\net8.0\..\..\runtimes\win-x64\native\onnxruntime-genai.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntimegenai\0.10.0\build\net8.0\..\..\runtimes\win-x64\native\onnxruntime-genai.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime\1.23.1\build\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime.dll" />
-    <None Remove="C:\Users\user\.nuget\packages\microsoft.ml.onnxruntime\1.23.1\build\netstandard2.1\..\..\runtimes\win-x64\native\onnxruntime_providers_shared.dll" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="WIP\qwen3-before-opt\Audio.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_bpe_tokenizer.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_config.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_core.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_embeddings.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_inputs.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_sampling.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_talker.cs" />
-    <Compile Include="WIP\qwen3-before-opt\qwen3_tts_tokenizer.cs" />
-    <Compile Include="WIP\DllApi.cs" />
   </ItemGroup>
 
   <ItemGroup>
