@@ -122,7 +122,7 @@ public static partial class NeuralCodecs
 
         return Task.Run(() =>
         {
-            var onnxPath = onnxDirectory ?? Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(path, config);
+            var onnxPath = onnxDirectory ?? Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(path, config, device.Type == DeviceType.CUDA);
             return new Models.Qwen3.Qwen3TTS(path, onnxPath, device.Type == DeviceType.CUDA ? "gpu" : "cpu");
         });
     }

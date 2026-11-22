@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// Codec tokenizer for encoding/decoding audio at 12 Hz codec rate.
     /// Handles resampling, padding, and zero-copy codec operations.
     /// </summary>
-    public class Tokenizer12Hz : IDisposable
+    public class Tokenizer12Hz : IQwen3Codec
     {
         private readonly OrtSession _encode;
         private readonly OrtSession _decode;

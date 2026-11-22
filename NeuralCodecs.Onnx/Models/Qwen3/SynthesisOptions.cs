@@ -27,6 +27,12 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// <summary>Language hint: "auto", "chinese", "english", etc.</summary>
         public string Language { get; set; } = "auto";
 
+        /// <summary>Built-in speaker name. Requires a CustomVoice model.</summary>
+        public string? Speaker { get; set; }
+
+        /// <summary>Natural-language voice or style instruction. Requires a VoiceDesign or CustomVoice model.</summary>
+        public string? Instruct { get; set; }
+
         /// <summary>If true, only uses speaker embedding (x-vector) without reference codes (ICL).</summary>
         public bool XVectorOnly { get; set; } = false;
 

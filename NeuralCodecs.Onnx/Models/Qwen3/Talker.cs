@@ -37,7 +37,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// Implements autoregressive generation with prefill + streaming decode steps.
     /// Supports both streaming and non-streaming generation modes with efficient buffer pre-allocation.
     /// </summary>
-    public class Talker : IDisposable
+    public class Talker : IQwen3Talker
     {
         private readonly TalkerConfig _config;
         private readonly OrtSession _prefill;
@@ -82,6 +82,12 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         public bool Verbose { get; set; }
         /// <summary>Gets the embeddings instance for text/codec projection.</summary>
         public TalkerEmbeddings Embeddings => _embeddings;
+
+        /// <inheritdoc />
+        ITalkerEmbeddings IQwen3Talker.Embeddings => _embeddings;
+
+        /// <inheritdoc />
+        public bool SupportsBatch => true;
 
         /// <summary>
         /// Initializes the Talker model with ONNX sessions.
