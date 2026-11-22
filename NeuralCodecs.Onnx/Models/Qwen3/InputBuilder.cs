@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using System.Buffers;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -56,7 +55,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <returns>Container with prepared embeddings and attention masks.</returns>
         public static TalkerInputs BuildTalkerInputsNp(
             ModelConfig config,
-            TalkerEmbeddings embeddings,
+            ITalkerEmbeddings embeddings,
             List<long[]> inputIds,
             List<long[]> instructIds,
             List<long[]> refIds,
@@ -103,9 +102,13 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 bool speakerEmbedOwned = false;
                 OrtValue speakerEmbed = null;
 
-                if (voiceClonePrompt == null)
+                bool usesClonedVoice = voiceClonePrompt != null &&
+                    (voiceClonePrompt.XVectorOnlyMode[idx] || voiceClonePrompt.IclMode[idx]);
+
+                if (!usesClonedVoice)
                 {
                     if (!string.IsNullOrEmpty(speaker) &&
+                        config.Talker.SpkId != null &&
                         config.Talker.SpkId.TryGetValue(speaker.ToLower(), out int spkId))
                     {
                         using var spkOrt = MakeIds2DSmall(spkId, 1, 1);
@@ -113,7 +116,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                         speakerEmbedOwned = true;
                     }
                 }
-                else if (voiceClonePrompt.XVectorOnlyMode[idx] || voiceClonePrompt.IclMode[idx])
+                else
                 {
                     // BUG FIX: original code copied the float[] into a flat array and used it
                     // as-is. CreateTensorValueFromMemory *pins* the caller's array — if the
@@ -354,7 +357,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         private static (OrtValue iclOrt, int iclSeq, OrtValue trailOrt, int trailSeq)
             GenerateIclPrompt(
-                TalkerEmbeddings embeddings,
+                ITalkerEmbeddings embeddings,
                 ModelConfig config,
                 long[] ids, int textStart, int textEnd,
                 long[] refIds, int refStart, int refEnd,
@@ -376,46 +379,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             var textWithEos = TalkerEmbeddings.ConcatSeqOrt([textEmb, ttsEosEmbed]);
             int textSeq = concatIds.Length + 1;
 
-            int numGroups = refCode.Groups;
             int refFrames = refCode.Frames;
-
-            // Accumulate all codec group embeds into one ORT-allocated [1, refFrames, D] buffer.
-            // BUG FIX: the previous version allocated a managed float[] codecSum then copied it
-            // into a second array (codecSumReshaped) — that double copy was unnecessary.
-            // Now we allocate once and accumulate directly.
-            var codecSumOrt = OrtTensor.AllocFloat([1, refFrames, D]);
-            // Must zero explicitly — AllocFloat does not guarantee zeroed memory.
-            codecSumOrt.GetTensorMutableDataAsSpan<float>().Clear();
-            var sumSpan = codecSumOrt.GetTensorMutableDataAsSpan<float>();
-
-            // Rent a column-extraction buffer from ArrayPool — avoids one new long[refFrames]
-            // allocation per group (numGroups iterations, potentially large refFrames).
-            long[] colRent = ArrayPool<long>.Shared.Rent(refFrames);
-            try
-            {
-                for (int g = 0; g < numGroups; g++)
-                {
-                    // Extract column g from the row-major [refFrames, numGroups] codes array
-                    for (int row = 0; row < refFrames; row++)
-                        colRent[row] = refCode.Data[row * numGroups + g];
-
-                    // MakeIds2D pins colRent for the duration of the embed Run call.
-                    // We pass the rented array with the exact logical length — ORT only
-                    // reads rows×cols elements, so the over-allocation from Rent is safe.
-                    using var colOrt = MakeIds2D(colRent, refFrames, 1);
-                    using var embOrt = g == 0
-                        ? embeddings.CodecEmbed(colOrt)
-                        : embeddings.CodePredictorEmbed(colOrt, g - 1);
-
-                    var embSpan = embOrt.GetTensorDataAsSpan<float>();
-                    for (int k = 0; k < sumSpan.Length; k++)
-                        sumSpan[k] += embSpan[k];
-                }
-            }
-            finally
-            {
-                ArrayPool<long>.Shared.Return(colRent);
-            }
+            var codecSumOrt = embeddings.SumCodeEmbeddings(refCode, D);
 
             using var bosIdOrt = MakeIds2DFromSpan(
                 [config.Talker.CodecBosId], 1, 1);
@@ -483,7 +448,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// a repeated pad embed — caller repeats via RepeatSeqOrt.
         /// </summary>
         private static OrtValue EmbedConstantPad(
-            TalkerEmbeddings embeddings, ModelConfig config, OrtValue ttsPadEmbed)
+            ITalkerEmbeddings embeddings, ModelConfig config, OrtValue ttsPadEmbed)
         {
             using var padIdOrt = MakeIds2DFromSpan(
                 [config.Talker.CodecPadId], 1, 1);

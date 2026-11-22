@@ -1,0 +1,344 @@
+using Microsoft.ML.OnnxRuntime;
+
+namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
+
+/// <summary>
+/// Generates code frames with the onnx-community KV-cache talker, code predictor, and residual embedding.
+/// </summary>
+internal sealed class CommunityTalker : IQwen3Talker
+{
+    private const string EmbedsInput = "inputs_embeds";
+    private const string PositionInput = "position_ids";
+    private const string MaskInput = "attention_mask";
+    private const string PredictorHiddenInput = "talker_hidden";
+    private const string CodesInput = "codec_ids";
+
+    private readonly TalkerConfig _config;
+    private readonly OrtSession _talker;
+    private readonly OrtSession _predictor;
+    private readonly CommunityEmbeddings _embeddings;
+    private readonly RunOptions _runOptions = new();
+    private readonly Random _random = new();
+    private readonly string[] _pastNames;
+    private readonly string[] _outputNames;
+    private readonly bool _useGpu;
+
+    public CommunityTalker(TalkerConfig config, CommunityManifest manifest, string[] providers)
+    {
+        _config = config;
+        _talker = manifest.Open("talker_cache", providers);
+        _predictor = manifest.Open("code_predictor", providers);
+        _embeddings = new CommunityEmbeddings(manifest, providers);
+        _pastNames = _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput)).ToArray();
+        _outputNames = _talker.OutputNames;
+        _useGpu = providers.Contains("CUDAExecutionProvider");
+    }
+
+    /// <inheritdoc />
+    public ITalkerEmbeddings Embeddings => _embeddings;
+
+    /// <inheritdoc />
+    public bool SupportsBatch => false;
+
+    /// <inheritdoc />
+    public GenerationResult GenerateCodes(
+        OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
+        int maxNewTokens,
+        bool doSample, int topK, float topP, float temperature,
+        float repetitionPenalty,
+        int eosTokenId, int[] suppressTokens,
+        bool subDoSample, int subTopK, float subTopP, float subTemperature,
+        int? seed = null)
+    {
+        GenerationResult? result = null;
+        foreach (var output in GenerateCodesStreaming(
+            inputsEmbeds, attentionMask, trailingTextHidden, ttsPadEmbed, maxNewTokens,
+            doSample, topK, topP, temperature, repetitionPenalty, eosTokenId, suppressTokens,
+            subDoSample, subTopK, subTopP, subTemperature, int.MaxValue, seed))
+        {
+            result = output.Result ?? result;
+        }
+        return result!;
+    }
+
+    /// <inheritdoc />
+    public IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
+        OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
+        int maxNewTokens,
+        bool doSample, int topK, float topP, float temperature,
+        float repetitionPenalty,
+        int eosTokenId, int[] suppressTokens,
+        bool subDoSample, int subTopK, float subTopP, float subTemperature,
+        int chunkSizeFrames,
+        int? seed = null)
+    {
+        var shape = inputsEmbeds.GetTensorTypeAndShape().Shape;
+        if (shape[0] != 1)
+            throw new NotSupportedException("The onnx-community KV-cache talker processes one prompt at a time.");
+        ArgumentOutOfRangeException.ThrowIfNegative(maxNewTokens);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSizeFrames);
+
+        return Generate(
+            inputsEmbeds, (int)shape[1], (int)shape[2], trailingTextHidden, ttsPadEmbed, maxNewTokens,
+            doSample, topK, topP, temperature, repetitionPenalty, eosTokenId, suppressTokens,
+            subDoSample, subTopK, subTopP, subTemperature, chunkSizeFrames,
+            seed.HasValue ? new Random(seed.Value) : _random);
+    }
+
+    private IEnumerable<StreamingCoreOutput> Generate(
+        OrtValue inputsEmbeds, int prefillLength, int hiddenSize,
+        OrtValue trailingTextHidden, OrtValue ttsPadEmbed, int maxNewTokens,
+        bool doSample, int topK, float topP, float temperature,
+        float repetitionPenalty,
+        int eosTokenId, int[] suppressTokens,
+        bool subDoSample, int subTopK, float subTopP, float subTemperature,
+        int chunkSizeFrames, Random random)
+    {
+        var groups = _config.NumCodeGroups;
+        var vocabulary = _config.VocabSize;
+        var trailingLength = (int)trailingTextHidden.GetTensorTypeAndShape().Shape[1];
+        var trailing = trailingTextHidden.GetTensorDataAsSpanCopy();
+        var padding = ttsPadEmbed.GetTensorDataAsSpanCopy();
+
+        var allCodes = new long[maxNewTokens * groups];
+        var allHidden = new float[maxNewTokens * hiddenSize];
+        var hiddenFrame = new float[hiddenSize];
+        var nextEmbedding = new float[hiddenSize];
+        var residualFrame = new float[hiddenSize];
+        var logitRow = new float[vocabulary];
+        var frames = 0;
+        var chunkStart = 0;
+
+        using var mainScratch = new SamplingScratch(vocabulary, 1);
+        var subVocabulary = _predictor.OutputMetadata[_predictor.OutputNames[0]].Dimensions[2];
+        using var subScratch = new SamplingScratch(subVocabulary, 1);
+        using var mainLogits = OrtTensor.AllocFloat([1, 1, vocabulary]);
+        using var subLogits = OrtTensor.AllocFloat([1, 1, subVocabulary]);
+        using var history = OrtTensor.AllocLong([1, Math.Max(maxNewTokens, 1)]);
+        using var predictorHidden = CommunityTensors.AllocFor(_predictor, PredictorHiddenInput, [1, hiddenSize]);
+        using var predictorCodes = OrtTensor.AllocLong([1, groups]);
+        using var residualCodes = OrtTensor.AllocLong([1, groups]);
+        using var stepEmbedding = CommunityTensors.AllocFor(_talker, EmbedsInput, [1, 1, hiddenSize]);
+        using var stepPosition = OrtTensor.AllocLong([3, 1, 1]);
+        var predictorFeeds = new Dictionary<string, OrtValue>(2)
+        {
+            [PredictorHiddenInput] = predictorHidden,
+            [CodesInput] = predictorCodes
+        };
+        var residualFeeds = new Dictionary<string, OrtValue>(1) { [CodesInput] = residualCodes };
+
+        OrtIoBinding? binding = null;
+        OrtMemoryInfo? cpuMemory = null;
+        OrtMemoryInfo? gpuMemory = null;
+        IDisposableReadOnlyCollection<OrtValue>? current = null;
+        try
+        {
+            current = RunPrefill(inputsEmbeds, prefillLength, hiddenSize);
+            if (_useGpu && Environment.GetEnvironmentVariable("QWEN3_DEBUG_NO_BIND") != "1")
+                (binding, cpuMemory, gpuMemory) = CreateBinding();
+
+            for (var step = 0; step < maxNewTokens; step++)
+            {
+                var sequence = (int)current[0].GetTensorTypeAndShape().Shape[1];
+                CommunityTensors.Read(current[0], (sequence - 1) * vocabulary, logitRow);
+                CommunityTensors.Write(mainLogits, logitRow);
+                var first = SamplingUtils.SampleNextToken(
+                    mainLogits, 1, 1, vocabulary,
+                    repetitionPenalty != 1f && frames > 0 ? history : null, frames,
+                    repetitionPenalty, suppressTokens,
+                    doSample, topK, topP, temperature, mainScratch, random)[0];
+                if (first == eosTokenId)
+                    break;
+
+                history.GetTensorMutableDataAsSpan<long>()[frames] = first;
+                CommunityTensors.Read(current[1], (sequence - 1) * hiddenSize, hiddenFrame);
+                CommunityTensors.Write(predictorHidden, hiddenFrame);
+                hiddenFrame.CopyTo(allHidden, frames * hiddenSize);
+
+                var codeSpan = predictorCodes.GetTensorMutableDataAsSpan<long>();
+                codeSpan.Clear();
+                codeSpan[0] = first;
+                for (var group = 1; group < groups; group++)
+                {
+                    using var predicted = _predictor.Run(_runOptions, predictorFeeds);
+                    var row = subLogits.GetTensorMutableDataAsSpan<float>();
+                    CommunityTensors.Read(predicted[0], (group - 1) * row.Length, row);
+                    codeSpan[group] = SamplingUtils.SampleNextToken(
+                        subLogits, 1, 1, row.Length, null, 0, 1f, null,
+                        subDoSample, subTopK, subTopP, subTemperature, subScratch, random)[0];
+                }
+
+                codeSpan.CopyTo(allCodes.AsSpan(frames * groups, groups));
+                frames++;
+
+                if (frames - chunkStart >= chunkSizeFrames && step < maxNewTokens - 1)
+                {
+                    yield return new StreamingCoreOutput
+                    {
+                        Chunks = [CreateChunk(allCodes, chunkStart, frames, groups)]
+                    };
+                    chunkStart = frames;
+                }
+
+                if (step == maxNewTokens - 1)
+                    break;
+
+                allCodes.AsSpan((frames - 1) * groups, groups).CopyTo(residualCodes.GetTensorMutableDataAsSpan<long>());
+                using (var residual = _embeddings.Residual.Run(_runOptions, residualFeeds))
+                    CommunityTensors.Read(residual[0], 0, residualFrame);
+
+                var useTrailing = step < trailingLength;
+                ReadOnlySpan<float> context = useTrailing
+                    ? trailing.AsSpan(step * hiddenSize, hiddenSize)
+                    : padding.AsSpan(0, hiddenSize);
+                for (var i = 0; i < hiddenSize; i++)
+                    nextEmbedding[i] = residualFrame[i] + context[i];
+                CommunityTensors.Write(stepEmbedding, nextEmbedding);
+
+                var total = prefillLength + frames;
+                stepPosition.GetTensorMutableDataAsSpan<long>().Fill(total - 1);
+                using var mask = OrtTensor.AllocLong([1, total]);
+                mask.GetTensorMutableDataAsSpan<long>().Fill(1);
+
+                var next = binding is null
+                    ? RunStep(stepEmbedding, stepPosition, mask, current)
+                    : RunBoundStep(binding, cpuMemory!, gpuMemory!, stepEmbedding, stepPosition, mask, current);
+                current.Dispose();
+                current = next;
+            }
+
+            yield return new StreamingCoreOutput
+            {
+                Chunks = [CreateChunk(allCodes, chunkStart, frames, groups)],
+                Result = CreateResult(allCodes, allHidden, frames, groups, hiddenSize)
+            };
+        }
+        finally
+        {
+            current?.Dispose();
+            binding?.Dispose();
+            cpuMemory?.Dispose();
+            gpuMemory?.Dispose();
+        }
+    }
+
+    private IDisposableReadOnlyCollection<OrtValue> RunPrefill(OrtValue embeddings, int length, int hiddenSize)
+    {
+        var data = new float[length * hiddenSize];
+        embeddings.GetTensorDataAsSpan<float>().CopyTo(data);
+        using var typedEmbeddings = CommunityTensors.AllocFor(_talker, EmbedsInput, [1, length, hiddenSize]);
+        CommunityTensors.Write(typedEmbeddings, data);
+
+        using var positions = OrtTensor.AllocLong([3, 1, length]);
+        var positionSpan = positions.GetTensorMutableDataAsSpan<long>();
+        for (var row = 0; row < 3; row++)
+            for (var i = 0; i < length; i++)
+                positionSpan[row * length + i] = i;
+
+        using var mask = OrtTensor.AllocLong([1, length]);
+        mask.GetTensorMutableDataAsSpan<long>().Fill(1);
+
+        var empty = new OrtValue[_pastNames.Length];
+        try
+        {
+            var feeds = new Dictionary<string, OrtValue>(_pastNames.Length + 3)
+            {
+                [EmbedsInput] = typedEmbeddings,
+                [PositionInput] = positions,
+                [MaskInput] = mask
+            };
+            for (var i = 0; i < empty.Length; i++)
+            {
+                empty[i] = CommunityTensors.AllocFor(
+                    _talker, _pastNames[i], [1, _config.NumKeyValueHeads, 0, _config.HeadDim]);
+                feeds[_pastNames[i]] = empty[i];
+            }
+            return _talker.Run(_runOptions, feeds);
+        }
+        finally
+        {
+            foreach (var value in empty)
+                value?.Dispose();
+        }
+    }
+
+    private IDisposableReadOnlyCollection<OrtValue> RunStep(
+        OrtValue embedding, OrtValue position, OrtValue mask, IDisposableReadOnlyCollection<OrtValue> past)
+    {
+        var feeds = new Dictionary<string, OrtValue>(_pastNames.Length + 3)
+        {
+            [EmbedsInput] = embedding,
+            [PositionInput] = position,
+            [MaskInput] = mask
+        };
+        for (var i = 0; i < _pastNames.Length; i++)
+            feeds[_pastNames[i]] = past[i + 2];
+        return _talker.Run(_runOptions, feeds);
+    }
+
+    private (OrtIoBinding, OrtMemoryInfo, OrtMemoryInfo) CreateBinding() => (
+        _talker.CreateIoBinding(),
+        new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default),
+        new OrtMemoryInfo("Cuda", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default));
+
+    /// <summary>
+    /// Keeps the growing KV cache on the GPU and returns only logits and hidden states to the CPU.
+    /// </summary>
+    private IDisposableReadOnlyCollection<OrtValue> RunBoundStep(
+        OrtIoBinding binding, OrtMemoryInfo cpuMemory, OrtMemoryInfo gpuMemory,
+        OrtValue embedding, OrtValue position, OrtValue mask, IDisposableReadOnlyCollection<OrtValue> past)
+    {
+        binding.ClearBoundInputs();
+        binding.ClearBoundOutputs();
+        binding.BindInput(EmbedsInput, embedding);
+        binding.BindInput(PositionInput, position);
+        binding.BindInput(MaskInput, mask);
+        for (var i = 0; i < _pastNames.Length; i++)
+            binding.BindInput(_pastNames[i], past[i + 2]);
+
+        binding.BindOutputToDevice(_outputNames[0], cpuMemory);
+        binding.BindOutputToDevice(_outputNames[1], cpuMemory);
+        for (var i = 2; i < _outputNames.Length; i++)
+            binding.BindOutputToDevice(_outputNames[i], gpuMemory);
+
+        binding.SynchronizeBoundInputs();
+        var results = _talker.RunWithBoundResults(_runOptions, binding);
+        binding.SynchronizeBoundOutputs();
+        return results;
+    }
+
+    private static CodeChunk CreateChunk(long[] codes, int start, int end, int groups)
+    {
+        var frames = end - start;
+        var chunk = new long[frames * groups];
+        Array.Copy(codes, start * groups, chunk, 0, chunk.Length);
+        return new CodeChunk(chunk, frames, groups, end, isLast: false);
+    }
+
+    private static GenerationResult CreateResult(long[] codes, float[] hidden, int frames, int groups, int hiddenSize)
+    {
+        var finalCodes = new long[frames * groups];
+        var finalHidden = new float[frames * hiddenSize];
+        Array.Copy(codes, finalCodes, finalCodes.Length);
+        Array.Copy(hidden, finalHidden, finalHidden.Length);
+        return new GenerationResult
+        {
+            Codes = [(finalCodes, frames, groups)],
+            Hidden = [(finalHidden, frames, hiddenSize)]
+        };
+    }
+
+    public void Dispose()
+    {
+        _talker.Dispose();
+        _predictor.Dispose();
+        _embeddings.Dispose();
+        _runOptions.Dispose();
+    }
+}
+
+internal static class CommunityOrtValueExtensions
+{
+    /// <summary>Copies a float tensor to a managed array.</summary>
+    public static float[] GetTensorDataAsSpanCopy(this OrtValue value) => value.GetTensorDataAsSpan<float>().ToArray();
+}

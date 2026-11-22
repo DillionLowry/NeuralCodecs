@@ -1,4 +1,5 @@
 ﻿using Microsoft.ML.OnnxRuntime;
+using System.Buffers;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -7,7 +8,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// Manages encoding of text tokens and codec codes into embedding vectors.
     /// Supports both standard and hot-loop (pre-allocated output) inference paths for reduced allocation overhead.
     /// </summary>
-    public class TalkerEmbeddings : IDisposable
+    public class TalkerEmbeddings : ITalkerEmbeddings
     {
         private readonly OrtSession _textProject;
         private readonly OrtSession _codecEmbed;
@@ -105,6 +106,40 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _cpDict["generation_step"] = stepVal;
              var r = _codePredictorEmbed.Run(_runOpts, _cpDict);
             return r[0];
+        }
+
+        /// <inheritdoc />
+        public OrtValue SumCodeEmbeddings((long[] Data, int Frames, int Groups) codes, int hiddenSize)
+        {
+            var sum = OrtTensor.AllocFloat([1, codes.Frames, hiddenSize]);
+            // AllocFloat does not guarantee zeroed memory.
+            sum.GetTensorMutableDataAsSpan<float>().Clear();
+            var sumSpan = sum.GetTensorMutableDataAsSpan<float>();
+
+            // Rent one column buffer instead of allocating a long[Frames] per group.
+            long[] column = ArrayPool<long>.Shared.Rent(codes.Frames);
+            try
+            {
+                for (int g = 0; g < codes.Groups; g++)
+                {
+                    for (int row = 0; row < codes.Frames; row++)
+                        column[row] = codes.Data[row * codes.Groups + g];
+
+                    using var columnOrt = InputBuilder.MakeIds2D(column, codes.Frames, 1);
+                    using var embedding = g == 0
+                        ? CodecEmbed(columnOrt)
+                        : CodePredictorEmbed(columnOrt, g - 1);
+
+                    var embeddingSpan = embedding.GetTensorDataAsSpan<float>();
+                    for (int k = 0; k < sumSpan.Length; k++)
+                        sumSpan[k] += embeddingSpan[k];
+                }
+            }
+            finally
+            {
+                ArrayPool<long>.Shared.Return(column);
+            }
+            return sum;
         }
 
         #region Hot-loop embed (IO binding / pre-allocated output)

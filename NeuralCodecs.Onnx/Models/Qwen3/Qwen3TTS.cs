@@ -1,5 +1,6 @@
 ﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 using NeuralCodecs.Onnx.Utils;
 using System.Text.Json;
 
@@ -11,10 +12,17 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 /// </summary>
 public class Qwen3TTS : IDisposable, IQwenTTS
 {
+    /// <summary>
+    /// Pass as the codec directory to use an onnx-community export's stock fixed-size codec,
+    /// even when a variable-length codec is available.
+    /// </summary>
+    public const string StockCodec = "stock";
+
     private readonly ModelConfig _config;
-    private readonly Talker _talker;
-    private readonly Tokenizer12Hz _tokenizer;
-    private readonly OrtSession _speakerSession;
+    private readonly IQwen3Talker _talker;
+    private readonly IQwen3Codec _tokenizer;
+    private readonly OrtSession? _speakerSession;
+    private readonly bool _usesCommunityExport;
     private readonly BpeTokenizer _bpeTokenizer;
     private readonly RunOptions _runOpts = new RunOptions();
     private bool _disposed;
@@ -39,13 +47,25 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     private OrtValue[] _speakerOutputArr;
 
     /// <summary>
-    /// Gets the Talker (decoder) model instance.
+    /// Gets the Talker of the original ONNX export.
     /// </summary>
-    public Talker Talker => _talker;
+    /// <exception cref="NotSupportedException">The model uses an onnx-community export. Use <see cref="TalkerBackend"/>.</exception>
+    public Talker Talker => _talker as Talker
+        ?? throw new NotSupportedException("onnx-community exports have no Talker instance. Use TalkerBackend.");
     /// <summary>
-    /// Gets the audio tokenizer instance (12 Hz codec rate).
+    /// Gets the audio tokenizer of the original ONNX export.
     /// </summary>
-    public Tokenizer12Hz Tokenizer => _tokenizer;
+    /// <exception cref="NotSupportedException">The model uses an onnx-community export. Use <see cref="Codec"/>.</exception>
+    public Tokenizer12Hz Tokenizer => _tokenizer as Tokenizer12Hz
+        ?? throw new NotSupportedException("onnx-community exports have no Tokenizer12Hz instance. Use Codec.");
+    /// <summary>
+    /// Gets the code generator for the loaded export.
+    /// </summary>
+    public IQwen3Talker TalkerBackend => _talker;
+    /// <summary>
+    /// Gets the audio codec for the loaded export.
+    /// </summary>
+    public IQwen3Codec Codec => _tokenizer;
     /// <summary>
     /// Gets the model configuration.
     /// </summary>
@@ -58,18 +78,32 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// Loads configuration, initializes all sub-models, and prepares cached resources for efficient generation.
     /// </summary>
     /// <param name="modelDir">Path to the model configuration directory (containing vocab.json, merges.txt).</param>
-    /// <param name="onnxDir">Path to the ONNX models directory.</param>
+    /// <param name="onnxDir">Path to the ONNX models directory. A directory with manifest.json is loaded as an onnx-community export.</param>
     /// <param name="device">Execution device: "gpu" for CUDA or "cpu". Auto-detects GPU if available.</param>
-    public Qwen3TTS(string modelDir, string onnxDir, string device = null)
+    /// <param name="codecDir">Optional variable-length codec directory for onnx-community exports. By default,
+    /// a "codec-variable" folder is searched for in the export and its two parents. If none exists, the stock
+    /// fixed-size codec is stitched from overlapping windows.</param>
+    public Qwen3TTS(string modelDir, string onnxDir, string device = null, string? codecDir = null)
     {
         var cfg = ConfigLoader.LoadModelConfig(modelDir);
         cfg.OnnxDir = onnxDir;
         var providers = GetProviders(device);
 
         _config = cfg;
-        _talker = new Talker(cfg.Talker, onnxDir, device, providers);
-        _tokenizer = new Tokenizer12Hz(onnxDir, providers);
-        _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), new OrtSessionConfig() { EnableCudaGraph = false }, providers);
+        _usesCommunityExport = CommunityManifest.Exists(onnxDir);
+        if (_usesCommunityExport)
+        {
+            var manifest = CommunityManifest.Load(onnxDir);
+            _talker = new CommunityTalker(cfg.Talker, manifest, providers);
+            _tokenizer = new CommunityCodec(manifest, codecDir, providers);
+            _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", providers) : null;
+        }
+        else
+        {
+            _talker = new Talker(cfg.Talker, onnxDir, device, providers);
+            _tokenizer = new Tokenizer12Hz(onnxDir, providers);
+            _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), new OrtSessionConfig() { EnableCudaGraph = false }, providers);
+        }
         _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
         {
             VocabPath = Path.Combine(modelDir, "vocab.json"),
@@ -83,9 +117,12 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         // Speaker encoder dimensions and pre-allocated output
         _speakerEmbedDim = cfg.SpeakerEncoder.EncoderDimension;
         _speakerGpuAvailable = providers.Any(p => p == "CUDAExecutionProvider");
-        _speakerInputNames = _speakerSession.InputNames;
-        _speakerOutputNames = _speakerSession.OutputNames;
-        InitSpeakerHotPath();
+        if (!_usesCommunityExport)
+        {
+            _speakerInputNames = _speakerSession!.InputNames;
+            _speakerOutputNames = _speakerSession.OutputNames;
+            InitSpeakerHotPath();
+        }
     }
 
     /// <summary>
@@ -93,10 +130,18 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json.</param>
     /// <param name="config">Optional config that selects the model size. Otherwise config.json is read.</param>
-    /// <returns>The ONNX directory.</returns>
+    /// <param name="preferGpu">Whether to prefer a CUDA onnx-community variant over a CPU variant.</param>
+    /// <returns>The ONNX directory. A downloaded onnx-community export takes precedence over the original export.</returns>
     /// <exception cref="LoadException">No matching directory exists.</exception>
-    public static string ResolveOnnxDirectory(string modelDirectory, global::NeuralCodecs.Onnx.Config.Qwen3TTSConfig? config = null)
+    public static string ResolveOnnxDirectory(
+        string modelDirectory,
+        global::NeuralCodecs.Onnx.Config.Qwen3TTSConfig? config = null,
+        bool preferGpu = true)
     {
+        var community = FindCommunityExport(modelDirectory, preferGpu);
+        if (community is not null)
+            return community;
+
         if (config is null)
         {
             var configPath = Path.Combine(modelDirectory, "config.json");
@@ -121,6 +166,48 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             $"ONNX directory not found. Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
     }
 
+    /// <summary>
+    /// Finds the onnx-community export matching config.json's model size and type.
+    /// Only variants whose talker has been downloaded are considered.
+    /// </summary>
+    private static string? FindCommunityExport(string modelDirectory, bool preferGpu)
+    {
+        var configPath = Path.Combine(modelDirectory, "config.json");
+        if (!File.Exists(configPath))
+            return null;
+
+        using var json = JsonDocument.Parse(File.ReadAllText(configPath));
+        var root = json.RootElement;
+        var size = root.TryGetProperty("tts_model_size", out var sizeValue) ? sizeValue.GetString() : null;
+        var type = root.TryGetProperty("tts_model_type", out var typeValue) ? typeValue.GetString() : null;
+        var sizeName = size switch { "0b6" => "0.6B", "1b7" => "1.7B", _ => null };
+        var typeName = type switch
+        {
+            "base" => "Base",
+            "custom_voice" => "CustomVoice",
+            "voice_design" => "VoiceDesign",
+            _ => null
+        };
+        if (sizeName is null || typeName is null)
+            return null;
+
+        string[] variants = preferGpu
+            ? ["cuda_fp16", "cuda_fp32", "cuda_int4", "cpu_fp32", "cpu_fp16", "cpu_int4"]
+            : ["cpu_fp32", "cpu_fp16", "cpu_int4"];
+        var folder = $"Qwen3-TTS-12Hz-{sizeName}-{typeName}";
+        var current = new DirectoryInfo(modelDirectory);
+        for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
+        {
+            foreach (var variant in variants)
+            {
+                var candidate = Path.Combine(current.FullName, "onnx-community", folder, variant);
+                if (CommunityManifest.Exists(candidate) && CommunityManifest.Load(candidate).Has("talker_cache"))
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
     #endregion Construction
 
     #region Public API
@@ -131,10 +218,13 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// <param name="opts">Synthesis options including text, sampling parameters, and optional voice cloning.</param>
     /// <returns>Synthesis result with audio samples and sample rate.</returns>
     /// <exception cref="ArgumentException">Thrown if text is empty.</exception>
-    public SynthesisResult Generate(SynthesisOptions opts)
+    public SynthesisResult Generate(SynthesisOptions opts) => Generate(opts, opts.MaxNewTokens);
+
+    private SynthesisResult Generate(SynthesisOptions opts, int maxNewTokens)
     {
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
+        ValidateModelFeatures(opts);
 
         (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
 
@@ -173,10 +263,10 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
         using var inputs = InputBuilder.BuildTalkerInputsNp(
             _config, _talker.Embeddings,
-            inputIdsFlat, instructIds: null, refIds,
+            inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
             new List<string>(1) { opts.Language },
-            new List<string>(1) { null },
+            new List<string>(1) { opts.Speaker },
             nonStreamingMode: useNonStreamingMode);
 
         int eosId = _config.Talker.CodecEosTokenId;
@@ -184,7 +274,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         var genResult = _talker.GenerateCodes(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
-            opts.MaxNewTokens,
+            maxNewTokens,
             opts.DoSample, opts.TopK, opts.TopP, opts.Temperature,
             opts.RepetitionPenalty,
             eosId, _suppressTokens,
@@ -266,6 +356,12 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         if (sampleRate != spkCfg.SampleRate)
             wav = SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate);
 
+        if (_usesCommunityExport)
+        {
+            using var embedding = ComputeCommunitySpeakerEmbedding(wav);
+            return OrtTensor.CopyFloatData(embedding);
+        }
+
         using var melOrt = ComputeMelOrt(wav);
         RunSpeakerEncoder(melOrt);
         return OrtTensor.CopyFloatData(_preSpeakerOutput);
@@ -278,6 +374,9 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// <returns>Speaker embedding OrtValue that must be disposed by the caller.</returns>
     public OrtValue ComputeSpeakerEmbedding(float[] wav)
     {
+        if (_usesCommunityExport)
+            return ComputeCommunitySpeakerEmbedding(wav);
+
         using var melOrt = ComputeMelOrt(wav);
         RunSpeakerEncoder(melOrt);
 
@@ -325,6 +424,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     {
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
+        ValidateModelFeatures(opts);
 
         int overlapFrames = Math.Max(0, opts.OverlapFrames);
         if (overlapFrames >= opts.ChunkSizeFrames)
@@ -362,10 +462,10 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         // so the model can start producing codes before all text is consumed.
         using var inputs = InputBuilder.BuildTalkerInputsNp(
             _config, _talker.Embeddings,
-            inputIdsFlat, instructIds: null, refIds,
+            inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
             new List<string>(1) { opts.Language },
-            new List<string>(1) { null },
+            new List<string>(1) { opts.Speaker },
             nonStreamingMode: false);
 
         int eosId = _config.Talker.CodecEosTokenId;
@@ -378,6 +478,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         // so the decoder has context across the boundary.
         (long[] Data, int Frames, int Groups) prevOverlapCodes = default;
         float[] prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
+        int lastSampleRate = 0;
 
         foreach (var coreOutput in _talker.GenerateCodesStreaming(
             inputs.InputsEmbeds, inputs.AttentionMask,
@@ -425,6 +526,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
                 var (wavs, sr) = _tokenizer.Decode([decodeInput]);
                 var rawAudio = wavs[0];
                 sampleRate = sr;
+                lastSampleRate = sr;
 
                 // Trim reference prefix
                 if (hasRef)
@@ -497,6 +599,13 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
                 audio = rawAudio;
             }
+            else if (opts.DecodeChunks && isLast && prevOverlapAudio != null)
+            {
+                // EOS landed on a chunk boundary, so this empty chunk carries the withheld tail.
+                audio = prevOverlapAudio;
+                sampleRate = lastSampleRate;
+                prevOverlapAudio = null;
+            }
 
             yield return new StreamingChunk
             {
@@ -553,6 +662,15 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         if (items == null || items.Count == 0)
             throw new ArgumentException("Batch must contain at least one item.", nameof(batchOpts));
 
+        if (!_talker.SupportsBatch)
+        {
+            // The KV-cache talker has a fixed batch of 1, so each item runs with its own sampling options.
+            var sequential = new List<SynthesisResult>(items.Count);
+            foreach (var item in items)
+                sequential.Add(Generate(item, batchOpts.MaxNewTokens ?? item.MaxNewTokens));
+            return sequential;
+        }
+
         int B = items.Count;
 
         // Process reference audio for each item
@@ -596,6 +714,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         var inputIdsFlat = new List<long[]>(B);
         var languages = new List<string>(B);
         var speakers = new List<string>(B);
+        var instructIds = new List<long[]>(B);
         List<long[]> refIds = null;
 
         for (int i = 0; i < B; i++)
@@ -603,11 +722,13 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             var opts = items[i];
             if (string.IsNullOrWhiteSpace(opts.Text))
                 throw new ArgumentException($"Item {i}: Text must not be empty.");
+            ValidateModelFeatures(opts);
 
             var inputText = PromptBuilder.BuildAssistantText(opts.Text);
             inputIdsFlat.Add(_bpeTokenizer.Encode(inputText));
             languages.Add(opts.Language);
-            speakers.Add(null);
+            speakers.Add(opts.Speaker);
+            instructIds.Add(BuildInstructIds(opts)?[0]);
 
             if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
             {
@@ -627,7 +748,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
         using var inputs = InputBuilder.BuildTalkerInputsNp(
             _config, _talker.Embeddings,
-            inputIdsFlat, instructIds: null, refIds,
+            inputIdsFlat, instructIds, refIds,
             voiceClone,
             languages, speakers,
             nonStreamingMode: batchNonStreaming);
@@ -714,12 +835,18 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             ? SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate)
             : wav;
 
-        using var melOrt = ComputeMelOrt(spkWav);
-        RunSpeakerEncoder(melOrt);
-
-        // Clone from pre-allocated output into caller-owned ORT buffer [1, 1, D].
         // Ownership transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).
-        var spkEmb = OrtTensor.CloneFloat(_preSpeakerOutput, [1, 1, _speakerEmbedDim]);
+        OrtValue spkEmb;
+        if (_usesCommunityExport)
+        {
+            spkEmb = ComputeCommunitySpeakerEmbedding(spkWav);
+        }
+        else
+        {
+            using var melOrt = ComputeMelOrt(spkWav);
+            RunSpeakerEncoder(melOrt);
+            spkEmb = OrtTensor.CloneFloat(_preSpeakerOutput, [1, 1, _speakerEmbedDim]);
+        }
 
         if (xVectorOnly)
             return (spkEmb, default, false);
@@ -727,6 +854,51 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         var refCode = _tokenizer.Encode([wav], [sampleRate])[0];
         return (spkEmb, refCode, true);
     }
+
+    /// <summary>
+    /// Runs the onnx-community speaker encoder, which computes its mel spectrogram in the graph.
+    /// </summary>
+    /// <returns>A caller-owned [1, 1, D] speaker embedding.</returns>
+    private OrtValue ComputeCommunitySpeakerEmbedding(float[] wav)
+    {
+        if (_speakerSession is null)
+            throw new NotSupportedException(
+                "This export has no speaker encoder. Voice cloning requires a Base model.");
+
+        using var audio = OrtTensor.FromFloat(wav, [1, wav.Length]);
+        var feeds = new Dictionary<string, OrtValue>(1) { ["audio"] = audio };
+        using var results = _speakerSession.Run(_runOpts, feeds);
+        var dimension = results[0].GetTensorDataAsSpan<float>().Length;
+        return CommunityTensors.ToFloat(results[0], [1, 1, dimension]);
+    }
+
+    /// <summary>
+    /// Rejects options the loaded model type cannot honor, instead of silently ignoring them.
+    /// </summary>
+    private void ValidateModelFeatures(SynthesisOptions opts)
+    {
+        var type = _config.TtsModelType;
+        if (!string.IsNullOrEmpty(opts.Speaker))
+        {
+            if (type != "custom_voice")
+                throw new ArgumentException($"Speaker requires a CustomVoice model, but this model is '{type}'.", nameof(opts));
+            if (_config.Talker.SpkId?.ContainsKey(opts.Speaker.ToLowerInvariant()) != true)
+                throw new ArgumentException(
+                    $"Unknown speaker '{opts.Speaker}'. Available: {string.Join(", ", _config.Talker.SpkId?.Keys.ToArray() ?? [])}.",
+                    nameof(opts));
+        }
+
+        if (!string.IsNullOrEmpty(opts.Instruct) && type is not ("voice_design" or "custom_voice"))
+            throw new ArgumentException($"Instruct requires a VoiceDesign or CustomVoice model, but this model is '{type}'.", nameof(opts));
+
+        if (_usesCommunityExport && opts.ReferenceAudio?.Length > 0 && type != "base")
+            throw new ArgumentException($"Voice cloning requires a Base model, but this model is '{type}'.", nameof(opts));
+    }
+
+    private List<long[]>? BuildInstructIds(SynthesisOptions opts) =>
+        string.IsNullOrEmpty(opts.Instruct)
+            ? null
+            : [_bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct))];
 
     /// <summary>
     /// Computes mel spectrogram for <paramref name="wav"/> and returns it as an
@@ -832,13 +1004,13 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             _speakerIoBinding.BindInput(_speakerInputNames[0], melOrt);
             _speakerIoBinding.BindOutput(_speakerOutputNames[0], _preSpeakerOutput);
             _speakerIoBinding.SynchronizeBoundInputs();
-            _speakerSession.RunWithBinding(_runOpts, _speakerIoBinding);
+            _speakerSession!.RunWithBinding(_runOpts, _speakerIoBinding);
             _speakerIoBinding.SynchronizeBoundOutputs();
         }
         else
         {
             _speakerInputArr[0] = melOrt;
-            _speakerSession.RunPreAllocated(_runOpts,
+            _speakerSession!.RunPreAllocated(_runOpts,
                 _speakerInputNames, _speakerInputArr,
                 _speakerOutputNames, _speakerOutputArr);
         }
