@@ -1,5 +1,7 @@
 ﻿using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Utils;
+using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3;
 
@@ -84,6 +86,39 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         _speakerInputNames = _speakerSession.InputNames;
         _speakerOutputNames = _speakerSession.OutputNames;
         InitSpeakerHotPath();
+    }
+
+    /// <summary>
+    /// Finds the ONNX directory for a model, searching the model directory and its two parents.
+    /// </summary>
+    /// <param name="modelDirectory">Directory containing config.json.</param>
+    /// <param name="config">Optional config that selects the model size. Otherwise config.json is read.</param>
+    /// <returns>The ONNX directory.</returns>
+    /// <exception cref="LoadException">No matching directory exists.</exception>
+    public static string ResolveOnnxDirectory(string modelDirectory, global::NeuralCodecs.Onnx.Config.Qwen3TTSConfig? config = null)
+    {
+        if (config is null)
+        {
+            var configPath = Path.Combine(modelDirectory, "config.json");
+            if (!File.Exists(configPath))
+                throw new LoadException($"config.json not found at {configPath}", "Qwen3TTS", modelDirectory);
+
+            config = JsonSerializer.Deserialize<global::NeuralCodecs.Onnx.Config.Qwen3TTSConfig>(File.ReadAllText(configPath))
+                ?? throw new LoadException($"Could not read {configPath}", "Qwen3TTS", modelDirectory);
+        }
+
+        var searched = new List<string>(3);
+        var current = new DirectoryInfo(modelDirectory);
+        for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
+        {
+            var candidate = Path.Combine(current.FullName, config.OnnxDirSuffix);
+            if (Directory.Exists(candidate))
+                return candidate;
+            searched.Add(candidate);
+        }
+
+        throw new LoadException(
+            $"ONNX directory not found. Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
     }
 
     #endregion Construction
