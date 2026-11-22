@@ -1,7 +1,9 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.ML.OnnxRuntime;
+using EspeakConfig = NeuralCodecs.Onnx.Models.Kokoro.EspeakConfig;
+using EspeakPhonemizer = NeuralCodecs.Onnx.Models.Kokoro.Tokenizer;
 
 namespace Piper;
 
@@ -20,14 +22,15 @@ public sealed class PiperSynthesizer : IDisposable
     private const float DefaultNoiseWScale = 0.8f;
     private const int DefaultHopLength = 256;
 
-    private static int s_espeakRefCount;
-    private static readonly Lock s_espeakLock = new();
+    // Stock espeak-ng has no terminator API, so sentences are split from punctuated phoneme text.
+    private static readonly Regex SentenceBoundary = new(@"(?<=[.?!])\s+", RegexOptions.Compiled);
 
     private readonly InferenceSession _session;
     private readonly RunOptions _runOptions = new();
     private readonly OrtMemoryInfo _cpuMemoryInfo = OrtMemoryInfo.DefaultInstance;
     private readonly string[] _outputNames;
     private readonly string _espeakVoice;
+    private readonly EspeakPhonemizer _phonemizer;
     private readonly int _numSpeakers;
     private readonly IReadOnlyDictionary<int, long[]> _phonemeIdMap;
     private readonly int _hopLength = DefaultHopLength;
@@ -56,11 +59,12 @@ public sealed class PiperSynthesizer : IDisposable
 
     public int SampleRate { get; }
 
-    private PiperSynthesizer(InferenceSession session, PiperVoiceConfigDto config, int sampleRate)
+    private PiperSynthesizer(InferenceSession session, PiperVoiceConfigDto config, int sampleRate, EspeakPhonemizer phonemizer)
     {
         _session = session;
+        _phonemizer = phonemizer;
         _outputNames = [.. session.OutputNames];
-        _espeakVoice = config.Espeak?.Voice ?? "en-us";
+        _espeakVoice = (config.Espeak?.Voice ?? "en-us").ToLowerInvariant();
         _numSpeakers = config.NumSpeakers;
         SampleRate = sampleRate;
 
@@ -88,7 +92,11 @@ public sealed class PiperSynthesizer : IDisposable
         _phonemeIdMap = phonemeIdMap;
     }
 
-    public static PiperSynthesizer Create(string modelPath, string? configPath, string espeakDataPath)
+    /// <param name="modelPath">Piper voice ONNX file.</param>
+    /// <param name="configPath">Voice JSON. Defaults to the model path plus .json.</param>
+    /// <param name="espeakDataPath">Directory containing espeak-ng-data.</param>
+    /// <param name="useGpu">Runs on the first visible CUDA device when true.</param>
+    public static PiperSynthesizer Create(string modelPath, string? configPath, string espeakDataPath, bool useGpu = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
@@ -102,7 +110,8 @@ public sealed class PiperSynthesizer : IDisposable
                 ?? throw new InvalidDataException($"Failed to parse voice config '{configPath}'.");
         }
 
-        InitializeEspeak(espeakDataPath);
+        var symbols = (config.PhonemeIdMap ?? []).ToDictionary(pair => pair.Key, pair => (int)pair.Value[0]);
+        var phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, symbols);
 
         int physicalThreads = Environment.ProcessorCount;
         SessionOptions sessionOptions = new()
@@ -116,19 +125,11 @@ public sealed class PiperSynthesizer : IDisposable
         };
         //sessionOptions.DisableProfiling();
         sessionOptions.AddSessionConfigEntry("session.intra_op.allow_spinning", "1");
+        if (useGpu)
+            sessionOptions.AppendExecutionProvider_CUDA(0);
 
-        InferenceSession session;
-        try
-        {
-            session = new InferenceSession(modelPath, sessionOptions);
-        }
-        catch
-        {
-            ReleaseEspeak();
-            throw;
-        }
-
-        return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050);
+        var session = new InferenceSession(modelPath, sessionOptions);
+        return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
     }
 
     public PiperSynthesizeOptions GetDefaultOptions() => new(
@@ -141,11 +142,6 @@ public sealed class PiperSynthesizer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (EspeakNative.SetVoiceByName(_espeakVoice) != EspeakNative.Ok)
-        {
-            throw new PiperException("Failed to set espeak-ng voice.");
-        }
-
         _phonemeQueue.Clear();
 
         PiperSynthesizeOptions resolved = options ?? GetDefaultOptions();
@@ -156,6 +152,18 @@ public sealed class PiperSynthesizer : IDisposable
 
         List<string> sentencePhonemes = PhonemizeSentences(text);
         BuildPhonemeIdQueue(sentencePhonemes);
+    }
+
+    /// <summary>Synthesizes all sentences and returns the concatenated audio.</summary>
+    public float[] Synthesize(string text, PiperSynthesizeOptions? options = null)
+    {
+        StartSynthesis(text, options);
+        var audio = new List<float>();
+        while (SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok)
+        {
+            audio.AddRange(chunk.Samples);
+        }
+        return [.. audio];
     }
 
     public PiperSynthesisStatus SynthesizeNext(out PiperAudioChunk chunk)
@@ -332,85 +340,11 @@ public sealed class PiperSynthesizer : IDisposable
         }
     }
 
-    private static unsafe List<string> PhonemizeSentences(string text)
-    {
-        byte[] utf8 = Encoding.UTF8.GetBytes(text + "\0");
-        List<StringBuilder> sentences = [new StringBuilder()];
-        int currentIndex = 0;
-
-        fixed (byte* textBytes = utf8)
-        {
-            nint textPtr = (nint)textBytes;
-
-            while (textPtr != 0)
-            {
-                int terminator;
-                nint phonemesPtr = EspeakNative.TextToPhonemesWithTerminator(
-                    &textPtr, EspeakNative.CharsAuto, EspeakNative.PhonemesIpa, &terminator);
-
-                if (phonemesPtr != 0)
-                {
-                    string? phonemes = Marshal.PtrToStringUTF8(phonemesPtr);
-                    if (phonemes is not null)
-                    {
-                        sentences[currentIndex].Append(phonemes);
-                    }
-                }
-
-                terminator &= 0x000FFFFF;
-
-                string terminatorStr = terminator switch
-                {
-                    EspeakNative.ClausePeriod => ".",
-                    EspeakNative.ClauseQuestion => "?",
-                    EspeakNative.ClauseExclamation => "!",
-                    EspeakNative.ClauseComma => ", ",
-                    EspeakNative.ClauseColon => ": ",
-                    EspeakNative.ClauseSemicolon => "; ",
-                    _ => string.Empty,
-                };
-
-                sentences[currentIndex].Append(terminatorStr);
-
-                if ((terminator & EspeakNative.ClauseTypeSentence) == EspeakNative.ClauseTypeSentence)
-                {
-                    sentences.Add(new StringBuilder());
-                    currentIndex = sentences.Count - 1;
-                }
-            }
-        }
-
-        return sentences.ConvertAll(sb => sb.ToString());
-    }
+    private List<string> PhonemizeSentences(string text) =>
+        [.. SentenceBoundary.Split(_phonemizer.Phonemize(text, _espeakVoice)).Where(sentence => sentence.Length > 0)];
 
     private static int? GetCodepoint(string s) =>
         string.IsNullOrEmpty(s) ? null : Rune.GetRuneAt(s, 0).Value;
-
-    private static void InitializeEspeak(string espeakDataPath)
-    {
-        lock (s_espeakLock)
-        {
-            if (s_espeakRefCount == 0 &&
-                EspeakNative.Initialize(EspeakNative.AudioOutputSynchronous, 0, espeakDataPath, 0) < 0)
-            {
-                throw new PiperException("Failed to initialize espeak-ng.");
-            }
-
-            s_espeakRefCount++;
-        }
-    }
-
-    private static void ReleaseEspeak()
-    {
-        lock (s_espeakLock)
-        {
-            s_espeakRefCount--;
-            if (s_espeakRefCount == 0)
-            {
-                EspeakNative.Terminate();
-            }
-        }
-    }
 
     public void Dispose()
     {
@@ -421,8 +355,6 @@ public sealed class PiperSynthesizer : IDisposable
 
         _disposed = true;
         _runOptions.Dispose();
-        _cpuMemoryInfo.Dispose();
         _session.Dispose();
-        ReleaseEspeak();
     }
 }

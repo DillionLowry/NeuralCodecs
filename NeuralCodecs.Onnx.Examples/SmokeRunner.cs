@@ -43,6 +43,8 @@ public static class SmokeRunner
             ["neutts"] = RunNeuTts,
             ["qwen3"] = RunQwen3,
             ["kokoro"] = RunKokoro,
+            ["nemotron"] = RunNemotron,
+            ["piper"] = RunPiper,
         };
 
     public static bool IsSmokeCommand(string[] args) => args.Contains("--smoke") || args.Contains("--list");
@@ -253,6 +255,20 @@ public static class SmokeRunner
         var referenceText = File.ReadAllText(settings.ReferenceTextPath);
         using var model = new NeuTTS(settings.ModelDirectory, settings.CodecModelPath, gpu);
         return Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, codes, referenceText), NeuCodecDecoder.SampleRate));
+    }
+
+    private static Task<SmokeOutput> RunPiper(bool gpu, string _)
+    {
+        var settings = ExampleSettings.Current.Piper;
+        using var model = global::Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, gpu);
+        return Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText), model.SampleRate));
+    }
+
+    private static Task<SmokeOutput> RunNemotron(bool gpu, string _)
+    {
+        var settings = ExampleSettings.Current;
+        using var model = new global::NeuralCodecs.Onnx.Models.Nemotron.NemotronStreamingAsr(settings.Nemotron.ModelDirectory, gpu);
+        return Task.FromResult(new SmokeOutput(null, 16000, model.TranscribeFile(settings.Parakeet.SampleAudioPath)));
     }
 
     private static Task<SmokeOutput> RunKokoro(bool gpu, string _)

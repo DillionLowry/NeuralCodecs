@@ -1,0 +1,184 @@
+using Microsoft.ML.OnnxRuntimeGenAI;
+using NAudio.Wave;
+using NeuralCodecs.Onnx.Utils;
+using System.Text;
+using System.Text.RegularExpressions;
+using GenAiModel = Microsoft.ML.OnnxRuntimeGenAI.Model;
+using GenAiTokenizer = Microsoft.ML.OnnxRuntimeGenAI.Tokenizer;
+
+namespace NeuralCodecs.Onnx.Models.Nemotron;
+
+/// <summary>
+/// Nemotron 3.5 multilingual streaming ASR, running the ONNX export through the ONNX Runtime GenAI
+/// streaming processor. Audio must be mono 16 kHz float PCM.
+/// </summary>
+public sealed partial class NemotronStreamingAsr : IDisposable
+{
+    public const int SampleRate = 16000;
+
+    private readonly GenAiModel _model;
+    private readonly GenAiTokenizer _tokenizer;
+    private readonly int? _languageIndex;
+    private bool _disposed;
+
+    /// <param name="modelDirectory">Directory containing genai_config.json.</param>
+    /// <param name="useGpu">Runs on the first visible CUDA device when true, otherwise on CPU.</param>
+    /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default.</param>
+    public NemotronStreamingAsr(string modelDirectory, bool useGpu = true, int? languageIndex = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
+        if (!File.Exists(Path.Combine(modelDirectory, "genai_config.json")))
+            throw new FileNotFoundException($"genai_config.json was not found in {modelDirectory}.");
+        if (languageIndex is < 0 or >= 128)
+            throw new ArgumentOutOfRangeException(nameof(languageIndex), "The encoder accepts language indices 0 through 127.");
+
+        _languageIndex = languageIndex;
+        _model = GenAiModelLoader.Load(modelDirectory, useGpu);
+        _tokenizer = new GenAiTokenizer(_model);
+    }
+
+    /// <summary>Starts an independent stream with its own encoder and decoder state.</summary>
+    public NemotronAsrStream CreateStream()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new NemotronAsrStream(_model, _tokenizer, _languageIndex);
+    }
+
+    /// <summary>Transcribes a complete mono 16 kHz clip.</summary>
+    public string Transcribe(ReadOnlySpan<float> audio)
+    {
+        using var stream = CreateStream();
+        var text = new StringBuilder(stream.Push(audio));
+        text.Append(stream.Flush());
+        return WhitespaceRegex().Replace(text.ToString(), " ").Trim();
+    }
+
+    /// <summary>Reads, downmixes, and resamples an audio file, then transcribes it.</summary>
+    public string TranscribeFile(string audioFilePath)
+    {
+        if (!File.Exists(audioFilePath))
+            throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
+
+        using var reader = new AudioFileReader(audioFilePath);
+        using var resampler = reader.WaveFormat.SampleRate != SampleRate || reader.WaveFormat.Channels != 1
+            ? new MediaFoundationResampler(reader, WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 1))
+            : null;
+        ISampleProvider source = resampler is null ? reader : resampler.ToSampleProvider();
+
+        var samples = new List<float>();
+        var buffer = new float[4096];
+        int read;
+        while ((read = source.Read(buffer.AsSpan())) > 0)
+            samples.AddRange(buffer.AsSpan(0, read));
+
+        return Transcribe(samples.ToArray());
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _tokenizer.Dispose();
+        _model.Dispose();
+    }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex WhitespaceRegex();
+}
+
+/// <summary>Incremental transcription state for one continuous audio stream.</summary>
+public sealed partial class NemotronAsrStream : IDisposable
+{
+    // The processor buffers small writes, so bounded slices keep every completed chunk observable.
+    private const int MaxPushSamples = 1600;
+
+    private readonly TokenizerStream _tokenizerStream;
+    private readonly StreamingProcessor _processor;
+    private readonly GeneratorParams _generatorParams;
+    private readonly Generator _generator;
+    private bool _flushed;
+    private bool _disposed;
+
+    internal NemotronAsrStream(Microsoft.ML.OnnxRuntimeGenAI.Model model, Microsoft.ML.OnnxRuntimeGenAI.Tokenizer tokenizer, int? languageIndex)
+    {
+        _tokenizerStream = tokenizer.CreateStream();
+        _processor = new StreamingProcessor(model);
+        // GenAI 0.19 terminates the process during VAD processing with this export.
+        _processor.SetOption("use_vad", "false");
+        _generatorParams = new GeneratorParams(model);
+        _generator = new Generator(model, _generatorParams);
+        if (languageIndex is int index)
+            _generator.SetRuntimeOption("lang_id", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The most recent locale tag emitted by the model, such as en-US.</summary>
+    public string? DetectedLanguage { get; private set; }
+
+    /// <summary>Feeds mono 16 kHz samples and returns any newly decoded text.</summary>
+    public string Push(ReadOnlySpan<float> audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_flushed)
+            throw new InvalidOperationException("The stream has been flushed. Create a new stream for more audio.");
+
+        var text = new StringBuilder();
+        for (var offset = 0; offset < audio.Length; offset += MaxPushSamples)
+        {
+            var slice = audio.Slice(offset, Math.Min(MaxPushSamples, audio.Length - offset)).ToArray();
+            Decode(_processor.Process(slice), text);
+        }
+        return text.ToString();
+    }
+
+    /// <summary>Processes buffered audio and returns the final text. The stream cannot be reused afterward.</summary>
+    public string Flush()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_flushed)
+            return string.Empty;
+
+        _flushed = true;
+        var text = new StringBuilder();
+        Decode(_processor.Flush(), text);
+        return text.ToString();
+    }
+
+    private void Decode(NamedTensors? inputs, StringBuilder text)
+    {
+        if (inputs is null)
+            return;
+
+        using (inputs)
+        {
+            _generator.SetInputs(inputs);
+            while (!_generator.IsDone())
+            {
+                _generator.GenerateNextToken();
+                foreach (var token in _generator.GetNextTokens())
+                {
+                    var piece = _tokenizerStream.Decode(token);
+                    var tag = LanguageTagRegex().Match(piece);
+                    if (tag.Success)
+                        DetectedLanguage = tag.Groups[1].Value;
+                    else
+                        text.Append(piece);
+                }
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _generator.Dispose();
+        _generatorParams.Dispose();
+        _processor.Dispose();
+        _tokenizerStream.Dispose();
+    }
+
+    [GeneratedRegex(@"^\s*<([a-z]{2,3}-[A-Z]{2})>\s*$")]
+    private static partial Regex LanguageTagRegex();
+}
