@@ -32,6 +32,10 @@ internal sealed class CommunityTalker : IQwen3Talker
         _pastNames = _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput)).ToArray();
         _outputNames = _talker.OutputNames;
         _useGpu = providers.Contains("CUDAExecutionProvider");
+
+        if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16)
+            Console.Error.WriteLine(
+                "Warning: fp16 Qwen3 talkers can diverge from the original model and fail to stop. Use cuda_fp32.");
     }
 
     /// <inheritdoc />
@@ -134,7 +138,7 @@ internal sealed class CommunityTalker : IQwen3Talker
         try
         {
             current = RunPrefill(inputsEmbeds, prefillLength, hiddenSize);
-            if (_useGpu && Environment.GetEnvironmentVariable("QWEN3_DEBUG_NO_BIND") != "1")
+            if (_useGpu)
                 (binding, cpuMemory, gpuMemory) = CreateBinding();
 
             for (var step = 0; step < maxNewTokens; step++)

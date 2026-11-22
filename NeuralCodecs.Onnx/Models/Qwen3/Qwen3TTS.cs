@@ -115,7 +115,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         _suppressTokens = BuildSuppressTokens(cfg.Talker.VocabSize, cfg.Talker.CodecEosTokenId);
 
         // Speaker encoder dimensions and pre-allocated output
-        _speakerEmbedDim = cfg.SpeakerEncoder.EncoderDimension;
+        _speakerEmbedDim = cfg.SpeakerEncoder?.EncoderDimension ?? 0;
         _speakerGpuAvailable = providers.Any(p => p == "CUDAExecutionProvider");
         if (!_usesCommunityExport)
         {
@@ -191,9 +191,10 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         if (sizeName is null || typeName is null)
             return null;
 
+        // fp16 is excluded: the 0.6B Base fp16 talker diverges from the PyTorch model and never reaches EOS.
         string[] variants = preferGpu
-            ? ["cuda_fp16", "cuda_fp32", "cuda_int4", "cpu_fp32", "cpu_fp16", "cpu_int4"]
-            : ["cpu_fp32", "cpu_fp16", "cpu_int4"];
+            ? ["cuda_fp32", "cuda_int4", "cpu_fp32", "cpu_int4"]
+            : ["cpu_fp32", "cpu_int4"];
         var folder = $"Qwen3-TTS-12Hz-{sizeName}-{typeName}";
         var current = new DirectoryInfo(modelDirectory);
         for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
@@ -352,7 +353,8 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// <returns>Speaker embedding vector of dimension <see cref="ModelConfig.SpeakerEncoder.EncoderDimension"/>.</returns>
     public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
     {
-        var spkCfg = _config.SpeakerEncoder;
+        var spkCfg = _config.SpeakerEncoder
+            ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         if (sampleRate != spkCfg.SampleRate)
             wav = SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate);
 
@@ -830,7 +832,8 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     internal (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef)
         ProcessReferenceAudio(float[] wav, int sampleRate, bool xVectorOnly)
     {
-        var spkCfg = _config.SpeakerEncoder;
+        var spkCfg = _config.SpeakerEncoder
+            ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var spkWav = sampleRate != spkCfg.SampleRate
             ? SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate)
             : wav;
@@ -909,7 +912,8 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// </summary>
     private OrtValue ComputeMelOrtPrev(float[] wav)
     {
-        var spkCfg = _config.SpeakerEncoder;
+        var spkCfg = _config.SpeakerEncoder
+            ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var melCfg = new MelSpectrogram.Config
         {
             SampleRate = spkCfg.SampleRate,
@@ -940,7 +944,8 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
     private OrtValue ComputeMelOrt(float[] wav)
     {
-        var spkCfg = _config.SpeakerEncoder;
+        var spkCfg = _config.SpeakerEncoder
+            ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var melCfg = new MelSpectrogram.Config
         {
             SampleRate = spkCfg.SampleRate,

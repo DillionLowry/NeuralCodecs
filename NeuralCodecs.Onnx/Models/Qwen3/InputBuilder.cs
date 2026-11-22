@@ -138,11 +138,12 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 if ((string.Equals(language, "chinese", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase)) &&
                     !string.IsNullOrEmpty(speaker) &&
-                    config.Talker.SpkIsDialect.TryGetValue(speaker.ToLower(), out var dialectObj) &&
-                    dialectObj is bool db && !db)
+                    config.Talker.SpkIsDialect?.TryGetValue(speaker.ToLower(), out var dialectObj) == true &&
+                    dialectObj is string dialect &&
+                    config.Talker.CodecLanguageId.TryGetValue(dialect.ToLowerInvariant(), out int dialectId))
                 {
-                    if (config.Talker.CodecLanguageId.TryGetValue("chinese", out int dId))
-                        languageId = dId;
+                    // spk_is_dialect holds false for standard speakers, or the dialect's language key.
+                    languageId = dialectId;
                 }
 
                 // Build codec prefix — use MakeIds2DSmall for constant small arrays
