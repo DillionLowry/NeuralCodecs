@@ -1,0 +1,887 @@
+﻿using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Utils;
+
+namespace NeuralCodecs.Onnx.Models.Qwen3;
+
+/// <summary>
+/// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning support.
+/// Supports single generation, batch processing, and streaming synthesis with optional reference audio.
+/// </summary>
+public class Qwen3TTS : IDisposable, IQwenTTS
+{
+    private readonly ModelConfig _config;
+    private readonly Talker _talker;
+    private readonly Tokenizer12Hz _tokenizer;
+    private readonly OrtSession _speakerSession;
+    private readonly BpeTokenizer _bpeTokenizer;
+    private readonly RunOptions _runOpts = new RunOptions();
+    private bool _disposed;
+
+    // Cached suppress-token array — depends only on vocabSize and eosId (both fixed from config)
+    private readonly int[] _suppressTokens;
+
+    // Speaker encoder embedding dimension (from config)
+    private readonly int _speakerEmbedDim;
+
+    // Cached speaker-encoder input dict — avoids new Dictionary per Synthesize/ComputeSpeakerEmbedding call
+    private readonly Dictionary<string, OrtValue> _speakerFeeds = new(1);
+
+    // Speaker encoder pre-allocated output and IOBinding state
+    private OrtValue _preSpeakerOutput;          // [1, 1, D] — reused across calls
+    private OrtIoBinding _speakerIoBinding;
+    private OrtMemoryInfo _speakerCpuMem;
+    private readonly bool _speakerGpuAvailable;
+    private string[] _speakerInputNames;
+    private string[] _speakerOutputNames;
+    private OrtValue[] _speakerInputArr;
+    private OrtValue[] _speakerOutputArr;
+
+    /// <summary>
+    /// Gets the Talker (decoder) model instance.
+    /// </summary>
+    public Talker Talker => _talker;
+    /// <summary>
+    /// Gets the audio tokenizer instance (12 Hz codec rate).
+    /// </summary>
+    public Tokenizer12Hz Tokenizer => _tokenizer;
+    /// <summary>
+    /// Gets the model configuration.
+    /// </summary>
+    public ModelConfig Config => _config;
+
+    #region Construction
+
+    /// <summary>
+    /// Initializes a new Qwen3TTS instance with the specified model and ONNX directories.
+    /// Loads configuration, initializes all sub-models, and prepares cached resources for efficient generation.
+    /// </summary>
+    /// <param name="modelDir">Path to the model configuration directory (containing vocab.json, merges.txt).</param>
+    /// <param name="onnxDir">Path to the ONNX models directory.</param>
+    /// <param name="device">Execution device: "gpu" for CUDA or "cpu". Auto-detects GPU if available.</param>
+    public Qwen3TTS(string modelDir, string onnxDir, string device = null)
+    {
+        var cfg = ConfigLoader.LoadModelConfig(modelDir);
+        cfg.OnnxDir = onnxDir;
+        var providers = GetProviders(device);
+
+        _config = cfg;
+        _talker = new Talker(cfg.Talker, onnxDir, device, providers);
+        _tokenizer = new Tokenizer12Hz(onnxDir, providers);
+        _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), new OrtSessionConfig() { EnableCudaGraph = false }, providers);
+        _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
+        {
+            VocabPath = Path.Combine(modelDir, "vocab.json"),
+            MergesPath = Path.Combine(modelDir, "merges.txt"),
+            TokenizerConfigPath = Path.Combine(modelDir, "tokenizer_config.json")
+        });
+
+        // Cache suppress tokens — depends only on config, never changes
+        _suppressTokens = BuildSuppressTokens(cfg.Talker.VocabSize, cfg.Talker.CodecEosTokenId);
+
+        // Speaker encoder dimensions and pre-allocated output
+        _speakerEmbedDim = cfg.SpeakerEncoder.EncoderDimension;
+        _speakerGpuAvailable = providers.Any(p => p == "CUDAExecutionProvider");
+        _speakerInputNames = _speakerSession.InputNames;
+        _speakerOutputNames = _speakerSession.OutputNames;
+        InitSpeakerHotPath();
+    }
+
+    #endregion Construction
+
+    #region Public API
+
+    /// <summary>
+    /// Generates audio from text with detailed control over sampling parameters.
+    /// </summary>
+    /// <param name="opts">Synthesis options including text, sampling parameters, and optional voice cloning.</param>
+    /// <returns>Synthesis result with audio samples and sample rate.</returns>
+    /// <exception cref="ArgumentException">Thrown if text is empty.</exception>
+    public SynthesisResult Generate(SynthesisOptions opts)
+    {
+        if (string.IsNullOrWhiteSpace(opts.Text))
+            throw new ArgumentException("Text must not be empty.", nameof(opts));
+
+        (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
+
+        if (opts.ReferenceAudio?.Length > 0)
+            refResult = ProcessReferenceAudio(
+                opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+
+        var (spkEmb, refCode, hasRef) = refResult;
+
+        // Wrap single-item data in fixed-size lists to avoid repeated List<T> boxing overhead
+        // for the common single-sample case. InputBuilder receives IReadOnlyList so no API change needed.
+        var voiceClone = new VoiceClonePrompt
+        {
+            RefCode = [hasRef ? refCode : default],
+            RefSpkEmbedding = [spkEmb],
+            XVectorOnlyMode = [opts.XVectorOnly],
+            IclMode = [!opts.XVectorOnly && hasRef]
+        };
+
+        var inputText = PromptBuilder.BuildAssistantText(opts.Text);
+        var inputIdsFlat = new List<long[]>(1) { _bpeTokenizer.Encode(inputText) };
+
+        List<long[]> refIds = null;
+        if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
+        {
+            var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
+            refIds = [_bpeTokenizer.Encode(refPrompt)];
+        }
+
+        // Match Python defaults: voice clone with ICL uses streaming text mode (False)
+        // to leverage the dual-track architecture for ref_code+text interleaving.
+        // Plain generation and x-vector-only use non-streaming mode (True) so the model
+        // sees all text during prefill for better prosody planning.
+        bool iclActive = !opts.XVectorOnly && hasRef;
+        bool useNonStreamingMode = !iclActive;
+
+        using var inputs = InputBuilder.BuildTalkerInputsNp(
+            _config, _talker.Embeddings,
+            inputIdsFlat, instructIds: null, refIds,
+            voiceClone,
+            new List<string>(1) { opts.Language },
+            new List<string>(1) { null },
+            nonStreamingMode: useNonStreamingMode);
+
+        int eosId = _config.Talker.CodecEosTokenId;
+
+        var genResult = _talker.GenerateCodes(
+            inputs.InputsEmbeds, inputs.AttentionMask,
+            inputs.TrailingTextHidden, inputs.TtsPadEmbed,
+            opts.MaxNewTokens,
+            opts.DoSample, opts.TopK, opts.TopP, opts.Temperature,
+            opts.RepetitionPenalty,
+            eosId, _suppressTokens,
+            opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
+            opts.Seed);
+
+        // Dispose voiceClone — OrtValues inside are no longer needed after GenerateCodes
+        voiceClone.Dispose();
+
+        // Decode codes -> audio
+        var decodeList = new List<(long[], int, int)>(genResult.Codes.Count);
+        (long[] Codes, int Frames, int Groups) generatedCode = default;
+
+        foreach (var sample in genResult.Codes)
+        {
+            generatedCode = sample;
+            decodeList.Add(hasRef ? CombineCodes(refCode, sample) : sample);
+        }
+
+        var (wavs, srOut) = _tokenizer.Decode(decodeList);
+        var outputWav = wavs[0];
+
+        if (hasRef)
+        {
+            int refSamples = refCode.Frames * _tokenizer.DecodeUpsampleRate;
+            outputWav = refSamples >= outputWav.Length
+                ? []
+                : outputWav.AsSpan(refSamples).ToArray();
+        }
+
+        // Repack flat codes -> [T, G] for SynthesisResult
+        var (gc, gFrames, gGroups) = generatedCode;
+        var codesOut = new long[gFrames, gGroups];
+        for (int f = 0; f < gFrames; f++)
+            for (int g = 0; g < gGroups; g++)
+                codesOut[f, g] = gc[f * gGroups + g];
+
+        return new SynthesisResult
+        {
+            Audio = outputWav,
+            SampleRate = srOut,
+            Codes = codesOut
+        };
+    }
+
+    public SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null)
+        => Generate(new SynthesisOptions { Text = text, MaxNewTokens = maxNewTokens, Seed = seed });
+
+    public SynthesisResult GenerateWithVoiceClone(
+        string text, string referenceAudioPath,
+        string referenceText = null, string language = "auto",
+        bool xVectorOnly = false, int maxNewTokens = 1024, int? seed = null)
+    {
+        var (wav, sr) = AudioUtils.ReadWavMono(referenceAudioPath);
+        return Generate(new SynthesisOptions
+        {
+            Text = text,
+            ReferenceAudio = wav,
+            ReferenceSampleRate = sr,
+            ReferenceText = referenceText != null && File.Exists(referenceText)
+                                   ? File.ReadAllText(referenceText).Trim()
+                                   : referenceText,
+            Language = language,
+            XVectorOnly = xVectorOnly,
+            MaxNewTokens = maxNewTokens,
+            Seed = seed
+        });
+    }
+    /// <summary>
+    /// Computes the speaker embedding for the given audio waveform.
+    /// Uses IOBinding on GPU or pre-allocated output Run on CPU.
+    /// </summary>
+    /// <param name="wav">Audio samples (mono float PCM).</param>
+    /// <param name="sampleRate">Sample rate of the audio.</param>
+    /// <returns>Speaker embedding vector of dimension <see cref="ModelConfig.SpeakerEncoder.EncoderDimension"/>.</returns>
+    public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
+    {
+        var spkCfg = _config.SpeakerEncoder;
+        if (sampleRate != spkCfg.SampleRate)
+            wav = SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate);
+
+        using var melOrt = ComputeMelOrt(wav);
+        RunSpeakerEncoder(melOrt);
+        return OrtTensor.CopyFloatData(_preSpeakerOutput);
+    }
+
+    /// <summary>
+    /// Computes the speaker embedding as an OrtValue (ownership transfers to caller).
+    /// </summary>
+    /// <param name="wav">Audio samples (mono float PCM).</param>
+    /// <returns>Speaker embedding OrtValue that must be disposed by the caller.</returns>
+    public OrtValue ComputeSpeakerEmbedding(float[] wav)
+    {
+        using var melOrt = ComputeMelOrt(wav);
+        RunSpeakerEncoder(melOrt);
+
+        // Clone from pre-allocated output into caller-owned ORT buffer [1, 1, D].
+        // Ownership transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).
+        return OrtTensor.CloneFloat(_preSpeakerOutput, [1, 1, _speakerEmbedDim]);
+    }
+
+    /// <summary>
+    /// Encodes audio to codec codes.
+    /// </summary>
+    /// <param name="wav">Audio samples (mono float PCM).</param>
+    /// <param name="sampleRate">Sample rate of the audio.</param>
+    /// <returns>Codec codes with frame and group information.</returns>
+    public (long[] Codes, int Frames, int Groups) EncodeAudio(float[] wav, int sampleRate)
+        => _tokenizer.Encode([wav], [sampleRate])[0];
+
+    public (float[] Audio, int SampleRate) DecodeAudio((long[] Codes, int Frames, int Groups) codes)
+    {
+        var (wavs, sr) = _tokenizer.Decode([codes]);
+        return (wavs[0], sr);
+    }
+
+    /// <summary>
+    /// Streaming generation: yields <see cref="StreamingChunk"/>s as codec frames are produced.
+    /// Each chunk contains <see cref="StreamingOptions.ChunkSizeFrames"/> frames of audio
+    /// (decoded if <see cref="StreamingOptions.DecodeChunks"/> is true).
+    /// <para>
+    /// When <see cref="StreamingOptions.OverlapFrames"/> &gt; 0. each chunk is decoded with
+    /// extra context from the previous chunk and the overlapping audio regions are crossfaded,
+    /// eliminating boundary artifacts caused by the codec decoder's convolutional receptive field.
+    /// </para>
+    /// <para>
+    /// The final chunk has <see cref="StreamingChunk.IsLast"/> set to true.
+    /// Enumerating must complete (or the enumerator be disposed) to release ONNX resources.
+    /// </para>
+    /// </summary>
+    /// <summary>
+    /// Generates audio in streaming mode, yielding audio chunks as they are produced.
+    /// Enables low-latency playback and reduced memory overhead.
+    /// </summary>
+    /// <param name="opts">Streaming options including text, chunk size, and decode options.</param>
+    /// <returns>Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.</returns>
+    public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts)
+    {
+        if (string.IsNullOrWhiteSpace(opts.Text))
+            throw new ArgumentException("Text must not be empty.", nameof(opts));
+
+        int overlapFrames = Math.Max(0, opts.OverlapFrames);
+        if (overlapFrames >= opts.ChunkSizeFrames)
+            throw new ArgumentException(
+                $"OverlapFrames ({overlapFrames}) must be less than ChunkSizeFrames ({opts.ChunkSizeFrames}).",
+                nameof(opts));
+
+        (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
+
+        if (opts.ReferenceAudio?.Length > 0)
+            refResult = ProcessReferenceAudio(
+                opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+
+        var (spkEmb, refCode, hasRef) = refResult;
+
+        var voiceClone = new VoiceClonePrompt
+        {
+            RefCode = [hasRef ? refCode : default],
+            RefSpkEmbedding = [spkEmb],
+            XVectorOnlyMode = [opts.XVectorOnly],
+            IclMode = [!opts.XVectorOnly && hasRef]
+        };
+
+        var inputText = PromptBuilder.BuildAssistantText(opts.Text);
+        var inputIdsFlat = new List<long[]>(1) { _bpeTokenizer.Encode(inputText) };
+
+        List<long[]> refIds = null;
+        if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
+        {
+            var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
+            refIds = [_bpeTokenizer.Encode(refPrompt)];
+        }
+
+        // Streaming output always uses streaming text mode (nonStreamingMode: false)
+        // so the model can start producing codes before all text is consumed.
+        using var inputs = InputBuilder.BuildTalkerInputsNp(
+            _config, _talker.Embeddings,
+            inputIdsFlat, instructIds: null, refIds,
+            voiceClone,
+            new List<string>(1) { opts.Language },
+            new List<string>(1) { null },
+            nonStreamingMode: false);
+
+        int eosId = _config.Talker.CodecEosTokenId;
+
+        int chunkIdx = 0;
+        int refSamples = hasRef ? refCode.Frames * _tokenizer.DecodeUpsampleRate : 0;
+        int upsample = _tokenizer.DecodeUpsampleRate;
+
+        // Overlap-and-crossfade state: keep trailing codes from the previous chunk
+        // so the decoder has context across the boundary.
+        (long[] Data, int Frames, int Groups) prevOverlapCodes = default;
+        float[] prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
+
+        foreach (var coreOutput in _talker.GenerateCodesStreaming(
+            inputs.InputsEmbeds, inputs.AttentionMask,
+            inputs.TrailingTextHidden, inputs.TtsPadEmbed,
+            opts.MaxNewTokens,
+            opts.DoSample, opts.TopK, opts.TopP, opts.Temperature,
+            opts.RepetitionPenalty,
+            eosId, _suppressTokens,
+            opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
+            opts.ChunkSizeFrames,
+            opts.Seed))
+        {
+            // Take batch element 0 (single-text streaming)
+            var chunk = coreOutput.Chunks[0];
+            bool isLast = coreOutput.Result != null;
+
+            // Build codes array [frames, groups]
+            long[,] codesOut = null;
+            if (chunk.Frames > 0)
+            {
+                codesOut = new long[chunk.Frames, chunk.Groups];
+                for (int f = 0; f < chunk.Frames; f++)
+                    for (int g = 0; g < chunk.Groups; g++)
+                        codesOut[f, g] = chunk.Codes[f * chunk.Groups + g];
+            }
+
+            float[] audio = null;
+            int sampleRate = 0;
+
+            if (opts.DecodeChunks && chunk.Frames > 0)
+            {
+                int G = chunk.Groups;
+
+                // Build decode input: [refCodes?] + [overlapCodes?] + [chunkCodes]
+                var decodeInput = (chunk.Codes, chunk.Frames, chunk.Groups);
+
+                // Prepend overlap context from previous chunk (if any)
+                if (overlapFrames > 0 && prevOverlapCodes.Frames > 0)
+                    decodeInput = CombineCodes(prevOverlapCodes, decodeInput);
+
+                // Prepend reference codes (if voice-clone mode)
+                if (hasRef)
+                    decodeInput = CombineCodes(refCode, decodeInput);
+
+                var (wavs, sr) = _tokenizer.Decode([decodeInput]);
+                var rawAudio = wavs[0];
+                sampleRate = sr;
+
+                // Trim reference prefix
+                if (hasRef)
+                {
+                    if (refSamples < rawAudio.Length)
+                        rawAudio = rawAudio.AsSpan(refSamples).ToArray();
+                    else
+                        rawAudio = [];
+                }
+
+                int overlapSamples = prevOverlapCodes.Frames * upsample;
+
+                if (overlapFrames > 0 && prevOverlapAudio != null && rawAudio.Length > overlapSamples)
+                {
+                    // The first overlapSamples of rawAudio correspond to the overlap context region.
+                    // Crossfade between previous chunk's tail (prevOverlapAudio) and this decode's
+                    // rendering of the same overlap region to produce a smooth transition.
+                    int fadeLen = Math.Min(prevOverlapAudio.Length, overlapSamples);
+                    fadeLen = Math.Min(fadeLen, rawAudio.Length);
+
+                    for (int i = 0; i < fadeLen; i++)
+                    {
+                        float t = (float)i / fadeLen; // 0 → 1
+                        rawAudio[i] = prevOverlapAudio[i] * (1f - t) + rawAudio[i] * t;
+                    }
+
+                    // Emit from start (crossfaded overlap is now blended in)
+                    // but trim the overlap prefix that was only there for context
+                    // — actually we keep it because we withheld it from the previous chunk.
+                }
+                else if (overlapFrames > 0 && prevOverlapCodes.Frames > 0 && rawAudio.Length > overlapSamples)
+                {
+                    // First chunk after initial: no previous audio to crossfade, just trim context
+                    rawAudio = rawAudio.AsSpan(overlapSamples).ToArray();
+                }
+
+                // Save overlap context for next chunk: last overlapFrames of current chunk's codes
+                if (overlapFrames > 0 && chunk.Frames > 0)
+                {
+                    int overlapF = Math.Min(overlapFrames, chunk.Frames);
+                    int startFrame = chunk.Frames - overlapF;
+                    var overlapData = new long[overlapF * G];
+                    Array.Copy(chunk.Codes, startFrame * G, overlapData, 0, overlapF * G);
+                    prevOverlapCodes = (overlapData, overlapF, G);
+
+                    // Save the decoded audio for the overlap tail region so we can
+                    // crossfade it with the next chunk's rendering of the same frames.
+                    int tailSamples = overlapF * upsample;
+                    if (rawAudio.Length >= tailSamples)
+                    {
+                        prevOverlapAudio = rawAudio.AsSpan(rawAudio.Length - tailSamples).ToArray();
+                        // Trim the overlap tail — it will be emitted (crossfaded) with the next chunk
+                        rawAudio = rawAudio.AsSpan(0, rawAudio.Length - tailSamples).ToArray();
+                    }
+                    else
+                    {
+                        prevOverlapAudio = null;
+                    }
+                }
+
+                // On the final chunk, flush any withheld overlap audio
+                if (isLast && prevOverlapAudio != null)
+                {
+                    var flushed = new float[rawAudio.Length + prevOverlapAudio.Length];
+                    rawAudio.CopyTo(flushed, 0);
+                    prevOverlapAudio.CopyTo(flushed, rawAudio.Length);
+                    rawAudio = flushed;
+                    prevOverlapAudio = null;
+                }
+
+                audio = rawAudio;
+            }
+
+            yield return new StreamingChunk
+            {
+                Audio = audio,
+                Codes = codesOut,
+                SampleRate = sampleRate,
+                ChunkIndex = chunkIdx++,
+                TotalFramesSoFar = chunk.TotalFramesSoFar,
+                IsLast = isLast
+            };
+        }
+
+        voiceClone.Dispose();
+    }
+
+    /// <summary>
+    /// Streaming generation with voice cloning from a reference audio file.
+    /// </summary>
+    public IEnumerable<StreamingChunk> GenerateStreamingWithVoiceClone(
+        string text, string referenceAudioPath,
+        string referenceText = null, string language = "auto",
+        bool xVectorOnly = false, int maxNewTokens = 1024,
+        int chunkSizeFrames = 10, bool decodeChunks = true,
+        int overlapFrames = 3, int? seed = null)
+    {
+        var (wav, sr) = AudioUtils.ReadWavMono(referenceAudioPath);
+        return GenerateStreaming(new StreamingOptions
+        {
+            Text = text,
+            ReferenceAudio = wav,
+            ReferenceSampleRate = sr,
+            ReferenceText = referenceText != null && File.Exists(referenceText)
+                                   ? File.ReadAllText(referenceText).Trim()
+                                   : referenceText,
+            Language = language,
+            XVectorOnly = xVectorOnly,
+            MaxNewTokens = maxNewTokens,
+            ChunkSizeFrames = chunkSizeFrames,
+            DecodeChunks = decodeChunks,
+            OverlapFrames = overlapFrames,
+            Seed = seed
+        });
+    }
+
+    /// <summary>
+    /// Batch generation: synthesizes multiple texts in parallel within the model.
+    /// All items share the same autoregressive loop but can have different reference
+    /// audio, languages, and sampling parameters (the first item's sampling params are used
+    /// for the shared loop; per-item params affect only input construction).
+    /// </summary>
+    public List<SynthesisResult> GenerateBatch(BatchSynthesisOptions batchOpts)
+    {
+        var items = batchOpts.Items;
+        if (items == null || items.Count == 0)
+            throw new ArgumentException("Batch must contain at least one item.", nameof(batchOpts));
+
+        int B = items.Count;
+
+        // Process reference audio for each item
+        var spkEmbs = new List<OrtValue>(B);
+        var refCodes = new List<(long[] Data, int Frames, int Groups)>(B);
+        var xVectorModes = new List<bool>(B);
+        var iclModes = new List<bool>(B);
+        var hasRefs = new bool[B];
+
+        for (int i = 0; i < B; i++)
+        {
+            var opts = items[i];
+            if (opts.ReferenceAudio?.Length > 0)
+            {
+                var (spkEmb, refCode, hasRef) = ProcessReferenceAudio(
+                    opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+                spkEmbs.Add(spkEmb);
+                refCodes.Add(hasRef ? refCode : default);
+                xVectorModes.Add(opts.XVectorOnly);
+                iclModes.Add(!opts.XVectorOnly && hasRef);
+                hasRefs[i] = hasRef;
+            }
+            else
+            {
+                spkEmbs.Add(null);
+                refCodes.Add(default);
+                xVectorModes.Add(false);
+                iclModes.Add(false);
+            }
+        }
+
+        var voiceClone = new VoiceClonePrompt
+        {
+            RefCode = refCodes,
+            RefSpkEmbedding = spkEmbs,
+            XVectorOnlyMode = xVectorModes,
+            IclMode = iclModes
+        };
+
+        // Tokenize all texts
+        var inputIdsFlat = new List<long[]>(B);
+        var languages = new List<string>(B);
+        var speakers = new List<string>(B);
+        List<long[]> refIds = null;
+
+        for (int i = 0; i < B; i++)
+        {
+            var opts = items[i];
+            if (string.IsNullOrWhiteSpace(opts.Text))
+                throw new ArgumentException($"Item {i}: Text must not be empty.");
+
+            var inputText = PromptBuilder.BuildAssistantText(opts.Text);
+            inputIdsFlat.Add(_bpeTokenizer.Encode(inputText));
+            languages.Add(opts.Language);
+            speakers.Add(null);
+
+            if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
+            {
+                refIds ??= new List<long[]>(Enumerable.Repeat<long[]>(null, B));
+                var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
+                refIds[i] = _bpeTokenizer.Encode(refPrompt);
+            }
+        }
+
+        // Match Python defaults: voice clone with ICL uses streaming text mode.
+        // Batch items may mix ICL and non-ICL; use streaming mode if ANY item uses ICL
+        // since the batch shares a single prefill/generation loop.
+        bool anyIcl = false;
+        for (int i = 0; i < B; i++)
+            if (iclModes[i]) { anyIcl = true; break; }
+        bool batchNonStreaming = !anyIcl;
+
+        using var inputs = InputBuilder.BuildTalkerInputsNp(
+            _config, _talker.Embeddings,
+            inputIdsFlat, instructIds: null, refIds,
+            voiceClone,
+            languages, speakers,
+            nonStreamingMode: batchNonStreaming);
+
+        // Use first item's sampling params for the shared generation loop
+        var first = items[0];
+        int eosId = _config.Talker.CodecEosTokenId;
+        int maxTokens = batchOpts.MaxNewTokens ?? items.Max(o => o.MaxNewTokens);
+
+        var genResult = _talker.GenerateCodes(
+            inputs.InputsEmbeds, inputs.AttentionMask,
+            inputs.TrailingTextHidden, inputs.TtsPadEmbed,
+            maxTokens,
+            first.DoSample, first.TopK, first.TopP, first.Temperature,
+            first.RepetitionPenalty,
+            eosId, _suppressTokens,
+            first.SubtalkerDoSample, first.SubtalkerTopK, first.SubtalkerTopP, first.SubtalkerTemperature,
+            first.Seed);
+
+        voiceClone.Dispose();
+
+        // Decode each batch element's codes to audio
+        var results = new List<SynthesisResult>(B);
+        for (int i = 0; i < B; i++)
+        {
+            var (codes, frames, groups) = genResult.Codes[i];
+
+            var decodeInput = hasRefs[i]
+                ? CombineCodes(refCodes[i], (codes, frames, groups))
+                : (codes, frames, groups);
+
+            var (wavs, srOut) = _tokenizer.Decode([decodeInput]);
+            var outputWav = wavs[0];
+
+            if (hasRefs[i])
+            {
+                int refSamples = refCodes[i].Frames * _tokenizer.DecodeUpsampleRate;
+                outputWav = refSamples >= outputWav.Length
+                    ? []
+                    : outputWav.AsSpan(refSamples).ToArray();
+            }
+
+            var codesOut = new long[frames, groups];
+            for (int f = 0; f < frames; f++)
+                for (int g = 0; g < groups; g++)
+                    codesOut[f, g] = codes[f * groups + g];
+
+            results.Add(new SynthesisResult
+            {
+                Audio = outputWav,
+                SampleRate = srOut,
+                Codes = codesOut
+            });
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Batch generation convenience method: synthesizes multiple texts without voice cloning.
+    /// </summary>
+    public List<SynthesisResult> GenerateBatch(
+        IReadOnlyList<string> texts, int maxNewTokens = 1024, int? seed = null)
+    {
+        var items = texts.Select(t => new SynthesisOptions
+        {
+            Text = t,
+            MaxNewTokens = maxNewTokens,
+            Seed = seed
+        }).ToList();
+
+        return GenerateBatch(new BatchSynthesisOptions { Items = items });
+    }
+
+    #endregion Public API
+
+    #region Internal processing
+
+    internal (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef)
+        ProcessReferenceAudio(float[] wav, int sampleRate, bool xVectorOnly)
+    {
+        var spkCfg = _config.SpeakerEncoder;
+        var spkWav = sampleRate != spkCfg.SampleRate
+            ? SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate)
+            : wav;
+
+        using var melOrt = ComputeMelOrt(spkWav);
+        RunSpeakerEncoder(melOrt);
+
+        // Clone from pre-allocated output into caller-owned ORT buffer [1, 1, D].
+        // Ownership transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).
+        var spkEmb = OrtTensor.CloneFloat(_preSpeakerOutput, [1, 1, _speakerEmbedDim]);
+
+        if (xVectorOnly)
+            return (spkEmb, default, false);
+
+        var refCode = _tokenizer.Encode([wav], [sampleRate])[0];
+        return (spkEmb, refCode, true);
+    }
+
+    /// <summary>
+    /// Computes mel spectrogram for <paramref name="wav"/> and returns it as an
+    /// ORT-allocated [1, T, numMels] float tensor, transposed in-place.
+    /// Replaces the two-method chain (ComputeMelSpectrogramFlat -> MakeTransposedMelOrt)
+    /// with a single pass that writes the transpose directly into the ORT buffer,
+    /// eliminating the intermediate managed <c>float[]</c> allocation.
+    /// </summary>
+    private OrtValue ComputeMelOrtPrev(float[] wav)
+    {
+        var spkCfg = _config.SpeakerEncoder;
+        var melCfg = new MelSpectrogram.Config
+        {
+            SampleRate = spkCfg.SampleRate,
+            NFft = spkCfg.NFft,
+            HopLength = spkCfg.HopSize,
+            WinLength = spkCfg.WinSize,
+            NumMels = spkCfg.NumMels,
+            Fmin = spkCfg.FMin,
+            Fmax = spkCfg.FMax
+        };
+
+        // MelSpectrogram.Compute returns float[numMels, T] (row-major)
+        var mel2d = MelSpectrogram.Compute(wav, melCfg);
+        int numMels = mel2d.GetLength(0);
+        int T = mel2d.GetLength(1);
+
+        // Allocate ORT buffer [1, T, numMels] and transpose directly into it —
+        // no intermediate managed array vs. the old MakeTransposedMelOrt path.
+        var ortVal = OrtTensor.AllocFloat([1, T, numMels]);
+        var dstSpan = ortVal.GetTensorMutableDataAsSpan<float>();
+
+        for (int m = 0; m < numMels; m++)
+            for (int t = 0; t < T; t++)
+                dstSpan[t * numMels + m] = mel2d[m, t];
+
+        return ortVal;
+    }
+
+    private OrtValue ComputeMelOrt(float[] wav)
+    {
+        var spkCfg = _config.SpeakerEncoder;
+        var melCfg = new MelSpectrogram.Config
+        {
+            SampleRate = spkCfg.SampleRate,
+            NFft = spkCfg.NFft,
+            HopLength = spkCfg.HopSize,
+            WinLength = spkCfg.WinSize,
+            NumMels = spkCfg.NumMels,
+            Fmin = spkCfg.FMin,
+            Fmax = spkCfg.FMax
+        };
+
+        int T = MelSpectrogram.FrameCount(wav.Length, melCfg);
+        var ortVal = OrtTensor.AllocFloat([1, T, spkCfg.NumMels]);
+        MelSpectrogram.ComputeInto(wav, melCfg, ortVal.GetTensorMutableDataAsSpan<float>());
+        return ortVal;
+    }
+
+    #endregion Internal processing
+
+    #region Speaker encoder hot path
+
+    /// <summary>
+    /// Initializes pre-allocated output buffer and optional IOBinding for the speaker encoder.
+    /// On GPU: creates IOBinding for zero-copy input binding.
+    /// On CPU: uses pre-allocated output arrays for <c>RunPreAllocated</c>.
+    /// </summary>
+    private void InitSpeakerHotPath()
+    {
+        // Pre-allocated output buffer — speaker encoder output is [1, D], we reshape to [1, 1, D]
+        // The mel input has dynamic T dimension, so we can't pre-allocate it, but the output is fixed.
+        _preSpeakerOutput = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
+
+        _speakerInputArr = new OrtValue[1];
+        _speakerOutputArr = [_preSpeakerOutput];
+
+        if (_speakerGpuAvailable)
+        {
+            try
+            {
+                _speakerIoBinding = _speakerSession.CreateIoBinding();
+                _speakerCpuMem = new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
+            }
+            catch
+            {
+                _speakerIoBinding?.Dispose(); _speakerIoBinding = null;
+                _speakerCpuMem?.Dispose(); _speakerCpuMem = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Runs speaker encoder inference, writing result into <see cref="_preSpeakerOutput"/>.
+    /// Uses IOBinding on GPU, pre-allocated output <c>Run</c> on CPU.
+    /// </summary>
+    private void RunSpeakerEncoder(OrtValue melOrt)
+    {
+        if (_speakerIoBinding != null)
+        {
+            _speakerIoBinding.ClearBoundInputs();
+            _speakerIoBinding.ClearBoundOutputs();
+            _speakerIoBinding.BindInput(_speakerInputNames[0], melOrt);
+            _speakerIoBinding.BindOutput(_speakerOutputNames[0], _preSpeakerOutput);
+            _speakerIoBinding.SynchronizeBoundInputs();
+            _speakerSession.RunWithBinding(_runOpts, _speakerIoBinding);
+            _speakerIoBinding.SynchronizeBoundOutputs();
+        }
+        else
+        {
+            _speakerInputArr[0] = melOrt;
+            _speakerSession.RunPreAllocated(_runOpts,
+                _speakerInputNames, _speakerInputArr,
+                _speakerOutputNames, _speakerOutputArr);
+        }
+    }
+
+    private void CleanupSpeakerHotPath()
+    {
+        _speakerIoBinding?.Dispose(); _speakerIoBinding = null;
+        _speakerCpuMem?.Dispose(); _speakerCpuMem = null;
+        _preSpeakerOutput?.Dispose(); _preSpeakerOutput = null;
+        _speakerInputArr = null;
+        _speakerOutputArr = null;
+    }
+
+    #endregion Speaker encoder hot path
+
+    #region Utilities
+
+    private static (long[] Codes, int Frames, int Groups) CombineCodes(
+        (long[] Data, int Frames, int Groups) a,
+        (long[] Data, int Frames, int Groups) b)
+    {
+        int totalFrames = a.Frames + b.Frames;
+        int G = a.Groups;
+        var combined = new long[totalFrames * G];
+        Array.Copy(a.Data, combined, a.Frames * G);
+        Array.Copy(b.Data, 0, combined, a.Frames * G, b.Frames * G);
+        return (combined, totalFrames, G);
+    }
+
+    /// <summary>
+    /// Builds the suppress-token array: [vocabSize-1024, vocabSize) minus eosId.
+    /// Shared between Generate, GenerateStreaming, and GenerateBatch.
+    /// </summary>
+    private static int[] BuildSuppressTokens(int vocabSize, int eosId)
+    {
+        int rangeStart = vocabSize - 1024;
+        var suppressToks = new int[1023];
+        int count = 0;
+        for (int i = rangeStart; i < vocabSize; i++)
+            if (i != eosId) suppressToks[count++] = i;
+        if (count < suppressToks.Length)
+            suppressToks = suppressToks[..count];
+        return suppressToks;
+    }
+
+    /// <summary>
+    /// Determines ONNX execution providers based on device preference.
+    /// </summary>
+    private static string[] GetProviders(string device) =>
+        device?.ToLower() == "cpu"
+            ? ["CPUExecutionProvider"]
+            : ["CUDAExecutionProvider", "CPUExecutionProvider"];
+
+    #endregion Utilities
+
+    #region IDisposable
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (_disposed) return;
+        if (disposing)
+        {
+            _talker?.Dispose();
+            _tokenizer?.Dispose();
+            CleanupSpeakerHotPath();
+            _speakerSession?.Dispose();
+            //_bpeTokenizer?.Dispose();
+            _runOpts?.Dispose();
+        }
+        _disposed = true;
+    }
+
+    #endregion IDisposable
+}

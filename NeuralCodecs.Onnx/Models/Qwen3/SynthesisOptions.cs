@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace NeuralCodecs.Onnx.Models.Qwen3;
+
+    #region Synthesis Options
+
+    /// <summary>
+    /// Options controlling audio generation behavior.
+    /// </summary>
+    public class SynthesisOptions
+    {
+        /// <summary>Text to synthesize.</summary>
+        public string Text { get; set; }
+
+        /// <summary>Reference audio samples (mono float PCM).</summary>
+        public float[]? ReferenceAudio { get; set; }
+
+        /// <summary>Sample rate of the reference audio.</summary>
+        public int ReferenceSampleRate { get; set; } = 24000;
+
+        /// <summary>Transcript of the reference audio (required for ICL/voice-clone mode).</summary>
+        public string? ReferenceText { get; set; }
+
+        /// <summary>Language hint: "auto", "chinese", "english", etc.</summary>
+        public string Language { get; set; } = "auto";
+
+        /// <summary>If true, only uses speaker embedding (x-vector) without reference codes (ICL).</summary>
+        public bool XVectorOnly { get; set; } = false;
+
+        /// <summary>Maximum number of codec tokens to generate.</summary>
+        public int MaxNewTokens { get; set; } = 1024;
+
+        /// <summary>Whether to use sampling (true) or greedy decoding (false).</summary>
+        public bool DoSample { get; set; } = true;
+
+        /// <summary>Top-K sampling parameter for the main talker.</summary>
+        public int TopK { get; set; } = 50;
+
+        /// <summary>Top-P (nucleus) sampling parameter for the main talker.</summary>
+        public float TopP { get; set; } = 1.0f;
+
+        /// <summary>Temperature for the main talker.</summary>
+        public float Temperature { get; set; } = 0.9f;
+
+        /// <summary>Repetition penalty for the main talker.</summary>
+        public float RepetitionPenalty { get; set; } = 1.05f;
+
+        /// <summary>Whether to use sampling for sub-talker code groups.</summary>
+        public bool SubtalkerDoSample { get; set; } = true;
+
+        /// <summary>Top-K sampling for sub-talker.</summary>
+        public int SubtalkerTopK { get; set; } = 50;
+
+        /// <summary>Top-P sampling for sub-talker.</summary>
+        public float SubtalkerTopP { get; set; } = 1.0f;
+
+        /// <summary>Temperature for sub-talker.</summary>
+        public float SubtalkerTemperature { get; set; } = 0.9f;
+
+        /// <summary>Random seed for reproducible generation. Null for non-deterministic.</summary>
+        public int? Seed { get; set; } = null;
+    }
+
+    /// <summary>
+    /// Extended options for streaming audio generation.
+    /// </summary>
+    public class StreamingOptions : SynthesisOptions
+    {
+        /// <summary>
+        /// Number of codec frames per streaming chunk.
+        /// Lower values reduce latency but increase overhead.
+        /// At 12 Hz, each frame is ~83 ms; a chunk size of 10 gives ~830 ms chunks.
+        /// Default: 10 frames.
+        /// </summary>
+        public int ChunkSizeFrames { get; set; } = 10;
+
+        /// <summary>
+        /// If true, each <see cref="StreamingChunk"/> includes decoded audio.
+        /// If false, only raw codec codes are yielded (caller must decode).
+        /// Default: true.
+        /// </summary>
+        public bool DecodeChunks { get; set; } = true;
+
+        /// <summary>
+        /// Number of codec frames from the previous chunk to include as overlap context
+        /// when decoding each streaming chunk. The overlapping audio regions are
+        /// crossfaded to eliminate boundary artifacts caused by the codec decoder's
+        /// convolutional receptive field.
+        /// <para>
+        /// Set to 0 to disable overlap (original behavior — may produce audible clicks
+        /// at chunk boundaries). Values of 2–3 typically eliminate artifacts without
+        /// significant latency cost. Must be less than <see cref="ChunkSizeFrames"/>.
+        /// </para>
+        /// Default: 3 frames.
+        /// </summary>
+        public int OverlapFrames { get; set; } = 3;
+    }
+
+    /// <summary>
+    /// Options for batch generation of multiple texts.
+    /// </summary>
+    public class BatchSynthesisOptions
+    {
+        /// <summary>List of per-item synthesis options. Each item is processed in parallel within the model.</summary>
+        public IReadOnlyList<SynthesisOptions> Items { get; set; }
+
+        /// <summary>
+        /// Maximum new tokens across all items. Shorter sequences are padded to this length
+        /// unless they hit EOS earlier. If null, uses the max of all individual MaxNewTokens.
+        /// </summary>
+        public int? MaxNewTokens { get; set; }
+    }
+#endregion

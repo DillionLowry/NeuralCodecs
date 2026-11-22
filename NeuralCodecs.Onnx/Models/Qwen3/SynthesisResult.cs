@@ -1,0 +1,21 @@
+namespace NeuralCodecs.Onnx.Models.Qwen3;
+
+/// <summary>
+/// Result of a synthesis operation.
+/// </summary>
+public class SynthesisResult
+{
+    /// <summary>Generated audio samples (mono float PCM).</summary>
+    public float[] Audio { get; set; }
+
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate { get; set; }
+
+    /// <summary>Generated codec codes (frames x codebooks).</summary>
+    public long[,] Codes { get; set; }
+
+    /// <summary>Duration in seconds.</summary>
+    public float DurationSeconds => Audio != null && SampleRate > 0
+        ? Audio.Length / (float)SampleRate
+        : 0f;
+}

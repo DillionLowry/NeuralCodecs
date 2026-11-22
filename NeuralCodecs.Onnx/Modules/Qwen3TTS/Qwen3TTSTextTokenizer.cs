@@ -1,5 +1,5 @@
 using Microsoft.ML.Tokenizers;
-using NeuralCodecs.Onnx.WIP.qwen3;
+using NeuralCodecs.Onnx.Models.Qwen3;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
