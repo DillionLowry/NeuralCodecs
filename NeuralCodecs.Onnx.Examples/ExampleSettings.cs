@@ -36,6 +36,8 @@ public sealed class ExampleSettings
     public KokoroSettings Kokoro { get; set; } = new();
     public NemotronSettings Nemotron { get; set; } = new();
     public PiperSettings Piper { get; set; } = new();
+    public KittenSettings Kitten { get; set; } = new();
+    public PocketTtsSettings PocketTts { get; set; } = new();
 
     public static ExampleSettings Load()
     {
@@ -195,6 +197,25 @@ public sealed class PiperSettings
 {
     public string ModelPath { get; set; } = @"models\TTS\piper\glados_high\en_US-glados-high.onnx";
     public string EspeakDataPath { get; set; } = @"C:\Program Files\eSpeak NG";
+}
+
+public sealed class KittenSettings
+{
+    public string ModelRoot { get; set; } = @"models\KittenTTS";
+    public string Variant { get; set; } = "Mini";
+    public string Voice { get; set; } = "Jasper";
+    public string EspeakDataPath { get; set; } = @"C:\Program Files\eSpeak NG";
+
+    public string ModelDirectory => Path.Combine(ModelRoot, $"KittenTTS-{Variant}-v0.8-ONNX");
+}
+
+public sealed class PocketTtsSettings
+{
+    /// <summary>Directory containing one ONNX bundle folder per language.</summary>
+    public string ModelsDirectory { get; set; } = @"models\PocketTTS-ONNX\onnx";
+
+    /// <summary>24 kHz reference clip used for voice conditioning.</summary>
+    public string ReferenceAudioPath { get; set; } = @"repos\NeuralCodecs_WIP\audio_samples\en_sample_24khz.wav";
 }
 
 public sealed class NemotronSettings
