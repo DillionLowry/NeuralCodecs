@@ -1,0 +1,123 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Numerics;
+
+namespace NeuralCodecs.Onnx.Utils;
+
+/// <summary>
+/// Computes one-sided power spectra for real-valued audio frames.
+/// </summary>
+public static class PowerSpectrum
+{
+    private static readonly ConcurrentDictionary<int, FftPlan> Plans = new();
+
+    /// <summary>
+    /// Returns the squared magnitude of DFT bins 0 through <c>frame.Length / 2</c>.
+    /// Power-of-two lengths use a radix-2 FFT; other lengths use a direct DFT.
+    /// </summary>
+    public static float[] Compute(ReadOnlySpan<double> frame)
+    {
+        if (frame.IsEmpty)
+            return [];
+
+        return BitOperations.IsPow2(frame.Length) ? ComputeFft(frame) : ComputeDft(frame);
+    }
+
+    private static float[] ComputeFft(ReadOnlySpan<double> frame)
+    {
+        var length = frame.Length;
+        var plan = Plans.GetOrAdd(length, static size => new FftPlan(size));
+        var realBuffer = ArrayPool<double>.Shared.Rent(length);
+        var imaginaryBuffer = ArrayPool<double>.Shared.Rent(length);
+
+        try
+        {
+            var real = realBuffer.AsSpan(0, length);
+            var imaginary = imaginaryBuffer.AsSpan(0, length);
+            imaginary.Clear();
+
+            for (var i = 0; i < length; i++)
+                real[plan.BitReversed[i]] = frame[i];
+
+            for (var size = 2; size <= length; size <<= 1)
+            {
+                var half = size / 2;
+                var twiddleStep = length / size;
+
+                for (var start = 0; start < length; start += size)
+                {
+                    for (var offset = 0; offset < half; offset++)
+                    {
+                        var twiddleIndex = offset * twiddleStep;
+                        var twiddleReal = plan.Cosine[twiddleIndex];
+                        var twiddleImaginary = plan.Sine[twiddleIndex];
+                        var even = start + offset;
+                        var odd = even + half;
+
+                        var oddReal = real[odd] * twiddleReal - imaginary[odd] * twiddleImaginary;
+                        var oddImaginary = real[odd] * twiddleImaginary + imaginary[odd] * twiddleReal;
+
+                        real[odd] = real[even] - oddReal;
+                        imaginary[odd] = imaginary[even] - oddImaginary;
+                        real[even] += oddReal;
+                        imaginary[even] += oddImaginary;
+                    }
+                }
+            }
+
+            var spectrum = new float[length / 2 + 1];
+            for (var bin = 0; bin < spectrum.Length; bin++)
+                spectrum[bin] = (float)(real[bin] * real[bin] + imaginary[bin] * imaginary[bin]);
+            return spectrum;
+        }
+        finally
+        {
+            ArrayPool<double>.Shared.Return(realBuffer);
+            ArrayPool<double>.Shared.Return(imaginaryBuffer);
+        }
+    }
+
+    private static float[] ComputeDft(ReadOnlySpan<double> frame)
+    {
+        var spectrum = new float[frame.Length / 2 + 1];
+
+        for (var bin = 0; bin < spectrum.Length; bin++)
+        {
+            double real = 0, imaginary = 0;
+            for (var n = 0; n < frame.Length; n++)
+            {
+                var angle = -2 * Math.PI * bin * n / frame.Length;
+                real += frame[n] * Math.Cos(angle);
+                imaginary += frame[n] * Math.Sin(angle);
+            }
+
+            spectrum[bin] = (float)(real * real + imaginary * imaginary);
+        }
+
+        return spectrum;
+    }
+
+    private sealed class FftPlan
+    {
+        public int[] BitReversed { get; }
+        public double[] Cosine { get; }
+        public double[] Sine { get; }
+
+        public FftPlan(int length)
+        {
+            var bits = BitOperations.TrailingZeroCount(length);
+            BitReversed = new int[length];
+            for (var i = 1; i < length; i++)
+                BitReversed[i] = (BitReversed[i >> 1] >> 1) | ((i & 1) << (bits - 1));
+
+            Cosine = new double[length / 2];
+            Sine = new double[length / 2];
+            for (var i = 0; i < Cosine.Length; i++)
+            {
+                var angle = -2 * Math.PI * i / length;
+                Cosine[i] = Math.Cos(angle);
+                Sine[i] = Math.Sin(angle);
+            }
+        }
+    }
+}

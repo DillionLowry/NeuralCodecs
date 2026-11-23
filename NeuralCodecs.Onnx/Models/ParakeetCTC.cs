@@ -332,7 +332,7 @@ public class ParakeetCTC : INeuralCodec
                 frame[i] *= window[i];
             }
 
-            var powerSpectrum = ComputePowerSpectrum(frame);
+            var powerSpectrum = global::NeuralCodecs.Onnx.Utils.PowerSpectrum.Compute(frame);
 
             for (int melIdx = 0; melIdx < config.NumMelBins; melIdx++)
             {
@@ -392,27 +392,6 @@ public class ParakeetCTC : INeuralCodec
         }
 
         return frame;
-    }
-
-    private float[] ComputePowerSpectrum(double[] frame)
-    {
-        int numBins = frame.Length / 2 + 1;
-        var powerSpectrum = new float[numBins];
-
-        for (int k = 0; k < numBins; k++)
-        {
-            double real = 0, imag = 0;
-            for (int n = 0; n < frame.Length; n++)
-            {
-                double angle = -2 * Math.PI * k * n / frame.Length;
-                real += frame[n] * Math.Cos(angle);
-                imag += frame[n] * Math.Sin(angle);
-            }
-
-            powerSpectrum[k] = (float)(real * real + imag * imag);
-        }
-
-        return powerSpectrum;
     }
 
     private static readonly ConcurrentDictionary<string, float[,]> _melFilterbankCache = new();
