@@ -255,7 +255,15 @@ public partial class DAC : INeuralCodec
     public float[] Run(float[] audio)
     {
         var codes = Encode(audio);
-        return Decode(codes);
+        try
+        {
+            return Decode(codes);
+        }
+        finally
+        {
+            foreach (var value in codes)
+                value.Dispose();
+        }
     }
 
     #endregion
