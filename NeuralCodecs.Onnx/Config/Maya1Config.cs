@@ -170,7 +170,7 @@ public class Maya1Config : IModelConfig
         /// <summary>
         /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
         /// </summary>
-        public int? RandomSeed { get; set; }
+        public int? Seed { get; set; }
 
         /// <summary>
         /// Whether to enable repetition loop detection. Default: true.

@@ -171,16 +171,6 @@ public class ParakeetConfig : IModelConfig
         public int BatchSize { get; set; } = 1;
 
         /// <summary>
-        /// Whether to use GPU acceleration if available. Default: true.
-        /// </summary>
-        public bool UseGpu { get; set; } = true;
-
-        /// <summary>
-        /// Number of CPU threads for inference. Default: 0 (auto).
-        /// </summary>
-        public int NumThreads { get; set; } = 0;
-
-        /// <summary>
         /// Audio preprocessing configuration.
         /// </summary>
         public AudioPreprocessConfig AudioPreprocessing { get; set; } = new AudioPreprocessConfig();
