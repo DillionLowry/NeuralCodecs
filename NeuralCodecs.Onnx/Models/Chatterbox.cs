@@ -6,6 +6,8 @@ using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 using NeuralCodecs.Onnx.Utils;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -437,6 +439,8 @@ public class Chatterbox : INeuralCodec
 
         var random = options.RandomSeed is int seed ? new Random(seed) : _random;
 
+        try
+        {
         // Generation loop
         for (int i = 0; i < options.MaxNewTokens; i++)
         {
@@ -484,6 +488,10 @@ public class Chatterbox : INeuralCodec
             // Run language model
             var (logits, presentKV) = RunLanguageModel(inputsEmbeds, attentionMask!, pastKeyValues!, positionIds);
 
+            // The new cache replaces the previous one before anything else can fail or exit the loop.
+            DisposeKVCache(pastKeyValues!);
+            pastKeyValues = presentKV;
+
             // Extract last token logits
             var lastLogits = ExtractLastToken(logits);
 
@@ -521,14 +529,13 @@ public class Chatterbox : INeuralCodec
             {
                 positionIds = IncrementLastPosition(positionIds!);
             }
-
-            // Update KV cache
-            DisposeKVCache(pastKeyValues!);
-            pastKeyValues = presentKV;
         }
-
-        // Cleanup
-        DisposeKVCache(pastKeyValues!);
+        }
+        finally
+        {
+            if (pastKeyValues != null)
+                DisposeKVCache(pastKeyValues);
+        }
 
         // Extract speech tokens
         var speechTokens = ExtractSpeechTokens(generateTokens, promptToken!);
@@ -674,48 +681,52 @@ public class Chatterbox : INeuralCodec
     private (float[,] logits, Dictionary<string, OrtValue> presentKV)
         RunLanguageModel(float[,,] inputsEmbeds, long[,] attentionMask, Dictionary<string, OrtValue> pastKV, long[,]? positionIds)
     {
-        var inputs = new Dictionary<string, OrtValue>
+        var ownedInputs = new Dictionary<string, OrtValue>(3)
         {
             ["inputs_embeds"] = CreateOrtValue(inputsEmbeds),
             ["attention_mask"] = CreateOrtValue(attentionMask)
         };
 
-        // Add position_ids for Turbo
-        if (IsTurbo && positionIds != null)
+        try
         {
-            inputs["position_ids"] = CreateOrtValue(positionIds);
-        }
+            // Add position_ids for Turbo
+            if (IsTurbo && positionIds != null)
+            {
+                ownedInputs["position_ids"] = CreateOrtValue(positionIds);
+            }
 
-        // Add past key values
-        foreach (var kvp in pastKV)
+            var inputs = new Dictionary<string, OrtValue>(ownedInputs.Count + pastKV.Count);
+            foreach (var kvp in ownedInputs)
+                inputs[kvp.Key] = kvp.Value;
+            foreach (var kvp in pastKV)
+                inputs[kvp.Key] = kvp.Value;
+
+            var outputs = RunSession(_languageModelSession!, inputs);
+
+            try
+            {
+                var logits = ToFloat2D(outputs[0]);
+                outputs[0].Dispose();
+
+                var presentKV = new Dictionary<string, OrtValue>(outputs.Count - 1);
+                for (int i = 1; i < outputs.Count; i++)
+                {
+                    var outputName = _languageModelSession!.OutputNames[i];
+                    presentKV[outputName.Replace("present", "past_key_values")] = outputs[i];
+                }
+
+                return (logits, presentKV);
+            }
+            catch
+            {
+                DisposeOrtValues(outputs);
+                throw;
+            }
+        }
+        finally
         {
-            inputs[kvp.Key] = kvp.Value;
+            DisposeOrtValues(ownedInputs);
         }
-
-        var outputs = RunSession(_languageModelSession!, inputs);
-
-        var logits = ToFloat2D(outputs[0]);
-
-        // Extract present key values
-        var presentKV = new Dictionary<string, OrtValue>();
-        for (int i = 1; i < outputs.Count; i++)
-        {
-            var outputName = _languageModelSession!.OutputNames[i];
-            presentKV[outputName.Replace("present", "past_key_values")] = outputs[i];
-        }
-
-        // Dispose only the inputs we created (not pastKV which was passed in)
-        inputs["inputs_embeds"].Dispose();
-        inputs["attention_mask"].Dispose();
-        if (inputs.ContainsKey("position_ids"))
-        {
-            inputs["position_ids"].Dispose();
-        }
-
-        // Don't dispose outputs - they're being returned as presentKV
-        outputs[0].Dispose(); // Only dispose logits output
-
-        return (logits, presentKV);
     }
 
     /// <summary>
@@ -1358,21 +1369,7 @@ public class Chatterbox : INeuralCodec
         var dim2 = array.GetLength(2);
         var dim3 = array.GetLength(3);
         var flat = new float[dim0 * dim1 * dim2 * dim3];
-
-        int idx = 0;
-        for (int i = 0; i < dim0; i++)
-        {
-            for (int j = 0; j < dim1; j++)
-            {
-                for (int k = 0; k < dim2; k++)
-                {
-                    for (int l = 0; l < dim3; l++)
-                    {
-                        flat[idx++] = array[i, j, k, l];
-                    }
-                }
-            }
-        }
+        Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
 
         return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2, dim3 });
     }
@@ -1413,31 +1410,14 @@ public class Chatterbox : INeuralCodec
         if (shape.Length == 3)
         {
             var result = new float[shape[0], shape[1], shape[2]];
-            int idx = 0;
-            for (int i = 0; i < shape[0]; i++)
-            {
-                for (int j = 0; j < shape[1]; j++)
-                {
-                    for (int k = 0; k < shape[2]; k++)
-                    {
-                        result[i, j, k] = data[idx++];
-                    }
-                }
-            }
+            CopyToArray(data, result);
             return result;
         }
         else if (shape.Length == 2)
         {
-            // Expand to 3D: [batch, seq] -> [1, batch, seq] or [batch, 1, seq]
+            // Expand to 3D: [batch, seq] -> [1, batch, seq]
             var result = new float[1, shape[0], shape[1]];
-            int idx = 0;
-            for (int j = 0; j < shape[0]; j++)
-            {
-                for (int k = 0; k < shape[1]; k++)
-                {
-                    result[0, j, k] = data[idx++];
-                }
-            }
+            CopyToArray(data, result);
             return result;
         }
 
@@ -1457,46 +1437,16 @@ public class Chatterbox : INeuralCodec
         var shape = value.GetTensorTypeAndShape().Shape;
         var data = value.GetTensorDataAsSpan<float>();
 
-        if (shape.Length == 1)
+        float[,] result = shape.Length switch
         {
-            var result = new float[1, shape[0]];
-            for (int i = 0; i < shape[0]; i++)
-            {
-                result[0, i] = data[i];
-            }
-            return result;
-        }
-        else if (shape.Length == 2)
-        {
-            var result = new float[shape[0], shape[1]];
-            int idx = 0;
-            for (int i = 0; i < shape[0]; i++)
-            {
-                for (int j = 0; j < shape[1]; j++)
-                {
-                    result[i, j] = data[idx++];
-                }
-            }
-            return result;
-        }
-        else if (shape.Length == 3)
-        {
+            1 => new float[1, shape[0]],
+            2 => new float[shape[0], shape[1]],
             // Flatten first two dimensions
-            var dim0 = shape[0] * shape[1];
-            var dim1 = shape[2];
-            var result = new float[dim0, dim1];
-            int idx = 0;
-            for (int i = 0; i < dim0; i++)
-            {
-                for (int j = 0; j < dim1; j++)
-                {
-                    result[i, j] = data[idx++];
-                }
-            }
-            return result;
-        }
-
-        throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]");
+            3 => new float[shape[0] * shape[1], shape[2]],
+            _ => throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]")
+        };
+        CopyToArray(data, result);
+        return result;
     }
 
     /// <summary>
@@ -1512,30 +1462,25 @@ public class Chatterbox : INeuralCodec
         var shape = value.GetTensorTypeAndShape().Shape;
         var data = value.GetTensorDataAsSpan<long>();
 
-        if (shape.Length == 1)
+        long[,] result = shape.Length switch
         {
-            var result = new long[1, shape[0]];
-            for (int i = 0; i < shape[0]; i++)
-            {
-                result[0, i] = data[i];
-            }
-            return result;
-        }
-        else if (shape.Length == 2)
-        {
-            var result = new long[shape[0], shape[1]];
-            int idx = 0;
-            for (int i = 0; i < shape[0]; i++)
-            {
-                for (int j = 0; j < shape[1]; j++)
-                {
-                    result[i, j] = data[idx++];
-                }
-            }
-            return result;
-        }
+            1 => new long[1, shape[0]],
+            2 => new long[shape[0], shape[1]],
+            _ => throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]")
+        };
+        CopyToArray(data, result);
+        return result;
+    }
 
-        throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]");
+    /// <summary>
+    /// Copies tensor data into the contiguous storage of a multidimensional array.
+    /// </summary>
+    private static void CopyToArray<T>(ReadOnlySpan<T> source, Array destination) where T : unmanaged
+    {
+        var target = MemoryMarshal.CreateSpan(
+            ref Unsafe.As<byte, T>(ref MemoryMarshal.GetArrayDataReference(destination)),
+            destination.Length);
+        source.CopyTo(target);
     }
 
     /// <summary>

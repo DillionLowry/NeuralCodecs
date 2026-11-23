@@ -16,7 +16,6 @@ public sealed partial class NeuTTS : IDisposable
     private readonly string? _codecModelPath;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
-    private CachedGenerator? _cachedGenerator;
     private bool _disposed;
 
     private const string SPEECH_GENERATION_END_TAG = "<|SPEECH_GENERATION_END|>";
@@ -183,37 +182,31 @@ public sealed partial class NeuTTS : IDisposable
         var promptText = ApplyChatTemplate(refCodes, refText, text);
         using var sequences = _tokenizer.Encode(promptText);
 
-        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null)
-        {
-            generator?.Dispose();
-
-            using var generatorParams = new GeneratorParams(_model);
-            ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
-            generator = new CachedGenerator(new Generator(_model, generatorParams));
-        }
+        using var generatorParams = new GeneratorParams(_model);
+        ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
+        var generator = new Generator(_model, generatorParams);
 
         var eosTokenId = GetTokenId(SPEECH_GENERATION_END_TAG);
 
         try
         {
-            generator.Generator.AppendTokenSequences(sequences);
+            generator.AppendTokenSequences(sequences);
 
-            int promptLength = generator.Generator.GetSequence(0).Length;
+            int promptLength = generator.GetSequence(0).Length;
             var tokenList = new List<long>(options.MaxLength);
 
             long lastToken = -1;
             int duplicateCount = 0;
             const int MaxDuplicates = 20;
 
-            while (!generator.Generator.IsDone())
+            while (!generator.IsDone())
             {
-                generator.Generator.GenerateNextToken();
+                generator.GenerateNextToken();
 
-                if (generator.Generator.IsDone())
+                if (generator.IsDone())
                     break;
 
-                var generatedSequence = generator.Generator.GetSequence(0);
+                var generatedSequence = generator.GetSequence(0);
                 if (generatedSequence.Length > promptLength)
                 {
                     long currentToken = generatedSequence[^1];
@@ -261,11 +254,7 @@ public sealed partial class NeuTTS : IDisposable
         }
         finally
         {
-            if (generator.ConversationId is null ||
-                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
-            {
-                generator.Dispose();
-            }
+            generator.Dispose();
         }
     }
 
@@ -285,23 +274,17 @@ public sealed partial class NeuTTS : IDisposable
         var promptText = ApplyChatTemplate(refCodes.Span, refText, text);
         using var sequences = _tokenizer.Encode(promptText);
 
-        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null)
-        {
-            generator?.Dispose();
-
-            using var generatorParams = new GeneratorParams(_model);
-            ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
-            generator = new CachedGenerator(new Generator(_model, generatorParams));
-        }
+        using var generatorParams = new GeneratorParams(_model);
+        ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
+        var generator = new Generator(_model, generatorParams);
 
         var eosTokenId = GetTokenId(SPEECH_GENERATION_END_TAG);
 
         try
         {
-            generator.Generator.AppendTokenSequences(sequences);
+            generator.AppendTokenSequences(sequences);
 
-            int promptLength = generator.Generator.GetSequence(0).Length;
+            int promptLength = generator.GetSequence(0).Length;
             var tokenList = new List<long>(options.MaxLength);
 
             const long MaxFSQCode = 65535;
@@ -312,15 +295,15 @@ public sealed partial class NeuTTS : IDisposable
             int duplicateCount = 0;
             const int MaxDuplicates = 15;
 
-            while (!generator.Generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
             {
                 await YieldAwaiter.Instance;
-                generator.Generator.GenerateNextToken();
+                generator.GenerateNextToken();
 
-                if (generator.Generator.IsDone())
+                if (generator.IsDone())
                     break;
 
-                var generatedSequence = generator.Generator.GetSequence(0);
+                var generatedSequence = generator.GetSequence(0);
                 if (generatedSequence.Length > promptLength)
                 {
                     long currentToken = generatedSequence[^1];
@@ -412,11 +395,7 @@ public sealed partial class NeuTTS : IDisposable
         }
         finally
         {
-            if (generator.ConversationId is null ||
-                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
-            {
-                generator.Dispose();
-            }
+            generator.Dispose();
         }
     }
 
@@ -834,22 +813,6 @@ public sealed partial class NeuTTS : IDisposable
 
     #region Supporting Types
 
-    private sealed class CachedGenerator : IDisposable
-    {
-        public Generator Generator { get; }
-        public string? ConversationId { get; set; }
-
-        public CachedGenerator(Generator generator)
-        {
-            Generator = generator;
-        }
-
-        public void Dispose()
-        {
-            Generator?.Dispose();
-        }
-    }
-
     private sealed class YieldAwaiter : INotifyCompletion
     {
         public static YieldAwaiter Instance { get; } = new();
@@ -872,11 +835,6 @@ public sealed partial class NeuTTS : IDisposable
     {
         if (!_disposed && disposing)
         {
-            if (Interlocked.Exchange(ref _cachedGenerator, null) is CachedGenerator cachedGenerator)
-            {
-                cachedGenerator.Dispose();
-            }
-
             _phonemizer?.Dispose();
             _tokenizer?.Dispose();
 

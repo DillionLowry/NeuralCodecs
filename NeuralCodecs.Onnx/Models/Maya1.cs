@@ -27,7 +27,6 @@ public sealed class Maya1 : INeuralCodec
     private readonly Maya1Config _config;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
-    private CachedGenerator? _cachedGenerator;
     private bool _disposed = false;
 
     /// <summary>
@@ -219,19 +218,13 @@ public sealed class Maya1 : INeuralCodec
             Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
         }
 
-        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null)
-        {
-            generator?.Dispose();
-
-            using var generatorParams = new GeneratorParams(_model);
-            UpdateGeneratorParamsFromOptions(generatorParams, options);
-            generator = new CachedGenerator(new Generator(_model, generatorParams));
-        }
+        using var generatorParams = new GeneratorParams(_model);
+        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        var generator = new Generator(_model, generatorParams);
 
         try
         {
-            generator.Generator.AppendTokens(promptTokens);
+            generator.AppendTokens(promptTokens);
 
             var tokenList = new List<long>(options.MaxLength);
 
@@ -239,19 +232,19 @@ public sealed class Maya1 : INeuralCodec
             int windowIndex = 0;
             bool windowFull = false;
 
-            while (!generator.Generator.IsDone())
+            while (!generator.IsDone())
             {
                 if (options.MaxLength > 0 && tokenList.Count >= options.MaxLength)
                 {
                     break;
                 }
 
-                generator.Generator.GenerateNextToken();
+                generator.GenerateNextToken();
 
-                if (generator.Generator.IsDone())
+                if (generator.IsDone())
                     break;
 
-                var generatedSequence = generator.Generator.GetSequence(0);
+                var generatedSequence = generator.GetSequence(0);
                 if (generatedSequence.Length == 0)
                     continue;
 
@@ -294,11 +287,7 @@ public sealed class Maya1 : INeuralCodec
         }
         finally
         {
-            if (generator.ConversationId is null ||
-                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
-            {
-                generator.Dispose();
-            }
+            generator.Dispose();
         }
     }
 
@@ -333,27 +322,21 @@ public sealed class Maya1 : INeuralCodec
             Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
         }
 
-        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null)
-        {
-            generator?.Dispose();
-
-            using var generatorParams = new GeneratorParams(_model);
-            UpdateGeneratorParamsFromOptions(generatorParams, options);
-            generator = new CachedGenerator(new Generator(_model, generatorParams));
-        }
+        using var generatorParams = new GeneratorParams(_model);
+        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        var generator = new Generator(_model, generatorParams);
 
 
         try
         {
-            generator.Generator.AppendTokens(promptTokens);
+            generator.AppendTokens(promptTokens);
 
             int tokenCount = 0;
             var recentWindow = new long[14];
             int windowIndex = 0;
             bool windowFull = false;
 
-            while (!generator.Generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
             {
                 if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
                 {
@@ -361,14 +344,14 @@ public sealed class Maya1 : INeuralCodec
                 }
 
                 await YieldAwaiter.Instance;
-                generator.Generator.GenerateNextToken();
+                generator.GenerateNextToken();
 
-                if (generator.Generator.IsDone())
+                if (generator.IsDone())
                     break;
 
                 var lastToken = await Task.Run(() =>
                 {
-                    var sequence = generator.Generator.GetSequence(0);
+                    var sequence = generator.GetSequence(0);
                     return sequence.Length > 0 ? (long?)sequence[^1] : null;
                 }, cancellationToken);
 
@@ -411,11 +394,7 @@ public sealed class Maya1 : INeuralCodec
         }
         finally
         {
-            if (generator.ConversationId is null ||
-                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
-            {
-                generator.Dispose();
-            }
+            generator.Dispose();
         }
     }
 
@@ -685,22 +664,6 @@ public sealed class Maya1 : INeuralCodec
 
     #region Supporting Types
 
-    private sealed class CachedGenerator : IDisposable
-    {
-        public Generator Generator { get; }
-        public string? ConversationId { get; set; }
-
-        public CachedGenerator(Generator generator)
-        {
-            Generator = generator;
-        }
-
-        public void Dispose()
-        {
-            Generator?.Dispose();
-        }
-    }
-
     private sealed class YieldAwaiter : INotifyCompletion
     {
         public static YieldAwaiter Instance { get; } = new();
@@ -722,11 +685,6 @@ public sealed class Maya1 : INeuralCodec
     {
         if (!_disposed && disposing)
         {
-            if (Interlocked.Exchange(ref _cachedGenerator, null) is CachedGenerator cachedGenerator)
-            {
-                cachedGenerator.Dispose();
-            }
-
             _tokenizer?.Dispose();
 
             if (_ownsDecoder)
