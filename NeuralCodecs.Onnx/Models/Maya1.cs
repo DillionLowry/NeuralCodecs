@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
@@ -495,14 +496,13 @@ public sealed class Maya1 : INeuralCodec
             }
 
             var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd, options.Verbose);
-            var audio = _decoder.Decode(snacCodes);
+            var audio = DecodeAndDispose(snacCodes);
 
-            const int warmupSamples = 2048;
-            if (audio.Length > warmupSamples)
+            if (audio.Length > WarmupSamples)
             {
-                var trimmedLength = audio.Length - warmupSamples;
+                var trimmedLength = audio.Length - WarmupSamples;
                 var trimmedAudio = new float[trimmedLength];
-                Array.Copy(audio, warmupSamples, trimmedAudio, 0, trimmedLength);
+                Array.Copy(audio, WarmupSamples, trimmedAudio, 0, trimmedLength);
 
                 if (options.Verbose)
                 {
@@ -554,30 +554,48 @@ public sealed class Maya1 : INeuralCodec
             yield break;
         }
 
-        var tokenBuffer = new List<long>(chunkSize);
+        // SNAC frames are seven tokens, so each decoded chunk must contain whole frames.
+        int tokensPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame) * SnacTokensPerFrame;
+        var tokenBuffer = new List<long>(tokensPerChunk);
+        int warmupRemaining = WarmupSamples;
 
         await foreach (var token in GenerateTokensAsync(text, options, cancellationToken))
         {
-            if (token >= Maya1Config.SpecialTokens.CodeStart && token < Maya1Config.SpecialTokens.CodeEnd)
-            {
-                tokenBuffer.Add(token);
+            if (token == Maya1Config.SpecialTokens.CodeEnd)
+                break;
 
-                if (tokenBuffer.Count >= chunkSize)
-                {
-                    var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray().AsSpan(), Maya1Config.SpecialTokens.CodeEnd, false);
-                    var audioChunk = _decoder.Decode(snacCodes);
+            if (token < Maya1TokenConverter.SNAC_MIN_ID || token > Maya1TokenConverter.SNAC_MAX_ID)
+                continue;
+
+            tokenBuffer.Add(token);
+
+            if (tokenBuffer.Count >= tokensPerChunk)
+            {
+                var audioChunk = DecodeStreamChunk(tokenBuffer, tokensPerChunk, ref warmupRemaining);
+                tokenBuffer.Clear();
+                if (audioChunk.Length > 0)
                     yield return audioChunk;
-                    tokenBuffer.Clear();
-                }
             }
         }
 
-        if (tokenBuffer.Count > 0)
+        int completeTokens = tokenBuffer.Count / SnacTokensPerFrame * SnacTokensPerFrame;
+        if (completeTokens > 0)
         {
-            var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray().AsSpan(), Maya1Config.SpecialTokens.CodeEnd, false);
-            var audioChunk = _decoder.Decode(snacCodes);
-            yield return audioChunk;
+            var audioChunk = DecodeStreamChunk(tokenBuffer, completeTokens, ref warmupRemaining);
+            if (audioChunk.Length > 0)
+                yield return audioChunk;
         }
+    }
+
+    private float[] DecodeStreamChunk(List<long> tokens, int count, ref int warmupRemaining)
+    {
+        var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(
+            CollectionsMarshal.AsSpan(tokens)[..count], Maya1Config.SpecialTokens.CodeEnd, false);
+        var audio = DecodeAndDispose(snacCodes);
+
+        int trim = Math.Min(warmupRemaining, audio.Length);
+        warmupRemaining -= trim;
+        return trim == 0 ? audio : audio[trim..];
     }
 
     #endregion
@@ -645,6 +663,22 @@ public sealed class Maya1 : INeuralCodec
 
         if (options.RandomSeed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
+    }
+
+    private const int SnacTokensPerFrame = 7;
+    private const int WarmupSamples = 2048;
+
+    private float[] DecodeAndDispose(IReadOnlyCollection<Microsoft.ML.OnnxRuntime.OrtValue> codes)
+    {
+        try
+        {
+            return _decoder.Decode(codes);
+        }
+        finally
+        {
+            foreach (var value in codes)
+                value.Dispose();
+        }
     }
 
     #endregion
