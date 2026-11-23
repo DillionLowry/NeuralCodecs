@@ -124,7 +124,7 @@ public sealed class Orpheus : INeuralCodec
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
-        if (!Voices.All.Contains(voice.ToLower()))
+        if (!Voices.All.Contains(voice.ToLowerInvariant()))
             throw new ArgumentException($"Invalid voice '{voice}'. Valid options: {string.Join(", ", Voices.All)}", nameof(voice));
 
         if (!useSpecialTokens)
@@ -359,7 +359,7 @@ public sealed class Orpheus : INeuralCodec
             }
 
             var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
-            return _decoder.Decode(snacCodes);
+            return DecodeAndDispose(snacCodes);
         }
         catch (Exception ex) when (ex is not CodecException)
         {
@@ -394,7 +394,10 @@ public sealed class Orpheus : INeuralCodec
             yield break;
         }
 
-        var tokenBuffer = new List<long>(chunkSize);
+        // SNAC frames are seven tokens, so each decoded chunk must contain whole frames.
+        const int SnacTokensPerFrame = 7;
+        int tokensPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame) * SnacTokensPerFrame;
+        var tokenBuffer = new List<long>(tokensPerChunk);
 
         await foreach (var token in GenerateTokensAsync(text, options, cancellationToken))
         {
@@ -402,20 +405,21 @@ public sealed class Orpheus : INeuralCodec
             {
                 tokenBuffer.Add(token);
 
-                if (tokenBuffer.Count >= chunkSize)
+                if (tokenBuffer.Count >= tokensPerChunk)
                 {
-                    var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray());
-                    var audioChunk = _decoder.Decode(snacCodes);
+                    var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer);
+                    var audioChunk = DecodeAndDispose(snacCodes);
                     yield return audioChunk;
                     tokenBuffer.Clear();
                 }
             }
         }
 
-        if (tokenBuffer.Count > 0)
+        int completeTokens = tokenBuffer.Count / SnacTokensPerFrame * SnacTokensPerFrame;
+        if (completeTokens > 0)
         {
-            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer.ToArray());
-            var audioChunk = _decoder.Decode(snacCodes);
+            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer.GetRange(0, completeTokens));
+            var audioChunk = DecodeAndDispose(snacCodes);
             yield return audioChunk;
         }
     }
@@ -445,7 +449,7 @@ public sealed class Orpheus : INeuralCodec
     /// </summary>
     public static bool IsValidVoice(string voice)
     {
-        return Voices.All.Contains(voice?.ToLower() ?? "");
+        return Voices.All.Contains(voice?.ToLowerInvariant() ?? "");
     }
 
     /// <summary>
@@ -502,6 +506,19 @@ public sealed class Orpheus : INeuralCodec
 
         if (options.RandomSeed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
+    }
+
+    private float[] DecodeAndDispose(IReadOnlyCollection<Microsoft.ML.OnnxRuntime.OrtValue> codes)
+    {
+        try
+        {
+            return _decoder.Decode(codes);
+        }
+        finally
+        {
+            foreach (var value in codes)
+                value.Dispose();
+        }
     }
 
     #endregion

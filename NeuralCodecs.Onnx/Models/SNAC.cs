@@ -274,7 +274,15 @@ public partial class SNAC : INeuralCodec
     public float[] Run(float[] audio)
     {
         var codes = Encode(audio);
-        return Decode(codes);
+        try
+        {
+            return Decode(codes);
+        }
+        finally
+        {
+            foreach (var value in codes)
+                value.Dispose();
+        }
     }
 
     #endregion Primary API - OrtValue-based (Recommended)
@@ -404,10 +412,16 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
+        if (_encoderSession == null)
+            throw new CodecException(
+                "Encoder session not initialized. Use constructor with encoder path.",
+                "SNAC",
+                CodecOperation.Encoding);
+
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
 
         // Run encoder inference
-        return _encoderSession!.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
+        return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
     /// <summary>
