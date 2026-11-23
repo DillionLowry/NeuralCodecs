@@ -46,7 +46,7 @@ public class ParakeetTestProgram
 
         try
         {
-            using var parakeet = new ParakeetCTC(modelPath, config, options, useGpu: true);
+            using var parakeet = new ParakeetCTC(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
             Console.WriteLine("Model loaded successfully!");
             Console.WriteLine(parakeet.GetModelInfo());

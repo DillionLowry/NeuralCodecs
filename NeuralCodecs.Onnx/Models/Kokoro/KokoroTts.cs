@@ -1,3 +1,6 @@
+using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
@@ -20,9 +23,9 @@ public sealed class KokoroTts : IDisposable
     /// <param name="voicesPath">A voices archive, or a directory of raw .bin voices.</param>
     /// <param name="espeakConfig">Optional espeak-ng library and data paths.</param>
     /// <param name="vocabConfigPath">Config or tokenizer JSON with the vocabulary. Found near the model if null.</param>
-    /// <param name="useGpu">Whether to request CUDA. Falls back to CPU if the provider is unavailable.</param>
-    public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, bool useGpu = true)
-        : this(BuildSession(modelPath, useGpu), voicesPath, espeakConfig, vocabConfigPath ?? FindVocabPath(modelPath), ownsSession: true)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, vocabConfigPath ?? FindVocabPath(modelPath), ownsSession: true)
     {
     }
 
@@ -101,39 +104,28 @@ public sealed class KokoroTts : IDisposable
         throw new NotSupportedException($"Unsupported speed input type: {type}");
     }
 
-    private static InferenceSession BuildSession(string modelPath, bool useGpu)
+    private static InferenceSession BuildSession(string modelPath, OnnxRuntimeOptions? runtimeOptions)
     {
         if (!File.Exists(modelPath))
             throw new FileNotFoundException(
                 $"Model file not found at {modelPath}\n" +
                 "Download it from https://github.com/thewh1teagle/kokoro-onnx/releases");
 
-        var options = new SessionOptions
+        var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            Device = DeviceConfiguration.CUDA(),
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             ExecutionMode = ExecutionMode.ORT_PARALLEL,
             InterOpNumThreads = Environment.ProcessorCount,
             IntraOpNumThreads = Environment.ProcessorCount,
             EnableMemoryPattern = true,
             EnableCpuMemArena = true,
-        };
+        });
 
         var envProvider = Environment.GetEnvironmentVariable("ONNX_PROVIDER");
-        if (envProvider is not null)
-        {
-            options.AppendExecutionProvider(envProvider);
-        }
-        else if (!useGpu)
-        {
-            options.AppendExecutionProvider_CPU();
-        }
-        else
-        {
-            try { options.AppendExecutionProvider_CUDA(0); }
-            catch (OnnxRuntimeException) { options.AppendExecutionProvider_CPU(); }
-        }
-
-        var session = new InferenceSession(modelPath, options);
+        var session = envProvider is null
+            ? OnnxSessionFactory.Create(modelPath, options)
+            : OnnxSessionFactory.Create(modelPath, options, sessionOptions => sessionOptions.AppendExecutionProvider(envProvider));
 
         // Warm up: first Run() pays JIT/kernel-selection cost, do it off the hot path
         WarmUp(session);

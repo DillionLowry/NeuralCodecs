@@ -48,8 +48,8 @@ public partial class SNAC : INeuralCodec
     /// <param name="encoderPath">Path to the SNAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">Optional SNAC configuration. If null, uses default configuration.</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -61,19 +61,10 @@ public partial class SNAC : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "SNAC-Decoder", _decoderPath);
 
-        var sessionOptions = new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = useGpu ? DeviceConfiguration.CUDA() : DeviceConfiguration.CPU,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = 0,
-            EnableMemoryPattern = true,
-            EnableCpuMemArena = true
-        };
-
-        _sessionManager = new OnnxSessionManager(sessionOptions);
+        _sessionManager = new OnnxSessionManager(runtimeOptions);
         _cpuMemoryInfo = new OrtMemoryInfo(
             OrtMemoryInfo.allocatorCPU,
-            sessionOptions.EnableCpuMemArena ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
+            _sessionManager.Options.EnableCpuMemArena == true ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
             0,
             OrtMemType.Default);
 
@@ -85,8 +76,8 @@ public partial class SNAC : INeuralCodec
     /// </summary>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">Optional SNAC configuration. If null, uses default configuration.</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public SNAC(string decoderPath, SNACConfig? config = null, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = null;
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -95,19 +86,10 @@ public partial class SNAC : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "SNAC-Decoder", _decoderPath);
 
-        var sessionOptions = new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = useGpu ? DeviceConfiguration.CUDA() : DeviceConfiguration.CPU,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = 0,
-            //EnableMemoryPattern = true,
-            //EnableCpuMemArena = true
-        };
-
-        _sessionManager = new OnnxSessionManager(sessionOptions);
+        _sessionManager = new OnnxSessionManager(runtimeOptions);
         _cpuMemoryInfo = new OrtMemoryInfo(
             OrtMemoryInfo.allocatorCPU,
-            sessionOptions.EnableCpuMemArena ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
+            _sessionManager.Options.EnableCpuMemArena == true ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
             0,
             OrtMemType.Default);
 

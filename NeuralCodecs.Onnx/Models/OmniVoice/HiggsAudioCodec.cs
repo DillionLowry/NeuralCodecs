@@ -1,3 +1,6 @@
+using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
@@ -16,16 +19,18 @@ public sealed class HiggsAudioCodec : IDisposable
     private readonly InferenceSession _decoder;
     private readonly RunOptions _runOptions = new();
 
-    public HiggsAudioCodec(string directory, bool useGpu)
+    public HiggsAudioCodec(string directory, OnnxRuntimeOptions? runtimeOptions = null)
     {
-        using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
-        if (useGpu)
-            options.AppendExecutionProvider_CUDA(0);
+        var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
+        {
+            Device = DeviceConfiguration.CUDA(),
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+        });
 
-        _acoustic = new InferenceSession(Path.Combine(directory, "acoustic_encoder.onnx"), options);
-        _semantic = new InferenceSession(Path.Combine(directory, "semantic_encoder.onnx"), options);
-        _quantizer = new InferenceSession(Path.Combine(directory, "quantizer_encoder.onnx"), options);
-        _decoder = new InferenceSession(Path.Combine(directory, "higgs_decoder.onnx"), options);
+        _acoustic = OnnxSessionFactory.Create(Path.Combine(directory, "acoustic_encoder.onnx"), options);
+        _semantic = OnnxSessionFactory.Create(Path.Combine(directory, "semantic_encoder.onnx"), options);
+        _quantizer = OnnxSessionFactory.Create(Path.Combine(directory, "quantizer_encoder.onnx"), options);
+        _decoder = OnnxSessionFactory.Create(Path.Combine(directory, "higgs_decoder.onnx"), options);
     }
 
     /// <summary>Encodes 24 kHz mono audio to codes shaped (codebooks, frames).</summary>

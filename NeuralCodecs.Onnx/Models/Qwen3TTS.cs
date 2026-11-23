@@ -87,9 +87,9 @@ public partial class Qwen3TTS : INeuralCodec
     /// </summary>
     /// <param name="modelDirectory">Path to directory containing config.json, vocab.json, merges.txt.</param>
     /// <param name="onnxDirectory">Path to directory containing ONNX model files (or null to auto-detect).</param>
-    /// <param name="useGpu">Whether to use GPU acceleration.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="nativeDllPath">Optional path to qwen3_tts_rust.dll (auto-detected if null).</param>
-    public Qwen3TTS(string modelDirectory, string? onnxDirectory = null, bool useGpu = false, string? nativeDllPath = null)
+    public Qwen3TTS(string modelDirectory, string? onnxDirectory = null, OnnxRuntimeOptions? runtimeOptions = null, string? nativeDllPath = null)
     {
         if (string.IsNullOrEmpty(modelDirectory))
             throw new ArgumentNullException(nameof(modelDirectory));
@@ -113,10 +113,7 @@ public partial class Qwen3TTS : INeuralCodec
             }
 
             // Create session manager with options
-            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-            {
-                Device = useGpu ? DeviceConfiguration.CUDA() : DeviceConfiguration.CPU
-            });
+            _sessionManager = new OnnxSessionManager(runtimeOptions);
 
             // Validate and load ONNX sessions
             var textProjectPath = Path.Combine(onnxDirectory, "text_project.onnx");

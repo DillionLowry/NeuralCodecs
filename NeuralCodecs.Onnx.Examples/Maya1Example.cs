@@ -46,7 +46,7 @@ public static class Maya1Example
         string snacDecoderPath = ExampleSettings.Current.Maya1.SnacDecoderPath;
 
         Console.WriteLine("Loading Maya1 model...");
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
         Console.WriteLine("Model loaded successfully!\n");
 
         // Generate speech with default voice description
@@ -74,7 +74,7 @@ public static class Maya1Example
         string modelPath = modelDirectory ?? ExampleSettings.Current.Maya1.ModelDirectory;
         string snacDecoderPath = ExampleSettings.Current.Maya1.SnacDecoderPath;
 
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
         string text = "The quick brown fox jumps over the lazy dog.";
 
@@ -126,7 +126,7 @@ public static class Maya1Example
         string modelPath = modelDirectory ?? ExampleSettings.Current.Maya1.Int4ModelDirectory;
         string snacDecoderPath = ExampleSettings.Current.Maya1.SnacDecoderPath;
 
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
         string text = "Testing different generation parameters for speech synthesis.";
 
@@ -173,7 +173,7 @@ public static class Maya1Example
         string modelPath = modelDirectory ?? ExampleSettings.Current.Maya1.ModelDirectory;
         string snacDecoderPath = ExampleSettings.Current.Maya1.SnacDecoderPath;
 
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
         // Long-form text (multiple sentences)
         string text = @"
@@ -215,7 +215,7 @@ public static class Maya1Example
 
         Console.WriteLine("Loading Maya1 model...");
         var loadStartTime = DateTime.Now;
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
         var loadTime = (DateTime.Now - loadStartTime).TotalSeconds;
         Console.WriteLine($"Model loaded in: {loadTime:F2}s\n");
 
@@ -311,7 +311,7 @@ public static class Maya1Example
 
         Console.WriteLine("Loading Maya1 model...");
         var loadStartTime = DateTime.Now;
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: useGpu);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
         var loadTime = (DateTime.Now - loadStartTime).TotalSeconds;
         Console.WriteLine($"Model loaded in: {loadTime:F2}s\n");
 
@@ -409,12 +409,12 @@ public static class Maya1Example
         string snacDecoderPath = ExampleSettings.Current.Maya1.SnacDecoderPath;
         Console.WriteLine("Loading Maya1 model...");
         var loadStartTime = DateTime.Now;
-        using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: true);
+        using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         //var loadTime = (DateTime.Now - loadStartTime).TotalSeconds;
         //Console.WriteLine($"Model loaded in: {loadTime:F2}s\n");
         //RunPerformanceTest<Maya1>(maya1);
 
-        //using var maya1_opt = new Maya1_opt(modelPath, snacDecoderPath, useGpu: true);
+        //using var maya1_opt = new Maya1_opt(modelPath, snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         //RunPerformanceTest<Maya1_opt>(maya1_opt);
     }
 
@@ -495,7 +495,7 @@ public static class Maya1Example
 
     // string modelPath = @"models\maya1\genai_export"; string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
 
-    // using var maya1 = new Maya1(modelPath, snacDecoderPath, useGpu: true);
+    // using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
     // string text = "Short test."; var options = Maya1Config.GenerationOptions.Default;
 

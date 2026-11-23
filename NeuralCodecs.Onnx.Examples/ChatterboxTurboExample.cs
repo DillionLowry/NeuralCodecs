@@ -58,13 +58,13 @@ public class ChatterboxTurboExample
     private static async Task TestModelLoading()
     {
         Console.Write("Test: Load Standard Model... ");
-        using var standardModel = new Chatterbox(STANDARD_MODEL_PATH, useGpu: true);
+        using var standardModel = new Chatterbox(STANDARD_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Assert(standardModel.Version == ModelVersion.Standard, "Should detect Standard model");
         Assert(!standardModel.IsTurbo, "Standard model should not be Turbo");
         Console.WriteLine("✓ PASSED");
 
         Console.Write("Test: Load Turbo Model... ");
-        using var turboModel = new Chatterbox(TURBO_MODEL_PATH, useGpu: true);
+        using var turboModel = new Chatterbox(TURBO_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Assert(turboModel.Version == ModelVersion.Turbo, "Should detect Turbo model");
         Assert(turboModel.IsTurbo, "Turbo model should be Turbo");
         Console.WriteLine("✓ PASSED");
@@ -116,7 +116,7 @@ public class ChatterboxTurboExample
     {
         Console.WriteLine("\n--- Standard Model Tests ---");
 
-        using var model = new Chatterbox(STANDARD_MODEL_PATH, useGpu: true);
+        using var model = new Chatterbox(STANDARD_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         await TestStandardBasicGeneration(model);
         await TestStandardWithExaggeration(model);
@@ -212,7 +212,7 @@ public class ChatterboxTurboExample
     {
         Console.WriteLine("\n--- Turbo Model Tests ---");
 
-        using var model = new Chatterbox(TURBO_MODEL_PATH, useGpu: true);
+        using var model = new Chatterbox(TURBO_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         await TestTurboBasicGeneration(model);
         await TestTurboParalinguisticTags(model);
@@ -322,8 +322,8 @@ public class ChatterboxTurboExample
     {
         Console.WriteLine("\n--- Comparison Tests ---");
 
-        using var standardModel = new Chatterbox(STANDARD_MODEL_PATH, useGpu: true);
-        using var turboModel = new Chatterbox(TURBO_MODEL_PATH, useGpu: true);
+        using var standardModel = new Chatterbox(STANDARD_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var turboModel = new Chatterbox(TURBO_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         await TestSpeedComparison(standardModel, turboModel);
         await TestQualityComparison(standardModel, turboModel);
@@ -378,7 +378,7 @@ public class ChatterboxTurboExample
     {
         Console.WriteLine("\n--- Stress Tests ---");
 
-        using var model = new Chatterbox(TURBO_MODEL_PATH, useGpu: true);
+        using var model = new Chatterbox(TURBO_MODEL_PATH, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         await TestMemoryLeaks(model);
         await TestConcurrentRequests(model);

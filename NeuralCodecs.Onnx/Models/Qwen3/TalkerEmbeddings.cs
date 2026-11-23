@@ -1,4 +1,5 @@
-﻿using Microsoft.ML.OnnxRuntime;
+﻿using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntime;
 using System.Buffers;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
@@ -39,31 +40,18 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         // Cached value arrays — avoid per-call array allocation
         private OrtValue[] _codecInputArr, _codecOutputArr;
         private OrtValue[] _cpInputArr, _cpOutputArr;
-        private OrtSessionConfig _opts = new OrtSessionConfig() { EnableCudaGraph = false };
 
         /// <summary>
         /// Initializes embedding sessions from ONNX model files, falling back to CPU
         /// per-session if the requested provider fails to initialize.
         /// </summary>
         /// <param name="onnxDir">Directory containing text_project.onnx, codec_embed.onnx, and code_predictor_embed.onnx.</param>
-        /// <param name="providers">ONNX execution providers.</param>
-        public TalkerEmbeddings(string onnxDir, params string[] providers)
+        /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+        public TalkerEmbeddings(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
         {
-            _textProject = TryCreate($"{onnxDir}/text_project.onnx", _opts, providers);
-            _codecEmbed = TryCreate($"{onnxDir}/codec_embed.onnx", _opts, providers);
-            _codePredictorEmbed = TryCreate($"{onnxDir}/code_predictor_embed.onnx", _opts, providers);
-        }
-
-        private static OrtSession TryCreate(string path, OrtSessionConfig opts, string[] providers)
-        {
-            try { return new OrtSession(path, opts, providers); }
-            catch { return new OrtSession(path, opts, "CPUExecutionProvider"); }
-        }
-
-        private static OrtSession TryCreate(string path, string[] providers)
-        {
-            try { return new OrtSession(path, providers); }
-            catch { return new OrtSession(path, "CPUExecutionProvider"); }
+            _textProject = new OrtSession($"{onnxDir}/text_project.onnx", runtimeOptions);
+            _codecEmbed = new OrtSession($"{onnxDir}/codec_embed.onnx", runtimeOptions);
+            _codePredictorEmbed = new OrtSession($"{onnxDir}/code_predictor_embed.onnx", runtimeOptions);
         }
 
         // Public embedding calls

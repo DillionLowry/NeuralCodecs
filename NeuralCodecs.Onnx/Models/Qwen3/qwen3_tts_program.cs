@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
     /// <summary>
@@ -18,7 +19,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 options = Options.DefaultLinux;
             }
 
-            var model = new Qwen3TTS(options.ModelDir, options.OnnxDir, options.Device);
+            var model = new Qwen3TTS(options.ModelDir, options.OnnxDir,
+                string.Equals(options.Device, "cpu", StringComparison.OrdinalIgnoreCase) ? OnnxRuntimeOptions.Cpu : null);
             Guid runId = Guid.NewGuid();
 
             // Run single synthesis

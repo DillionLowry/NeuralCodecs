@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
@@ -12,11 +13,11 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
 
-    public CommunityEmbeddings(CommunityManifest manifest, string[] providers)
+    public CommunityEmbeddings(CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
-        _text = manifest.Open("text_embed", providers);
-        _codec = manifest.Open("codec_embed", providers);
-        _residual = manifest.Open("residual_embed", providers);
+        _text = manifest.Open("text_embed", runtimeOptions);
+        _codec = manifest.Open("codec_embed", runtimeOptions);
+        _residual = manifest.Open("residual_embed", runtimeOptions);
     }
 
     /// <summary>Gets the session that embeds one 16-code frame for the talker.</summary>

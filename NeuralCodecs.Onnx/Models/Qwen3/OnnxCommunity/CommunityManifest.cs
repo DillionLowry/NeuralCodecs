@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Exceptions;
@@ -36,26 +37,16 @@ internal sealed class CommunityManifest
     public bool Has(string name) => _paths.TryGetValue(name, out var path) && File.Exists(path);
 
     /// <summary>Opens a required sub-model, falling back to CPU if the GPU session cannot be created.</summary>
-    public OrtSession Open(string name, string[] providers)
+    public OrtSession Open(string name, OnnxRuntimeOptions runtimeOptions)
     {
         if (!Has(name))
             throw new LoadException($"Sub-model '{name}' was not found in {Directory}.", "Qwen3TTS", Directory);
-        return OpenFile(_paths[name], providers);
+        return OpenFile(_paths[name], runtimeOptions);
     }
 
     /// <summary>Opens a model file, falling back to CPU if the GPU session cannot be created.</summary>
-    public static OrtSession OpenFile(string path, string[] providers)
-    {
-        var config = new OrtSessionConfig { EnableCudaGraph = false, LogSeverityLevel = 3 };
-        try
-        {
-            return new OrtSession(path, config, providers);
-        }
-        catch (OnnxRuntimeException) when (providers.Contains("CUDAExecutionProvider"))
-        {
-            return new OrtSession(path, config, "CPUExecutionProvider");
-        }
-    }
+    public static OrtSession OpenFile(string path, OnnxRuntimeOptions runtimeOptions) =>
+        new(path, runtimeOptions);
 }
 
 /// <summary>

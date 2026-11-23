@@ -21,7 +21,7 @@ public static class OuteTTSExample
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         Console.WriteLine("Loading OuteTTS model...");
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         // Generate speech without a speaker profile (default voice)
@@ -44,7 +44,7 @@ public static class OuteTTSExample
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
         Console.WriteLine("Loading OuteTTS model...");
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         // Load a default speaker profile
@@ -80,7 +80,7 @@ public static class OuteTTSExample
         string customSpeakerPath = Path.Combine(modelPath, "en-female-1-neutral.json");
 
         Console.WriteLine("Loading OuteTTS model...");
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         // Load a custom speaker profile
@@ -120,7 +120,7 @@ public static class OuteTTSExample
         string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Test 1: Basic prompt without speaker
         Console.WriteLine("Test 1: Basic prompt (no speaker)");
@@ -160,7 +160,7 @@ public static class OuteTTSExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Custom generation options for high quality
         var options = OuteTTSConfig.GenerationOptions.HighQuality;
@@ -184,7 +184,7 @@ public static class OuteTTSExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Test different languages
         var texts = new Dictionary<string, string>
@@ -216,7 +216,7 @@ public static class OuteTTSExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         string text = "Analyzing token generation for OuteTTS.";
 

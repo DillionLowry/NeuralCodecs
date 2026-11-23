@@ -23,26 +23,20 @@ public sealed class NeuCodecEncoder : IDisposable
     private readonly NeuCodecFeatureExtractor _featureExtractor = new();
     private bool _disposed;
 
-    public NeuCodecEncoder(string modelPath, DecodingOptions? options = null)
+    public NeuCodecEncoder(string modelPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
         if (!File.Exists(modelPath))
             throw new FileNotFoundException($"Encoder model file not found: {modelPath}");
 
-        options ??= DecodingOptions.Default;
-
         try
         {
-            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+            _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
-                Device = options.Provider == ExecutionProvider.CUDA
-                    ? DeviceConfiguration.CUDA(0)
-                    : DeviceConfiguration.CPU,
-                OptimizationLevel = options.OptimizationLevel,
-                EnableMemoryPattern = true,
-                IntraOpNumThreads = options.IntraOpNumThreads,
-                InterOpNumThreads = options.InterOpNumThreads
+                Device = DeviceConfiguration.CUDA(),
+                IntraOpNumThreads = Environment.ProcessorCount,
+                InterOpNumThreads = 1
             });
             _session = _sessionManager.CreateSession(modelPath);
         }

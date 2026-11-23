@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 
 namespace NeuralCodecs.Onnx.Examples;
@@ -54,7 +55,7 @@ public class NeMoNanoExample
         {
             // Initialize codec with both encoder and decoder
             // Note: Config is automatically set with proper values in constructor
-            using var codec = new NeMoNano(encoderPath, decoderPath, useGpu: false);
+            using var codec = new NeMoNano(encoderPath, decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
             Console.WriteLine($"Configuration: {codec.Config}\n");
 
@@ -147,7 +148,7 @@ public class NeMoNanoExample
         try
         {
             // Initialize decoder-only codec
-            using var codec = new NeMoNano(decoderPath, useGpu: false);
+            using var codec = new NeMoNano(decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
             codec.GetModelMetadata();
             Console.WriteLine($"\nConfiguration: {codec.Config}");

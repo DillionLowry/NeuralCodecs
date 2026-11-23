@@ -72,7 +72,7 @@ public static class DACExample
             Console.WriteLine();
 
             // Initialize DAC processor
-            using var dac = new DAC(encoderPath, decoderPath, config, useGpu);
+            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();
@@ -119,7 +119,7 @@ public static class DACExample
             var config = DACConfig.DAC16kHz;
 
             // Initialize decoder-only DAC processor
-            using var dac = new DAC(decoderPath, config, useGpu);
+            using var dac = new DAC(decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();
@@ -174,7 +174,7 @@ public static class DACExample
         try
         {
             var config24k = DACConfig.DAC24kHz;
-            using var dac24k = new DAC(encoderPath, decoderPath, config24k, false);
+            using var dac24k = new DAC(encoderPath, decoderPath, config24k, OnnxRuntimeOptions.Cpu);
 
             Console.WriteLine("Successfully initialized DAC with 24kHz configuration!");
             dac24k.GetModelMetadata();
@@ -208,7 +208,7 @@ public static class DACExample
             Console.WriteLine();
 
             var config = DACConfig.DAC16kHz;
-            using var dac = new DAC(encoderPath, decoderPath, config, useGpu);
+            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Load audio
             var audio = await dac.LoadAudioAsync(inputAudioPath, config.SampleRate);

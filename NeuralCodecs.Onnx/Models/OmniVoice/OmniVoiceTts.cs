@@ -1,3 +1,6 @@
+using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
@@ -34,12 +37,12 @@ public sealed class OmniVoiceTts : IDisposable
 
     /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.</param>
     /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to "{modelDirectory}-Bidirectional".</param>
-    /// <param name="useGpu">Runs on the first visible CUDA device when true.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
     public OmniVoiceTts(
         string modelDirectory,
         string? coreDirectory = null,
-        bool useGpu = true,
+        OnnxRuntimeOptions? runtimeOptions = null,
         Func<float[], int, string>? transcriber = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
@@ -50,16 +53,18 @@ public sealed class OmniVoiceTts : IDisposable
                 "The OmniVoice bidirectional core is missing. Create it with " +
                 "python_tools/conversion-scripts/export_omnivoice_core.py.", corePath);
 
-        using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
-        if (useGpu)
-            options.AppendExecutionProvider_CUDA(0);
+        var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
+        {
+            Device = DeviceConfiguration.CUDA(),
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+        });
 
-        _core = new InferenceSession(corePath, options);
+        _core = OnnxSessionFactory.Create(corePath, options);
         try
         {
             ValidateCore(_core, corePath);
             _tokenizer = new OmniVoiceTextTokenizer(Path.Combine(normalized, "tokenizer.json"));
-            _codec = new HiggsAudioCodec(Path.Combine(normalized, "audio_tokenizer"), useGpu);
+            _codec = new HiggsAudioCodec(Path.Combine(normalized, "audio_tokenizer"), options);
         }
         catch
         {

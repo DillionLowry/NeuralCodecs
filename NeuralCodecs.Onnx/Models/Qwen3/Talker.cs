@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
@@ -94,36 +95,24 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// </summary>
         /// <param name="config">Talker configuration.</param>
         /// <param name="onnxDir">Directory containing talker_prefill.onnx, talker_decode.onnx, and code_predictor.onnx.</param>
-        /// <param name="device">Device type: "gpu" or "cpu". Default: auto-detect.</param>
-        /// <param name="providers">ONNX execution providers override.</param>
-        public Talker(TalkerConfig config, string onnxDir, string device = null, string[] providers = null)
+        /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+        public Talker(TalkerConfig config, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
         {
             _config = config;
-            var prov = providers ?? DefaultProviders(device);
-            _prefill = TryCreate($"{onnxDir}/talker_prefill.onnx", prov);
-            _decode = TryCreate($"{onnxDir}/talker_decode.onnx", prov);
-            _codePredictor = TryCreate($"{onnxDir}/code_predictor.onnx", prov);
+            var prov = Qwen3Runtime.Resolve(runtimeOptions);
+            _prefill = new OrtSession($"{onnxDir}/talker_prefill.onnx", prov);
+            _decode = new OrtSession($"{onnxDir}/talker_decode.onnx", prov);
+            _codePredictor = new OrtSession($"{onnxDir}/code_predictor.onnx", prov);
             _embeddings = new TalkerEmbeddings(onnxDir, prov);
             _rng = new Random();
 
             _decodePastNames = _decode.InputNames.Length > 2 ? _decode.InputNames.Skip(2).ToArray() : Array.Empty<string>();
             _decodeKvOutNames = _decode.OutputNames.Length > 2 ? _decode.OutputNames.Skip(2).ToArray() : Array.Empty<string>();
-            _gpuAvailable = prov.Any(p => p == "CUDAExecutionProvider");
+            _gpuAvailable = Qwen3Runtime.UsesCuda(prov);
 
             _decodeInputs = new Dictionary<string, OrtValue>(_decodePastNames.Length + 2);
             _cpOutputNames = new[] { "logits" };
         }
-
-        private static OrtSession TryCreate(string path, string[] providers)
-        {
-            try { return new OrtSession(path, providers); }
-            catch { return new OrtSession(path, "CPUExecutionProvider"); }
-        }
-
-        private static string[] DefaultProviders(string device) =>
-            device?.ToLower() == "cpu"
-                ? ["CPUExecutionProvider"]
-                : ["CUDAExecutionProvider", "CPUExecutionProvider"];
 
         /// <summary>
         /// Non-streaming generation: runs the full autoregressive loop and returns

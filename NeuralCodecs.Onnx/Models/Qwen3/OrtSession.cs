@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using System.Collections;
 using System.Net;
@@ -5,37 +7,11 @@ using System.Net;
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
     /// <summary>
-    /// Configuration options for ONNX Runtime session.
-    /// </summary>
-    public class OrtSessionConfig
-    {
-        /// <summary>Graph optimization level. Default: ALL.</summary>
-        public GraphOptimizationLevel OptimizationLevel { get; set; } = GraphOptimizationLevel.ORT_ENABLE_ALL;
-        /// <summary>Number of intra-operation threads (0 = auto). Default: 0.</summary>
-        public int IntraOpNumThreads { get; set; } = 0;
-        /// <summary>Number of inter-operation threads (0 = auto). Default: 0.</summary>
-        public int InterOpNumThreads { get; set; } = 0;
-        /// <summary>Execution mode: sequential or parallel. Default: SEQUENTIAL.</summary>
-        public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.ORT_SEQUENTIAL;
-        /// <summary>Enable memory pattern optimization. Default: true.</summary>
-        public bool EnableMemoryPattern { get; set; } = true;
-        /// <summary>Enable CPU memory arena. Default: true.</summary>
-        public bool EnableCpuMemArena { get; set; } = true;
-        /// <summary>Log severity level. Default: 2 (WARNING).</summary>
-        public int LogSeverityLevel { get; set; } = 2;
-        /// <summary>Optional path to save optimized model.</summary>
-        public string OptimizedModelFilePath { get; set; }
-        /// <summary>Enable CUDA graph capture for reduced kernel launch overhead. Default: false.</summary>
-        public bool EnableCudaGraph { get; set; } = false;
-    }
-
-    /// <summary>
     /// Wrapper around ONNX Runtime InferenceSession with simplified configuration.
     /// </summary>
     public class OrtSession : IDisposable
     {
         private readonly InferenceSession _session;
-        private static OrtSessionConfig _defaultConfig = new OrtSessionConfig();
 
         /// <summary>Gets model metadata.</summary>
         public ModelMetadata ModelMetadata => _session.ModelMetadata;
@@ -51,64 +27,14 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <summary>Gets array of output names.</summary>
         public string[] OutputNames { get; }
 
-        public static OrtSessionConfig DefaultConfig
-        {
-            get => _defaultConfig;
-            set => _defaultConfig = value ?? new OrtSessionConfig();
-        }
-
-        /// <summary>
-        /// Creates an ONNX Runtime session from a model file with execution providers.
-        /// </summary>
+        /// <summary>Creates an ONNX Runtime session.</summary>
         /// <param name="path">Path to ONNX model file.</param>
-        /// <param name="providers">Execution providers (e.g., "CUDAExecutionProvider", "CPUExecutionProvider").</param>
-        public OrtSession(string path, params string[] providers) : this(path, null, providers)
+        /// <param name="runtimeOptions">Runtime options. Unset values use the Qwen3 defaults.</param>
+        public OrtSession(string path, OnnxRuntimeOptions? runtimeOptions = null)
         {
-        }
-
-        /// <summary>
-        /// Creates an ONNX Runtime session with full configuration.
-        /// </summary>
-        /// <param name="path">Path to ONNX model file.</param>
-        /// <param name="config">Session configuration (null uses default).</param>
-        /// <param name="providers">Execution providers.</param>
-        public OrtSession(string path, OrtSessionConfig config, params string[] providers)
-        {
-            config ??= _defaultConfig;
-            _session = new InferenceSession(path, BuildOptions(config, providers));
+            _session = OnnxSessionFactory.Create(path, Qwen3Runtime.Resolve(runtimeOptions));
             InputNames = _session.InputMetadata.Keys.ToArray();
             OutputNames = _session.OutputMetadata.Keys.ToArray();
-        }
-
-        private static SessionOptions BuildOptions(OrtSessionConfig cfg, string[] providers)
-        {
-            var opts = new SessionOptions
-            {
-                GraphOptimizationLevel = cfg.OptimizationLevel,
-                ExecutionMode = cfg.ExecutionMode,
-                EnableMemoryPattern = cfg.EnableMemoryPattern,
-                EnableCpuMemArena = cfg.EnableCpuMemArena,
-                LogSeverityLevel = (OrtLoggingLevel)cfg.LogSeverityLevel
-            };
-            if (cfg.IntraOpNumThreads > 0) opts.IntraOpNumThreads = cfg.IntraOpNumThreads;
-            if (cfg.InterOpNumThreads > 0) opts.InterOpNumThreads = cfg.InterOpNumThreads;
-            if (!string.IsNullOrEmpty(cfg.OptimizedModelFilePath))
-                opts.OptimizedModelFilePath = cfg.OptimizedModelFilePath;
-            
-            foreach (var p in providers)
-            {
-                switch (p)
-                {
-                    case "CUDAExecutionProvider":
-                        var cudaOpts = new OrtCUDAProviderOptions();
-                        if (cfg.EnableCudaGraph)
-                            cudaOpts.UpdateOptions(new Dictionary<string, string>(){ { "enable_cuda_graph", "1" } });
-                        opts.AppendExecutionProvider_CUDA(cudaOpts);
-                        break;
-                    case "CPUExecutionProvider": opts.AppendExecutionProvider_CPU(); break;
-                }
-            }
-            return opts;
         }
 
         /// <summary>

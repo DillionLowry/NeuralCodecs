@@ -31,7 +31,7 @@ public static class SupertonicExample
         string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;  // Voice style file
 
         Console.WriteLine("Loading Supertonic model...");
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
         Console.WriteLine($"Model loaded successfully! Sample rate: {supertonic.SampleRate}Hz\n");
 
         // Load voice style
@@ -65,7 +65,7 @@ public static class SupertonicExample
         string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
         string voiceStylePath = ExampleSettings.Current.Supertonic.FemaleVoiceStylePath;  // Female voice style
 
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
         string text = "This example shows the convenient way to generate speech by providing " +
                       "the voice style path directly.";
@@ -90,7 +90,7 @@ public static class SupertonicExample
         string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
         string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
 
         string text = "Testing custom generation parameters for quality versus speed tradeoffs.";
@@ -129,7 +129,7 @@ public static class SupertonicExample
         string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
         string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
 
         // Long text that will be automatically chunked
@@ -186,7 +186,7 @@ she had created before, blending the real world with fantastical elements.";
             "The weather is beautiful and sunny outside. A gentle breeze makes the air feel fresh."
         };
 
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
         // Load multiple voice styles for batch processing
         var voiceStyle = Supertonic.LoadVoiceStyles(voiceStylePaths);
@@ -226,7 +226,7 @@ she had created before, blending the real world with fantastical elements.";
         string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
         string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
 
         string text = "This speech is being generated asynchronously, which keeps the UI responsive.";
@@ -258,7 +258,7 @@ she had created before, blending the real world with fantastical elements.";
         string modelPath = modelDirectory ?? ExampleSettings.Current.Supertonic.ModelDirectory;
         string voiceStylePath = ExampleSettings.Current.Supertonic.MaleVoiceStylePath;
 
-        using var supertonic = new Supertonic(modelPath, useGpu: false);
+        using var supertonic = new Supertonic(modelPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
         var voiceStyle = Supertonic.LoadVoiceStyle(voiceStylePath);
 
         string text = "Testing different speech speeds. This sentence will be generated at various rates.";

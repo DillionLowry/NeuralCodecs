@@ -1,3 +1,6 @@
+using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Models.KittenTTS.IO;
 using NeuralCodecs.Onnx.Models.OmniVoice;
@@ -79,13 +82,13 @@ public sealed class PocketTts : IDisposable
     /// <param name="modelsDirectory">A bundle directory, or a directory containing one folder per language.</param>
     /// <param name="language">Language bundle to load.</param>
     /// <param name="precision">Graph precision. Int8 is the fastest on CPU.</param>
-    /// <param name="useGpu">Runs on the first visible CUDA device when true.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
     public PocketTts(
         string modelsDirectory,
         string language = DefaultLanguage,
         PocketTtsPrecision precision = PocketTtsPrecision.Int8,
-        bool useGpu = false,
+        OnnxRuntimeOptions? runtimeOptions = null,
         string? voicesDirectory = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelsDirectory);
@@ -104,14 +107,13 @@ public sealed class PocketTts : IDisposable
             _bosBeforeVoice = bos.Data;
         }
 
-        using var options = new SessionOptions
+        var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            Device = DeviceConfiguration.CPU,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             IntraOpNumThreads = Math.Min(Environment.ProcessorCount, MaxSessionThreads),
             InterOpNumThreads = 1,
-        };
-        if (useGpu)
-            options.AppendExecutionProvider_CUDA(0);
+        });
 
         try
         {
@@ -549,9 +551,9 @@ public sealed class PocketTts : IDisposable
         return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Sin(2.0 * Math.PI * u2);
     }
 
-    private InferenceSession Load(string fileName, SessionOptions options)
+    private InferenceSession Load(string fileName, OnnxRuntimeOptions options)
     {
-        var session = new InferenceSession(Path.Combine(_bundleDirectory, fileName), options);
+        var session = OnnxSessionFactory.Create(Path.Combine(_bundleDirectory, fileName), options);
         _sessions.Add(session);
         return session;
     }

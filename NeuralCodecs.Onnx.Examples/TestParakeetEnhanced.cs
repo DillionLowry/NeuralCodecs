@@ -50,10 +50,11 @@ public class TestParakeetEnhanced
             return;
         }
 
+        var runtimeOptions = OnnxRuntimeOptions.Cuda();
+
         // Configure for production quality
         var options = new ParakeetConfig.InferenceOptions
         {
-            UseGpu = true, // Enable GPU if available
             AudioPreprocessing = new ParakeetConfig.AudioPreprocessConfig
             {
                 SampleRate = 16000,
@@ -72,7 +73,7 @@ public class TestParakeetEnhanced
         };
 
         Console.WriteLine($"📁 Model Path: {modelPath}");
-        Console.WriteLine($"🔧 GPU Enabled: {options.UseGpu}");
+        Console.WriteLine($"🔧 Device: {runtimeOptions.Device}");
         Console.WriteLine($"🎵 Audio Config: {options.AudioPreprocessing.SampleRate}Hz, {options.AudioPreprocessing.NumMelBins} mel bins");
         Console.WriteLine($"🧠 Decoding: {options.Decoding.Strategy} with cleanup enabled");
         Console.WriteLine();
@@ -81,7 +82,7 @@ public class TestParakeetEnhanced
 
         try
         {
-            using var parakeet = new ParakeetCTC(modelPath, options: options);
+            using var parakeet = new ParakeetCTC(modelPath, options: options, runtimeOptions: runtimeOptions);
             Console.WriteLine("✅ Model loaded successfully!");
             Console.WriteLine($"⏱️ Load time: {stopwatch.ElapsedMilliseconds}ms");
             Console.WriteLine();

@@ -1,6 +1,7 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Onnx.Config;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,182 +13,40 @@ namespace NeuralCodecs.Onnx.Utils;
 /// Provides utilities for session creation, execution provider setup, and resource management.
 /// </summary>
 /// <remarks>
-/// This manager shares a single SessionOptions instance across all sessions it creates.
-/// This is efficient when all sessions use the same configuration. If you need different
-/// configurations per session, create separate OnnxSessionManager instances.
-/// 
+/// All sessions created by this manager use the same <see cref="OnnxRuntimeOptions"/>. If you need
+/// different options per session, create separate OnnxSessionManager instances.
+///
 /// All sessions created through this manager are tracked and disposed when the manager is disposed.
 /// </remarks>
 public sealed class OnnxSessionManager : IDisposable
 {
+    private static readonly OnnxRuntimeOptions BaseDefaults = new()
+    {
+        Device = DeviceConfiguration.CPU,
+        OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+        ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+        IntraOpNumThreads = 0,
+        InterOpNumThreads = 1,
+        EnableMemoryPattern = true,
+        EnableCpuMemArena = true
+    };
+
     private readonly List<InferenceSession> _sessions = new();
-    private readonly SessionOptions _sessionOptions;
+    private readonly OnnxRuntimeOptions _options;
     private bool _disposed = false;
 
     /// <summary>
-    /// Configuration options for ONNX session creation.
+    /// Initializes a new session manager.
     /// </summary>
-    public class OnnxSessionOptions
+    /// <param name="options">Caller options. Unset values inherit <paramref name="modelDefaults"/>.</param>
+    /// <param name="modelDefaults">The model's tuned defaults.</param>
+    public OnnxSessionManager(OnnxRuntimeOptions? options = null, OnnxRuntimeOptions? modelDefaults = null)
     {
-        /// <summary>
-        /// Device configuration for execution.
-        /// </summary>
-        public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
-
-        /// <summary>
-        /// Graph optimization level. Default: All.
-        /// </summary>
-        public GraphOptimizationLevel OptimizationLevel { get; set; } = GraphOptimizationLevel.ORT_ENABLE_ALL;
-
-        /// <summary>
-        /// Execution mode: Sequential (default) or Parallel.
-        /// Sequential is better for single-threaded scenarios.
-        /// Parallel enables parallel execution of operators within a graph.
-        /// </summary>
-        public ExecutionMode ExecutionMode { get; set; } = ExecutionMode.ORT_SEQUENTIAL;
-
-        /// <summary>
-        /// Number of intra-op threads. 0 = auto-detect optimal count.
-        /// </summary>
-        public int IntraOpNumThreads { get; set; } = 0;
-
-        /// <summary>
-        /// Number of inter-op threads.
-        /// </summary>
-        public int InterOpNumThreads { get; set; } = 1;
-
-        /// <summary>
-        /// Enable memory pattern optimization.
-        /// </summary>
-        public bool EnableMemoryPattern { get; set; } = true;
-
-        /// <summary>
-        /// Enable CPU memory arena.
-        /// </summary>
-        public bool EnableCpuMemArena { get; set; } = true;
-
-        /// <summary>
-        /// Custom execution provider options.
-        /// </summary>
-        public Dictionary<string, string>? ExecutionProviderOptions { get; set; }
-
-        /// <summary>
-        /// Default options with balanced performance settings.
-        /// </summary>
-        public static OnnxSessionOptions Default => new();
-
-        /// <summary>
-        /// Options optimized for high-performance CPU execution.
-        /// Uses parallel execution mode for multi-threaded operator execution.
-        /// </summary>
-        public static OnnxSessionOptions HighPerformanceCpu => new()
-        {
-            IntraOpNumThreads = Environment.ProcessorCount,
-            InterOpNumThreads = Math.Max(1, Environment.ProcessorCount / 4),
-            ExecutionMode = ExecutionMode.ORT_PARALLEL,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            EnableMemoryPattern = true,
-            EnableCpuMemArena = true
-        };
-
-        /// <summary>
-        /// Options for low-latency single-threaded execution.
-        /// </summary>
-        public static OnnxSessionOptions LowLatency => new()
-        {
-            IntraOpNumThreads = 1,
-            InterOpNumThreads = 1,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
-            EnableMemoryPattern = true,
-            EnableCpuMemArena = false
-        };
+        _options = OnnxRuntimeOptions.Resolve(options, (modelDefaults ?? new OnnxRuntimeOptions()).WithDefaults(BaseDefaults));
     }
 
-    /// <summary>
-    /// Initializes a new session manager with specified options.
-    /// </summary>
-    /// <param name="options">Session configuration options</param>
-    public OnnxSessionManager(OnnxSessionOptions? options = null)
-    {
-        options ??= OnnxSessionOptions.Default;
-        _sessionOptions = CreateSessionOptions(options);
-    }
-
-    /// <summary>
-    /// Creates a SessionOptions object with specified configuration.
-    /// </summary>
-    private SessionOptions CreateSessionOptions(OnnxSessionOptions options)
-    {
-        var sessionOptions = new SessionOptions
-        {
-            GraphOptimizationLevel = options.OptimizationLevel,
-            ExecutionMode = options.ExecutionMode,
-            IntraOpNumThreads = options.IntraOpNumThreads,
-            InterOpNumThreads = options.InterOpNumThreads,
-            EnableMemoryPattern = options.EnableMemoryPattern,
-            EnableCpuMemArena = options.EnableCpuMemArena
-        };
-
-        ConfigureExecutionProvider(sessionOptions, options.Device, options.ExecutionProviderOptions);
-        return sessionOptions;
-    }
-
-    /// <summary>
-    /// Configures the execution provider based on device configuration.
-    /// </summary>
-    private void ConfigureExecutionProvider(
-        SessionOptions sessionOptions,
-        DeviceConfiguration device,
-        Dictionary<string, string>? customOptions = null)
-    {
-        if (device.Type == DeviceType.CPU)
-        {
-            sessionOptions.EnableCpuMemArena = true;
-            return;
-        }
-
-        var availableProviders = OrtEnv.Instance().GetAvailableProviders();
-
-        if (device.Type == DeviceType.CUDA)
-        {
-            if (availableProviders.Contains("CUDAExecutionProvider"))
-            {
-                sessionOptions.AppendExecutionProvider_CUDA(device.Index);
-            }
-            else if (availableProviders.Contains("DmlExecutionProvider"))
-            {
-                // Fallback to DirectML if CUDA not available
-                ConfigureDirectML(sessionOptions, customOptions);
-            }
-            else
-            {
-                throw new ConfigurationException(
-                    "GPU acceleration requested but no compatible execution provider available. " +
-                    $"Available providers: {string.Join(", ", availableProviders)}");
-            }
-        }
-    }
-
-    /// <summary>
-    /// Configures DirectML execution provider with optimizations.
-    /// </summary>
-    private void ConfigureDirectML(SessionOptions sessionOptions, Dictionary<string, string>? customOptions)
-    {
-        var dmlOptions = customOptions ?? new Dictionary<string, string>
-        {
-            { "disable_metacommands", "1" } // Disable for better performance with smaller models
-        };
-
-        try
-        {
-            sessionOptions.AppendExecutionProvider("DML", dmlOptions);
-        }
-        catch
-        {
-            // Fallback to default DirectML configuration
-            sessionOptions.AppendExecutionProvider_DML();
-        }
-    }
+    /// <summary>Gets the resolved runtime options.</summary>
+    public OnnxRuntimeOptions Options => _options;
 
     /// <summary>
     /// Creates an inference session from the specified model file.
@@ -203,9 +62,13 @@ public sealed class OnnxSessionManager : IDisposable
         if (!System.IO.File.Exists(modelPath))
             throw new LoadException($"Model file not found: {modelPath}");
 
+        if (!string.IsNullOrEmpty(_options.OptimizedModelFilePath) && _sessions.Count > 0)
+            throw new ConfigurationException(
+                "OptimizedModelFilePath can only be used with a model that creates one session.");
+
         try
         {
-            var session = new InferenceSession(modelPath, _sessionOptions);
+            var session = OnnxSessionFactory.Create(modelPath, _options);
             _sessions.Add(session);
             return session;
         }
@@ -302,8 +165,6 @@ public sealed class OnnxSessionManager : IDisposable
                 session?.Dispose();
             }
             _sessions.Clear();
-
-            _sessionOptions?.Dispose();
             _disposed = true;
         }
     }
