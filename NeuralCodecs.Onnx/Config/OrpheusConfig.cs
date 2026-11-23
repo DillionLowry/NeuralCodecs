@@ -162,7 +162,7 @@ public class OrpheusConfig : IModelConfig
         /// <summary>
         /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
         /// </summary>
-        public int? RandomSeed { get; set; }
+        public int? Seed { get; set; }
 
         /// <summary>
         /// Default options optimized for balanced quality and speed.
