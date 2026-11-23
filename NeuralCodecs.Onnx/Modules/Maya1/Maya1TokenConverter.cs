@@ -236,18 +236,21 @@ public static class Maya1TokenConverter
             long t2 = Unsafe.Add(ref tokenRef, i + 2);
             long t3 = Unsafe.Add(ref tokenRef, i + 3);
 
-            if (t0 > SNAC_MAX_ID || t1 > SNAC_MAX_ID || t2 > SNAC_MAX_ID || t3 > SNAC_MAX_ID)
+            if (IsOutsideSnacRange(t0) || IsOutsideSnacRange(t1) || IsOutsideSnacRange(t2) || IsOutsideSnacRange(t3))
                 return false;
         }
 
         for (; i < length; i++)
         {
-            if (Unsafe.Add(ref tokenRef, i) > SNAC_MAX_ID)
+            if (IsOutsideSnacRange(Unsafe.Add(ref tokenRef, i)))
                 return false;
         }
 
         return true;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsOutsideSnacRange(long token) => token < SNAC_MIN_ID || token > SNAC_MAX_ID;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static (int totalTokens, int audioTokens, int frames) GetTokenStats(ReadOnlySpan<long> tokenIds)
