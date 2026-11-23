@@ -49,14 +49,12 @@ public class ParakeetCTC : INeuralCodec
     /// <param name="modelPath">Path to the ONNX model file</param>
     /// <param name="config">Model configuration</param>
     /// <param name="options">Inference options</param>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
-    /// <param name="gpuDeviceId">CUDA device ordinal, when GPU is used</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     public ParakeetCTC(
         string modelPath,
         ParakeetConfig? config = null,
         ParakeetConfig.InferenceOptions? options = null,
-        bool useGpu = true,
-        int gpuDeviceId = 0)
+        OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -67,15 +65,7 @@ public class ParakeetCTC : INeuralCodec
         _config = config ?? ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         _options = options ?? ParakeetConfig.InferenceOptions.Default;
 
-        var device = useGpu && _options.UseGpu ? DeviceConfiguration.CUDA(gpuDeviceId) : DeviceConfiguration.CPU;
-
-        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = device,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            EnableMemoryPattern = true,
-            IntraOpNumThreads = _options.NumThreads > 0 ? _options.NumThreads : 0
-        });
+        _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions { Device = DeviceConfiguration.CUDA() });
 
         try
         {

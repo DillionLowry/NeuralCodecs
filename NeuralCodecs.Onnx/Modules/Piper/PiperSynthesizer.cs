@@ -1,3 +1,6 @@
+using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -95,8 +98,8 @@ public sealed class PiperSynthesizer : IDisposable
     /// <param name="modelPath">Piper voice ONNX file.</param>
     /// <param name="configPath">Voice JSON. Defaults to the model path plus .json.</param>
     /// <param name="espeakDataPath">Directory containing espeak-ng-data.</param>
-    /// <param name="useGpu">Runs on the first visible CUDA device when true.</param>
-    public static PiperSynthesizer Create(string modelPath, string? configPath, string espeakDataPath, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public static PiperSynthesizer Create(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
@@ -113,22 +116,19 @@ public sealed class PiperSynthesizer : IDisposable
         var symbols = (config.PhonemeIdMap ?? []).ToDictionary(pair => pair.Key, pair => (int)pair.Value[0]);
         var phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, symbols);
 
-        int physicalThreads = Environment.ProcessorCount;
-        using SessionOptions sessionOptions = new()
+        var sessionOptions = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
+            Device = DeviceConfiguration.CPU,
             EnableMemoryPattern = true,
             EnableCpuMemArena = true,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = physicalThreads,
+            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+            IntraOpNumThreads = Environment.ProcessorCount,
             InterOpNumThreads = 1,
-        };
-        //sessionOptions.DisableProfiling();
-        sessionOptions.AddSessionConfigEntry("session.intra_op.allow_spinning", "1");
-        if (useGpu)
-            sessionOptions.AppendExecutionProvider_CUDA(0);
+            SessionConfigEntries = new Dictionary<string, string> { ["session.intra_op.allow_spinning"] = "1" },
+        });
 
-        var session = new InferenceSession(modelPath, sessionOptions);
+        var session = OnnxSessionFactory.Create(modelPath, sessionOptions);
         return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
     }
 

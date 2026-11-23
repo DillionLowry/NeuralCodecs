@@ -36,7 +36,7 @@ public static class MimiExample
         string outputAudioPath = @"output_mimi_reconstructed.wav";
 
         // Create Mimi codec instance
-        using var mimi = new Mimi(encoderPath, decoderPath, useGpu: false);
+        using var mimi = new Mimi(encoderPath, decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
         // Display model metadata
         mimi.GetModelMetadata();
@@ -74,7 +74,7 @@ public static class MimiExample
         string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
 
         // Create Mimi with custom config
-        using var mimi = new Mimi(encoderPath, decoderPath, config, useGpu: false);
+        using var mimi = new Mimi(encoderPath, decoderPath, config, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
         // Process audio
         string inputPath = ExampleSettings.Current.Audio.InputPath;

@@ -67,8 +67,8 @@ public class NeMoNano : INeuralCodec
     /// <param name="encoderPath">Path to the NeMo Nano encoder ONNX model</param>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
     /// <param name="config">Configuration for the specific variant (default: 0.6kbps)</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -83,14 +83,7 @@ public class NeMoNano : INeuralCodec
         _samplesPerFrame = _config.SamplesPerFrame;
         _numCodebooks = _config.NumCodebooks;
 
-        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = deviceConfig,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            EnableMemoryPattern = true,
-            IntraOpNumThreads = 0
-        });
+        _sessionManager = new OnnxSessionManager(runtimeOptions);
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
@@ -102,8 +95,8 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
     /// <param name="config">Configuration for the specific variant (default: 0.6kbps)</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
 
@@ -114,14 +107,7 @@ public class NeMoNano : INeuralCodec
         _samplesPerFrame = _config.SamplesPerFrame;
         _numCodebooks = _config.NumCodebooks;
 
-        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = deviceConfig,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            EnableMemoryPattern = true,
-            IntraOpNumThreads = 0
-        });
+        _sessionManager = new OnnxSessionManager(runtimeOptions);
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
@@ -181,12 +167,12 @@ public class NeMoNano : INeuralCodec
     /// <param name="encoderPath">Path to encoder ONNX model</param>
     /// <param name="decoderPath">Path to decoder ONNX model</param>
     /// <param name="variant">Variant identifier (e.g., "0.6kbps", "1.78kbps", "1.89kbps")</param>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <returns>Configured NeMo Nano codec instance</returns>
-    public static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, bool useGpu = false)
+    public static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, OnnxRuntimeOptions? runtimeOptions = null)
     {
         var config = NeMoNanoConfig.FromVariant(variant);
-        return new NeMoNano(encoderPath, decoderPath, config, useGpu);
+        return new NeMoNano(encoderPath, decoderPath, config, runtimeOptions);
     }
 
     /// <summary>

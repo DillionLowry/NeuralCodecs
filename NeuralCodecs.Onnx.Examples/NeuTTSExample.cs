@@ -505,14 +505,14 @@ namespace NeuralCodecs.Onnx.Examples
                 ApplyPostProcessing = true
             };
 
-            // Create decoder options for the model
-            var decodingOptions = new DecodingOptions
+            // Runtime options for the model
+            var runtimeOptions = new OnnxRuntimeOptions
             {
                 IntraOpNumThreads = Environment.ProcessorCount,
                 OptimizationLevel = Microsoft.ML.OnnxRuntime.GraphOptimizationLevel.ORT_ENABLE_ALL
             };
 
-            using var model = new NeuTTS(ttsModelPath, codecModelPath);
+            using var model = new NeuTTS(ttsModelPath, codecModelPath, runtimeOptions);
 
             var result = model.Synthesize(text, refCodes, refText);
 

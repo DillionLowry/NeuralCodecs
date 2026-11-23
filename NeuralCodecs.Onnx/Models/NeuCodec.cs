@@ -37,42 +37,10 @@ public class NeuCodecDecoder : INeuralCodec
     /// Initializes the NeuCodec ONNX decoder.
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
-    /// <param name="options">Decoding options (null for defaults)</param>
-    public NeuCodecDecoder(string modelPath, DecodingOptions? options = null)
-    {
-        if (string.IsNullOrEmpty(modelPath))
-            throw new ArgumentNullException(nameof(modelPath));
-
-        if (!File.Exists(modelPath))
-            throw new FileNotFoundException($"Model file not found: {modelPath}");
-
-        _modelPath = modelPath;
-        options ??= DecodingOptions.Default;
-
-        try
-        {
-            // Determine device configuration from provider
-            var deviceConfig = options.Provider == ExecutionProvider.CUDA
-                ? DeviceConfiguration.CUDA(0)
-                : DeviceConfiguration.CPU;
-
-            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-            {
-                Device = deviceConfig,
-                OptimizationLevel = options.OptimizationLevel,
-                EnableMemoryPattern = true,
-                IntraOpNumThreads = options.IntraOpNumThreads,
-                InterOpNumThreads = options.InterOpNumThreads
-            });
-
-            _session = _sessionManager.CreateSession(modelPath);
-        }
-        catch (Exception ex) when (ex is not LoadException)
-        {
-            throw new LoadException($"Failed to load NeuCodec decoder: {ex.Message}", ex, "NeuCodec-Decoder", modelPath);
-        }
-    }
-    public NeuCodecDecoder(string modelPath, NeuCodecConfig config = null, DecodingOptions? options = null)
+    /// <param name="config">Model configuration. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// <see cref="OnnxRuntimeOptions.Device"/> is ignored because CUDA output differs from the CPU reference.</param>
+    public NeuCodecDecoder(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -82,17 +50,19 @@ public class NeuCodecDecoder : INeuralCodec
 
         _modelPath = modelPath;
         _config = config ?? new NeuCodecConfig();
-        options ??= DecodingOptions.Default;
 
         try
         {
-            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+            var device = _config.Device ?? DeviceConfiguration.CUDA();
+            if (runtimeOptions?.Device is { } requested && requested != device)
+                System.Diagnostics.Trace.TraceWarning(
+                    $"NeuCodec decoder ignored requested device {requested.Type}:{requested.Index} and is using " +
+                    $"{device.Type}:{device.Index}. Set NeuCodecConfig.Device to change it.");
+
+            _sessionManager = new OnnxSessionManager((runtimeOptions ?? new OnnxRuntimeOptions()) with { Device = device }, new OnnxRuntimeOptions
             {
-                Device = _config.Device,
-                OptimizationLevel = options.OptimizationLevel,
-                EnableMemoryPattern = true,
-                IntraOpNumThreads = options.IntraOpNumThreads,
-                InterOpNumThreads = options.InterOpNumThreads
+                IntraOpNumThreads = Environment.ProcessorCount,
+                InterOpNumThreads = 1
             });
 
             _session = _sessionManager.CreateSession(modelPath);
@@ -109,13 +79,13 @@ public class NeuCodecDecoder : INeuralCodec
     /// <param name="modelPath">Path to the NeuCodec ONNX decoder</param>
     /// <param name="encoderModelPath">Path to the NeuCodec ONNX encoder</param>
     /// <param name="config">Model configuration (null for defaults)</param>
-    /// <param name="options">Session options (null for defaults)</param>
-    public NeuCodecDecoder(string modelPath, string encoderModelPath, NeuCodecConfig? config, DecodingOptions? options)
-        : this(modelPath, config!, options)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public NeuCodecDecoder(string modelPath, string encoderModelPath, NeuCodecConfig? config, OnnxRuntimeOptions? runtimeOptions)
+        : this(modelPath, config, runtimeOptions)
     {
         try
         {
-            _encoder = new NeuCodecEncoder(encoderModelPath, options);
+            _encoder = new NeuCodecEncoder(encoderModelPath, runtimeOptions);
         }
         catch
         {

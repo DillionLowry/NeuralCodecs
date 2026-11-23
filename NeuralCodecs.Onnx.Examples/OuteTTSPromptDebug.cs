@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 using NeuralCodecs.Onnx.Modules.OuteTTS;
 
@@ -15,7 +16,7 @@ public static class OuteTTSPromptDebug
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Load speaker
         var speaker = SpeakerProfile.Default;
@@ -101,7 +102,7 @@ public static class OuteTTSPromptDebug
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         string inputText = "Hello world";
         string prompt = outeTTS.FormatPrompt(inputText);

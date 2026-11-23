@@ -67,15 +67,14 @@ public class Chatterbox : INeuralCodec
     /// </summary>
     public bool IsTurbo => _config.MVersion == ModelVersion.Turbo;
 
-    // TODO: Move useGpu to config and remove from constructor, as it is not a model property but an inference property.
     /// <summary>
     /// Initializes a new instance of the <see cref="Chatterbox"/> class from a model directory.
     /// </summary>
     /// <param name="modelDirectory">The directory path containing the Chatterbox model files and configuration.</param>
-    /// <param name="useGpu">Whether to use GPU acceleration via CUDA. Defaults to true.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="modelDirectory"/> is null or empty.</exception>
     /// <exception cref="LoadException">Thrown when the model directory is not found or model loading fails.</exception>
-    public Chatterbox(string modelDirectory, bool useGpu = true) 
+    public Chatterbox(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null) 
     {
         if (string.IsNullOrEmpty(modelDirectory))
             throw new ArgumentNullException(nameof(modelDirectory));
@@ -96,12 +95,9 @@ public class Chatterbox : INeuralCodec
 
             ValidateModelFiles();
 
-            var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
+            _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
-                Device = deviceConfig,
-                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                EnableMemoryPattern = true,
+                Device = DeviceConfiguration.CUDA(),
                 IntraOpNumThreads = Environment.ProcessorCount
             });
 
@@ -437,7 +433,7 @@ public class Chatterbox : INeuralCodec
         long[,]? attentionMask = null;
         long[,]? positionIds = null;
 
-        var random = options.RandomSeed is int seed ? new Random(seed) : _random;
+        var random = options.Seed is int seed ? new Random(seed) : _random;
 
         try
         {

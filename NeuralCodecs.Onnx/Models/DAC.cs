@@ -45,8 +45,8 @@ public partial class DAC : INeuralCodec
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public DAC(string encoderPath, string decoderPath, DACConfig? config = null, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public DAC(string encoderPath, string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -58,15 +58,7 @@ public partial class DAC : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
-        var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-
-        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = deviceConfig,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            EnableMemoryPattern = true,
-            IntraOpNumThreads = 0
-        });
+        _sessionManager = new OnnxSessionManager(runtimeOptions);
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU,
             OrtAllocatorType.ArenaAllocator,
@@ -80,8 +72,8 @@ public partial class DAC : INeuralCodec
     /// </summary>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
-    /// <param name="useGpu">Whether to use GPU acceleration if available</param>
-    public DAC(string decoderPath, DACConfig? config = null, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public DAC(string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = null;
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -90,15 +82,7 @@ public partial class DAC : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "DAC-Decoder", _decoderPath);
 
-        var deviceConfig = useGpu ? DeviceConfiguration.CUDA() : DeviceConfiguration.CPU;
-
-        _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-        {
-            Device = deviceConfig,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            EnableMemoryPattern = true,
-            IntraOpNumThreads = 0
-        });
+        _sessionManager = new OnnxSessionManager(runtimeOptions);
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU,
             OrtAllocatorType.ArenaAllocator,

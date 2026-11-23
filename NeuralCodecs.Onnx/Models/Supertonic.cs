@@ -46,8 +46,8 @@ public class Supertonic : INeuralCodec
     /// Initializes the Supertonic TTS model.
     /// </summary>
     /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and config files</param>
-    /// <param name="useGpu">Whether to use GPU acceleration (default: false)</param>
-    public Supertonic(string modelDirectory, bool useGpu = false)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public Supertonic(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelDirectory))
             throw new ArgumentNullException(nameof(modelDirectory));
@@ -60,14 +60,7 @@ public class Supertonic : INeuralCodec
             _config = LoadConfig(modelDirectory);
             _config.ModelPath = modelDirectory;
 
-            var deviceConfig = useGpu ? DeviceConfiguration.CUDA(0) : DeviceConfiguration.CPU;
-            _sessionManager = new OnnxSessionManager(new OnnxSessionManager.OnnxSessionOptions
-            {
-                Device = deviceConfig,
-                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-                EnableMemoryPattern = true,
-                IntraOpNumThreads = 0
-            });
+            _sessionManager = new OnnxSessionManager(runtimeOptions);
 
             var dpPath = Path.Combine(modelDirectory, "duration_predictor.onnx");
             var textEncPath = Path.Combine(modelDirectory, "text_encoder.onnx");
@@ -493,7 +486,7 @@ public class Supertonic : INeuralCodec
     #region Core Inference
 
     private static Random CreateRandom(SupertonicConfig.GenerationOptions options) =>
-        options.RandomSeed is int seed ? new Random(seed) : new Random();
+        options.Seed is int seed ? new Random(seed) : new Random();
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private (float[] wav, float[] duration) InferSingle(List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed, Random random)

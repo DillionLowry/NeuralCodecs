@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NAudio.Wave;
 using NeuralCodecs.Onnx.Utils;
@@ -22,9 +24,9 @@ public sealed partial class NemotronStreamingAsr : IDisposable
     private bool _disposed;
 
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
-    /// <param name="useGpu">Runs on the first visible CUDA device when true, otherwise on CPU.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default.</param>
-    public NemotronStreamingAsr(string modelDirectory, bool useGpu = true, int? languageIndex = null)
+    public NemotronStreamingAsr(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null, int? languageIndex = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
         if (!File.Exists(Path.Combine(modelDirectory, "genai_config.json")))
@@ -33,7 +35,7 @@ public sealed partial class NemotronStreamingAsr : IDisposable
             throw new ArgumentOutOfRangeException(nameof(languageIndex), "The encoder accepts language indices 0 through 127.");
 
         _languageIndex = languageIndex;
-        _model = GenAiModelLoader.Load(modelDirectory, useGpu);
+        _model = GenAiModelLoader.Load(modelDirectory, runtimeOptions, DeviceConfiguration.CUDA());
         _tokenizer = new GenAiTokenizer(_model);
     }
 

@@ -42,9 +42,9 @@ public class OuteTTS : INeuralCodec
     /// </summary>
     /// <param name="modelPath">Path to the OuteTTS ONNX model directory</param>
     /// <param name="dacDecoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
-    public OuteTTS(string modelPath, string dacDecoderPath, bool useGpu = true)
-        : this(modelPath, null, dacDecoderPath, useGpu)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public OuteTTS(string modelPath, string dacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(modelPath, null, dacDecoderPath, runtimeOptions)
     {
     }
 
@@ -54,8 +54,8 @@ public class OuteTTS : INeuralCodec
     /// <param name="modelPath">Path to the OuteTTS ONNX model directory</param>
     /// <param name="dacEncoderPath">Path to the DAC encoder ONNX model (optional, for voice cloning)</param>
     /// <param name="dacDecoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="useGpu">Whether to use GPU acceleration</param>
-    public OuteTTS(string modelPath, string? dacEncoderPath, string dacDecoderPath, bool useGpu = true)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public OuteTTS(string modelPath, string? dacEncoderPath, string dacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -74,17 +74,17 @@ public class OuteTTS : INeuralCodec
 
         try
         {
-            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
+            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
 
-            _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
+            _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
 
             if (_hasEncoder && !string.IsNullOrEmpty(dacEncoderPath))
             {
                 if (!File.Exists(dacEncoderPath))
                     throw new LoadException($"DAC encoder not found: {dacEncoderPath}", "OuteTTS-DAC", dacEncoderPath);
 
-                _dacEncoder = new DAC(dacEncoderPath, dacDecoderPath, config: DACConfig.DAC24kHz, useGpu: useGpu);
+                _dacEncoder = new DAC(dacEncoderPath, dacDecoderPath, config: DACConfig.DAC24kHz, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
             }
         }
         catch (Exception ex) when (ex is not LoadException)
@@ -163,7 +163,7 @@ public class OuteTTS : INeuralCodec
         generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
 
-        if (options.RandomSeed is int seed)
+        if (options.Seed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
     }
 

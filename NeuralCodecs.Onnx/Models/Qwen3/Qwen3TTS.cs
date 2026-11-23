@@ -1,4 +1,5 @@
-﻿using Microsoft.ML.OnnxRuntime;
+﻿using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 using NeuralCodecs.Onnx.Utils;
@@ -76,30 +77,32 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// </summary>
     /// <param name="modelDir">Path to the model configuration directory (containing vocab.json, merges.txt).</param>
     /// <param name="onnxDir">Path to the ONNX models directory. A directory with manifest.json is loaded as an onnx-community export.</param>
-    /// <param name="device">Execution device: "gpu" for CUDA or "cpu". Auto-detects GPU if available.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="codecDir">Optional variable-length codec directory for onnx-community exports. By default,
     /// a "codec-variable" folder is searched for in the export and its two parents. If none exists, the stock
     /// fixed-size codec is stitched from overlapping windows.</param>
-    public Qwen3TTS(string modelDir, string onnxDir, string device = null, string? codecDir = null)
+    public Qwen3TTS(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
     {
         var cfg = ConfigLoader.LoadModelConfig(modelDir);
         cfg.OnnxDir = onnxDir;
-        var providers = GetProviders(device);
 
         _config = cfg;
         _usesCommunityExport = CommunityManifest.Exists(onnxDir);
+        var sessionOptions = _usesCommunityExport
+            ? Qwen3Runtime.ResolveCommunity(runtimeOptions)
+            : Qwen3Runtime.Resolve(runtimeOptions);
         if (_usesCommunityExport)
         {
             var manifest = CommunityManifest.Load(onnxDir);
-            _talker = new CommunityTalker(cfg.Talker, manifest, providers);
-            _tokenizer = new CommunityCodec(manifest, codecDir, providers);
-            _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", providers) : null;
+            _talker = new CommunityTalker(cfg.Talker, manifest, sessionOptions);
+            _tokenizer = new CommunityCodec(manifest, codecDir, sessionOptions);
+            _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", sessionOptions) : null;
         }
         else
         {
-            _talker = new Talker(cfg.Talker, onnxDir, device, providers);
-            _tokenizer = new Tokenizer12Hz(onnxDir, providers);
-            _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), new OrtSessionConfig() { EnableCudaGraph = false }, providers);
+            _talker = new Talker(cfg.Talker, onnxDir, sessionOptions);
+            _tokenizer = new Tokenizer12Hz(onnxDir, sessionOptions);
+            _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), sessionOptions);
         }
         _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
         {
@@ -113,7 +116,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
         // Speaker encoder dimensions and pre-allocated output
         _speakerEmbedDim = cfg.SpeakerEncoder?.EncoderDimension ?? 0;
-        _speakerGpuAvailable = providers.Any(p => p == "CUDAExecutionProvider");
+        _speakerGpuAvailable = Qwen3Runtime.UsesCuda(sessionOptions);
         if (!_usesCommunityExport)
         {
             _speakerInputNames = _speakerSession!.InputNames;
@@ -1012,14 +1015,6 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             suppressToks = suppressToks[..count];
         return suppressToks;
     }
-
-    /// <summary>
-    /// Determines ONNX execution providers based on device preference.
-    /// </summary>
-    private static string[] GetProviders(string device) =>
-        device?.ToLower() == "cpu"
-            ? ["CPUExecutionProvider"]
-            : ["CUDAExecutionProvider", "CPUExecutionProvider"];
 
     #endregion Utilities
 

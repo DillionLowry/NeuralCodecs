@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -28,7 +30,7 @@ public sealed partial class NeuTTS : IDisposable
     [GeneratedRegex(@"<\|speech_(\d+)\|>", RegexOptions.Compiled | RegexOptions.CultureInvariant)]
     private static partial Regex SpeechCodeRegex();
 
-    public NeuTTS(string modelPath, string codecModelPath, bool useGpu = true)
+    public NeuTTS(string modelPath, string codecModelPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -44,7 +46,7 @@ public sealed partial class NeuTTS : IDisposable
 
         _ownsModel = true;
         _ownsDecoder = true;
-        _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
+        _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
         _tokenizer = new Tokenizer(_model);
         _phonemizer = new NeuTTSPhonemizer();
 
@@ -53,10 +55,7 @@ public sealed partial class NeuTTS : IDisposable
             Console.WriteLine("Warning: espeak-ng validation failed. Phonemization may not work correctly.");
         }
 
-        _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, options: new global::NeuralCodecs.Onnx.Config.DecodingOptions
-        {
-            Provider = useGpu ? global::NeuralCodecs.Onnx.Config.ExecutionProvider.CUDA : global::NeuralCodecs.Onnx.Config.ExecutionProvider.CPU
-        });
+        _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         Console.WriteLine($"NeuCodec decoder loaded from: {codecModelPath}");
         Console.WriteLine($"Sample Rate: {NeuCodecDecoder.SampleRate} Hz, Hop Length: {NeuCodecDecoder.HopLength} samples");
         Console.WriteLine("NeuTTS model loaded successfully");
@@ -805,7 +804,7 @@ public sealed partial class NeuTTS : IDisposable
         generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
 
-        if (options.RandomSeed is int seed)
+        if (options.Seed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
     }
 

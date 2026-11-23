@@ -39,10 +39,10 @@ public sealed class Maya1 : INeuralCodec
     /// </summary>
     /// <param name="modelPath">The directory path containing the ONNX model files.</param>
     /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
-    /// <param name="useGpu">Whether to use GPU acceleration via CUDA. Defaults to true.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="modelPath"/> is null or empty.</exception>
     /// <exception cref="LoadException">Thrown when the model directory is not found or model loading fails.</exception>
-    public Maya1(string modelPath, string snacDecoderPath, bool useGpu = true)
+    public Maya1(string modelPath, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -56,9 +56,9 @@ public sealed class Maya1 : INeuralCodec
         {
             _ownsModel = true;
             _ownsDecoder = true;
-            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
+            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, useGpu);
+            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -71,11 +71,11 @@ public sealed class Maya1 : INeuralCodec
     /// </summary>
     /// <param name="model">The ONNX Runtime model instance.</param>
     /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
-    /// <param name="useGpu">Whether to use GPU acceleration via CUDA. Defaults to true.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="ownsModel">Whether this instance owns the model lifecycle. Defaults to true.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="model"/> is null.</exception>
     /// <exception cref="LoadException">Thrown when model initialization fails.</exception>
-    public Maya1(Model model, string snacDecoderPath, bool useGpu = true, bool ownsModel = true)
+    public Maya1(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
     {
         ArgumentNullException.ThrowIfNull(model);
 
@@ -87,7 +87,7 @@ public sealed class Maya1 : INeuralCodec
             _ownsDecoder = true;
             _model = model;
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
+            _decoder = new SNAC(snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -637,7 +637,7 @@ public sealed class Maya1 : INeuralCodec
         generatorParams.SetSearchOption("top_k", options.TopK);
         generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
 
-        if (options.RandomSeed is int seed)
+        if (options.Seed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
     }
 

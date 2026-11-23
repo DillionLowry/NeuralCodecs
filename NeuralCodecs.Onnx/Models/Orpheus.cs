@@ -34,8 +34,8 @@ public sealed class Orpheus : INeuralCodec
     /// </summary>
     /// <param name="modelPath">Path to the Orpheus ONNX model directory</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
-    /// <param name="useGpu">Whether to use GPU acceleration for SNAC decoder</param>
-    public Orpheus(string modelPath, string snacDecoderPath, bool useGpu = true)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    public Orpheus(string modelPath, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -48,9 +48,9 @@ public sealed class Orpheus : INeuralCodec
         {
             _ownsModel = true;
             _ownsDecoder = true;
-            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
+            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, useGpu);
+            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -63,9 +63,9 @@ public sealed class Orpheus : INeuralCodec
     /// </summary>
     /// <param name="model">The model to employ</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
-    /// <param name="useGpu">Whether to use GPU acceleration for SNAC decoder</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
-    public Orpheus(Model model, string snacDecoderPath, bool useGpu = true, bool ownsModel = true)
+    public Orpheus(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
     {
         if (model is null)
             throw new ArgumentNullException(nameof(model));
@@ -78,7 +78,7 @@ public sealed class Orpheus : INeuralCodec
             _ownsDecoder = true;
             _model = model;
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, useGpu: useGpu);
+            _decoder = new SNAC(snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex) when (ex is not LoadException)
         {
@@ -476,7 +476,7 @@ public sealed class Orpheus : INeuralCodec
         generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
 
-        if (options.RandomSeed is int seed)
+        if (options.Seed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
     }
 

@@ -106,7 +106,6 @@ public static partial class NeuralCodecs
     /// <param name="options">Optional load options. <see cref="ModelLoadOptions.Device"/> takes precedence over the config.</param>
     /// <param name="onnxDirectory">ONNX model directory, or null to find it from the model size.</param>
     /// <returns>The loaded model.</returns>
-    /// <exception cref="NotSupportedException">A CUDA device index other than 0 was requested.</exception>
     public static Task<Models.Qwen3.Qwen3TTS> CreateQwen3TTSAsync(
         string path,
         Qwen3TTSConfig? config = null,
@@ -116,14 +115,11 @@ public static partial class NeuralCodecs
         ArgumentException.ThrowIfNullOrEmpty(path);
 
         var device = options?.Device ?? config?.Device ?? DeviceConfiguration.CPU;
-        if (device.Type == DeviceType.CUDA && device.Index != 0)
-            throw new NotSupportedException(
-                "Qwen3-TTS runs on the first visible CUDA device. Select another GPU with CUDA_VISIBLE_DEVICES.");
 
         return Task.Run(() =>
         {
             var onnxPath = onnxDirectory ?? Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(path, config, device.Type == DeviceType.CUDA);
-            return new Models.Qwen3.Qwen3TTS(path, onnxPath, device.Type == DeviceType.CUDA ? "gpu" : "cpu");
+            return new Models.Qwen3.Qwen3TTS(path, onnxPath, new OnnxRuntimeOptions { Device = device });
         });
     }
 

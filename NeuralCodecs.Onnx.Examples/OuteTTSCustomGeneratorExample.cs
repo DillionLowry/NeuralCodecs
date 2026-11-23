@@ -98,7 +98,7 @@ public class OuteTTSCustomGeneratorExample
             speaker = SpeakerProfile.Default;
         }
 
-        using var outeTTS = new OuteTTS(modelPath, dacPath, useGpu: true);
+        using var outeTTS = new OuteTTS(modelPath, dacPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         var options = new OuteTTSConfig.GenerationOptions
         {
             MaxLength = 7000,

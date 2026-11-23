@@ -21,7 +21,7 @@ public static class OuteTTSBatchExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation,
             where long texts are automatically split into manageable chunks for better processing.";
@@ -60,7 +60,7 @@ public static class OuteTTSBatchExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation,
             where long texts are automatically split into manageable chunks for better processing.";
@@ -105,7 +105,7 @@ public static class OuteTTSBatchExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Long-form text example
         var text = @"Batch processing in OuteTTS enables efficient parallel generation of audio from long texts.
@@ -157,7 +157,7 @@ public static class OuteTTSBatchExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"This is a test to compare batch processing versus regular chunked generation.
             Both methods will generate the same audio content, but batch processing should be significantly
@@ -214,7 +214,7 @@ public static class OuteTTSBatchExample
         string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"This example demonstrates custom batch size configuration. You can adjust the max batch size
             to optimize for your hardware. Larger batch sizes can improve throughput but require more GPU memory.
@@ -266,7 +266,7 @@ public static class OuteTTSBatchExample
 
         Directory.CreateDirectory(outputDir);
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, useGpu: true);
+        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = "This is a test of batch audio generation with file output.";
         var speaker = SpeakerProfile.Default;

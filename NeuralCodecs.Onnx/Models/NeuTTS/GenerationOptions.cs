@@ -59,7 +59,7 @@ public partial class NeuTTS
         /// <summary>
         /// Optional seed for reproducible sampling.
         /// </summary>
-        public int? RandomSeed { get; set; }
+        public int? Seed { get; set; }
 
         /// <summary>
         /// Default options optimized for quality.

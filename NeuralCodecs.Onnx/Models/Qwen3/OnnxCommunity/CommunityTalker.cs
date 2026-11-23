@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
@@ -23,15 +24,15 @@ internal sealed class CommunityTalker : IQwen3Talker
     private readonly string[] _outputNames;
     private readonly bool _useGpu;
 
-    public CommunityTalker(TalkerConfig config, CommunityManifest manifest, string[] providers)
+    public CommunityTalker(TalkerConfig config, CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
         _config = config;
-        _talker = manifest.Open("talker_cache", providers);
-        _predictor = manifest.Open("code_predictor", providers);
-        _embeddings = new CommunityEmbeddings(manifest, providers);
+        _talker = manifest.Open("talker_cache", runtimeOptions);
+        _predictor = manifest.Open("code_predictor", runtimeOptions);
+        _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
         _pastNames = _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput)).ToArray();
         _outputNames = _talker.OutputNames;
-        _useGpu = providers.Contains("CUDAExecutionProvider");
+        _useGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
 
         if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16)
             Console.Error.WriteLine(

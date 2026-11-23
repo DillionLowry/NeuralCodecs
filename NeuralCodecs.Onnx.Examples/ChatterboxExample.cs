@@ -34,7 +34,7 @@ public static class ChatterboxExample
             Directory.CreateDirectory(outputDirectory);
 
             // Initialize the Chatterbox model
-            using var chatterbox = new Chatterbox(modelDirectory, useGpu: true);
+            using var chatterbox = new Chatterbox(modelDirectory, runtimeOptions: OnnxRuntimeOptions.Cuda());
             Console.WriteLine("Chatterbox model initialized successfully");
 
             // Configure generation options
@@ -101,7 +101,7 @@ public static class ChatterboxExample
 
             Directory.CreateDirectory(outputDirectory);
 
-            using var chatterbox = new Chatterbox(modelDirectory, useGpu: true);
+            using var chatterbox = new Chatterbox(modelDirectory, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
             // High-quality options for voice cloning
             var options = ChatterboxConfig.GenerationOptions.HighQuality;
@@ -161,7 +161,7 @@ public static class ChatterboxExample
 
         try
         {
-            using var chatterbox = new Chatterbox(modelDirectory, useGpu: true);
+            using var chatterbox = new Chatterbox(modelDirectory, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
             foreach (var (name, options) in settingsToTest)
             {
