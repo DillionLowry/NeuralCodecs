@@ -349,11 +349,8 @@ public sealed class Maya1 : INeuralCodec
                 if (generator.IsDone())
                     break;
 
-                var lastToken = await Task.Run(() =>
-                {
-                    var sequence = generator.GetSequence(0);
-                    return sequence.Length > 0 ? (long?)sequence[^1] : null;
-                }, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                var lastToken = ReadLastToken(generator);
 
                 if (lastToken.HasValue)
                 {
@@ -663,6 +660,12 @@ public sealed class Maya1 : INeuralCodec
     #endregion
 
     #region Supporting Types
+
+    private static long? ReadLastToken(Generator generator)
+    {
+        var sequence = generator.GetSequence(0);
+        return sequence.Length > 0 ? sequence[^1] : null;
+    }
 
     private sealed class YieldAwaiter : INotifyCompletion
     {
