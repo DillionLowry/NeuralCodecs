@@ -33,9 +33,6 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     // Speaker encoder embedding dimension (from config)
     private readonly int _speakerEmbedDim;
 
-    // Cached speaker-encoder input dict — avoids new Dictionary per Synthesize/ComputeSpeakerEmbedding call
-    private readonly Dictionary<string, OrtValue> _speakerFeeds = new(1);
-
     // Speaker encoder pre-allocated output and IOBinding state
     private OrtValue _preSpeakerOutput;          // [1, 1, D] — reused across calls
     private OrtIoBinding _speakerIoBinding;
@@ -895,45 +892,6 @@ public class Qwen3TTS : IDisposable, IQwenTTS
         string.IsNullOrEmpty(opts.Instruct)
             ? null
             : [_bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct))];
-
-    /// <summary>
-    /// Computes mel spectrogram for <paramref name="wav"/> and returns it as an
-    /// ORT-allocated [1, T, numMels] float tensor, transposed in-place.
-    /// Replaces the two-method chain (ComputeMelSpectrogramFlat -> MakeTransposedMelOrt)
-    /// with a single pass that writes the transpose directly into the ORT buffer,
-    /// eliminating the intermediate managed <c>float[]</c> allocation.
-    /// </summary>
-    private OrtValue ComputeMelOrtPrev(float[] wav)
-    {
-        var spkCfg = _config.SpeakerEncoder
-            ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
-        var melCfg = new MelSpectrogram.Config
-        {
-            SampleRate = spkCfg.SampleRate,
-            NFft = spkCfg.NFft,
-            HopLength = spkCfg.HopSize,
-            WinLength = spkCfg.WinSize,
-            NumMels = spkCfg.NumMels,
-            Fmin = spkCfg.FMin,
-            Fmax = spkCfg.FMax
-        };
-
-        // MelSpectrogram.Compute returns float[numMels, T] (row-major)
-        var mel2d = MelSpectrogram.Compute(wav, melCfg);
-        int numMels = mel2d.GetLength(0);
-        int T = mel2d.GetLength(1);
-
-        // Allocate ORT buffer [1, T, numMels] and transpose directly into it —
-        // no intermediate managed array vs. the old MakeTransposedMelOrt path.
-        var ortVal = OrtTensor.AllocFloat([1, T, numMels]);
-        var dstSpan = ortVal.GetTensorMutableDataAsSpan<float>();
-
-        for (int m = 0; m < numMels; m++)
-            for (int t = 0; t < T; t++)
-                dstSpan[t * numMels + m] = mel2d[m, t];
-
-        return ortVal;
-    }
 
     private OrtValue ComputeMelOrt(float[] wav)
     {

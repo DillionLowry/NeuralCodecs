@@ -25,7 +25,6 @@ public sealed class Orpheus : INeuralCodec
     private readonly OrpheusConfig _config;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
-    private CachedGenerator? _cachedGenerator;
     private bool _disposed = false;
 
     public IModelConfig Config => _config;
@@ -180,34 +179,26 @@ public sealed class Orpheus : INeuralCodec
         string prompt = FormatPrompt(text, options.Voice, true);
         using var sequences = _tokenizer.Encode(prompt);
 
-        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null)// || generator.ConversationId != options.ConversationId)
-        {
-            generator?.Dispose();
-
-            using var generatorParams = new GeneratorParams(_model);
-            UpdateGeneratorParamsFromOptions(generatorParams, options);
-            generator = new CachedGenerator(new Generator(_model, generatorParams));
-        }
-
-        //generator.ConversationId = options.ConversationId;
+        using var generatorParams = new GeneratorParams(_model);
+        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        var generator = new Generator(_model, generatorParams);
 
         try
         {
-            generator.Generator.AppendTokenSequences(sequences);
+            generator.AppendTokenSequences(sequences);
 
             var allTokens = new List<long>();
 
-            while (!generator.Generator.IsDone())
+            while (!generator.IsDone())
             {
                 if (options.MaxLength > 0 && allTokens.Count >= options.MaxLength)
                 {
                     break;
                 }
 
-                generator.Generator.GenerateNextToken();
+                generator.GenerateNextToken();
 
-                var generatedSequence = generator.Generator.GetSequence(0);
+                var generatedSequence = generator.GetSequence(0);
                 if (generatedSequence.Length > 0)
                 {
                     long lastToken = generatedSequence[^1];
@@ -219,11 +210,7 @@ public sealed class Orpheus : INeuralCodec
         }
         finally
         {
-            if (generator.ConversationId is null ||
-                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
-            {
-                generator.Dispose();
-            }
+            generator.Dispose();
         }
     }
 
@@ -249,25 +236,17 @@ public sealed class Orpheus : INeuralCodec
         string prompt = FormatPrompt(text, options.Voice, true);
         using var sequences = _tokenizer.Encode(prompt);
 
-        CachedGenerator? generator = Interlocked.Exchange(ref _cachedGenerator, null);
-        if (generator is null )//|| generator.ConversationId != options.ConversationId)
-        {
-            generator?.Dispose();
-
-            using var generatorParams = new GeneratorParams(_model);
-            UpdateGeneratorParamsFromOptions(generatorParams, options);
-            generator = new CachedGenerator(new Generator(_model, generatorParams));
-        }
-
-        //generator.ConversationId = options.ConversationId;
+        using var generatorParams = new GeneratorParams(_model);
+        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        var generator = new Generator(_model, generatorParams);
 
         try
         {
-            generator.Generator.AppendTokenSequences(sequences);
+            generator.AppendTokenSequences(sequences);
 
             int tokenCount = 0;
 
-            while (!generator.Generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
             {
                 if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
                 {
@@ -275,13 +254,13 @@ public sealed class Orpheus : INeuralCodec
                 }
 
                 await YieldAwaiter.Instance;
-                generator.Generator.GenerateNextToken();
+                generator.GenerateNextToken();
 
-                if (!generator.Generator.IsDone())
+                if (!generator.IsDone())
                 {
                     var lastToken = await Task.Run(() =>
                     {
-                        var sequence = generator.Generator.GetSequence(0);
+                        var sequence = generator.GetSequence(0);
                         return sequence.Length > 0 ? (long?)sequence[^1] : null;
                     }, cancellationToken);
 
@@ -295,11 +274,7 @@ public sealed class Orpheus : INeuralCodec
         }
         finally
         {
-            if (generator.ConversationId is null ||
-                Interlocked.CompareExchange(ref _cachedGenerator, generator, null) != null)
-            {
-                generator.Dispose();
-            }
+            generator.Dispose();
         }
     }
 
@@ -525,22 +500,6 @@ public sealed class Orpheus : INeuralCodec
 
     #region Supporting Types
 
-    private sealed class CachedGenerator : IDisposable
-    {
-        public Generator Generator { get; }
-        public string? ConversationId { get; set; }
-
-        public CachedGenerator(Generator generator)
-        {
-            Generator = generator;
-        }
-
-        public void Dispose()
-        {
-            Generator?.Dispose();
-        }
-    }
-
     private sealed class YieldAwaiter : INotifyCompletion
     {
         public static YieldAwaiter Instance { get; } = new();
@@ -558,11 +517,6 @@ public sealed class Orpheus : INeuralCodec
     {
         if (!_disposed && disposing)
         {
-            if (Interlocked.Exchange(ref _cachedGenerator, null) is CachedGenerator cachedGenerator)
-            {
-                cachedGenerator.Dispose();
-            }
-
             _tokenizer?.Dispose();
 
             if (_ownsDecoder)
