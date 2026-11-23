@@ -10,7 +10,6 @@ public sealed partial class NeuTTS : IDisposable
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
-    private readonly TokenizerStream _tokenizerStream;
     private readonly NeuTTSPhonemizer _phonemizer;
     private readonly NeuCodecDecoder? _neuCodecDecoder;
     private readonly string _modelPath;
@@ -48,7 +47,6 @@ public sealed partial class NeuTTS : IDisposable
         _ownsDecoder = true;
         _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, useGpu);
         _tokenizer = new Tokenizer(_model);
-        _tokenizerStream = _tokenizer.CreateStream();
         _phonemizer = new NeuTTSPhonemizer();
 
         if (!_phonemizer.ValidateEspeakInstallation())
@@ -79,7 +77,6 @@ public sealed partial class NeuTTS : IDisposable
         _ownsDecoder = true;
         _model = model;
         _tokenizer = new Tokenizer(_model);
-        _tokenizerStream = _tokenizer.CreateStream();
         _phonemizer = new NeuTTSPhonemizer();
 
         if (!_phonemizer.ValidateEspeakInstallation())
@@ -104,7 +101,6 @@ public sealed partial class NeuTTS : IDisposable
         _ownsDecoder = ownsDecoder;
         _model = model;
         _tokenizer = new Tokenizer(_model);
-        _tokenizerStream = _tokenizer.CreateStream();
         _phonemizer = new NeuTTSPhonemizer();
         _neuCodecDecoder = decoder;
     }
@@ -665,11 +661,12 @@ public sealed partial class NeuTTS : IDisposable
 
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
+        using var tokenizerStream = _tokenizer.CreateStream();
         var sb = new StringBuilder(tokens.Length * 4);
 
         foreach (var token in tokens)
         {
-            sb.Append(_tokenizerStream.Decode((int)token));
+            sb.Append(tokenizerStream.Decode((int)token));
         }
 
         return sb.ToString();
@@ -880,7 +877,6 @@ public sealed partial class NeuTTS : IDisposable
                 cachedGenerator.Dispose();
             }
 
-            _tokenizerStream?.Dispose();
             _phonemizer?.Dispose();
             _tokenizer?.Dispose();
 

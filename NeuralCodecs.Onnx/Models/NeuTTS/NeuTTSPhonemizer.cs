@@ -90,8 +90,10 @@ public class NeuTTSPhonemizer : IDisposable
             process.StandardInput.Close();
 
             // Read phonemized output
+            // Drain stderr concurrently so a full pipe cannot block the child process.
+            var errorTask = process.StandardError.ReadToEndAsync();
             string output = process.StandardOutput.ReadToEnd();
-            string error = process.StandardError.ReadToEnd();
+            string error = errorTask.GetAwaiter().GetResult();
             process.WaitForExit();
 
             if (process.ExitCode != 0)
@@ -250,7 +252,10 @@ public class NeuTTSPhonemizer : IDisposable
             };
 
             process.Start();
+            // Drain stderr concurrently so a full pipe cannot block the child process.
+            var errorTask = process.StandardError.ReadToEndAsync();
             var output = process.StandardOutput.ReadToEnd();
+            errorTask.GetAwaiter().GetResult();
             process.WaitForExit(5000);
 
             if (process.ExitCode == 0 && output.Contains("eSpeak"))
