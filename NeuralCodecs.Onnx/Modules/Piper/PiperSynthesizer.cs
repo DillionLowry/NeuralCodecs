@@ -114,7 +114,7 @@ public sealed class PiperSynthesizer : IDisposable
         var phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, symbols);
 
         int physicalThreads = Environment.ProcessorCount;
-        SessionOptions sessionOptions = new()
+        using SessionOptions sessionOptions = new()
         {
             EnableMemoryPattern = true,
             EnableCpuMemArena = true,

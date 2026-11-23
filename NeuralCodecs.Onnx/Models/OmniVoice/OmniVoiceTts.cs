@@ -472,7 +472,6 @@ public sealed class OmniVoiceTts : IDisposable
         for (var step = 0; step < config.NumStep; step++)
         {
             using var outputs = _core.Run(_runOptions, CoreInputs, coreValues, CoreOutputs);
-            var logits = outputs[0].GetTensorDataAsSpan<float>();
             for (var i = 0; i < batch; i++)
             {
                 var count = schedules[i][step];
@@ -483,7 +482,7 @@ public sealed class OmniVoiceTts : IDisposable
                 var offset = inputs[i].Length - targetLength;
                 var predicted = new int[NumCodebooks * targetLength];
                 var scores = new float[predicted.Length];
-                PredictTokens(logits, i, batch + i, offset, targetLength, maxLength, config, random, predicted, scores);
+                PredictTokens(outputs[0], i, batch + i, offset, targetLength, maxLength, config, random, predicted, scores);
 
                 for (var c = 0; c < NumCodebooks; c++)
                 {
@@ -527,7 +526,7 @@ public sealed class OmniVoiceTts : IDisposable
     }
 
     private static void PredictTokens(
-        ReadOnlySpan<float> logits,
+        OrtValue logitsValue,
         int conditionalRow,
         int unconditionalRow,
         int offset,
@@ -535,44 +534,83 @@ public sealed class OmniVoiceTts : IDisposable
         int maxLength,
         OmniVoiceGenerationConfig config,
         Random random,
-        Span<int> predicted,
-        Span<float> scores)
+        int[] predicted,
+        float[] scores)
     {
-        Span<float> conditional = new float[AudioVocabSize];
-        Span<float> unconditional = new float[AudioVocabSize];
-        Span<float> logProbs = new float[AudioVocabSize];
-        var topCount = (int)Math.Ceiling(TopKRatio * AudioVocabSize);
-        var order = config.ClassTemperature > 0 ? new int[AudioVocabSize] : [];
+        var total = NumCodebooks * targetLength;
 
-        for (var c = 0; c < NumCodebooks; c++)
+        if (config.ClassTemperature > 0)
         {
-            for (var t = 0; t < targetLength; t++)
+            // Class sampling must draw random numbers in position order to stay reproducible.
+            var logits = logitsValue.GetTensorDataAsSpan<float>();
+            var buffers = new PredictionBuffers();
+            var topCount = (int)Math.Ceiling(TopKRatio * AudioVocabSize);
+            var order = new int[AudioVocabSize];
+            for (var index = 0; index < total; index++)
             {
-                var conditionalStart = (((long)conditionalRow * NumCodebooks + c) * maxLength + offset + t) * AudioVocabSize;
-                LogSoftmax(logits.Slice((int)conditionalStart, AudioVocabSize), conditional);
-
-                if (config.GuidanceScale != 0)
-                {
-                    var unconditionalStart = (((long)unconditionalRow * NumCodebooks + c) * maxLength + t) * AudioVocabSize;
-                    LogSoftmax(logits.Slice((int)unconditionalStart, AudioVocabSize), unconditional);
-                    for (var v = 0; v < AudioVocabSize; v++)
-                        logProbs[v] = conditional[v] + config.GuidanceScale * (conditional[v] - unconditional[v]);
-                    LogSoftmax(logProbs, logProbs);
-                }
-                else
-                {
-                    conditional.CopyTo(logProbs);
-                }
-
-                logProbs[AudioMaskId] = float.NegativeInfinity;
-                var best = ArgMax(logProbs);
-                var index = c * targetLength + t;
-                scores[index] = logProbs[best];
-                predicted[index] = config.ClassTemperature > 0
-                    ? SampleClass(logProbs, topCount, config.ClassTemperature, random, order)
-                    : best;
+                var best = ComputeLogProbs(logits, conditionalRow, unconditionalRow, offset, targetLength, maxLength,
+                    config.GuidanceScale, index, buffers);
+                scores[index] = buffers.LogProbs[best];
+                predicted[index] = SampleClass(buffers.LogProbs, topCount, config.ClassTemperature, random, order);
             }
+            return;
         }
+
+        // Greedy prediction uses no random numbers, so each position can be computed independently.
+        Parallel.For(0, total, static () => new PredictionBuffers(), (index, _, buffers) =>
+        {
+            var logits = logitsValue.GetTensorDataAsSpan<float>();
+            var best = ComputeLogProbs(logits, conditionalRow, unconditionalRow, offset, targetLength, maxLength,
+                config.GuidanceScale, index, buffers);
+            scores[index] = buffers.LogProbs[best];
+            predicted[index] = best;
+            return buffers;
+        }, static _ => { });
+    }
+
+    /// <summary>Fills the guided log probabilities for one position and returns the most likely class.</summary>
+    private static int ComputeLogProbs(
+        ReadOnlySpan<float> logits,
+        int conditionalRow,
+        int unconditionalRow,
+        int offset,
+        int targetLength,
+        int maxLength,
+        float guidanceScale,
+        int index,
+        PredictionBuffers buffers)
+    {
+        var c = index / targetLength;
+        var t = index % targetLength;
+        var conditional = buffers.Conditional.AsSpan();
+        var logProbs = buffers.LogProbs.AsSpan();
+
+        var conditionalStart = (((long)conditionalRow * NumCodebooks + c) * maxLength + offset + t) * AudioVocabSize;
+        LogSoftmax(logits.Slice((int)conditionalStart, AudioVocabSize), conditional);
+
+        if (guidanceScale != 0)
+        {
+            var unconditional = buffers.Unconditional.AsSpan();
+            var unconditionalStart = (((long)unconditionalRow * NumCodebooks + c) * maxLength + t) * AudioVocabSize;
+            LogSoftmax(logits.Slice((int)unconditionalStart, AudioVocabSize), unconditional);
+            for (var v = 0; v < AudioVocabSize; v++)
+                logProbs[v] = conditional[v] + guidanceScale * (conditional[v] - unconditional[v]);
+            LogSoftmax(logProbs, logProbs);
+        }
+        else
+        {
+            conditional.CopyTo(logProbs);
+        }
+
+        logProbs[AudioMaskId] = float.NegativeInfinity;
+        return ArgMax(logProbs);
+    }
+
+    private sealed class PredictionBuffers
+    {
+        public readonly float[] Conditional = new float[AudioVocabSize];
+        public readonly float[] Unconditional = new float[AudioVocabSize];
+        public readonly float[] LogProbs = new float[AudioVocabSize];
     }
 
     private static int SampleClass(ReadOnlySpan<float> logProbs, int topCount, float temperature, Random random, int[] order)
