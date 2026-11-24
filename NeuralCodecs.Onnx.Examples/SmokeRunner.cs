@@ -8,11 +8,16 @@ using QwenTts = NeuralCodecs.Onnx.Models.Qwen3.Qwen3TTS;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Non-interactive smoke runner. Runs one real inference per model, validates the output, and
-/// reports failures through the process exit code.
+/// Non-interactive smoke runner. Loads each model once, runs inference one or more times, validates
+/// the output, and reports failures through the process exit code.
 ///
-/// Usage: --smoke [--model name[,name]] [--device cuda|cpu] [--output dir] [--text prompt] | --list
+/// Usage: --smoke [--model name[,name]] [--device cuda|cpu] [--runs n] [--output dir] [--text prompt] | --list
 /// </summary>
+/// <remarks>
+/// Model load time is reported separately and excluded from RTF. The first inference includes
+/// one-time warm-up (CUDA kernel selection, allocator growth), so with --runs above 1 the reported
+/// RTF is the median of the later runs and the first run is reported as ColdRtf.
+/// </remarks>
 public static class SmokeRunner
 {
     private const string DefaultSpeechText = "Hello, this is a short test of neural text to speech.";
@@ -20,33 +25,38 @@ public static class SmokeRunner
     private const double MinRms = 1e-3;
     private const double MinSeconds = 0.25;
 
-    private sealed record SmokeOutput(float[]? Audio, int SampleRate, string? Text = null);
+    /// <summary>One inference result. <paramref name="InputSeconds"/> is the input audio length for ASR.</summary>
+    private sealed record SmokeOutput(float[]? Audio, int SampleRate, string? Text = null, double? InputSeconds = null);
+
+    /// <summary>A loaded model and the inference to run on it.</summary>
+    private sealed record SmokeCase(IDisposable Model, Func<Task<SmokeOutput>> Infer);
 
     private sealed record SmokeResult(
-        string Model, bool Passed, double Seconds, double? AudioSeconds, double? Rtf,
+        string Model, bool Passed, string Device, int Runs, double Seconds, double? LoadSeconds,
+        double[]? RunSeconds, double[]? RunAudioSeconds, double? AudioSeconds, double? Rtf, double? ColdRtf,
         double? Rms, double? Peak, string? Text, string? OutputPath, string? Error);
 
-    private static readonly IReadOnlyDictionary<string, Func<bool, string, Task<SmokeOutput>>> Cases =
-        new Dictionary<string, Func<bool, string, Task<SmokeOutput>>>(StringComparer.OrdinalIgnoreCase)
+    private static readonly IReadOnlyDictionary<string, Func<bool, string, SmokeCase>> Cases =
+        new Dictionary<string, Func<bool, string, SmokeCase>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["dac"] = RunDac,
-            ["snac"] = RunSnac,
-            ["mimi"] = RunMimi,
-            ["nemo-nano"] = RunNeMoNano,
-            ["neucodec"] = RunNeuCodec,
-            ["parakeet"] = RunParakeet,
-            ["supertonic"] = RunSupertonic,
-            ["chatterbox"] = (gpu, _) => RunChatterbox(ExampleSettings.Current.Chatterbox.StandardModelDirectory, gpu),
-            ["chatterbox-turbo"] = (gpu, _) => RunChatterbox(ExampleSettings.Current.Chatterbox.TurboModelDirectory, gpu),
-            ["outetts"] = RunOuteTts,
-            ["orpheus"] = RunOrpheus,
-            ["maya1"] = RunMaya1,
-            ["neutts"] = RunNeuTts,
-            ["qwen3"] = RunQwen3,
-            ["kokoro"] = RunKokoro,
-            ["nemotron"] = RunNemotron,
-            ["piper"] = RunPiper,
-            ["kitten"] = RunKitten,
+            ["dac"] = LoadDac,
+            ["snac"] = LoadSnac,
+            ["mimi"] = LoadMimi,
+            ["nemo-nano"] = LoadNeMoNano,
+            ["neucodec"] = LoadNeuCodec,
+            ["parakeet"] = LoadParakeet,
+            ["supertonic"] = LoadSupertonic,
+            ["chatterbox"] = (gpu, _) => LoadChatterbox(ExampleSettings.Current.Chatterbox.StandardModelDirectory, gpu),
+            ["chatterbox-turbo"] = (gpu, _) => LoadChatterbox(ExampleSettings.Current.Chatterbox.TurboModelDirectory, gpu),
+            ["outetts"] = LoadOuteTts,
+            ["orpheus"] = LoadOrpheus,
+            ["maya1"] = LoadMaya1,
+            ["neutts"] = LoadNeuTts,
+            ["qwen3"] = LoadQwen3,
+            ["kokoro"] = LoadKokoro,
+            ["nemotron"] = LoadNemotron,
+            ["piper"] = LoadPiper,
+            ["kitten"] = LoadKitten,
         };
 
     public static bool IsSmokeCommand(string[] args) => args.Contains("--smoke") || args.Contains("--list");
@@ -67,6 +77,13 @@ public static class SmokeRunner
             return 2;
         }
 
+        var runsText = GetOption(args, "--runs") ?? "1";
+        if (!int.TryParse(runsText, out var runs) || runs < 1)
+        {
+            Console.Error.WriteLine($"Invalid --runs '{runsText}'. Use a positive integer.");
+            return 2;
+        }
+
         SpeechText = GetOption(args, "--text") ?? DefaultSpeechText;
         var outputDir = Path.GetFullPath(GetOption(args, "--output") ?? "smoke_output");
         Directory.CreateDirectory(outputDir);
@@ -83,47 +100,93 @@ public static class SmokeRunner
         var results = new List<SmokeResult>();
         foreach (var name in requested)
         {
-            var result = await RunCaseAsync(name, device == "cuda", outputDir);
+            var result = await RunCaseAsync(name, device, runs, outputDir);
             results.Add(result);
             Console.WriteLine(result.Passed
-                ? $"PASS {name} time={result.Seconds:F1}s audio={result.AudioSeconds:F2}s rtf={result.Rtf:F2} rms={result.Rms:F4} peak={result.Peak:F3}{(result.Text is null ? "" : $" text=\"{result.Text}\"")}"
+                ? $"PASS {name} load={result.LoadSeconds:F1}s infer={result.RunSeconds![^1]:F2}s audio={result.AudioSeconds:F2}s rtf={result.Rtf:F3} cold_rtf={result.ColdRtf:F3}" +
+                  (result.Text is null ? $" rms={result.Rms:F4} peak={result.Peak:F3}" : $" text=\"{result.Text}\"")
                 : $"FAIL {name} time={result.Seconds:F1}s error={result.Error}");
         }
 
-        var reportPath = Path.Combine(outputDir, $"smoke_results_{string.Join("_", requested)}.json");
+        var reportPath = Path.Combine(outputDir, $"smoke_results_{device}_{string.Join("_", requested)}.json");
         await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
         return results.All(r => r.Passed) ? 0 : 1;
     }
 
-    private static async Task<SmokeResult> RunCaseAsync(string name, bool useGpu, string outputDir)
+    private static async Task<SmokeResult> RunCaseAsync(string name, string device, int runs, string outputDir)
     {
-        var timer = Stopwatch.StartNew();
+        var total = Stopwatch.StartNew();
+        double? loadSeconds = null;
+        SmokeCase? smokeCase = null;
         try
         {
-            var output = await Cases[name](useGpu, outputDir);
-            timer.Stop();
+            var load = Stopwatch.StartNew();
+            smokeCase = Cases[name](device == "cuda", outputDir);
+            loadSeconds = load.Elapsed.TotalSeconds;
 
-            if (output.Text is not null)
+            var runSeconds = new double[runs];
+            var runAudioSeconds = new double[runs];
+            SmokeOutput output = null!;
+            for (var run = 0; run < runs; run++)
             {
-                if (string.IsNullOrWhiteSpace(output.Text))
-                    throw new InvalidOperationException("Transcription is empty.");
-                return new SmokeResult(name, true, timer.Elapsed.TotalSeconds, null, null, null, null, output.Text, null, null);
+                var timer = Stopwatch.StartNew();
+                output = await smokeCase.Infer();
+                runSeconds[run] = timer.Elapsed.TotalSeconds;
+                runAudioSeconds[run] = Validate(output, out _, out _);
             }
 
-            var audio = output.Audio ?? throw new InvalidOperationException("Model returned no audio.");
-            var (rms, peak) = ValidateAudio(audio, output.SampleRate);
-            var path = Path.Combine(outputDir, $"{name}.wav");
-            using (var writer = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(output.SampleRate, 1)))
-                writer.WriteSamples(audio, 0, audio.Length);
+            var warm = runs > 1 ? Enumerable.Range(1, runs - 1) : Enumerable.Range(0, 1);
+            var rtf = Median(warm.Select(i => runSeconds[i] / runAudioSeconds[i]));
+            var coldRtf = runSeconds[0] / runAudioSeconds[0];
+            var audioSeconds = Validate(output, out var rms, out var peak);
 
-            var duration = audio.Length / (double)output.SampleRate;
-            return new SmokeResult(name, true, timer.Elapsed.TotalSeconds, duration, timer.Elapsed.TotalSeconds / duration, rms, peak, null, path, null);
+            string? path = null;
+            if (output.Audio is { } audio)
+            {
+                path = Path.Combine(outputDir, $"{name}.wav");
+                using var writer = new WaveFileWriter(path, WaveFormat.CreateIeeeFloatWaveFormat(output.SampleRate, 1));
+                writer.WriteSamples(audio, 0, audio.Length);
+            }
+
+            return new SmokeResult(name, true, device, runs, total.Elapsed.TotalSeconds, loadSeconds, runSeconds, runAudioSeconds,
+                audioSeconds, rtf, coldRtf, rms, peak, output.Text, path, null);
         }
         catch (Exception ex)
         {
-            timer.Stop();
-            return new SmokeResult(name, false, timer.Elapsed.TotalSeconds, null, null, null, null, null, null, ex.GetBaseException().Message);
+            return new SmokeResult(name, false, device, runs, total.Elapsed.TotalSeconds, loadSeconds, null, null,
+                null, null, null, null, null, null, null, ex.GetBaseException().Message);
         }
+        finally
+        {
+            smokeCase?.Model.Dispose();
+        }
+    }
+
+    /// <summary>Validates one output and returns the audio duration the RTF is measured against.</summary>
+    private static double Validate(SmokeOutput output, out double? rms, out double? peak)
+    {
+        rms = null;
+        peak = null;
+        if (output.Text is not null)
+        {
+            if (string.IsNullOrWhiteSpace(output.Text))
+                throw new InvalidOperationException("Transcription is empty.");
+            return output.InputSeconds ?? throw new InvalidOperationException("ASR case did not report its input duration.");
+        }
+
+        var audio = output.Audio ?? throw new InvalidOperationException("Model returned no audio.");
+        var (audioRms, audioPeak) = ValidateAudio(audio, output.SampleRate);
+        rms = audioRms;
+        peak = audioPeak;
+        return audio.Length / (double)output.SampleRate;
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        return sorted.Length % 2 == 1
+            ? sorted[sorted.Length / 2]
+            : (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
     }
 
     private static (double Rms, double Peak) ValidateAudio(float[] audio, int sampleRate)
@@ -159,79 +222,87 @@ public static class SmokeRunner
 
     private static string TempWav(string outputDir, string name) => Path.Combine(outputDir, $"{name}_roundtrip.wav");
 
-    private static async Task<SmokeOutput> RunDac(bool gpu, string outputDir)
+    private static double AudioFileSeconds(string path)
+    {
+        using var reader = new AudioFileReader(path);
+        return reader.TotalTime.TotalSeconds;
+    }
+
+    private static SmokeCase LoadDac(bool gpu, string outputDir)
     {
         var dir = ExampleSettings.Current.DAC.ModelDirectory;
-        using var model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
-        var audio = await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac"), 16000);
-        return new SmokeOutput(audio, 16000);
+        var model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
+        return new SmokeCase(model, async () =>
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac"), 16000), 16000));
     }
 
-    private static async Task<SmokeOutput> RunSnac(bool gpu, string outputDir)
+    private static SmokeCase LoadSnac(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.SNAC;
-        using var model = new SNAC(settings.EncoderPath, settings.DecoderPath, SNACConfig.SNAC24kHz, Runtime(gpu));
-        var audio = await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "snac"), 24000);
-        return new SmokeOutput(audio, 24000);
+        var model = new SNAC(settings.EncoderPath, settings.DecoderPath, SNACConfig.SNAC24kHz, Runtime(gpu));
+        return new SmokeCase(model, async () =>
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "snac"), 24000), 24000));
     }
 
-    private static async Task<SmokeOutput> RunMimi(bool gpu, string outputDir)
+    private static SmokeCase LoadMimi(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.Mimi;
-        using var model = new Mimi(settings.EncoderPath, settings.DecoderPath, runtimeOptions: gpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
-        var audio = await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "mimi"));
-        return new SmokeOutput(audio, 24000);
+        var model = new Mimi(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
+        return new SmokeCase(model, async () =>
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "mimi")), 24000));
     }
 
-    private static async Task<SmokeOutput> RunNeMoNano(bool gpu, string outputDir)
+    private static SmokeCase LoadNeMoNano(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.NeMoNano;
-        using var model = new NeMoNano(settings.EncoderPath, settings.DecoderPath, runtimeOptions: gpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
-        var audio = await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.SpeechSamplePath, TempWav(outputDir, "nemo-nano"), 22050);
-        return new SmokeOutput(audio, 22050);
+        var model = new NeMoNano(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
+        return new SmokeCase(model, async () =>
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.SpeechSamplePath, TempWav(outputDir, "nemo-nano"), 22050), 22050));
     }
 
-    private static Task<SmokeOutput> RunNeuCodec(bool gpu, string _)
+    private static SmokeCase LoadNeuCodec(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.NeuTTS;
         var codes = NeuTTS.LoadReferenceCodes(settings.ReferenceCodesPath);
-        using var model = new NeuCodecDecoder(settings.CodecModelPath, runtimeOptions: gpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
-        return Task.FromResult(new SmokeOutput(model.DecodeToMonoAudio(codes), NeuCodecDecoder.SampleRate));
+        var model = new NeuCodecDecoder(settings.CodecModelPath, runtimeOptions: Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.DecodeToMonoAudio(codes), NeuCodecDecoder.SampleRate)));
     }
 
-    private static Task<SmokeOutput> RunParakeet(bool gpu, string _)
+    private static SmokeCase LoadParakeet(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Parakeet;
-        using var model = new ParakeetCTC(settings.ModelPath, ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B_ONNX, ParakeetConfig.InferenceOptions.Default, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(null, 16000, model.TranscribeFile(settings.SampleAudioPath)));
+        var model = new ParakeetCTC(settings.ModelPath, ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B_ONNX, ParakeetConfig.InferenceOptions.Default, Runtime(gpu));
+        var inputSeconds = AudioFileSeconds(settings.SampleAudioPath);
+        return new SmokeCase(model, () =>
+            Task.FromResult(new SmokeOutput(null, 16000, model.TranscribeFile(settings.SampleAudioPath), inputSeconds)));
     }
 
-    private static Task<SmokeOutput> RunSupertonic(bool gpu, string _)
+    private static SmokeCase LoadSupertonic(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Supertonic;
-        using var model = new Supertonic(settings.ModelDirectory, Runtime(gpu));
-        var audio = model.GenerateSpeech(SpeechText, Supertonic.LoadVoiceStyle(settings.MaleVoiceStylePath));
-        return Task.FromResult(new SmokeOutput(audio, model.SampleRate));
+        var model = new Supertonic(settings.ModelDirectory, Runtime(gpu));
+        var voice = Supertonic.LoadVoiceStyle(settings.MaleVoiceStylePath);
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText, voice), model.SampleRate)));
     }
 
-    private static Task<SmokeOutput> RunChatterbox(string modelDirectory, bool gpu)
+    private static SmokeCase LoadChatterbox(string modelDirectory, bool gpu)
     {
-        using var model = new Chatterbox(modelDirectory, Runtime(gpu));
-        var audio = model.GenerateSpeech(SpeechText, ExampleSettings.Current.Chatterbox.DefaultVoicePath);
-        return Task.FromResult(new SmokeOutput(audio, 24000));
+        var model = new Chatterbox(modelDirectory, Runtime(gpu));
+        return new SmokeCase(model, () =>
+            Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText, ExampleSettings.Current.Chatterbox.DefaultVoicePath), 24000)));
     }
 
-    private static Task<SmokeOutput> RunOuteTts(bool gpu, string _)
+    private static SmokeCase LoadOuteTts(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.OuteTTS;
-        using var model = new OuteTTS(settings.ModelDirectory, settings.DacDecoderPath, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText), 24000));
+        var model = new OuteTTS(settings.ModelDirectory, settings.DacDecoderPath, Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText), 24000)));
     }
 
-    private static Task<SmokeOutput> RunOrpheus(bool gpu, string _)
+    private static SmokeCase LoadOrpheus(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Orpheus;
-        using var model = new Orpheus(settings.ModelDirectory, settings.SnacDecoderPath, Runtime(gpu));
+        var model = new Orpheus(settings.ModelDirectory, settings.SnacDecoderPath, Runtime(gpu));
         var options = new OrpheusConfig.GenerationOptions
         {
             Voice = OrpheusConfig.Voices.Tara,
@@ -240,67 +311,68 @@ public static class SmokeRunner
             RepetitionPenalty = 1.2f,
             MaxLength = 4000
         };
-        return Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText, options), 24000));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText, options), 24000)));
     }
 
-    private static Task<SmokeOutput> RunMaya1(bool gpu, string _)
+    private static SmokeCase LoadMaya1(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Maya1;
-        using var model = new Maya1(settings.ModelDirectory, settings.SnacDecoderPath, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText), 24000));
+        var model = new Maya1(settings.ModelDirectory, settings.SnacDecoderPath, Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.GenerateSpeech(SpeechText), 24000)));
     }
 
-    private static Task<SmokeOutput> RunNeuTts(bool gpu, string _)
+    private static SmokeCase LoadNeuTts(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.NeuTTS;
         var codes = NeuTTS.LoadReferenceCodes(settings.ReferenceCodesPath);
         var referenceText = File.ReadAllText(settings.ReferenceTextPath);
-        using var model = new NeuTTS(settings.ModelDirectory, settings.CodecModelPath, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, codes, referenceText), NeuCodecDecoder.SampleRate));
+        var model = new NeuTTS(settings.ModelDirectory, settings.CodecModelPath, Runtime(gpu));
+        return new SmokeCase(model, () =>
+            Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, codes, referenceText), NeuCodecDecoder.SampleRate)));
     }
 
-    private static Task<SmokeOutput> RunPiper(bool gpu, string _)
+    private static SmokeCase LoadPiper(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Piper;
-        using var model = global::Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText), model.SampleRate));
+        var model = global::Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText), model.SampleRate)));
     }
 
-    private static Task<SmokeOutput> RunKitten(bool gpu, string _)
+    private static SmokeCase LoadKitten(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Kitten;
-        using var model = new global::NeuralCodecs.Onnx.Models.KittenTTS.KittenTts(settings.ModelDirectory, settings.EspeakDataPath, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(model.Generate(SpeechText, settings.Voice), model.SampleRate));
+        var model = new global::NeuralCodecs.Onnx.Models.KittenTTS.KittenTts(settings.ModelDirectory, settings.EspeakDataPath, Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Generate(SpeechText, settings.Voice), model.SampleRate)));
     }
 
-    private static Task<SmokeOutput> RunNemotron(bool gpu, string _)
+    private static SmokeCase LoadNemotron(bool gpu, string _)
     {
         var settings = ExampleSettings.Current;
-        using var model = new global::NeuralCodecs.Onnx.Models.Nemotron.NemotronStreamingAsr(settings.Nemotron.ModelDirectory, Runtime(gpu));
-        return Task.FromResult(new SmokeOutput(null, 16000, model.TranscribeFile(settings.Parakeet.SampleAudioPath)));
+        var audioPath = settings.Parakeet.SampleAudioPath;
+        var model = new global::NeuralCodecs.Onnx.Models.Nemotron.NemotronStreamingAsr(settings.Nemotron.ModelDirectory, Runtime(gpu));
+        var inputSeconds = AudioFileSeconds(audioPath);
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(null, 16000, model.TranscribeFile(audioPath), inputSeconds)));
     }
 
-    private static Task<SmokeOutput> RunKokoro(bool gpu, string _)
+    private static SmokeCase LoadKokoro(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Kokoro;
-        using var model = new global::NeuralCodecs.Onnx.Models.Kokoro.KokoroTts(
-            settings.ModelPath, settings.VoicesPath, runtimeOptions: gpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
-        var (audio, sampleRate) = model.Create(SpeechText, settings.Voice);
-        return Task.FromResult(new SmokeOutput(audio, sampleRate));
+        var model = new global::NeuralCodecs.Onnx.Models.Kokoro.KokoroTts(settings.ModelPath, settings.VoicesPath, runtimeOptions: Runtime(gpu));
+        return new SmokeCase(model, () =>
+        {
+            var (audio, sampleRate) = model.Create(SpeechText, settings.Voice);
+            return Task.FromResult(new SmokeOutput(audio, sampleRate));
+        });
     }
 
-    private static Task<SmokeOutput> RunQwen3(bool gpu, string _)
+    private static SmokeCase LoadQwen3(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Qwen3;
         var model = new QwenTts(settings.ModelDirectory, settings.ResolveOnnxDirectory(gpu), Runtime(gpu));
-        try
+        return new SmokeCase(model, () =>
         {
             var result = model.Generate(SpeechText, 400, 42);
             return Task.FromResult(new SmokeOutput(result.Audio, result.SampleRate));
-        }
-        finally
-        {
-            (model as IDisposable)?.Dispose();
-        }
+        });
     }
 }

@@ -6,6 +6,10 @@
     "WSL": {
       "commandName": "WSL2",
       "distributionName": ""
+    },
+    "Smoke test": {
+      "commandName": "Project",
+      "commandLineArgs": "--smoke"
     }
   }
 }
