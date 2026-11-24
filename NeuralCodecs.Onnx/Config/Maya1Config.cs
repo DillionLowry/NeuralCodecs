@@ -111,7 +111,8 @@ public class Maya1Config : IModelConfig
         public string Description { get; set; } = "Young female voice with friendly tone";
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 1000 (~40 seconds of audio).
+        /// Maximum number of tokens to generate. Default: 1000, about 11.7 seconds of audio
+        /// (7 tokens per 2048-sample SNAC frame at 24 kHz).
         /// </summary>
         public int MaxLength { get; set; } = 1000;
 
