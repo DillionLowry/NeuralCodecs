@@ -203,6 +203,10 @@ public sealed class Orpheus : INeuralCodec
                 {
                     long lastToken = generatedSequence[^1];
                     allTokens.Add(lastToken);
+
+                    // genai_config.json lists only <|eot_id|>, which the model emits 16-45 tokens after this one.
+                    if (lastToken == options.StopTokenId)
+                        break;
                 }
             }
 
@@ -265,6 +269,9 @@ public sealed class Orpheus : INeuralCodec
                     {
                         tokenCount++;
                         yield return lastToken.Value;
+
+                        if (lastToken.Value == options.StopTokenId)
+                            yield break;
                     }
                 }
             }
