@@ -491,15 +491,12 @@ namespace NeuralCodecs.Onnx.Examples
         private static async Task AdvancedConfigExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
         {
             // Create custom synthesis options for high-quality synthesis
-            var options = new NeuTTSGenerationOptions
+            var options = new NeuTTS.GenerationOptions
             {
-                //TtsOptions = new GenerationOptions
-                //{
-                //    Temperature = 0.8f,
-                //    TopK = 100,
-                //    MaxLength = 4096,
-                //    MinNewTokens = 100
-                //},
+                Temperature = 0.8f,
+                TopK = 100,
+                MaxLength = 4096,
+                MinNewTokens = 100,
                 OutputGain = 0.9f,
                 ValidateCodes = true,
                 ApplyPostProcessing = true
@@ -514,16 +511,15 @@ namespace NeuralCodecs.Onnx.Examples
 
             using var model = new NeuTTS(ttsModelPath, codecModelPath, runtimeOptions);
 
-            var result = model.Synthesize(text, refCodes, refText);
+            var result = model.Synthesize(text, refCodes, refText, options);
 
             Console.WriteLine($"  High-quality synthesis:");
-            //Console.WriteLine($"    Temperature: {options.TtsOptions.Temperature}");
-            //Console.WriteLine($"    Top-K: {options.TtsOptions.TopK}");
+            Console.WriteLine($"    Temperature: {options.Temperature}");
+            Console.WriteLine($"    Top-K: {options.TopK}");
             Console.WriteLine($"    Output gain: {options.OutputGain}");
-            //Console.WriteLine($"    Processing time: {result.Stats.TotalProcessingTime.TotalMilliseconds:F1}ms");
-            //Console.WriteLine($"    Audio quality: {result.DurationSeconds:F2}s, {result.CodeCount} codes");
+            Console.WriteLine($"    Speech codes: {result.SpeechCodes.Length}");
 
-            await SaveAudioToWav(result, "high_quality_synthesis.wav");
+            await SaveAudioToWav(result.Audio, "high_quality_synthesis.wav");
             Console.WriteLine("  Saved to: high_quality_synthesis.wav");
         }
 

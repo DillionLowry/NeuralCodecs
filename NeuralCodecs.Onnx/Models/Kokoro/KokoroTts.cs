@@ -122,10 +122,7 @@ public sealed class KokoroTts : IDisposable
             EnableCpuMemArena = true,
         });
 
-        var envProvider = Environment.GetEnvironmentVariable("ONNX_PROVIDER");
-        var session = envProvider is null
-            ? OnnxSessionFactory.Create(modelPath, options)
-            : OnnxSessionFactory.Create(modelPath, options, sessionOptions => sessionOptions.AppendExecutionProvider(envProvider));
+        var session = OnnxSessionFactory.Create(modelPath, options);
 
         // Warm up: first Run() pays JIT/kernel-selection cost, do it off the hot path
         WarmUp(session);

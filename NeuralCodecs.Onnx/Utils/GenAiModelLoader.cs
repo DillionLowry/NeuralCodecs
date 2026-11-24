@@ -38,6 +38,8 @@ internal static class GenAiModelLoader
             throw new ConfigurationException("GenAI models do not support ExecutionMode.");
         if (!string.IsNullOrEmpty(options?.OptimizedModelFilePath))
             throw new ConfigurationException("GenAI models do not support OptimizedModelFilePath.");
+        if (!string.IsNullOrEmpty(options?.ExecutionProviderName))
+            throw new ConfigurationException("GenAI models do not support ExecutionProviderName.");
 
         var overlay = BuildOverlay(options);
         var device = options?.Device ?? defaultDevice;

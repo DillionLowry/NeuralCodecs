@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -10,8 +11,12 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
     /// <summary>
     /// Options controlling audio generation behavior.
     /// </summary>
-    public class SynthesisOptions
+    public class SynthesisOptions : SamplingOptions
     {
+        public SynthesisOptions() : base(temperature: 0.9f, topK: 50, topP: 1.0f, repetitionPenalty: 1.05f)
+        {
+        }
+
         /// <summary>Text to synthesize.</summary>
         public string Text { get; set; }
 
@@ -39,21 +44,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// <summary>Maximum number of codec tokens to generate.</summary>
         public int MaxNewTokens { get; set; } = 1024;
 
-        /// <summary>Whether to use sampling (true) or greedy decoding (false).</summary>
-        public bool DoSample { get; set; } = true;
-
-        /// <summary>Top-K sampling parameter for the main talker.</summary>
-        public int TopK { get; set; } = 50;
-
-        /// <summary>Top-P (nucleus) sampling parameter for the main talker.</summary>
-        public float TopP { get; set; } = 1.0f;
-
-        /// <summary>Temperature for the main talker.</summary>
-        public float Temperature { get; set; } = 0.9f;
-
-        /// <summary>Repetition penalty for the main talker.</summary>
-        public float RepetitionPenalty { get; set; } = 1.05f;
-
         /// <summary>Whether to use sampling for sub-talker code groups.</summary>
         public bool SubtalkerDoSample { get; set; } = true;
 
@@ -66,8 +56,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// <summary>Temperature for sub-talker.</summary>
         public float SubtalkerTemperature { get; set; } = 0.9f;
 
-        /// <summary>Random seed for reproducible generation. Null for non-deterministic.</summary>
-        public int? Seed { get; set; } = null;
     }
 
     /// <summary>

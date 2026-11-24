@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using System.Diagnostics;
 
@@ -18,20 +19,28 @@ public static class OnnxSessionFactory
     /// <summary>Creates a session using fully resolved options.</summary>
     /// <param name="modelPath">Path to the ONNX model.</param>
     /// <param name="options">Resolved runtime options.</param>
-    /// <param name="configureProviders">Replaces device-based provider selection when set.</param>
-    public static InferenceSession Create(
-        string modelPath,
-        OnnxRuntimeOptions options,
-        Action<SessionOptions>? configureProviders = null)
+    public static InferenceSession Create(string modelPath, OnnxRuntimeOptions options)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (configureProviders is not null)
+        if (!string.IsNullOrEmpty(options.ExecutionProviderName))
         {
-            using var customOptions = BuildSessionOptions(options, useCuda: false);
-            configureProviders(customOptions);
-            return new InferenceSession(modelPath, customOptions);
+            var providerName = options.ExecutionProviderName;
+
+            // ONNX Runtime's by-name API does not register CUDA.
+            if (providerName.Equals("CUDA", StringComparison.OrdinalIgnoreCase) ||
+                providerName.Equals(CudaProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ConfigurationException(
+                    $"{nameof(OnnxRuntimeOptions.ExecutionProviderName)} cannot select CUDA. Use {nameof(OnnxRuntimeOptions.Device)} instead.");
+            }
+
+            using var namedOptions = BuildSessionOptions(options, useCuda: false);
+            namedOptions.AppendExecutionProvider(
+                providerName,
+                options.ProviderOptions is null ? null : new Dictionary<string, string>(options.ProviderOptions));
+            return new InferenceSession(modelPath, namedOptions);
         }
 
         if (options.Device?.Type == DeviceType.CUDA)
