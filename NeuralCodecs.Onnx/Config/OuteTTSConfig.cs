@@ -182,8 +182,13 @@ public class OuteTTSConfig : IModelConfig
     /// Configuration options for OuteTTS generation. Based on the recommended sampling
     /// configuration from the model documentation.
     /// </summary>
-    public class GenerationOptions
+    public class GenerationOptions : SamplingOptions
     {
+        // Defaults follow the OuteTTS documentation. The repetition penalty applies to the recent RepetitionPenaltyRange tokens.
+        public GenerationOptions() : base(temperature: 0.4f, topK: 40, topP: 0.9f, repetitionPenalty: 1.1f)
+        {
+        }
+
         /// <summary>
         /// Language code for speech synthesis. Default: "en" (English).
         /// </summary>
@@ -199,28 +204,6 @@ public class OuteTTSConfig : IModelConfig
         /// to stay under 7000 tokens for best results.
         /// </summary>
         public int MaxLength { get; set; } = 7000;
-
-        /// <summary>
-        /// Repetition penalty applied to recent 64-token window (critical for OuteTTS).
-        /// Default: 1.1 (recommended by OuteTTS documentation).
-        /// </summary>
-        public float RepetitionPenalty { get; set; } = 1.1f;
-
-        /// <summary>
-        /// Temperature for sampling. Default: 0.4 (recommended by OuteTTS documentation). Higher
-        /// values increase expressiveness but may reduce accuracy.
-        /// </summary>
-        public float Temperature { get; set; } = 0.4f;
-
-        /// <summary>
-        /// Top-p (nucleus) sampling parameter. Default: 0.9.
-        /// </summary>
-        public float TopP { get; set; } = 0.9f;
-
-        /// <summary>
-        /// Top-k sampling parameter. Default: 40 (recommended by OuteTTS documentation).
-        /// </summary>
-        public int TopK { get; set; } = 40;
 
         /// <summary>
         /// Min-p sampling parameter. Default: 0.05 (recommended by OuteTTS documentation).
@@ -266,11 +249,6 @@ public class OuteTTSConfig : IModelConfig
         public float DiversityPenalty { get; set; } = 0.0f;
 
         /// <summary>
-        /// Whether to use sampling instead of greedy decoding. Default: true.
-        /// </summary>
-        public bool DoSample { get; set; } = true;
-
-        /// <summary>
         /// Whether to stop generation early when all beams finish. Default: true.
         /// </summary>
         public bool EarlyStopping { get; set; } = true;
@@ -300,11 +278,6 @@ public class OuteTTSConfig : IModelConfig
         /// </summary>
         // A shared buffer is pre-sized to MaxLength, which makes every decode step far slower.
         public bool PastPresentShareBuffer { get; set; } = false;
-
-        /// <summary>
-        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
-        /// </summary>
-        public int? Seed { get; set; }
 
         /// <summary>
         /// Default options optimized for quality (based on OuteTTS documentation).

@@ -45,7 +45,17 @@ public sealed record OnnxRuntimeOptions
     /// <summary>Raw entries passed to <see cref="SessionOptions.AddSessionConfigEntry"/>.</summary>
     public IReadOnlyDictionary<string, string>? SessionConfigEntries { get; init; }
 
-    /// <summary>Raw CUDA provider options, such as <c>enable_cuda_graph</c>.</summary>
+    /// <summary>
+    /// Named execution provider, such as <c>DML</c> or <c>OpenVINO</c>. When set, it replaces
+    /// <see cref="Device"/> and does not fall back to CPU. Use <see cref="Device"/> for CUDA.
+    /// GenAI models do not support this setting.
+    /// </summary>
+    public string? ExecutionProviderName { get; init; }
+
+    /// <summary>
+    /// Raw options for the CUDA provider, such as <c>enable_cuda_graph</c>, or for
+    /// <see cref="ExecutionProviderName"/> when it is set.
+    /// </summary>
     public IReadOnlyDictionary<string, string>? ProviderOptions { get; init; }
 
     /// <summary>Runs on CPU.</summary>
@@ -93,6 +103,7 @@ public sealed record OnnxRuntimeOptions
             EnableCpuMemArena = EnableCpuMemArena ?? defaults.EnableCpuMemArena,
             LogSeverityLevel = LogSeverityLevel ?? defaults.LogSeverityLevel,
             OptimizedModelFilePath = OptimizedModelFilePath ?? defaults.OptimizedModelFilePath,
+            ExecutionProviderName = ExecutionProviderName ?? defaults.ExecutionProviderName,
             SessionConfigEntries = Merge(defaults.SessionConfigEntries, SessionConfigEntries),
             ProviderOptions = Merge(defaults.ProviderOptions, ProviderOptions)
         };

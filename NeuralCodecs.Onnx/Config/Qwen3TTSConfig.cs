@@ -354,37 +354,16 @@ public class TalkerConfig
 /// <summary>
 /// Generation options for Qwen3-TTS synthesis.
 /// </summary>
-public class Qwen3TTSGenerationOptions
+public class Qwen3TTSGenerationOptions : SamplingOptions
 {
+    public Qwen3TTSGenerationOptions() : base(temperature: 0.9f, topK: 50, topP: 1.0f, repetitionPenalty: 1.05f)
+    {
+    }
+
     /// <summary>
     /// Maximum number of new tokens to generate.
     /// </summary>
     public int MaxNewTokens { get; set; } = 2048;
-
-    /// <summary>
-    /// Whether to use sampling (true) or greedy decoding (false).
-    /// </summary>
-    public bool DoSample { get; set; } = true;
-
-    /// <summary>
-    /// Top-K sampling parameter.
-    /// </summary>
-    public int TopK { get; set; } = 50;
-
-    /// <summary>
-    /// Top-P (nucleus) sampling parameter.
-    /// </summary>
-    public float TopP { get; set; } = 1.0f;
-
-    /// <summary>
-    /// Temperature for sampling (higher = more random).
-    /// </summary>
-    public float Temperature { get; set; } = 0.9f;
-
-    /// <summary>
-    /// Repetition penalty to reduce repeated tokens.
-    /// </summary>
-    public float RepetitionPenalty { get; set; } = 1.05f;
 
     /// <summary>
     /// Whether to use sampling for sub-talker (code predictor).
@@ -410,11 +389,6 @@ public class Qwen3TTSGenerationOptions
     /// Target language for synthesis (e.g., "english", "chinese", "auto").
     /// </summary>
     public string Language { get; set; } = "auto";
-
-    /// <summary>
-    /// Random seed for reproducibility (null for random).
-    /// </summary>
-    public int? Seed { get; set; }
 
     /// <summary>
     /// Whether to output verbose logging during generation.

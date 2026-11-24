@@ -483,8 +483,12 @@ public class ChatterboxConfig : IModelConfig
     /// <summary>
     /// Configuration options for Chatterbox TTS generation.
     /// </summary>
-    public class GenerationOptions
+    public class GenerationOptions : SamplingOptions
     {
+        public GenerationOptions() : base(temperature: 0.8f, topK: 50, topP: 0.9f, repetitionPenalty: 1.2f)
+        {
+        }
+
         /// <summary>
         /// Maximum number of new tokens to generate. Default: 256.
         /// </summary>
@@ -495,31 +499,6 @@ public class ChatterboxConfig : IModelConfig
         /// Higher values make the cloned voice more expressive but potentially less stable.
         /// </summary>
         public float Exaggeration { get; set; } = 0.5f;
-
-        /// <summary>
-        /// Repetition penalty to prevent repetitive generation. Default: 1.2.
-        /// </summary>
-        public float RepetitionPenalty { get; set; } = 1.2f;
-
-        /// <summary>
-        /// Temperature for sampling (higher = more random). Default: 0.8.
-        /// </summary>
-        public float Temperature { get; set; } = 0.8f;
-
-        /// <summary>
-        /// Top-p (nucleus) sampling parameter. Default: 0.9.
-        /// </summary>
-        public float TopP { get; set; } = 0.9f;
-
-        /// <summary>
-        /// Top-k sampling parameter. Default: 50.
-        /// </summary>
-        public int TopK { get; set; } = 50;
-
-        /// <summary>
-        /// Whether to use sampling during generation. Default: true.
-        /// </summary>
-        public bool DoSample { get; set; } = true;
 
         /// <summary>
         /// Whether to enable early stopping. Default: true.
@@ -565,11 +544,6 @@ public class ChatterboxConfig : IModelConfig
         /// Whether to share buffer for past/present key values. Default: true.
         /// </summary>
         public bool PastPresentShareBuffer { get; set; } = true;
-
-        /// <summary>
-        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
-        /// </summary>
-        public int? Seed { get; set; }
 
         /// <summary>
         /// Whether to apply watermark to the generated audio. Default: false.
