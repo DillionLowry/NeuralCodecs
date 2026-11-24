@@ -94,8 +94,12 @@ public class Maya1Config : IModelConfig
     /// <summary>
     /// Configuration options for Maya1 TTS generation.
     /// </summary>
-    public class GenerationOptions
+    public class GenerationOptions : SamplingOptions
     {
+        public GenerationOptions() : base(temperature: 0.4f, topK: 50, topP: 0.9f, repetitionPenalty: 1.1f)
+        {
+        }
+
         /// <summary>
         /// Voice description to guide synthesis. Default: "Young female voice with friendly tone".
         /// Examples:
@@ -112,35 +116,9 @@ public class Maya1Config : IModelConfig
         public int MaxLength { get; set; } = 1000;
 
         /// <summary>
-        /// Temperature for sampling (higher = more random). Default: 0.4.
-        /// Lower values make generation more deterministic and stable.
-        /// </summary>
-        public float Temperature { get; set; } = 0.4f;
-
-        /// <summary>
-        /// Top-p (nucleus) sampling parameter. Default: 0.9.
-        /// </summary>
-        public float TopP { get; set; } = 0.9f;
-
-        /// <summary>
-        /// Top-k sampling parameter. Default: 50.
-        /// </summary>
-        public int TopK { get; set; } = 50;
-
-        /// <summary>
-        /// Repetition penalty to prevent repetitive output. Default: 1.1.
-        /// </summary>
-        public float RepetitionPenalty { get; set; } = 1.1f;
-
-        /// <summary>
         /// Minimum number of tokens to generate. Default: 0.
         /// </summary>
         public int MinLength { get; set; } = 0;
-
-        /// <summary>
-        /// Whether to use sampling. Default: true.
-        /// </summary>
-        public bool DoSample { get; set; } = true;
 
         /// <summary>
         /// Whether to use early stopping. Default: false.
@@ -166,11 +144,6 @@ public class Maya1Config : IModelConfig
         /// Whether to enable past/present KV cache buffer sharing. Default: true.
         /// </summary>
         public bool PastPresentShareBuffer { get; set; } = true;
-
-        /// <summary>
-        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
-        /// </summary>
-        public int? Seed { get; set; }
 
         /// <summary>
         /// Whether to enable repetition loop detection. Default: true.

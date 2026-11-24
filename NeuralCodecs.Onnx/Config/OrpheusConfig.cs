@@ -87,8 +87,13 @@ public class OrpheusConfig : IModelConfig
     /// <summary>
     /// Configuration options for Orpheus TTS generation.
     /// </summary>
-    public class GenerationOptions
+    public class GenerationOptions : SamplingOptions
     {
+        // Keep RepetitionPenalty at 1.1 or higher for stable generation. Higher Temperature and RepetitionPenalty values make the model speak faster.
+        public GenerationOptions() : base(temperature: 0.6f, topK: 50, topP: 0.9f, repetitionPenalty: 1.15f)
+        {
+        }
+
         /// <summary>
         /// Voice to use for speech synthesis. Default: "tara".
         /// </summary>
@@ -98,28 +103,6 @@ public class OrpheusConfig : IModelConfig
         /// Maximum number of tokens to generate. Default: 2048.
         /// </summary>
         public int MaxLength { get; set; } = 2048;
-
-        /// <summary>
-        /// Repetition penalty (must be &gt;= 1.1 for stable generation). Default: 1.15. Higher
-        /// values make the model speak faster.
-        /// </summary>
-        public float RepetitionPenalty { get; set; } = 1.15f;
-
-        /// <summary>
-        /// Temperature for sampling (higher = more random). Default: 0.8. Higher values make the
-        /// model speak faster and more varied.
-        /// </summary>
-        public float Temperature { get; set; } = 0.6f;
-
-        /// <summary>
-        /// Top-p (nucleus) sampling parameter. Default: 0.9.
-        /// </summary>
-        public float TopP { get; set; } = 0.9f;
-
-        /// <summary>
-        /// Top-k sampling parameter. Default: 50.
-        /// </summary>
-        public int TopK { get; set; } = 50;
 
         /// <summary>
         /// Stop token ID to end generation. Default: 128258 (Orpheus standard). Set to null to
@@ -150,7 +133,6 @@ public class OrpheusConfig : IModelConfig
         */
 
         public float DiversityPenalty { get; set; } = 0.0f;
-        public bool DoSample { get; set; } = true;
         public bool EarlyStopping { get; set; } = true;
         public float LengthPenalty { get; set; } = 1.0f;
         public int MinLength { get; set; } = 0;
@@ -158,11 +140,6 @@ public class OrpheusConfig : IModelConfig
         public int NumReturnSequences { get; set; } = 1;
         // A shared buffer is pre-sized to MaxLength, which makes every decode step far slower.
         public bool PastPresentShareBuffer { get; set; } = false;
-
-        /// <summary>
-        /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.
-        /// </summary>
-        public int? Seed { get; set; }
 
         /// <summary>
         /// Default options optimized for balanced quality and speed.
