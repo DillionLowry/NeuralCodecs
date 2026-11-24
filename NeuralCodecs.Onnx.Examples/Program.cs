@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using Spectre.Console;
 using System;
 using System.Collections.Generic;
@@ -107,19 +108,19 @@ internal class Program
         {
             "Chatterbox TTS" => (
                 ExampleSettings.Current.Chatterbox.ModelDirectory,
-                new[] { "Default", "High Quality", "Fast" }
+                new[] { "Default", "Voice Cloning", "Compare Settings" }
             ),
             "OuteTTS" => (
                 ExampleSettings.Current.OuteTTS.ModelDirectory,
-                new[] { "Default", "Speaker Cloning", "Custom Prompt" }
+                new[] { "Default", "Speaker Cloning", "Custom Speaker", "Prompt Formatting" }
             ),
             "Maya1 TTS" => (
                 ExampleSettings.Current.Maya1.ModelDirectory,
-                new[] { "Default", "Voice Description", "Long-form" }
+                new[] { "Default", "Voice Description", "Custom Parameters", "Long-form" }
             ),
             "NeuTTS" => (
                 ExampleSettings.Current.NeuTTS.ModelDirectory,
-                new[] { "Default", "High Quality" }
+                new[] { "Default" }
             ),
             "Parakeet (ASR)" => (
                 ExampleSettings.Current.Parakeet.ModelPath,
@@ -187,15 +188,54 @@ internal class Program
         switch (model)
         {
             case "Chatterbox TTS":
-                await ChatterboxExample.RunBasicInference(modelPath);
+                switch (config)
+                {
+                    case "Voice Cloning":
+                        await ChatterboxExample.RunVoiceCloningAsync(modelPath);
+                        break;
+                    case "Compare Settings":
+                        await ChatterboxExample.CompareGenerationSettingsAsync(modelPath);
+                        break;
+                    default:
+                        await ChatterboxExample.RunBasicInference(modelPath);
+                        break;
+                }
                 break;
 
             case "OuteTTS":
-                await OuteTTSExample.RunBasicGenerationAsync(modelPath);
+                switch (config)
+                {
+                    case "Speaker Cloning":
+                        await OuteTTSExample.RunSpeakerCloningAsync(modelPath);
+                        break;
+                    case "Custom Speaker":
+                        await OuteTTSExample.RunCustomSpeakerAsync(modelPath);
+                        break;
+                    case "Prompt Formatting":
+                        await OuteTTSExample.RunPromptFormattingTestAsync(modelPath);
+                        break;
+                    default:
+                        await OuteTTSExample.RunBasicGenerationAsync(modelPath);
+                        break;
+                }
                 break;
 
             case "Maya1 TTS":
-                await Maya1Example.RunBasicGenerationAsync(modelPath);
+                switch (config)
+                {
+                    case "Voice Description":
+                        Maya1Example.RunVoiceDescriptionExample(modelPath);
+                        break;
+                    case "Custom Parameters":
+                        Maya1Example.RunCustomParametersExample(modelPath);
+                        break;
+                    case "Long-form":
+                        Maya1Example.RunLongFormExample(modelPath);
+                        break;
+                    default:
+                        await Maya1Example.RunBasicGenerationAsync(modelPath);
+                        break;
+                }
                 break;
 
             case "NeuTTS":
@@ -203,15 +243,35 @@ internal class Program
                 break;
 
             case "Parakeet (ASR)":
-                await ParakeetExample.BasicTranscriptionExampleAsync(modelPath);
+                if (config == "Batch Processing")
+                    await ParakeetExample.BatchTranscriptionExampleAsync(modelPath);
+                else
+                    await ParakeetExample.BasicTranscriptionExampleAsync(modelPath);
                 break;
 
             case "Supertonic TTS":
-                await SupertonicExample.RunBasicGenerationAsync(modelPath);
+                switch (config)
+                {
+                    case "Custom Options":
+                        await SupertonicExample.RunCustomOptionsExampleAsync(modelPath);
+                        break;
+                    case "Batch Processing":
+                        await SupertonicExample.RunBatchProcessingExampleAsync(modelPath);
+                        break;
+                    default:
+                        await SupertonicExample.RunBasicGenerationAsync(modelPath);
+                        break;
+                }
                 break;
 
             case "DAC (Audio Codec)":
-                await DACExample.RunDACExampleAsync(modelPath);
+                var dacConfig = config switch
+                {
+                    "24kHz" => DACConfig.DAC24kHz,
+                    "44.1kHz" => DACConfig.DAC44kHz,
+                    _ => DACConfig.DAC16kHz
+                };
+                await DACExample.RunDACExampleAsync(modelPath, dacConfig: dacConfig);
                 break;
 
             case "Mimi (Audio Codec)":

@@ -11,11 +11,12 @@ namespace NeuralCodecs.Onnx.Examples;
 /// Non-interactive smoke runner. Runs one real inference per model, validates the output, and
 /// reports failures through the process exit code.
 ///
-/// Usage: --smoke [--model name[,name]] [--device cuda|cpu] [--output dir] | --list
+/// Usage: --smoke [--model name[,name]] [--device cuda|cpu] [--output dir] [--text prompt] | --list
 /// </summary>
 public static class SmokeRunner
 {
-    private const string SpeechText = "Hello, this is a short test of neural text to speech.";
+    private const string DefaultSpeechText = "Hello, this is a short test of neural text to speech.";
+    private static string SpeechText = DefaultSpeechText;
     private const double MinRms = 1e-3;
     private const double MinSeconds = 0.25;
 
@@ -66,6 +67,7 @@ public static class SmokeRunner
             return 2;
         }
 
+        SpeechText = GetOption(args, "--text") ?? DefaultSpeechText;
         var outputDir = Path.GetFullPath(GetOption(args, "--output") ?? "smoke_output");
         Directory.CreateDirectory(outputDir);
 

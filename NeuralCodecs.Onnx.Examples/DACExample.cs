@@ -30,7 +30,7 @@ public static class DACExample
     /// Path to the directory containing DAC model files. If null, uses default paths.
     /// </param>
     /// <param name="useGpu">Whether to use GPU acceleration</param>
-    public static async Task RunDACExampleAsync(string? modelDirectory = null, bool useGpu = false)
+    public static async Task RunDACExampleAsync(string? modelDirectory = null, bool useGpu = false, DACConfig? dacConfig = null)
     {
         // Use provided directory or fall back to defaults
         string encoderPath = modelDirectory ?? ExampleSettings.Current.DAC.ModelDirectory;
@@ -39,7 +39,7 @@ public static class DACExample
         string inputAudioPath = ExampleSettings.Current.Audio.InputPath;
         string outputAudioPath = "output_dac_reconstructed.wav";
 
-        await RunDACExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu);
+        await RunDACExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu, dacConfig);
     }
 
     /// <summary>
@@ -50,7 +50,8 @@ public static class DACExample
         string decoderPath,
         string inputAudioPath,
         string outputAudioPath,
-        bool useGpu = false)
+        bool useGpu = false,
+        DACConfig? dacConfig = null)
     {
         try
         {
@@ -62,8 +63,8 @@ public static class DACExample
             Console.WriteLine($"GPU: {useGpu}");
             Console.WriteLine();
 
-            // Create DAC configuration for 16kHz audio
-            var config = DACConfig.DAC16kHz;
+            // Use the requested DAC configuration, defaulting to 16kHz audio
+            var config = dacConfig ?? DACConfig.DAC16kHz;
             Console.WriteLine($"Using DAC configuration:");
             Console.WriteLine($"  Sample Rate: {config.SampleRate}Hz");
             Console.WriteLine($"  Codebooks: {config.NumCodebooks}");
