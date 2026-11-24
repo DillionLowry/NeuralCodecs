@@ -59,7 +59,11 @@ public class NeuCodecDecoder : INeuralCodec
                     $"NeuCodec decoder ignored requested device {requested.Type}:{requested.Index} and is using " +
                     $"{device.Type}:{device.Index}. Set NeuCodecConfig.Device to change it.");
 
-            _sessionManager = new OnnxSessionManager((runtimeOptions ?? new OnnxRuntimeOptions()) with { Device = device }, new OnnxRuntimeOptions
+            if (!string.IsNullOrEmpty(runtimeOptions?.ExecutionProviderName))
+                System.Diagnostics.Trace.TraceWarning(
+                    $"NeuCodec decoder ignored execution provider '{runtimeOptions.ExecutionProviderName}' and is using {device.Type}:{device.Index}.");
+
+            _sessionManager = new OnnxSessionManager((runtimeOptions ?? new OnnxRuntimeOptions()) with { Device = device, ExecutionProviderName = null }, new OnnxRuntimeOptions
             {
                 IntraOpNumThreads = Environment.ProcessorCount,
                 InterOpNumThreads = 1

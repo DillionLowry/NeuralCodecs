@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 public partial class NeuTTS
@@ -5,22 +6,16 @@ public partial class NeuTTS
     /// <summary>
     /// Configuration options for NeuTTS generation.
     /// </summary>
-    public class GenerationOptions
+    public class GenerationOptions : SamplingOptions
     {
+        public GenerationOptions() : base(temperature: 1f, topK: 50, topP: 0.8f, repetitionPenalty: 1.1f)
+        {
+        }
+
         /// <summary>
         /// Maximum number of tokens to generate. Default: 2048.
         /// </summary>
         public int MaxLength { get; set; } = 2048;
-
-        /// <summary>
-        /// Temperature for sampling (higher = more random). Default: 1.0.
-        /// </summary>
-        public float Temperature { get; set; } = 1f;
-
-        /// <summary>
-        /// Top-k sampling parameter. Default: 50.
-        /// </summary>
-        public int TopK { get; set; } = 50;
 
         /// <summary>
         /// Minimum number of new tokens to generate. Default: 50.
@@ -28,24 +23,9 @@ public partial class NeuTTS
         public int MinNewTokens { get; set; } = 50;
 
         /// <summary>
-        /// Whether to use sampling. Default: true.
-        /// </summary>
-        public bool DoSample { get; set; } = true;
-
-        /// <summary>
         /// Whether to use cache during generation. Default: true.
         /// </summary>
         public bool UseCache { get; set; } = true;
-
-        /// <summary>
-        /// Nucleus sampling threshold. Default: 0.8, from the reference model's generation config.
-        /// </summary>
-        public float TopP { get; set; } = 0.8f;
-
-        /// <summary>
-        /// Repetition penalty. Default: 1.1, from the reference model's generation config.
-        /// </summary>
-        public float RepetitionPenalty { get; set; } = 1.1f;
 
         public int MinLength { get; set; } = 0;
         public bool Fp16Mode { get; set; } = false;
@@ -57,9 +37,20 @@ public partial class NeuTTS
         public bool PastPresentShareBuffer { get; set; } = false;
 
         /// <summary>
-        /// Optional seed for reproducible sampling.
+        /// Checks that speech codes are in the valid FSQ range before decoding. Default: true.
         /// </summary>
-        public int? Seed { get; set; }
+        public bool ValidateCodes { get; set; } = true;
+
+        /// <summary>
+        /// Applies output gain and clipping. Null uses the method default: enabled for streaming
+        /// and disabled for Synthesize.
+        /// </summary>
+        public bool? ApplyPostProcessing { get; set; }
+
+        /// <summary>
+        /// Output gain used by post-processing (0.0 to 2.0). Default: 1.0.
+        /// </summary>
+        public float OutputGain { get; set; } = 1.0f;
 
         /// <summary>
         /// Default options optimized for quality.

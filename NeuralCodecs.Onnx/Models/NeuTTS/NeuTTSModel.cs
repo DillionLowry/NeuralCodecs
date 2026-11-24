@@ -415,7 +415,7 @@ public sealed partial class NeuTTS : IDisposable
         string text,
         long[] refCodes,
         string refText,
-        NeuTTSGenerationOptions? options = null,
+        GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await foreach (var audio in GenerateAudioStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken))
@@ -428,43 +428,29 @@ public sealed partial class NeuTTS : IDisposable
         string text,
         ReadOnlyMemory<long> refCodes,
         string refText,
-        NeuTTSGenerationOptions? options = null,
+        GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         EnsureDecoderInitialized();
-        options ??= NeuTTSGenerationOptions.Default;
+        options ??= GenerationOptions.Default;
         const int ChunkSize = 25;
 
         var codeBuffer = new List<long>(ChunkSize);
 
-        await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes, refText, null, cancellationToken))
+        await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes, refText, options, cancellationToken))
         {
             codeBuffer.Add(code);
 
             if (codeBuffer.Count >= ChunkSize)
             {
-                var audioChunk = _neuCodecDecoder!.DecodeToMonoAudio(codeBuffer.ToArray().AsSpan());
-
-                if (options.ApplyPostProcessing)
-                {
-                    PostProcessAudioInPlace(audioChunk.AsSpan(), options.OutputGain);
-                }
-
-                yield return audioChunk;
+                yield return DecodeSpeechCodes(codeBuffer.ToArray(), options, postProcessByDefault: true);
                 codeBuffer.Clear();
             }
         }
 
         if (codeBuffer.Count > 0)
         {
-            var audioChunk = _neuCodecDecoder!.DecodeToMonoAudio(codeBuffer.ToArray().AsSpan());
-
-            if (options.ApplyPostProcessing)
-            {
-                PostProcessAudioInPlace(audioChunk.AsSpan(), options.OutputGain);
-            }
-
-            yield return audioChunk;
+            yield return DecodeSpeechCodes(codeBuffer.ToArray(), options, postProcessByDefault: true);
         }
     }
 
@@ -551,7 +537,7 @@ public sealed partial class NeuTTS : IDisposable
                 };
             }
 
-            var audio = _neuCodecDecoder!.DecodeToMonoAudio(speechCodes);
+            var audio = DecodeSpeechCodes(speechCodes, options ?? GenerationOptions.Default, postProcessByDefault: false);
 
             return new SynthesisResult
             {
@@ -571,7 +557,7 @@ public sealed partial class NeuTTS : IDisposable
         string text,
         long[] referenceCodes,
         string referenceText,
-        NeuTTSGenerationOptions? options = null,
+        GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await foreach (var chunk in GenerateStreamAsync(text, referenceCodes.AsMemory(), referenceText, options, cancellationToken))
@@ -584,7 +570,7 @@ public sealed partial class NeuTTS : IDisposable
         string text,
         ReadOnlyMemory<long> referenceCodes,
         string referenceText,
-        NeuTTSGenerationOptions? options = null,
+        GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Console.WriteLine($"Starting streaming synthesis for: \"{text}\"");
@@ -784,6 +770,26 @@ public sealed partial class NeuTTS : IDisposable
     #endregion Static Utility Methods
 
     #region Private Methods
+
+    private float[] DecodeSpeechCodes(long[] codes, GenerationOptions options, bool postProcessByDefault)
+    {
+        if (options.ValidateCodes)
+        {
+            const long MaxFSQCode = 65535;
+            foreach (var code in codes)
+            {
+                if (code is < 0 or > MaxFSQCode)
+                    throw new InvalidOperationException($"Speech code {code} is outside the valid range 0 to {MaxFSQCode}.");
+            }
+        }
+
+        var audio = _neuCodecDecoder!.DecodeToMonoAudio(codes.AsSpan());
+
+        if (options.ApplyPostProcessing ?? postProcessByDefault)
+            PostProcessAudioInPlace(audio.AsSpan(), options.OutputGain);
+
+        return audio;
+    }
 
     private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options, int promptLength)
     {
