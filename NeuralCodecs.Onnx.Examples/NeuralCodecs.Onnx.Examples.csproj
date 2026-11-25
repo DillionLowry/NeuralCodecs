@@ -10,7 +10,6 @@
   <ItemGroup>
     <Compile Remove="ChatterboxTTSTest.cs" />
     <Compile Remove="origNeuTTSExample.cs" />
-    <Compile Remove="Qwen3TTSManagedExample.cs" />
   </ItemGroup>
 
   <ItemGroup>
