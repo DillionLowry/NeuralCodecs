@@ -31,8 +31,9 @@ public partial class NeuTTS
         public bool Fp16Mode { get; set; } = false;
 
         /// <summary>
-        /// Shares past and present KV buffers. Default: false, because sharing pre-allocates the
-        /// cache for the export's full 32768-token context.
+        /// Shares past and present KV buffers. Default: false. Sharing needs a GroupQueryAttention export.
+        /// The recommended fp32 CUDA export uses MultiHeadAttention and fails with sharing on. On the official
+        /// fp32 GQA export, sharing was 2x slower on CUDA, because ORT has no fp32 CUDA GQA kernel.
         /// </summary>
         public bool PastPresentShareBuffer { get; set; } = false;
 

@@ -164,7 +164,7 @@ public sealed partial class NeuTTS : IDisposable
         throw new InvalidOperationException(
             $"The model generated {MaxLeadingNonSpeechTokens} tokens without any speech codes. " +
             $"The export at '{_modelPath}' is likely producing invalid (NaN) logits, as the local FP16 NeuTTS exports do. " +
-            "Use an FP32 export such as neutts-air-onnx.");
+            "Use an FP32 export, such as one built with the GenAI model builder using -p fp32 -e cuda.");
     }
 
     #region Token Generation
