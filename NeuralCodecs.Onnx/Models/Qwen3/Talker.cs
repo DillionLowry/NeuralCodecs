@@ -51,6 +51,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly string[] _decodePastNames;
         private readonly string[] _decodeKvOutNames;
         private readonly bool _gpuAvailable;
+        private readonly OnnxRuntimeOptions _runtimeOptions;
 
         // IO binding state
         private OrtIoBinding _ioBinding;
@@ -109,6 +110,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _decodePastNames = _decode.InputNames.Length > 2 ? _decode.InputNames.Skip(2).ToArray() : Array.Empty<string>();
             _decodeKvOutNames = _decode.OutputNames.Length > 2 ? _decode.OutputNames.Skip(2).ToArray() : Array.Empty<string>();
             _gpuAvailable = Qwen3Runtime.UsesCuda(prov);
+            _runtimeOptions = prov;
 
             _decodeInputs = new Dictionary<string, OrtValue>(_decodePastNames.Length + 2);
             _cpOutputNames = new[] { "logits" };
@@ -529,7 +531,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             CleanupIoBinding();
             _ioBinding = _decode.CreateIoBinding();
-            _gpuMem = new OrtMemoryInfo("Cuda", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
+            _gpuMem = Qwen3Runtime.CreateCudaMemoryInfo(_runtimeOptions);
             _cpuMem = new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
         }
 
