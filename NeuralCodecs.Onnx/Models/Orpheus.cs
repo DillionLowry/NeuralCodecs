@@ -481,7 +481,8 @@ public sealed class Orpheus : INeuralCodec
         generatorParams.SetSearchOption("min_length", options.MinLength);
         generatorParams.SetSearchOption("num_beams", options.NumBeams);
         generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
-        generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
+        if (options.PastPresentShareBuffer is bool share)
+            generatorParams.SetSearchOption("past_present_share_buffer", share);
 
         if (options.Seed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);
