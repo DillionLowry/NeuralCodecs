@@ -263,7 +263,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                     break;
                 }
 
-                await YieldAwaiter.Instance;
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 generator.GenerateNextToken();
 
                 if (!generator.IsDone())
@@ -377,7 +377,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         if (chunkSize <= 0)
         {
-            var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken);
+            var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken).ConfigureAwait(false);
             yield return audio;
             yield break;
         }
@@ -387,7 +387,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         int tokensPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame) * SnacTokensPerFrame;
         var tokenBuffer = new List<long>(tokensPerChunk);
 
-        await foreach (var token in GenerateTokensAsync(text, options, cancellationToken))
+        await foreach (var token in GenerateTokensAsync(text, options, cancellationToken).ConfigureAwait(false))
         {
             if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
             {
@@ -546,15 +546,6 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         var sequence = generator.GetSequence(0);
         return sequence.Length > 0 ? sequence[^1] : null;
-    }
-
-    private sealed class YieldAwaiter : INotifyCompletion
-    {
-        public static YieldAwaiter Instance { get; } = new();
-        public YieldAwaiter GetAwaiter() => this;
-        public bool IsCompleted => false;
-        public void OnCompleted(Action continuation) => Task.Run(continuation);
-        public void GetResult() { }
     }
 
     #endregion

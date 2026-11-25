@@ -292,7 +292,7 @@ public class ParakeetCTC : INeuralCodec
         var tasks = audioFilePaths.Select(path =>
             TranscribeFileAsync(path, cancellationToken)).ToArray();
 
-        return await Task.WhenAll(tasks);
+        return await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
     #endregion

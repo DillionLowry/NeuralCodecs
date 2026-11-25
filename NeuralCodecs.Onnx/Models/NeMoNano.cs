@@ -355,10 +355,10 @@ public class NeMoNano : INeuralCodec
 
         try
         {
-            var audio = await LoadAudioAsync(inputPath, targetSampleRate);
+            var audio = await LoadAudioAsync(inputPath, targetSampleRate).ConfigureAwait(false);
             var (tokens, frameCount) = EncodeAudio(audio);
             var reconstructedAudio = DecodeAudio(tokens, frameCount);
-            await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate);
+            await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate).ConfigureAwait(false);
             return reconstructedAudio;
         }
         catch (Exception ex) when (ex is not CodecException)
@@ -400,7 +400,7 @@ public class NeMoNano : INeuralCodec
             }
 
             return samples.ToArray();
-        });
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -414,7 +414,7 @@ public class NeMoNano : INeuralCodec
 
             using var writer = new WaveFileWriter(filePath, waveFormat);
             writer.WriteSamples(audio, 0, audio.Length);
-        });
+        }).ConfigureAwait(false);
     }
 
     #endregion Audio File Processing

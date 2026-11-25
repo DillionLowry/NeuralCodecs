@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 
@@ -24,7 +25,6 @@ internal sealed class CommunityTalker : IQwen3Talker
     private readonly string[] _pastNames;
     private readonly string[] _outputNames;
     private readonly bool _useGpu;
-    private readonly OnnxRuntimeOptions _runtimeOptions;
 
     public CommunityTalker(TalkerConfig config, CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
@@ -34,8 +34,8 @@ internal sealed class CommunityTalker : IQwen3Talker
         _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
         _pastNames = _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput)).ToArray();
         _outputNames = _talker.OutputNames;
-        _useGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
-        _runtimeOptions = runtimeOptions;
+        // The session may have fallen back to CPU, so this checks where it actually runs.
+        _useGpu = OnnxSessionFactory.RunsOnCuda(_talker.Session);
 
         if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16)
             Trace.TraceWarning(
@@ -290,7 +290,7 @@ internal sealed class CommunityTalker : IQwen3Talker
     private (OrtIoBinding, OrtMemoryInfo, OrtMemoryInfo) CreateBinding() => (
         _talker.CreateIoBinding(),
         new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default),
-        Qwen3Runtime.CreateCudaMemoryInfo(_runtimeOptions));
+        OnnxSessionFactory.CreateDeviceMemoryInfo(_talker.Session));
 
     /// <summary>
     /// Keeps the growing KV cache on the GPU and returns only logits and hidden states to the CPU.

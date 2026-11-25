@@ -485,7 +485,7 @@ public class NeuCodecDecoder : INeuralCodec
         {
             cancellationToken.ThrowIfCancellationRequested();
             return DecodeToMonoAudio(codes);
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -500,7 +500,7 @@ public class NeuCodecDecoder : INeuralCodec
         {
             cancellationToken.ThrowIfCancellationRequested();
             return DecodeToMonoAudio(codes.Span);
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

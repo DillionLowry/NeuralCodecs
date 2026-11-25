@@ -594,7 +594,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
             using var batchGenerator = new OuteTTSBatchGenerator(this, options, speaker);
 
-            var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken);
+            var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken).ConfigureAwait(false);
 
 
             var allC1 = new List<int>();
@@ -699,7 +699,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
                         ortValue.Dispose();
                     }
                 }
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
 
         private static (int[] c1, int[] c2) ExtractCodesFromOrtValue(IReadOnlyCollection<OrtValue> dacCodes)
@@ -800,7 +800,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         if (!File.Exists(profilePath))
             throw new FileNotFoundException($"Speaker profile not found: {profilePath}");
 
-        return await SpeakerProfile.LoadFromFileAsync(profilePath);
+        return await SpeakerProfile.LoadFromFileAsync(profilePath).ConfigureAwait(false);
     }
 
     /// <summary>
