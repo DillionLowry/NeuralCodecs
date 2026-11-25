@@ -33,6 +33,19 @@ public sealed record OnnxRuntimeOptions
     /// <summary>Enables the CPU memory arena.</summary>
     public bool? EnableCpuMemArena { get; init; }
 
+    /// <summary>
+    /// Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables
+    /// spinning for sessions created by <see cref="Utils.OnnxSessionFactory"/>, unlike ONNX Runtime's
+    /// own default. For GenAI models, null keeps the genai_config.json value.
+    /// </summary>
+    /// <remarks>
+    /// Every session has its own thread pool, and spinning threads keep cores busy after each run.
+    /// In a model with several sessions they slow the next session down. Measured with spinning
+    /// disabled: Chatterbox on CUDA ran 5x faster (38 s to 7.7 s), and Supertonic on CPU 24x
+    /// faster (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.
+    /// </remarks>
+    public bool? AllowSpinning { get; init; }
+
     /// <summary>ONNX Runtime log severity.</summary>
     public OrtLoggingLevel? LogSeverityLevel { get; init; }
 
@@ -101,6 +114,7 @@ public sealed record OnnxRuntimeOptions
             OptimizationLevel = OptimizationLevel ?? defaults.OptimizationLevel,
             EnableMemoryPattern = EnableMemoryPattern ?? defaults.EnableMemoryPattern,
             EnableCpuMemArena = EnableCpuMemArena ?? defaults.EnableCpuMemArena,
+            AllowSpinning = AllowSpinning ?? defaults.AllowSpinning,
             LogSeverityLevel = LogSeverityLevel ?? defaults.LogSeverityLevel,
             OptimizedModelFilePath = OptimizedModelFilePath ?? defaults.OptimizedModelFilePath,
             ExecutionProviderName = ExecutionProviderName ?? defaults.ExecutionProviderName,
