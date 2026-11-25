@@ -1,12 +1,7 @@
+using NeuralCodecs.Onnx.Utils;
 using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
-
-public sealed class EspeakConfig
-{
-    public string? LibPath { get; set; }
-    public string? DataPath { get; set; }
-}
 
 /// <summary>Per-call Kokoro settings.</summary>
 public sealed class KokoroOptions

@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
@@ -36,7 +37,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     [GeneratedRegex(@"<\|speech_(\d+)\|>", RegexOptions.Compiled | RegexOptions.CultureInvariant)]
     private static partial Regex SpeechCodeRegex();
 
-    public NeuTTS(string modelPath, string codecModelPath, OnnxRuntimeOptions? runtimeOptions = null)
+    public NeuTTS(string modelPath, string codecModelPath, OnnxRuntimeOptions? runtimeOptions = null, EspeakConfig? espeakConfig = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -52,17 +53,17 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsDecoder = true;
         _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
         _tokenizer = new Tokenizer(_model);
-        _phonemizer = new NeuTTSPhonemizer();
+        _phonemizer = new NeuTTSPhonemizer(espeakConfig);
 
         if (!_phonemizer.ValidateEspeakInstallation())
         {
-            Trace.TraceWarning("espeak-ng validation failed. Phonemization may not work correctly.");
+            Trace.TraceWarning("espeak-ng could not phonemize English text. Phonemization may not work correctly.");
         }
 
         _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
     }
 
-    public NeuTTS(Model model, string codecModelPath, bool ownsModel = true)
+    public NeuTTS(Model model, string codecModelPath, bool ownsModel = true, EspeakConfig? espeakConfig = null)
     {
         if (model is null)
             throw new ArgumentNullException(nameof(model));
@@ -76,17 +77,17 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsDecoder = true;
         _model = model;
         _tokenizer = new Tokenizer(_model);
-        _phonemizer = new NeuTTSPhonemizer();
+        _phonemizer = new NeuTTSPhonemizer(espeakConfig);
 
         if (!_phonemizer.ValidateEspeakInstallation())
         {
-            Trace.TraceWarning("espeak-ng validation failed. Phonemization may not work correctly.");
+            Trace.TraceWarning("espeak-ng could not phonemize English text. Phonemization may not work correctly.");
         }
 
         _neuCodecDecoder = new NeuCodecDecoder(codecModelPath);
     }
 
-    public NeuTTS(Model model, NeuCodecDecoder decoder, bool ownsModel = true, bool ownsDecoder = true)
+    public NeuTTS(Model model, NeuCodecDecoder decoder, bool ownsModel = true, bool ownsDecoder = true, EspeakConfig? espeakConfig = null)
     {
         if (model is null)
             throw new ArgumentNullException(nameof(model));
@@ -100,7 +101,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsDecoder = ownsDecoder;
         _model = model;
         _tokenizer = new Tokenizer(_model);
-        _phonemizer = new NeuTTSPhonemizer();
+        _phonemizer = new NeuTTSPhonemizer(espeakConfig);
         _neuCodecDecoder = decoder;
     }
 

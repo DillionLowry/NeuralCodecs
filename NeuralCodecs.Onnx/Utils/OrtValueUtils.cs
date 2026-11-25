@@ -152,6 +152,44 @@ public static class OrtValueUtils
     }
 
     /// <summary>
+    /// Creates an OrtValue over a tensor's data. A <see cref="DenseTensor{T}"/> buffer is pinned rather
+    /// than copied, so it must stay alive and unchanged until the OrtValue is disposed. Other tensor
+    /// types are copied.
+    /// </summary>
+    /// <typeparam name="T">Element type.</typeparam>
+    /// <param name="tensor">Source tensor.</param>
+    /// <returns>A CPU OrtValue with the tensor's shape.</returns>
+    public static OrtValue CreateFromTensor<T>(Tensor<T> tensor) where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(tensor);
+        var dimensions = tensor.Dimensions;
+        var shape = new long[dimensions.Length];
+        for (var i = 0; i < shape.Length; i++)
+            shape[i] = dimensions[i];
+
+        return tensor is DenseTensor<T> dense
+            ? OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, dense.Buffer, shape)
+            : OrtValue.CreateTensorValueFromMemory(tensor.ToArray(), shape);
+    }
+
+    /// <summary>
+    /// Copies a CPU OrtValue tensor into a managed <see cref="DenseTensor{T}"/> that stays valid after the
+    /// OrtValue is disposed.
+    /// </summary>
+    /// <typeparam name="T">Element type.</typeparam>
+    /// <param name="ortValue">Source tensor in CPU memory.</param>
+    /// <returns>A tensor that owns a copy of the data.</returns>
+    public static DenseTensor<T> ToDenseTensor<T>(this OrtValue ortValue) where T : unmanaged
+    {
+        ArgumentNullException.ThrowIfNull(ortValue);
+        var shape = ortValue.GetTensorTypeAndShape().Shape;
+        var dimensions = new int[shape.Length];
+        for (var i = 0; i < shape.Length; i++)
+            dimensions[i] = checked((int)shape[i]);
+        return new DenseTensor<T>(ortValue.GetTensorDataAsSpan<T>().ToArray(), dimensions);
+    }
+
+    /// <summary>
     /// Creates a dictionary of OrtValues suitable for InferenceSession.Run input.
     /// </summary>
     /// <param name="inputs">Named input tensors</param>

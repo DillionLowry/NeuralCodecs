@@ -1,5 +1,4 @@
 ﻿using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
@@ -18,6 +17,7 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// </summary>
 public class NeuCodecDecoder : INeuralCodec
 {
+    private static readonly string[] CodesInput = ["codes"];
     private readonly InferenceSession _session;
     private readonly OnnxSessionManager _sessionManager;
     private readonly NeuCodecConfig _config;
@@ -144,26 +144,16 @@ public class NeuCodecDecoder : INeuralCodec
                 // Use optimized flattening
                 FlattenCodesOptimized(codes, flatCodes.AsSpan(0, totalElements));
 
-                // Create ONNX tensor from flattened codes
-                var inputTensor = new DenseTensor<int>(flatCodes.AsMemory(0, totalElements),
-                    new[] { batchSize, channels, seqLength });
-                var inputs = new List<NamedOnnxValue> { NamedOnnxValue.CreateFromTensor("codes", inputTensor) };
+                // Wrap the flattened codes without copying
+                using var input = OrtValue.CreateTensorValueFromMemory(
+                    OrtMemoryInfo.DefaultInstance, flatCodes.AsMemory(0, totalElements), [batchSize, channels, seqLength]);
+                using var runOptions = new RunOptions();
+                using var results = _session.Run(runOptions, CodesInput, [input], [_session.OutputNames[0]]);
 
-                // Run inference
-                using var results = _session.Run(inputs);
-
-                // Get the output tensor
-                var outputTensor = results[0].AsTensor<float>();
-
-                // Convert to 3D array using optimized approach
-                int outputBatch = outputTensor.Dimensions[0];
-                int outputChannels = outputTensor.Dimensions[1];
-                int audioLength = outputTensor.Dimensions[2];
-
-                var outputArray = new float[outputBatch, outputChannels, audioLength];
-
-                // Use optimized tensor to array conversion
-                CopyTensorToArrayOptimized(outputTensor, outputArray);
+                // Output shape: [batch, channels, samples]
+                var shape = results[0].GetTensorTypeAndShape().Shape;
+                var outputArray = new float[shape[0], shape[1], shape[2]];
+                CopyToArray(results[0].GetTensorDataAsSpan<float>(), outputArray);
 
                 return outputArray;
             }
@@ -205,31 +195,15 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Optimized method to copy tensor to 3D array using direct memory operations. This eliminates
-    /// nested loops for massive performance improvement.
+    /// Copies contiguous tensor data into a 3D array of the same total size.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void CopyTensorToArrayOptimized(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> tensor, float[,,] destination)
+    private static void CopyToArray(ReadOnlySpan<float> source, float[,,] destination)
     {
-        int outputBatch = tensor.Dimensions[0];
-        int outputChannels = tensor.Dimensions[1];
-        int audioLength = tensor.Dimensions[2];
-        int totalElements = outputBatch * outputChannels * audioLength;
+        if (source.Length != destination.Length)
+            throw new ArgumentException($"Tensor has {source.Length} elements, but the destination holds {destination.Length}.");
 
-        // Get tensor data as array for fastest access
-        var tensorBuffer = tensor.ToArray();
-
-        // Use unsafe memory copy for optimal performance
-        unsafe
-        {
-            fixed (float* pSource = tensorBuffer)
-            fixed (float* pDest = destination)
-            {
-                Buffer.MemoryCopy(pSource, pDest,
-                    totalElements * sizeof(float),
-                    totalElements * sizeof(float));
-            }
-        }
+        source.CopyTo(MemoryMarshal.CreateSpan(ref Unsafe.As<byte, float>(ref MemoryMarshal.GetArrayDataReference(destination)), destination.Length));
     }
 
     /// <summary>

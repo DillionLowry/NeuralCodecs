@@ -53,6 +53,60 @@ public static class IoBindingUtils
     }
 
     /// <summary>
+    /// Runs a session with IoBinding, letting ONNX Runtime allocate outputs of any shape.
+    /// </summary>
+    /// <param name="session">Inference session.</param>
+    /// <param name="inputs">Named inputs, in any memory the session accepts.</param>
+    /// <param name="outputNames">Outputs to compute, in the order they are returned.</param>
+    /// <param name="outputMemory">Memory for every output, or null to use each output's own device as the
+    /// session reports it (device memory for a CUDA session).</param>
+    /// <returns>The outputs. The caller disposes them.</returns>
+    public static IDisposableReadOnlyCollection<OrtValue> Run(
+        InferenceSession session,
+        IReadOnlyList<KeyValuePair<string, OrtValue>> inputs,
+        IReadOnlyList<string> outputNames,
+        OrtMemoryInfo? outputMemory = null)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(outputNames);
+
+        using var binding = session.CreateIoBinding();
+        foreach (var (name, value) in inputs)
+            binding.BindInput(name, value);
+
+        if (outputMemory is not null)
+        {
+            foreach (var name in outputNames)
+                binding.BindOutputToDevice(name, outputMemory);
+        }
+        else
+        {
+            using var memoryInfos = session.GetMemoryInfosForOutputs();
+            var allOutputs = session.OutputNames;
+            foreach (var name in outputNames)
+            {
+                var index = -1;
+                for (var i = 0; i < allOutputs.Count; i++)
+                {
+                    if (allOutputs[i] == name)
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+                if (index < 0)
+                    throw new ArgumentException($"The session has no output named '{name}'.", nameof(outputNames));
+                binding.BindOutputToDevice(name, memoryInfos[index]);
+            }
+        }
+
+        using var runOptions = new RunOptions();
+        session.RunWithBinding(runOptions, binding);
+        return binding.GetOutputValues();
+    }
+
+    /// <summary>
     /// Creates an IoBinding that reuses pre-allocated output buffers for maximum efficiency.
     /// </summary>
     /// <param name="session">Inference session</param>

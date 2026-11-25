@@ -1,4 +1,5 @@
-﻿using NeuralCodecs.Onnx.Config;
+﻿using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using System.Buffers;
 
@@ -49,9 +50,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
         public TalkerEmbeddings(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
         {
-            _textProject = new OrtSession($"{onnxDir}/text_project.onnx", runtimeOptions);
-            _codecEmbed = new OrtSession($"{onnxDir}/codec_embed.onnx", runtimeOptions);
-            _codePredictorEmbed = new OrtSession($"{onnxDir}/code_predictor_embed.onnx", runtimeOptions);
+            var resolved = Qwen3Runtime.Resolve(runtimeOptions);
+            _textProject = new OrtSession($"{onnxDir}/text_project.onnx", resolved);
+            _codecEmbed = new OrtSession($"{onnxDir}/codec_embed.onnx", resolved);
+            _codePredictorEmbed = new OrtSession($"{onnxDir}/code_predictor_embed.onnx", resolved);
         }
 
         // Public embedding calls

@@ -20,7 +20,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     public const string StockCodec = "stock";
 
-    private readonly ModelConfig _config;
+    private readonly Qwen3TTSConfig _config;
     private readonly IQwen3Talker _talker;
     private readonly IQwen3Codec _tokenizer;
     private readonly OrtSession? _speakerSession;
@@ -68,7 +68,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <summary>
     /// Gets the model configuration.
     /// </summary>
-    public ModelConfig Config => _config;
+    public Qwen3TTSConfig Config => _config;
 
     /// <summary>Sample rate of the generated audio.</summary>
     public int SampleRate => _tokenizer.OutputSampleRate;
@@ -87,7 +87,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// fixed-size codec is stitched from overlapping windows.</param>
     public Qwen3TTS(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
     {
-        var cfg = ConfigLoader.LoadModelConfig(modelDir);
+        var cfg = Qwen3TTSConfig.Load(modelDir);
         cfg.OnnxDir = onnxDir;
 
         _config = cfg;
@@ -139,7 +139,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <exception cref="LoadException">No matching directory exists.</exception>
     public static string ResolveOnnxDirectory(
         string modelDirectory,
-        global::NeuralCodecs.Onnx.Config.Qwen3TTSConfig? config = null,
+        Qwen3TTSConfig? config = null,
         bool preferGpu = true)
     {
         var community = FindCommunityExport(modelDirectory, preferGpu);
@@ -152,8 +152,14 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             if (!File.Exists(configPath))
                 throw new LoadException($"config.json not found at {configPath}", "Qwen3TTS", modelDirectory);
 
-            config = JsonSerializer.Deserialize<global::NeuralCodecs.Onnx.Config.Qwen3TTSConfig>(File.ReadAllText(configPath))
-                ?? throw new LoadException($"Could not read {configPath}", "Qwen3TTS", modelDirectory);
+            try
+            {
+                config = Qwen3TTSConfig.Load(modelDirectory);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                throw new LoadException($"Could not read {configPath}: {ex.Message}", ex, "Qwen3TTS", modelDirectory);
+            }
         }
 
         var searched = new List<string>(3);
@@ -357,7 +363,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         string referenceText = null, string language = "auto",
         bool xVectorOnly = false, int maxNewTokens = 1024, int? seed = null)
     {
-        var (wav, sr) = AudioUtils.ReadWavMono(referenceAudioPath);
+        var (wav, sr) = AudioFile.ReadWavMono(referenceAudioPath);
         return Generate(new SynthesisOptions
         {
             Text = text,
@@ -378,13 +384,13 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     /// <param name="wav">Audio samples (mono float PCM).</param>
     /// <param name="sampleRate">Sample rate of the audio.</param>
-    /// <returns>Speaker embedding vector of dimension <see cref="ModelConfig.SpeakerEncoder.EncoderDimension"/>.</returns>
+    /// <returns>Speaker embedding vector of dimension <see cref="Qwen3TTSConfig.SpeakerEncoderConfig.EncoderDimension"/>.</returns>
     public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
     {
         var spkCfg = _config.SpeakerEncoder
             ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         if (sampleRate != spkCfg.SampleRate)
-            wav = SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate);
+            wav = AudioResampler.ResampleLinear(wav, sampleRate, spkCfg.SampleRate);
 
         if (_usesCommunityExport)
         {
@@ -659,7 +665,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         int chunkSizeFrames = 10, bool decodeChunks = true,
         int overlapFrames = 3, int? seed = null)
     {
-        var (wav, sr) = AudioUtils.ReadWavMono(referenceAudioPath);
+        var (wav, sr) = AudioFile.ReadWavMono(referenceAudioPath);
         return GenerateStreaming(new StreamingOptions
         {
             Text = text,
@@ -857,7 +863,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         var spkCfg = _config.SpeakerEncoder
             ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var spkWav = sampleRate != spkCfg.SampleRate
-            ? SimpleResampler.Resample(wav, sampleRate, spkCfg.SampleRate)
+            ? AudioResampler.ResampleLinear(wav, sampleRate, spkCfg.SampleRate)
             : wav;
 
         // Ownership transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).

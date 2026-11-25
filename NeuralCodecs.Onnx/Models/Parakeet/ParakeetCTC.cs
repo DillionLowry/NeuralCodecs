@@ -126,32 +126,27 @@ public class ParakeetCTC : INeuralCodec
             var melSpectrogram = AudioToMelSpectrogram(audioData, sampleRate);
             var timeSteps = melSpectrogram.Dimensions[1];
 
-            var attentionMask = new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<long>(new[] { 1, timeSteps });
-            for (int i = 0; i < timeSteps; i++)
-            {
-                attentionMask[0, i] = 1;
-            }
+            var attentionMask = new long[timeSteps];
+            Array.Fill(attentionMask, 1L);
 
-            var inputs = new List<NamedOnnxValue>
-            {
-                NamedOnnxValue.CreateFromTensor(AudioInputName, melSpectrogram),
-                NamedOnnxValue.CreateFromTensor(AttentionMaskInputName, attentionMask)
-            };
+            using var melValue = OrtValueUtils.CreateFromTensor(melSpectrogram);
+            using var maskValue = OrtValue.CreateTensorValueFromMemory(attentionMask, [1, timeSteps]);
 
             using var runOptions = new RunOptions();
             using var registration = cancellationToken.CanBeCanceled
                 ? cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, runOptions)
                 : default;
 
-            using var outputs = _session!.Run(inputs, _session.OutputNames, runOptions);
-
-            var logitsValue = outputs.FirstOrDefault(o => o.Name == LogitsOutputName)
-                ?? throw new CodecException(
+            if (!_session!.OutputNames.Contains(LogitsOutputName))
+                throw new CodecException(
                     $"Model did not produce expected output '{LogitsOutputName}'",
                     "ParakeetCTC",
                     CodecOperation.Decoding);
 
-            var logits = logitsValue.AsTensor<float>();
+            using var outputs = _session.Run(
+                runOptions, [AudioInputName, AttentionMaskInputName], [melValue, maskValue], [LogitsOutputName]);
+
+            var logits = outputs[0].ToDenseTensor<float>();
 
             return DecodeCTC(logits);
         }

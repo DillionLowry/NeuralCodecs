@@ -16,7 +16,7 @@ internal sealed class CommunityTalker : IQwen3Talker
     private const string PredictorHiddenInput = "talker_hidden";
     private const string CodesInput = "codec_ids";
 
-    private readonly TalkerConfig _config;
+    private readonly Qwen3TTSConfig.TalkerConfig _config;
     private readonly OrtSession _talker;
     private readonly OrtSession _predictor;
     private readonly CommunityEmbeddings _embeddings;
@@ -26,7 +26,7 @@ internal sealed class CommunityTalker : IQwen3Talker
     private readonly string[] _outputNames;
     private readonly bool _useGpu;
 
-    public CommunityTalker(TalkerConfig config, CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
+    public CommunityTalker(Qwen3TTSConfig.TalkerConfig config, CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
         _config = config;
         _talker = manifest.Open("talker_cache", runtimeOptions);

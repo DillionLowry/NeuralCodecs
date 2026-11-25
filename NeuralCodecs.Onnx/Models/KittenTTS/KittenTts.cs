@@ -9,8 +9,6 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Models.KittenTTS.IO;
 using NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
 using NeuralCodecs.Onnx.Models.KittenTTS.Text;
-using EspeakConfig = NeuralCodecs.Onnx.Models.Kokoro.EspeakConfig;
-using Tokenizer = NeuralCodecs.Onnx.Models.Kokoro.Tokenizer;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS;
 
@@ -32,7 +30,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     private readonly Dictionary<string, string> _aliases;
     private readonly Dictionary<string, double> _speedPriors;
     private readonly TextCleaner _cleaner = new();
-    private readonly Tokenizer _phonemizer;
+    private readonly EspeakPhonemizer _phonemizer;
     private readonly TextPreprocessor _preprocessor = new(new TextPreprocessorOptions { RemovePunctuation = false });
     private bool _disposed;
 
@@ -51,7 +49,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 
         var voicesFile = root.TryGetProperty("voices", out var voicesName) ? voicesName.GetString()! : "voices.npz";
         _voices = NpyReader.ReadNpz(Path.Combine(modelDirectory, voicesFile));
-        _phonemizer = new Tokenizer(new EspeakConfig { DataPath = espeakDataPath }, _cleaner.ToVocabulary());
+        _phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, _cleaner.ToVocabulary());
 
         var modelPath = ResolveModelPath(modelDirectory, root);
         _session = OnnxSessionFactory.Create(modelPath, OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions

@@ -191,7 +191,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 
         return Path.GetExtension(voice).Equals(".safetensors", StringComparison.OrdinalIgnoreCase)
             ? new PocketTtsVoice(PocketTtsState.FromSafeTensors(voice, _bundle.FlowState))
-            : CreateVoice(OmniVoiceAudio.LoadWav(voice, SampleRate));
+            : CreateVoice(AudioFile.ReadWavMono(voice, SampleRate));
     }
 
     /// <summary>Prepares a voice from 24 kHz mono reference audio.</summary>
