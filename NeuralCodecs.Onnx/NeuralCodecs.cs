@@ -13,9 +13,9 @@ namespace NeuralCodecs.Onnx;
 public static partial class NeuralCodecs
 {
     /// <summary>
-    /// Creates an instance of TorchModelLoader.
+    /// Creates an instance of OnnxModelLoader.
     /// </summary>
-    /// <returns>A new instance of TorchModelLoader.</returns>
+    /// <returns>A new instance of OnnxModelLoader.</returns>
     public static OnnxModelLoader CreateOnnxLoader()
     {
         return new OnnxModelLoader();
@@ -99,8 +99,7 @@ public static partial class NeuralCodecs
     /// </summary>
     /// <remarks>Model parameters are read from config.json in <paramref name="path"/>. From
     /// <paramref name="config"/>, only <see cref="Qwen3TTSConfig.Device"/> and
-    /// <see cref="Qwen3TTSConfig.TtsModelSize"/> are used. The older native-DLL implementation remains
-    /// available by constructing <see cref="Models.Qwen3TTS"/> directly.</remarks>
+    /// <see cref="Qwen3TTSConfig.TtsModelSize"/> are used.</remarks>
     /// <param name="path">Directory containing config.json, vocab.json, merges.txt, and tokenizer_config.json.</param>
     /// <param name="config">Optional device and model-size selection.</param>
     /// <param name="options">Optional load options. <see cref="ModelLoadOptions.Device"/> takes precedence over the config.</param>
@@ -125,4 +124,6 @@ public static partial class NeuralCodecs
 
     public static async Task<Supertonic> CreateSupertonicAsync(string path, SupertonicConfig? config = null, ModelLoadOptions? options = null) =>
         await CreateModelAsync<Supertonic, SupertonicConfig>(path, config, options);
-}
+}        void M3<U>(U p);
+    }
+
