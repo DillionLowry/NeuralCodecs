@@ -126,6 +126,29 @@ public class RepetitionPenaltyLogitsProcessor
     }
 
     /// <summary>
+    /// Applies repetition penalty in place. Each distinct token is penalized once.
+    /// </summary>
+    /// <param name="inputIds">Previously generated token IDs.</param>
+    /// <param name="scores">Logits of one sequence, modified in place.</param>
+    public void Apply(ReadOnlySpan<long> inputIds, Span<float> scores)
+    {
+        var vocabSize = scores.Length;
+        var seenTokens = new HashSet<long>();
+
+        foreach (var tokenId in inputIds)
+        {
+            if (tokenId < 0 || tokenId >= vocabSize || !seenTokens.Add(tokenId))
+                continue;
+
+            var originalScore = scores[(int)tokenId];
+            if (!float.IsFinite(originalScore))
+                continue;
+
+            scores[(int)tokenId] = originalScore < 0 ? originalScore * _penalty : originalScore / _penalty;
+        }
+    }
+
+    /// <summary>
     /// Gets the penalty value.
     /// </summary>
     public float Penalty => _penalty;
