@@ -18,11 +18,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="Modules\OuteTTS\CustomGenerator.cs" />
-    <Compile Remove="Modules\OuteTTS\OuteTTSTokenizer.cs" />
+    <Compile Remove="Models\OuteTTS\CustomGenerator.cs" />
+    <Compile Remove="Models\OuteTTS\OuteTTSTokenizer.cs" />
+    <Compile Remove="Models\Qwen3TTS\TokenizerConfigFile.cs" />
   </ItemGroup>
   <ItemGroup>
-	<EmbeddedResource Include="Modules\OuteTTS\default-speaker.json" />
+	<EmbeddedResource Include="Models\OuteTTS\default-speaker.json" />
 	<EmbeddedResource Include="Models\OmniVoice\omnivoice_languages.json" />
   </ItemGroup>
 

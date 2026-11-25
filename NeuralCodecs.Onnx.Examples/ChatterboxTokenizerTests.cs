@@ -1,5 +1,5 @@
 using NeuralCodecs.Onnx.Examples;
-using NeuralCodecs.Onnx.Modules.Chatterbox;
+using NeuralCodecs.Onnx.Models.Chatterbox;
 
 namespace NeuralCodecs.Onnx.Tests;
 
@@ -30,7 +30,7 @@ public class ChatterboxTokenizerTests
 
         try
         {
-            using var tokenizer = new ChatterboxTokenizer(TokenizerPath);
+            var tokenizer = new ChatterboxTokenizer(TokenizerPath);
 
             Console.WriteLine("✅ Tokenizer loaded successfully");
             Console.WriteLine($"   Vocabulary size: {tokenizer.VocabSize:N0}");

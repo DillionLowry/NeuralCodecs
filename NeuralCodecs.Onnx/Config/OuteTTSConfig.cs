@@ -1,5 +1,5 @@
 using NeuralCodecs.Core.Configuration;
-using NeuralCodecs.Onnx.Modules.OuteTTS;
+using NeuralCodecs.Onnx.Models.OuteTTS;
 using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Config;

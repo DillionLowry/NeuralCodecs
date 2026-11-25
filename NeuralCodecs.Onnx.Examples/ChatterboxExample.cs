@@ -1,6 +1,7 @@
 using NAudio.Wave;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Models.Chatterbox;
 
 namespace NeuralCodecs.Onnx.Examples;
 
