@@ -317,24 +317,21 @@ public static class OuteTTSTokenConverter
 
         // Create a 3D tensor with shape [batch_size, num_codebooks, num_frames]
         // This matches the expected input shape for DAC decoder: [1, 2, numTimeSteps]
-        var codesTensor = new DenseTensor<long>([1, NUM_CODEBOOKS, numTimeSteps]);
+        var codes = new long[NUM_CODEBOOKS * numTimeSteps];
 
-        // Redistribute tokens into codebooks using optimized loop
+        // Redistribute tokens into codebooks
         // OuteTTS pattern: [c1_0, c2_0, c1_1, c2_1, ...] -> [batch, codebook, frame] tensor
         for (int timeStep = 0; timeStep < numTimeSteps; timeStep++)
         {
             int baseIdx = timeStep * NUM_CODEBOOKS;
-            
-            // Fill tensor: [0, 0, timeStep] = c1, [0, 1, timeStep] = c2
-            codesTensor[0, 0, timeStep] = audioTokens[baseIdx + 0]; // c1
-            codesTensor[0, 1, timeStep] = audioTokens[baseIdx + 1]; // c2
+
+            // [0, 0, timeStep] = c1, [0, 1, timeStep] = c2
+            codes[timeStep] = audioTokens[baseIdx + 0]; // c1
+            codes[numTimeSteps + timeStep] = audioTokens[baseIdx + 1]; // c2
         }
 
         // Create OrtValue for DAC decoder with 3D shape
-        var ortValue = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            codesTensor.Buffer,
-            [1, NUM_CODEBOOKS, numTimeSteps]);
+        var ortValue = OrtValue.CreateTensorValueFromMemory(codes, [1, NUM_CODEBOOKS, numTimeSteps]);
 
         // Return single 3D tensor as expected by DAC decoder
         return new ReadOnlyCollection<OrtValue>(new[] { ortValue });

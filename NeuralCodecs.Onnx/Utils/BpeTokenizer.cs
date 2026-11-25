@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Utils
 {
     /// <summary>
     /// BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs.
@@ -28,17 +28,25 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <param name="vocabPath">Path to vocabulary file.</param>
         /// <param name="mergesPath">Path to merges file.</param>
         /// <param name="tokenizerConfigPath">Optional path to tokenizer configuration JSON.</param>
-        public BpeTokenizer(string vocabPath, string mergesPath, string tokenizerConfigPath = null) => Create(new TokenizerConfig() { VocabPath = vocabPath, MergesPath = mergesPath, TokenizerConfigPath = tokenizerConfigPath });
+        public BpeTokenizer(string vocabPath, string mergesPath, string? tokenizerConfigPath = null)
+            : this(CreateInner(new TokenizerConfig { VocabPath = vocabPath, MergesPath = mergesPath, TokenizerConfigPath = tokenizerConfigPath }))
+        {
+        }
 
         /// <summary>
         /// Creates a BPE tokenizer from configuration.
         /// </summary>
         /// <param name="config">Tokenizer configuration.</param>
         /// <returns>Initialized BpeTokenizer instance.</returns>
-        public static BpeTokenizer Create(TokenizerConfig config)
+        public static BpeTokenizer Create(TokenizerConfig config) => new(CreateInner(config));
+
+        private static Microsoft.ML.Tokenizers.BpeTokenizer CreateInner(TokenizerConfig config)
         {
-            //EnsureExists(config.VocabPath);
-            //EnsureExists(config.MergesPath);
+            ArgumentNullException.ThrowIfNull(config);
+            if (!File.Exists(config.VocabPath))
+                throw new FileNotFoundException($"Vocabulary file not found: {config.VocabPath}", config.VocabPath);
+            if (!File.Exists(config.MergesPath))
+                throw new FileNotFoundException($"Merges file not found: {config.MergesPath}", config.MergesPath);
 
             // Load tokenizer config if provided
             TokenizerConfigFile? tokenizerConfigFile = null;
@@ -70,13 +78,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 PreTokenizer = preTokenizer,
             };
             // Create the BPE tokenizer with RegexPreTokenizer for byte-level encoding (GPT-2 style)
-            var bpeTokenizer = Microsoft.ML.Tokenizers.BpeTokenizer.Create(bpeOptions);
-
-            return new BpeTokenizer(bpeTokenizer);
+            return Microsoft.ML.Tokenizers.BpeTokenizer.Create(bpeOptions);
         }
 
 
-        private static TokenizerConfigFile LoadTokenizerConfig(string path)
+        private static TokenizerConfigFile? LoadTokenizerConfig(string path)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 return null;
@@ -122,10 +128,76 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             return _inner.EncodeToTokens(text, out normalizedText);
         }
 
+        /// <summary>
+        /// Decodes token IDs to text.
+        /// </summary>
+        /// <param name="ids">Token IDs.</param>
+        /// <returns>The decoded text.</returns>
         public string Decode(long[] ids)
         {
             var intIds = ids.Select(id => (int)id);
             return _inner.Decode(intIds) ?? string.Empty;
         }
+    }
+
+    /// <summary>
+    /// Paths to the files of a byte-level BPE tokenizer.
+    /// </summary>
+    public class TokenizerConfig
+    {
+        /// <summary>
+        /// Path to the vocabulary JSON file.
+        /// </summary>
+        public required string VocabPath { get; init; }
+
+        /// <summary>
+        /// Path to the merges text file.
+        /// </summary>
+        public required string MergesPath { get; init; }
+
+        /// <summary>
+        /// Optional path to the tokenizer_config.json file for loading additional settings.
+        /// </summary>
+        public string? TokenizerConfigPath { get; init; }
+    }
+
+    /// <summary>
+    /// The parts of a Hugging Face tokenizer_config.json that <see cref="BpeTokenizer"/> reads.
+    /// </summary>
+    public class TokenizerConfigFile
+    {
+        /// <summary>Whether a space is prepended to the input.</summary>
+        [JsonPropertyName("add_prefix_space")]
+        public bool AddPrefixSpace { get; set; }
+
+        /// <summary>Added tokens keyed by token ID.</summary>
+        [JsonPropertyName("added_tokens_decoder")]
+        public Dictionary<string, AddedTokenInfo>? AddedTokensDecoder { get; set; }
+    }
+
+    /// <summary>
+    /// An entry of added_tokens_decoder in tokenizer_config.json.
+    /// </summary>
+    public class AddedTokenInfo
+    {
+        /// <summary>Token text.</summary>
+        [JsonPropertyName("content")]
+        public string Content { get; set; } = string.Empty;
+
+        /// <summary>Whether the token is a special token.</summary>
+        [JsonPropertyName("special")]
+        public bool Special { get; set; }
+
+        /// <summary>Whether whitespace on the left is stripped.</summary>
+        [JsonPropertyName("lstrip")]
+        public bool Lstrip { get; set; }
+
+        /// <summary>Whether whitespace on the right is stripped.</summary>
+        [JsonPropertyName("rstrip")]
+        public bool Rstrip { get; set; }
+
+        /// <summary>Whether the token only matches whole words.</summary>
+        [JsonPropertyName("single_word")]
+        public bool SingleWord { get; set; }
     }
 }

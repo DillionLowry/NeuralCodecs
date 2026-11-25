@@ -1,6 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Utils
 {
     /// <summary>
     /// Pre-allocated buffer for growing a [B, S] int64 attention mask tensor

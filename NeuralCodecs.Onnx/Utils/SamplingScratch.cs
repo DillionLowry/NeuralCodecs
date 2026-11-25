@@ -1,7 +1,7 @@
 using Microsoft.ML.OnnxRuntime;
 using System.Runtime.CompilerServices;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Utils
 {
     /// <summary>
     /// Pre-allocated buffers for token sampling during generation.

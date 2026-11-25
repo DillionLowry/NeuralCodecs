@@ -1,13 +1,11 @@
-using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
-using System.Collections;
-using System.Net;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Utils
 {
     /// <summary>
-    /// Wrapper around ONNX Runtime InferenceSession with simplified configuration.
+    /// Wrapper around an <see cref="InferenceSession"/> created by <see cref="OnnxSessionFactory"/>,
+    /// with cached input and output names and pass-through run methods.
     /// </summary>
     public class OrtSession : IDisposable
     {
@@ -29,10 +27,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         /// <summary>Creates an ONNX Runtime session.</summary>
         /// <param name="path">Path to ONNX model file.</param>
-        /// <param name="runtimeOptions">Runtime options. Unset values use the Qwen3 defaults.</param>
-        public OrtSession(string path, OnnxRuntimeOptions? runtimeOptions = null)
+        /// <param name="runtimeOptions">Resolved runtime options, as for <see cref="OnnxSessionFactory.Create"/>.</param>
+        public OrtSession(string path, OnnxRuntimeOptions runtimeOptions)
         {
-            _session = OnnxSessionFactory.Create(path, Qwen3Runtime.Resolve(runtimeOptions));
+            _session = OnnxSessionFactory.Create(path, runtimeOptions);
             InputNames = _session.InputMetadata.Keys.ToArray();
             OutputNames = _session.OutputMetadata.Keys.ToArray();
         }

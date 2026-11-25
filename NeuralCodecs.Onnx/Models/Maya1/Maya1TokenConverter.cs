@@ -177,28 +177,10 @@ public static class Maya1TokenConverter
                 audioTokensProcessed++;
             }
 
-            var codes0Tensor = new DenseTensor<long>(new[] { 1, numFrames });
-            var codes1Tensor = new DenseTensor<long>(new[] { 1, numFrames * 2 });
-            var codes2Tensor = new DenseTensor<long>(new[] { 1, numFrames * 4 });
-
-            codes0Span.CopyTo(codes0Tensor.Buffer.Span);
-            codes1Span.CopyTo(codes1Tensor.Buffer.Span);
-            codes2Span.CopyTo(codes2Tensor.Buffer.Span);
-
-            var ortValue0 = OrtValue.CreateTensorValueFromMemory(
-                OrtMemoryInfo.DefaultInstance,
-                codes0Tensor.Buffer,
-                new long[] { 1, numFrames });
-
-            var ortValue1 = OrtValue.CreateTensorValueFromMemory(
-                OrtMemoryInfo.DefaultInstance,
-                codes1Tensor.Buffer,
-                new long[] { 1, numFrames * 2 });
-
-            var ortValue2 = OrtValue.CreateTensorValueFromMemory(
-                OrtMemoryInfo.DefaultInstance,
-                codes2Tensor.Buffer,
-                new long[] { 1, numFrames * 4 });
+            // The OrtValues pin these arrays, so they must not come from the pool.
+            var ortValue0 = OrtValue.CreateTensorValueFromMemory(codes0Span.ToArray(), [1, numFrames]);
+            var ortValue1 = OrtValue.CreateTensorValueFromMemory(codes1Span.ToArray(), [1, numFrames * 2]);
+            var ortValue2 = OrtValue.CreateTensorValueFromMemory(codes2Span.ToArray(), [1, numFrames * 4]);
 
             return new ReadOnlyCollection<OrtValue>(new[] { ortValue0, ortValue1, ortValue2 });
         }

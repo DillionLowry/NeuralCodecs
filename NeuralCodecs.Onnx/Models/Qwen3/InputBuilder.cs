@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Utils;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
@@ -54,7 +56,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <param name="nonStreamingMode">If true, uses non-streaming generation setup.</param>
         /// <returns>Container with prepared embeddings and attention masks.</returns>
         public static TalkerInputs BuildTalkerInputsNp(
-            ModelConfig config,
+            Qwen3TTSConfig config,
             ITalkerEmbeddings embeddings,
             List<long[]> inputIds,
             List<long[]> instructIds,
@@ -359,7 +361,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private static (OrtValue iclOrt, int iclSeq, OrtValue trailOrt, int trailSeq)
             GenerateIclPrompt(
                 ITalkerEmbeddings embeddings,
-                ModelConfig config,
+                Qwen3TTSConfig config,
                 long[] ids, int textStart, int textEnd,
                 long[] refIds, int refStart, int refEnd,
                 (long[] Data, int Frames, int Groups) refCode,
@@ -443,7 +445,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// a repeated pad embed — caller repeats via RepeatSeqOrt.
         /// </summary>
         private static OrtValue EmbedConstantPad(
-            ITalkerEmbeddings embeddings, ModelConfig config, OrtValue ttsPadEmbed)
+            ITalkerEmbeddings embeddings, Qwen3TTSConfig config, OrtValue ttsPadEmbed)
         {
             using var padIdOrt = MakeIds2DFromSpan(
                 [config.Talker.CodecPadId], 1, 1);

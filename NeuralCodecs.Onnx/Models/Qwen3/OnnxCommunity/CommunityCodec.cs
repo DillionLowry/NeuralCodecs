@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Utils;
 using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
@@ -101,7 +102,7 @@ internal sealed class CommunityCodec : IQwen3Codec
         {
             var wav = sampleRates[i] == SampleRate
                 ? wavs[i]
-                : SimpleResampler.Resample(wavs[i], sampleRates[i], SampleRate);
+                : AudioResampler.ResampleLinear(wavs[i], sampleRates[i], SampleRate);
             if (wav.Length == 0)
                 throw new ArgumentException("Audio to encode must not be empty.", nameof(wavs));
             encoded.Add(_variableEncoder ? EncodeWhole(wav) : EncodeWindowed(wav));

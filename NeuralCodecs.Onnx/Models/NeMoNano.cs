@@ -203,12 +203,15 @@ public class NeMoNano : INeuralCodec
 
     #region Primary API - Standard Tensor-based (NeMoNano's natural format)
 
+    private static readonly string[] EncoderOutputs = [ENCODER_OUTPUT_TOKENS, ENCODER_OUTPUT_LEN];
+    private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_AUDIO, DECODER_OUTPUT_AUDIO_LEN];
+
     /// <summary>
     /// Encodes audio to discrete tokens using the NeMo Nano encoder. Audio will be automatically
     /// padded to complete frames. This is the primary encoding method for NeMoNano.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>Tuple containing tokens tensor [batch, codebooks, frames] and frame count</returns>
+    /// <returns>Tuple containing tokens tensor [batch, codebooks, frames] and frame count. The tensor owns its data.</returns>
     /// <exception cref="CodecException">
     /// Thrown when encoder is not initialized or encoding fails
     /// </exception>
@@ -224,33 +227,22 @@ public class NeMoNano : INeuralCodec
         ArgumentNullException.ThrowIfNull(audio);
 
         // Pad audio to complete frames
-        var (paddedAudio, originalLength, numFrames) = PadAudioToFrames(audio);
+        var (paddedAudio, _, _) = PadAudioToFrames(audio);
 
-        // Create input tensors
-        // audio: [batch=1, samples]
-        var audioTensor = new DenseTensor<float>(new[] { 1, paddedAudio.Length });
-        paddedAudio.AsSpan().CopyTo(audioTensor.Buffer.Span);
+        // audio: [batch=1, samples], audio_len: [batch=1]
+        using var audioValue = OrtValue.CreateTensorValueFromMemory(
+            OrtMemoryInfo.DefaultInstance, paddedAudio.AsMemory(), [1, paddedAudio.Length]);
+        using var audioLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { paddedAudio.Length }, [1]);
 
-        // audio_len: [batch=1]
-        var audioLenTensor = new DenseTensor<long>(new[] { 1 });
-        audioLenTensor[0] = paddedAudio.Length;
+        // tokens: [batch, codebooks=4, frames] int32, tokens_len: [batch] int64
+        using var outputs = IoBindingUtils.Run(
+            _encoderSession,
+            [new(ENCODER_INPUT_AUDIO, audioValue), new(ENCODER_INPUT_AUDIO_LEN, audioLenValue)],
+            EncoderOutputs,
+            OrtMemoryInfo.DefaultInstance);
 
-        var inputs = new List<NamedOnnxValue>
-        {
-            NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_AUDIO, audioTensor),
-            NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_AUDIO_LEN, audioLenTensor)
-        };
-
-        // Run encoder inference
-        using var results = _encoderSession.Run(inputs);
-
-        // Extract results
-        // encoded_tokens: [batch, codebooks=4, frames] - int32
-        var tokensTensor = results.First(r => r.Name == ENCODER_OUTPUT_TOKENS).AsTensor<int>();
-
-        // encoded_len: [batch] - int64
-        var encodedLenTensor = results.First(r => r.Name == ENCODER_OUTPUT_LEN).AsTensor<long>();
-        int frameCount = (int)encodedLenTensor[0];
+        var tokensTensor = outputs[0].ToDenseTensor<int>();
+        int frameCount = (int)outputs[1].GetTensorDataAsSpan<long>()[0];
 
         return (tokensTensor, frameCount);
     }
@@ -276,35 +268,22 @@ public class NeMoNano : INeuralCodec
 
         ArgumentNullException.ThrowIfNull(tokens);
 
-        // Create tokens_len tensor: [batch=1]
-        var tokensLenTensor = new DenseTensor<long>(new[] { 1 });
-        tokensLenTensor[0] = frameCount;
+        // tokens: [batch, codebooks, frames], tokens_len: [batch=1]
+        using var tokensValue = OrtValueUtils.CreateFromTensor(tokens);
+        using var tokensLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { frameCount }, [1]);
 
-        var inputs = new List<NamedOnnxValue>
-        {
-            NamedOnnxValue.CreateFromTensor(DECODER_INPUT_TOKENS, tokens),
-            NamedOnnxValue.CreateFromTensor(DECODER_INPUT_TOKENS_LEN, tokensLenTensor)
-        };
+        // audio: [batch, samples] float32, audio_len: [batch] int64
+        using var outputs = IoBindingUtils.Run(
+            _decoderSession,
+            [new(DECODER_INPUT_TOKENS, tokensValue), new(DECODER_INPUT_TOKENS_LEN, tokensLenValue)],
+            DecoderOutputs,
+            OrtMemoryInfo.DefaultInstance);
 
-        // Run decoder inference
-        using var results = _decoderSession.Run(inputs);
+        var samples = outputs[0].GetTensorDataAsSpan<float>();
+        int audioLength = (int)outputs[1].GetTensorDataAsSpan<long>()[0];
 
-        // Extract reconstructed audio
-        // reconstructed_audio: [batch, samples] - float32
-        var audioTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO).AsTensor<float>();
-
-        // audio_len: [batch] - int64
-        var audioLenTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO_LEN).AsTensor<long>();
-        int audioLength = (int)audioLenTensor[0];
-
-        // Convert to array
-        var audio = new float[audioLength];
-        for (int i = 0; i < audioLength; i++)
-        {
-            audio[i] = audioTensor[0, i];
-        }
-
-        return audio;
+        // Batch 0 occupies the first row of [batch, samples].
+        return samples[..Math.Min(audioLength, samples.Length)].ToArray();
     }
 
     /// <summary>
@@ -370,52 +349,14 @@ public class NeMoNano : INeuralCodec
     /// <summary>
     /// Loads audio from a file and converts it to the target format.
     /// </summary>
-    public async Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
-    {
-        return await Task.Run(() =>
-        {
-            using var audioFile = new AudioFileReader(filePath);
-
-            // Convert to target sample rate if necessary
-            ISampleProvider sampleProvider = audioFile;
-            if (audioFile.WaveFormat.SampleRate != targetSampleRate)
-            {
-                sampleProvider = new MediaFoundationResampler(audioFile, targetSampleRate).ToSampleProvider();
-            }
-
-            // Convert to mono if necessary
-            if (sampleProvider.WaveFormat.Channels > 1)
-            {
-                sampleProvider = sampleProvider.ToMono();
-            }
-
-            // Read all samples
-            var samples = new List<float>();
-            var buffer = new float[1024];
-            int samplesRead;
-
-            while ((samplesRead = sampleProvider.Read(buffer.AsSpan())) > 0)
-            {
-                samples.AddRange(buffer.Take(samplesRead));
-            }
-
-            return samples.ToArray();
-        }).ConfigureAwait(false);
-    }
+    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate) =>
+        AudioFile.LoadAsync(filePath, targetSampleRate);
 
     /// <summary>
     /// Saves audio data to a WAV file.
     /// </summary>
-    public async Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
-    {
-        await Task.Run(() =>
-        {
-            var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
-
-            using var writer = new WaveFileWriter(filePath, waveFormat);
-            writer.WriteSamples(audio, 0, audio.Length);
-        }).ConfigureAwait(false);
-    }
+    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate) =>
+        AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
 
     #endregion Audio File Processing
 

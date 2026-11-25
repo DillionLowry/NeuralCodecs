@@ -1,43 +1,32 @@
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
+using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
+/// <summary>
+/// Phonemizes text with espeak-ng and maps the phonemes to Kokoro token IDs.
+/// </summary>
 public sealed class Tokenizer
 {
-    private static readonly object InitLock = new();
-    private static readonly object PhonemizeLock = new();
-    private static bool _initialized;
-    private static readonly Regex PunctuationSplit = new("([.,!?;:])", RegexOptions.Compiled);
-
     private readonly Dictionary<string, int> _vocab;
+    private readonly EspeakPhonemizer _phonemizer;
 
+    /// <summary>
+    /// Initializes the tokenizer and espeak-ng.
+    /// </summary>
+    /// <param name="espeakConfig">espeak-ng library and data locations, or null for the defaults.</param>
+    /// <param name="vocab">Phoneme vocabulary. Phonemes outside it are dropped.</param>
     public Tokenizer(EspeakConfig? espeakConfig, Dictionary<string, int> vocab)
     {
+        ArgumentNullException.ThrowIfNull(vocab);
         _vocab = vocab;
-        EnsureEspeakInitialized(espeakConfig);
+        _phonemizer = new EspeakPhonemizer(espeakConfig, vocab);
     }
 
-    private static void EnsureEspeakInitialized(EspeakConfig? espeakConfig)
-    {
-        lock (InitLock)
-        {
-            if (_initialized) return;
-
-            var dataPath = EspeakNative.Load(espeakConfig);
-            var result = EspeakNative.Initialize(EspeakNative.AudioOutputSynchronous, 0, dataPath, 0);
-            if (result < 0)
-                throw new InvalidOperationException(
-                    "Failed to initialize espeak-ng. Ensure espeak-ng is installed and discoverable, " +
-                    "or set EspeakConfig.LibPath/DataPath explicitly.");
-
-            _initialized = true;
-        }
-    }
-
+    /// <summary>Normalizes text before phonemization.</summary>
     public static string NormalizeText(string text) => text.Trim();
 
+    /// <summary>Maps phonemes to token IDs, skipping characters outside the vocabulary.</summary>
+    /// <exception cref="ArgumentException">The phonemes exceed <see cref="KokoroConfig.MaxPhonemeLength"/>.</exception>
     public int[] Tokenize(string phonemes)
     {
         if (phonemes.Length > KokoroConfig.MaxPhonemeLength)
@@ -50,72 +39,7 @@ public sealed class Tokenizer
         return tokens.ToArray();
     }
 
-    public string Phonemize(string text, string lang = "en-us", bool norm = true)
-    {
-        if (norm) text = NormalizeText(text);
-
-        var sb = new StringBuilder();
-        lock (PhonemizeLock)
-        {
-            if (EspeakNative.SetVoiceByName(lang) != 0)
-                throw new ArgumentException($"espeak-ng does not support language '{lang}'.", nameof(lang));
-
-            foreach (var raw in PunctuationSplit.Split(text))
-            {
-                var part = raw.Trim();
-                if (part.Length == 0) continue;
-
-                if (part.Length == 1 && ".,!?;:".Contains(part[0]))
-                {
-                    if (sb.Length > 0 && sb[^1] == ' ')
-                        sb.Length--;
-                    sb.Append(part[0]);
-                    sb.Append(' ');
-                    continue;
-                }
-
-                sb.Append(PhonemizeChunk(part));
-                sb.Append(' ');
-            }
-        }
-
-        var filtered = new StringBuilder(sb.Length);
-        foreach (var ch in sb.ToString())
-            if (_vocab.ContainsKey(ch.ToString()))
-                filtered.Append(ch);
-
-        return filtered.ToString().Trim();
-    }
-
-    private static string PhonemizeChunk(string text)
-    {
-        var bytes = Encoding.UTF8.GetBytes(text + "\0");
-        var buffer = Marshal.AllocHGlobal(bytes.Length);
-        try
-        {
-            Marshal.Copy(bytes, 0, buffer, bytes.Length);
-            var textPtr = buffer;
-            var sb = new StringBuilder();
-            const int phonememode = (int)EspeakNative.PhonemeMode.Ipa;
-
-            while (textPtr != IntPtr.Zero)
-            {
-                var resultPtr = EspeakNative.TextToPhonemes(ref textPtr, EspeakNative.TextModeUtf8, phonememode);
-                if (resultPtr == IntPtr.Zero) break;
-
-                var chunk = Marshal.PtrToStringUTF8(resultPtr);
-                if (!string.IsNullOrEmpty(chunk))
-                {
-                    if (sb.Length > 0) sb.Append(' ');
-                    sb.Append(chunk);
-                }
-            }
-
-            return sb.ToString();
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
-    }
+    /// <summary>Converts text to phonemes in the vocabulary. See <see cref="EspeakPhonemizer.Phonemize"/>.</summary>
+    public string Phonemize(string text, string lang = "en-us", bool norm = true) =>
+        _phonemizer.Phonemize(norm ? NormalizeText(text) : text, lang, normalize: false);
 }

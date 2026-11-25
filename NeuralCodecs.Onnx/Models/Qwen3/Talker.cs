@@ -41,7 +41,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// </summary>
     public class Talker : IQwen3Talker
     {
-        private readonly TalkerConfig _config;
+        private readonly Qwen3TTSConfig.TalkerConfig _config;
         private readonly OrtSession _prefill;
         private readonly OrtSession _decode;
         private readonly OrtSession _codePredictor;
@@ -95,7 +95,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <param name="config">Talker configuration.</param>
         /// <param name="onnxDir">Directory containing talker_prefill.onnx, talker_decode.onnx, and code_predictor.onnx.</param>
         /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-        public Talker(TalkerConfig config, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
+        public Talker(Qwen3TTSConfig.TalkerConfig config, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
         {
             _config = config;
             var prov = Qwen3Runtime.Resolve(runtimeOptions);

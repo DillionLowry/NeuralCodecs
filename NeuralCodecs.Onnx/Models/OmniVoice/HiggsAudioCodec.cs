@@ -42,7 +42,7 @@ public sealed class HiggsAudioCodec : IDisposable
 
         var (acoustic, acousticFrames) = RunFeatures(_acoustic, "waveform_24k", "acoustic_features",
             waveform, [1, 1, waveform.Length]);
-        var waveform16k = OmniVoiceAudio.Resample(waveform, SampleRate, SemanticSampleRate);
+        var waveform16k = AudioResampler.Resample(waveform, SampleRate, SemanticSampleRate);
         var (semantic, semanticFrames) = RunFeatures(_semantic, "waveform_16k", "semantic_features",
             waveform16k, [1, waveform16k.Length]);
 

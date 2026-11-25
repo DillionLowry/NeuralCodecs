@@ -174,7 +174,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 
     /// <summary>Creates a reusable clone prompt from a WAV file.</summary>
     public VoiceClonePrompt CreateVoiceClonePrompt(string wavPath, string? refText = null, bool preprocessPrompt = true) =>
-        CreateVoiceClonePrompt(OmniVoiceAudio.LoadWav(wavPath, OutputSampleRate), refText, preprocessPrompt);
+        CreateVoiceClonePrompt(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
 
     /// <summary>Creates a reusable clone prompt from 24 kHz mono audio.</summary>
     public VoiceClonePrompt CreateVoiceClonePrompt(float[] waveform, string? refText = null, bool preprocessPrompt = true)

@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;

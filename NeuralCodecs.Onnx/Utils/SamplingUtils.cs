@@ -2,7 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Utils
 {
     /// <summary>
     /// Sampling utilities for token selection including softmax, top-k, top-p filtering.

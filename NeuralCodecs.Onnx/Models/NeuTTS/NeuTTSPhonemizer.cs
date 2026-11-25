@@ -1,15 +1,15 @@
-using System.Diagnostics;
-using System.Text;
+using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Handles phonemization using espeak-ng for NeuTTS. This is a lightweight class that doesn't hold
-/// any ONNX resources.
+/// Phonemizes text for NeuTTS with an in-process espeak-ng, matching the reference
+/// <c>EspeakBackend(language="en-us", preserve_punctuation=True, with_stress=True)</c>
+/// followed by <c>" ".join(phones.split())</c>. Results are cached.
 /// </summary>
 public class NeuTTSPhonemizer : IDisposable
 {
-    private readonly string _espeakPath;
+    private readonly EspeakPhonemizer _espeak;
     private readonly Dictionary<string, string> _phonemizationCache;
     private readonly object _cacheLock = new object();
     private readonly int _maxCacheSize;
@@ -29,236 +29,66 @@ public class NeuTTSPhonemizer : IDisposable
     /// <summary>
     /// Initializes the NeuTTS phonemizer.
     /// </summary>
-    /// <param name="espeakPath">
-    /// Path to the espeak-ng executable (optional, defaults to system PATH)
-    /// </param>
+    /// <param name="espeakConfig">espeak-ng library and data locations. Null searches the default install
+    /// location (Program Files\eSpeak NG on Windows) and then the system library path.</param>
     /// <param name="maxCacheSize">Maximum number of phonemization results to cache (default: 1000)</param>
-    public NeuTTSPhonemizer(string? espeakPath = null, int maxCacheSize = 1000)
+    /// <exception cref="DllNotFoundException">The espeak-ng library was not found.</exception>
+    public NeuTTSPhonemizer(EspeakConfig? espeakConfig = null, int maxCacheSize = 1000)
     {
-        _espeakPath = espeakPath ?? @"C:\Program Files\eSpeak NG\espeak-ng.exe";
+        ArgumentOutOfRangeException.ThrowIfNegative(maxCacheSize);
+        _espeak = new EspeakPhonemizer(espeakConfig);
         _maxCacheSize = maxCacheSize;
         _phonemizationCache = new Dictionary<string, string>(maxCacheSize);
     }
 
+    /// <summary>
+    /// Converts text to IPA phonemes, keeping the punctuation marks . , ! ? ; :
+    /// </summary>
+    /// <param name="text">Text to phonemize.</param>
+    /// <param name="language">espeak-ng voice name.</param>
+    /// <returns>Phonemes separated by single spaces.</returns>
     public string Phonemize(string text, string language = "en-us")
     {
-        // Check cache first (thread-safe)
+        ArgumentNullException.ThrowIfNull(text);
         string cacheKey = $"{language}:{text}";
         lock (_cacheLock)
         {
             if (_phonemizationCache.TryGetValue(cacheKey, out string? cachedResult))
-            {
                 return cachedResult;
-            }
         }
 
-        try
-        {
-            // Use espeak-ng with IPA output (matching Python phonemizer exactly)
-            // --ipa: IPA output mode
-            // -x: no translation (matches phonemizer behavior)
-            // -q: quiet mode (no audio output)
-            // -v: voice/language
-            // NOTE: Removed --punct to avoid converting punctuation to words
-            var processInfo = new ProcessStartInfo
-            {
-                FileName = _espeakPath,
-                Arguments = $"--ipa -x -q -v {language}",
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardInputEncoding = Encoding.UTF8,
-                StandardOutputEncoding = Encoding.UTF8
-            };
+        // Python: phones = phones[0].split(); phones = " ".join(phones)
+        var phones = _espeak.Phonemize(text, language);
+        var result = string.Join(' ', phones.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-            // Set environment to ensure UTF-8 encoding
-            processInfo.Environment["LANG"] = "en_US.UTF-8";
-            processInfo.Environment["LC_ALL"] = "en_US.UTF-8";
-
-            using var process = Process.Start(processInfo);
-            if (process == null)
-            {
-                throw new InvalidOperationException("Failed to start espeak-ng process");
-            }
-
-            // Write text to stdin and close it
-            process.StandardInput.WriteLine(text);
-            process.StandardInput.Close();
-
-            // Read phonemized output
-            // Drain stderr concurrently so a full pipe cannot block the child process.
-            var errorTask = process.StandardError.ReadToEndAsync();
-            string output = process.StandardOutput.ReadToEnd();
-            string error = errorTask.GetAwaiter().GetResult();
-            process.WaitForExit();
-
-            if (process.ExitCode != 0)
-            {
-                throw new InvalidOperationException($"espeak-ng failed with exit code {process.ExitCode}: {error}");
-            }
-
-            // Process the output to match Python format exactly Python phonemizer does: phones =
-            // phones[0].split(); phones = " ".join(phones)
-            output = output.Trim();
-            if (string.IsNullOrEmpty(output))
-            {
-                return "";
-            }
-
-            // Split by whitespace and rejoin with single spaces (matches Python behavior) Use
-            // span-based approach for better performance
-            var phonesArray = output.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            string result = string.Join(" ", phonesArray);
-
-            // Cache the result (with size limit, thread-safe)
-            lock (_cacheLock)
-            {
-                if (_phonemizationCache.Count >= _maxCacheSize)
-                {
-                    // Simple eviction: clear 25% of cache when full
-                    var keysToRemove = _phonemizationCache.Keys.Take(_maxCacheSize / 4).ToList();
-                    foreach (var key in keysToRemove)
-                    {
-                        _phonemizationCache.Remove(key);
-                    }
-                }
-                _phonemizationCache[cacheKey] = result;
-            }
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException($"Phonemization failed: {ex.Message}", ex);
-        }
-    }
-
-    // output is not correct
-    public string PhonemizeNotWorking(string text, string language = "en-us")
-    {
-        if (string.IsNullOrEmpty(text))
-            return string.Empty;
-
-        // Check cache first (thread-safe)
-        var cacheKey = $"{language}:{text}";
         lock (_cacheLock)
         {
-            if (_phonemizationCache.TryGetValue(cacheKey, out var cached))
-            {
-                return cached;
-            }
-        }
-
-        try
-        {
-            using var process = new Process();
-            process.StartInfo = new ProcessStartInfo
-            {
-                FileName = _espeakPath,
-                Arguments = $"--ipa -x -q -v {language} \"{text.Replace("\"", "\\\"")}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-
-            var outputBuilder = new StringBuilder(text.Length * 2);
-            var errorBuilder = new StringBuilder();
-
-            process.OutputDataReceived += (sender, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    if (outputBuilder.Length > 0)
-                        outputBuilder.Append(' ');
-                    outputBuilder.Append(e.Data);
-                }
-            };
-
-            process.ErrorDataReceived += (sender, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                    errorBuilder.AppendLine(e.Data);
-            };
-
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            if (!process.WaitForExit(30000))
-            {
-                process.Kill();
-                throw new TimeoutException("espeak-ng process timed out after 30 seconds");
-            }
-
-            if (process.ExitCode != 0)
-            {
-                var error = errorBuilder.ToString();
-                if (!string.IsNullOrEmpty(error))
-                {
-                    throw new InvalidOperationException($"espeak-ng failed with exit code {process.ExitCode}: {error}");
-                }
-            }
-
-            var output = outputBuilder.ToString();
-
-            // Split by whitespace and rejoin with single spaces
-            var phonesArray = output.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            string result = string.Join(" ", phonesArray);
-
-            // Cache the result (with size limit, thread-safe)
-            lock (_cacheLock)
+            if (_maxCacheSize > 0)
             {
                 if (_phonemizationCache.Count >= _maxCacheSize)
                 {
                     // Simple eviction: clear 25% of cache when full
-                    var keysToRemove = _phonemizationCache.Keys.Take(_maxCacheSize / 4).ToList();
+                    var keysToRemove = _phonemizationCache.Keys.Take(Math.Max(1, _maxCacheSize / 4)).ToList();
                     foreach (var key in keysToRemove)
-                    {
                         _phonemizationCache.Remove(key);
-                    }
                 }
                 _phonemizationCache[cacheKey] = result;
             }
+        }
 
-            return result;
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException($"Phonemization failed: {ex.Message}", ex);
-        }
+        return result;
     }
 
     /// <summary>
-    /// Validates that espeak-ng is installed and accessible.
+    /// Validates that espeak-ng is loaded and can phonemize English text.
     /// </summary>
     public bool ValidateEspeakInstallation()
     {
         try
         {
-            using var process = new Process();
-            process.StartInfo = new ProcessStartInfo
-            {
-                FileName = _espeakPath,
-                Arguments = "--version",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            process.Start();
-            // Drain stderr concurrently so a full pipe cannot block the child process.
-            var errorTask = process.StandardError.ReadToEndAsync();
-            var output = process.StandardOutput.ReadToEnd();
-            errorTask.GetAwaiter().GetResult();
-            process.WaitForExit(5000);
-
-            return process.ExitCode == 0 && output.Contains("eSpeak");
+            return _espeak.Phonemize("test", "en-us").Length > 0;
         }
-        catch
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
             return false;
         }
@@ -298,9 +128,7 @@ public class NeuTTSPhonemizer : IDisposable
     public void WarmCache(IEnumerable<string> phrases, string language = "en-us")
     {
         foreach (var phrase in phrases)
-        {
             Phonemize(phrase, language);
-        }
     }
 
     /// <summary>
@@ -324,12 +152,11 @@ public class NeuTTSPhonemizer : IDisposable
     {
         if (!_disposed && disposing)
         {
-            // No ONNX resources to dispose - just clear cache
             lock (_cacheLock)
             {
                 _phonemizationCache.Clear();
             }
-            _disposed = true;
         }
+        _disposed = true;
     }
 }

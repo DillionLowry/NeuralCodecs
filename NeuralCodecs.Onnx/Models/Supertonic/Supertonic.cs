@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
@@ -522,92 +521,78 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     private static Random CreateRandom(SupertonicConfig.GenerationOptions options) =>
         options.Seed is int seed ? new Random(seed) : new Random();
 
+    private static readonly string[] DurationInputs = ["text_ids", "style_dp", "text_mask"];
+    private static readonly string[] DurationOutputs = ["duration"];
+    private static readonly string[] TextEncoderInputs = ["text_ids", "style_ttl", "text_mask"];
+    private static readonly string[] TextEncoderOutputs = ["text_emb"];
+    private static readonly string[] VectorEstimatorInputs =
+        ["noisy_latent", "text_emb", "style_ttl", "text_mask", "latent_mask", "total_step", "current_step"];
+    private static readonly string[] VectorEstimatorOutputs = ["denoised_latent"];
+    private static readonly string[] VocoderInputs = ["latent"];
+    private static readonly string[] VocoderOutputs = ["wav_tts"];
+
+    /// <summary>
+    /// Runs duration prediction, text encoding, the denoising loop and the vocoder for one batch.
+    /// Every input is an OrtValue over a managed buffer that is reused across denoising steps.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private (float[] wav, float[] duration) InferSingle(List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed, Random random)
     {
         int bsz = textList.Count;
 
         var (textIds, textMask) = _textProcessor.Process(textList);
-        var textIdsShape = new long[] { bsz, textIds[0].Length };
-        var textMaskShape = new long[] { bsz, 1, textMask[0][0].Length };
+        int textLength = textIds[0].Length;
+        int textMaskLength = textMask[0][0].Length;
 
-        var textIdsTensor = IntArrayToTensor(textIds, textIdsShape);
-        var textMaskTensor = ArrayToTensor(textMask, textMaskShape);
+        using var runOptions = new RunOptions();
+        using var textIdsValue = OrtValue.CreateTensorValueFromMemory(Flatten(textIds), [bsz, textLength]);
+        using var textMaskValue = OrtValue.CreateTensorValueFromMemory(Flatten(textMask), [bsz, 1, textMaskLength]);
+        using var styleTtlValue = OrtValue.CreateTensorValueFromMemory(style.Ttl, style.TtlShape);
+        using var styleDpValue = OrtValue.CreateTensorValueFromMemory(style.Dp, style.DpShape);
 
-        var styleTtlTensor = new DenseTensor<float>(style.Ttl, style.TtlShape.Select(x => (int)x).ToArray());
-        var styleDpTensor = new DenseTensor<float>(style.Dp, style.DpShape.Select(x => (int)x).ToArray());
+        float[] duration;
+        using (var dpOutputs = _dpSession.Run(runOptions, DurationInputs, [textIdsValue, styleDpValue, textMaskValue], DurationOutputs))
+            duration = dpOutputs[0].GetTensorDataAsSpan<float>().ToArray();
 
-        var dpInputs = new List<NamedOnnxValue>
+        for (int i = 0; i < duration.Length; i++)
         {
-            NamedOnnxValue.CreateFromTensor("text_ids", textIdsTensor),
-            NamedOnnxValue.CreateFromTensor("style_dp", styleDpTensor),
-            NamedOnnxValue.CreateFromTensor("text_mask", textMaskTensor)
-        };
-        using var dpOutputs = _dpSession.Run(dpInputs);
-        var durOnnx = dpOutputs.First(o => o.Name == "duration").AsTensor<float>().ToArray();
-
-        for (int i = 0; i < durOnnx.Length; i++)
-        {
-            durOnnx[i] /= speed;
+            duration[i] /= speed;
         }
 
-        var textEncInputs = new List<NamedOnnxValue>
-        {
-            NamedOnnxValue.CreateFromTensor("text_ids", textIdsTensor),
-            NamedOnnxValue.CreateFromTensor("style_ttl", styleTtlTensor),
-            NamedOnnxValue.CreateFromTensor("text_mask", textMaskTensor)
-        };
-        using var textEncOutputs = _textEncSession.Run(textEncInputs);
-        var textEmbTensor = textEncOutputs.First(o => o.Name == "text_emb").AsTensor<float>();
+        using var textEncOutputs = _textEncSession.Run(runOptions, TextEncoderInputs, [textIdsValue, styleTtlValue, textMaskValue], TextEncoderOutputs);
+        var textEmb = textEncOutputs[0];
 
-        var (xt, latentMask) = SampleNoisyLatent(durOnnx, bsz, random);
-        var latentShape = new long[] { bsz, xt[0].Length, xt[0][0].Length };
-        var latentMaskShape = new long[] { bsz, 1, latentMask[0][0].Length };
+        var (xt, latentDim, latentLength, latentMask, latentMaskLength) = SampleNoisyLatent(duration, bsz, random);
 
-        var totalStepArray = Enumerable.Repeat((float)totalStep, bsz).ToArray();
+        var totalStepArray = new float[bsz];
+        Array.Fill(totalStepArray, totalStep);
+        var currentStepArray = new float[bsz];
+
+        // The OrtValues pin these arrays, so updating xt and currentStepArray in place updates the inputs.
+        using var latentValue = OrtValue.CreateTensorValueFromMemory(xt, [bsz, latentDim, latentLength]);
+        using var latentMaskValue = OrtValue.CreateTensorValueFromMemory(latentMask, [bsz, 1, latentMaskLength]);
+        using var totalStepValue = OrtValue.CreateTensorValueFromMemory(totalStepArray, [bsz]);
+        using var currentStepValue = OrtValue.CreateTensorValueFromMemory(currentStepArray, [bsz]);
+        OrtValue[] vectorEstimatorInputs =
+            [latentValue, textEmb, styleTtlValue, textMaskValue, latentMaskValue, totalStepValue, currentStepValue];
 
         for (int step = 0; step < totalStep; step++)
         {
-            var currentStepArray = Enumerable.Repeat((float)step, bsz).ToArray();
-
-            var vectorEstInputs = new List<NamedOnnxValue>
-            {
-                NamedOnnxValue.CreateFromTensor("noisy_latent", ArrayToTensor(xt, latentShape)),
-                NamedOnnxValue.CreateFromTensor("text_emb", textEmbTensor),
-                NamedOnnxValue.CreateFromTensor("style_ttl", styleTtlTensor),
-                NamedOnnxValue.CreateFromTensor("text_mask", textMaskTensor),
-                NamedOnnxValue.CreateFromTensor("latent_mask", ArrayToTensor(latentMask, latentMaskShape)),
-                NamedOnnxValue.CreateFromTensor("total_step", new DenseTensor<float>(totalStepArray, new int[] { bsz })),
-                NamedOnnxValue.CreateFromTensor("current_step", new DenseTensor<float>(currentStepArray, new int[] { bsz }))
-            };
-
-            using var vectorEstOutputs = _vectorEstSession.Run(vectorEstInputs);
-            var denoisedLatent = vectorEstOutputs.First(o => o.Name == "denoised_latent").AsTensor<float>();
-
-            int idx = 0;
-            for (int b = 0; b < bsz; b++)
-            {
-                for (int d = 0; d < xt[b].Length; d++)
-                {
-                    for (int t = 0; t < xt[b][d].Length; t++)
-                    {
-                        xt[b][d][t] = denoisedLatent.GetValue(idx++);
-                    }
-                }
-            }
+            Array.Fill(currentStepArray, step);
+            using var vectorEstOutputs = _vectorEstSession.Run(runOptions, VectorEstimatorInputs, vectorEstimatorInputs, VectorEstimatorOutputs);
+            vectorEstOutputs[0].GetTensorDataAsSpan<float>()[..xt.Length].CopyTo(xt);
         }
 
-        var vocoderInputs = new List<NamedOnnxValue>
-        {
-            NamedOnnxValue.CreateFromTensor("latent", ArrayToTensor(xt, latentShape))
-        };
-        using var vocoderOutputs = _vocoderSession.Run(vocoderInputs);
-        var wavTensor = vocoderOutputs.First(o => o.Name == "wav_tts").AsTensor<float>();
-
-        return (wavTensor.ToArray(), durOnnx);
+        using var vocoderOutputs = _vocoderSession.Run(runOptions, VocoderInputs, [latentValue], VocoderOutputs);
+        return (vocoderOutputs[0].GetTensorDataAsSpan<float>().ToArray(), duration);
     }
 
-    private (float[][][] noisyLatent, float[][][] latentMask) SampleNoisyLatent(float[] duration, int bsz, Random random)
+    /// <summary>
+    /// Samples masked Gaussian noise with layout [batch, latentDim, latentLength], drawing values in the
+    /// same order as the reference implementation so seeded output is unchanged.
+    /// </summary>
+    private (float[] noisyLatent, int latentDim, int latentLength, float[] latentMask, int latentMaskLength) SampleNoisyLatent(
+        float[] duration, int bsz, Random random)
     {
         float wavLenMax = duration.Max() * SampleRate;
         var wavLengths = duration.Select(d => (long)(d * SampleRate)).ToArray();
@@ -615,86 +600,82 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         int latentLen = (int)((wavLenMax + chunkSize - 1) / chunkSize);
         int latentDim = _config.LatentDim * _config.ChunkCompressFactor;
 
-        var noisyLatent = new float[bsz][][];
-        for (int b = 0; b < bsz; b++)
+        var noisyLatent = new float[bsz * latentDim * latentLen];
+        for (int i = 0; i < noisyLatent.Length; i++)
         {
-            noisyLatent[b] = new float[latentDim][];
-            for (int d = 0; d < latentDim; d++)
-            {
-                noisyLatent[b][d] = new float[latentLen];
-                for (int t = 0; t < latentLen; t++)
-                {
-                    double u1 = 1.0 - random.NextDouble();
-                    double u2 = 1.0 - random.NextDouble();
-                    noisyLatent[b][d][t] = (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2));
-                }
-            }
+            double u1 = 1.0 - random.NextDouble();
+            double u2 = 1.0 - random.NextDouble();
+            noisyLatent[i] = (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2));
         }
 
-        var latentMask = GetLatentMask(wavLengths);
+        var (latentMask, maskLength) = GetLatentMask(wavLengths);
+        if (maskLength < latentLen)
+            throw new InvalidOperationException($"Latent mask length {maskLength} is shorter than the latent length {latentLen}.");
 
         for (int b = 0; b < bsz; b++)
         {
+            var mask = latentMask.AsSpan(b * maskLength, latentLen);
             for (int d = 0; d < latentDim; d++)
             {
+                var row = noisyLatent.AsSpan((b * latentDim + d) * latentLen, latentLen);
                 for (int t = 0; t < latentLen; t++)
-                {
-                    noisyLatent[b][d][t] *= latentMask[b][0][t];
-                }
+                    row[t] *= mask[t];
             }
         }
 
-        return (noisyLatent, latentMask);
+        return (noisyLatent, latentDim, latentLen, latentMask, maskLength);
     }
 
-    private float[][][] GetLatentMask(long[] wavLengths)
+    /// <summary>Builds the [batch, 1, maxLength] latent mask, flattened.</summary>
+    private (float[] Mask, int Length) GetLatentMask(long[] wavLengths)
     {
         int latentSize = _config.BaseChunkSize * _config.ChunkCompressFactor;
         var latentLengths = wavLengths.Select(len => (len + latentSize - 1) / latentSize).ToArray();
         return LengthToMask(latentLengths);
     }
 
-    private static float[][][] LengthToMask(long[] lengths, long maxLen = -1)
+    private static (float[] Mask, int Length) LengthToMask(long[] lengths, long maxLen = -1)
     {
         if (maxLen == -1)
         {
             maxLen = lengths.Max();
         }
 
-        var mask = new float[lengths.Length][][];
+        int length = checked((int)maxLen);
+        var mask = new float[lengths.Length * length];
         for (int i = 0; i < lengths.Length; i++)
         {
-            mask[i] = new float[1][];
-            mask[i][0] = new float[maxLen];
-            for (int j = 0; j < maxLen; j++)
-            {
-                mask[i][0][j] = j < lengths[i] ? 1.0f : 0.0f;
-            }
+            var valid = (int)Math.Clamp(lengths[i], 0, length);
+            mask.AsSpan(i * length, valid).Fill(1.0f);
         }
-        return mask;
+        return (mask, length);
     }
 
-    private static DenseTensor<float> ArrayToTensor(float[][][] array, long[] dims)
+    private static T[] Flatten<T>(T[][] rows)
     {
-        var flat = new List<float>();
+        var result = new T[rows.Sum(row => row.Length)];
+        var offset = 0;
+        foreach (var row in rows)
+        {
+            row.CopyTo(result, offset);
+            offset += row.Length;
+        }
+        return result;
+    }
+
+    private static float[] Flatten(float[][][] array)
+    {
+        var result = new float[array.Sum(batch => batch.Sum(row => row.Length))];
+        var offset = 0;
         foreach (var batch in array)
         {
             foreach (var row in batch)
             {
-                flat.AddRange(row);
+                row.CopyTo(result, offset);
+                offset += row.Length;
             }
         }
-        return new DenseTensor<float>(flat.ToArray(), dims.Select(x => (int)x).ToArray());
-    }
-
-    private static DenseTensor<long> IntArrayToTensor(long[][] array, long[] dims)
-    {
-        var flat = new List<long>();
-        foreach (var row in array)
-        {
-            flat.AddRange(row);
-        }
-        return new DenseTensor<long>(flat.ToArray(), dims.Select(x => (int)x).ToArray());
+        return result;
     }
 
     #endregion
@@ -702,72 +683,13 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     #region Utility Methods
 
     /// <summary>
-    /// Writes audio data to a WAV file.
+    /// Writes audio data to a 16-bit PCM WAV file.
     /// </summary>
-    public void WriteWavFile(string filename, float[] audioData, int? sampleRate = null)
-    {
-        sampleRate ??= SampleRate;
-        WriteWavFileStatic(filename, audioData, sampleRate.Value);
-    }
-
-    /// <summary>
-    /// Writes audio data to a WAV file (static version).
-    /// </summary>
-    public static void WriteWavFileStatic(string filename, float[] audioData, int sampleRate)
-    {
-        using var writer = new BinaryWriter(File.Open(filename, FileMode.Create));
-
-        int numChannels = 1;
-        int bitsPerSample = 16;
-        int byteRate = sampleRate * numChannels * bitsPerSample / 8;
-        short blockAlign = (short)(numChannels * bitsPerSample / 8);
-        int dataSize = audioData.Length * bitsPerSample / 8;
-
-        writer.Write(Encoding.ASCII.GetBytes("RIFF"));
-        writer.Write(36 + dataSize);
-        writer.Write(Encoding.ASCII.GetBytes("WAVE"));
-        writer.Write(Encoding.ASCII.GetBytes("fmt "));
-        writer.Write(16);
-        writer.Write((short)1);
-        writer.Write((short)numChannels);
-        writer.Write(sampleRate);
-        writer.Write(byteRate);
-        writer.Write(blockAlign);
-        writer.Write((short)bitsPerSample);
-
-        writer.Write(Encoding.ASCII.GetBytes("data"));
-        writer.Write(dataSize);
-
-        foreach (var sample in audioData)
-        {
-            float clamped = Math.Max(-1.0f, Math.Min(1.0f, sample));
-            short intSample = (short)(clamped * 32767);
-            writer.Write(intSample);
-        }
-    }
-
-    /// <summary>
-    /// Sanitizes a filename by replacing invalid characters.
-    /// </summary>
-    public static string SanitizeFilename(string text, int maxLen = 20)
-    {
-        var result = new StringBuilder();
-        int count = 0;
-        foreach (char c in text)
-        {
-            if (count >= maxLen) break;
-            if (char.IsLetterOrDigit(c))
-            {
-                result.Append(c);
-            }
-            else
-            {
-                result.Append('_');
-            }
-            count++;
-        }
-        return result.ToString();
-    }
+    /// <param name="filename">Output path.</param>
+    /// <param name="audioData">Mono samples.</param>
+    /// <param name="sampleRate">Sample rate, or null for <see cref="SampleRate"/>.</param>
+    public void WriteWavFile(string filename, float[] audioData, int? sampleRate = null) =>
+        AudioFile.WriteWav(filename, audioData, sampleRate ?? SampleRate);
 
     #endregion
 

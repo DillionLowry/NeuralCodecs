@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
@@ -17,6 +16,7 @@ public sealed class NeuCodecEncoder : IDisposable
     public const int SampleRate = NeuCodecFeatureExtractor.SampleRate;
 
     private const int PadMultiple = 320;
+    private static readonly string[] InputNames = ["audio", "input_features"];
 
     private readonly InferenceSession _session;
     private readonly OnnxSessionManager _sessionManager;
@@ -62,19 +62,16 @@ public sealed class NeuCodecEncoder : IDisposable
 
         try
         {
-            var inputs = new List<NamedOnnxValue>
-            {
-                NamedOnnxValue.CreateFromTensor("audio", new DenseTensor<float>(padded, [1, 1, padded.Length])),
-                NamedOnnxValue.CreateFromTensor("input_features",
-                    new DenseTensor<float>(features, [1, frames, NeuCodecFeatureExtractor.FeatureSize]))
-            };
+            using var audioValue = OrtValue.CreateTensorValueFromMemory(padded, [1, 1, padded.Length]);
+            using var featureValue = OrtValue.CreateTensorValueFromMemory(
+                features, [1, frames, NeuCodecFeatureExtractor.FeatureSize]);
+            using var runOptions = new RunOptions();
+            using var results = _session.Run(runOptions, InputNames, [audioValue, featureValue], [_session.OutputNames[0]]);
 
-            using var results = _session.Run(inputs);
-            var codes = results[0].AsTensor<long>();
+            var codes = results[0].GetTensorDataAsSpan<long>();
             var output = new int[codes.Length];
-            var index = 0;
-            foreach (var code in codes)
-                output[index++] = checked((int)code);
+            for (var i = 0; i < codes.Length; i++)
+                output[i] = checked((int)codes[i]);
             return output;
         }
         catch (Exception ex) when (ex is not CodecException)

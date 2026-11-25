@@ -6,8 +6,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.ML.OnnxRuntime;
-using EspeakConfig = NeuralCodecs.Onnx.Models.Kokoro.EspeakConfig;
-using EspeakPhonemizer = NeuralCodecs.Onnx.Models.Kokoro.Tokenizer;
 using NeuralCodecs.Onnx.Models.Piper;
 
 namespace NeuralCodecs.Onnx.Models.Piper;

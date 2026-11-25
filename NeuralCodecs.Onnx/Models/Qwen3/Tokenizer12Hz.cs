@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Utils;
 using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
@@ -231,7 +232,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             var result = new List<float[]>(wavs.Count);
             for (int i = 0; i < wavs.Count; i++)
                 result.Add(sampleRates[i] != _inputSr
-                    ? SimpleResampler.Resample(wavs[i], sampleRates[i], _inputSr)
+                    ? AudioResampler.ResampleLinear(wavs[i], sampleRates[i], _inputSr)
                     : wavs[i]);
             return result;
         }
