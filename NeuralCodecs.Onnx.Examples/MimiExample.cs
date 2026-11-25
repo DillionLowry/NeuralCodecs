@@ -136,13 +136,13 @@ public static class MimiExample
         // Use binding-based encode/decode for better performance
         Console.WriteLine("Encoding with OrtValue bindings...");
         var startTime = DateTime.UtcNow;
-        var codes = mimi.EncodeAudioWithBinding(audio);
+        var codes = mimi.Encode(audio);
         var encodeTime = DateTime.UtcNow - startTime;
         Console.WriteLine($"Encoding time: {encodeTime.TotalMilliseconds:F1}ms");
 
         Console.WriteLine("Decoding with OrtValue bindings...");
         startTime = DateTime.UtcNow;
-        var reconstructed = mimi.DecodeAudioWithBinding(codes);
+        var reconstructed = mimi.Decode(codes);
         var decodeTime = DateTime.UtcNow - startTime;
         Console.WriteLine($"Decoding time: {decodeTime.TotalMilliseconds:F1}ms");
 
@@ -211,8 +211,8 @@ public static class MimiExample
                 var audio = await mimi.LoadAudioAsync(inputPath, 24000);
 
                 var startTime = DateTime.UtcNow;
-                var codes = mimi.EncodeAudioWithBinding(audio);
-                var reconstructed = mimi.DecodeAudioWithBinding(codes);
+                var codes = mimi.Encode(audio);
+                var reconstructed = mimi.Decode(codes);
                 var totalTime = DateTime.UtcNow - startTime;
 
                 Console.WriteLine($"  Processing time: {totalTime.TotalMilliseconds:F1}ms");

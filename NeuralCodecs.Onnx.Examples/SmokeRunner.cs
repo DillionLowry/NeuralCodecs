@@ -334,15 +334,15 @@ public static class SmokeRunner
     private static SmokeCase LoadPiper(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Piper;
-        var model = global::Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
-        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText), model.SampleRate)));
+        var model = global::NeuralCodecs.Onnx.Modules.Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText).ToArray(), model.SampleRate)));
     }
 
     private static SmokeCase LoadKitten(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Kitten;
         var model = new global::NeuralCodecs.Onnx.Models.KittenTTS.KittenTts(settings.ModelDirectory, settings.EspeakDataPath, Runtime(gpu));
-        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Generate(SpeechText, settings.Voice), model.SampleRate)));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, new global::NeuralCodecs.Onnx.Models.KittenTTS.KittenTtsOptions { Voice = settings.Voice }).ToArray(), model.SampleRate)));
     }
 
     private static SmokeCase LoadNemotron(bool gpu, string _)
@@ -360,8 +360,8 @@ public static class SmokeRunner
         var model = new global::NeuralCodecs.Onnx.Models.Kokoro.KokoroTts(settings.ModelPath, settings.VoicesPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, () =>
         {
-            var (audio, sampleRate) = model.Create(SpeechText, settings.Voice);
-            return Task.FromResult(new SmokeOutput(audio, sampleRate));
+            var result = model.Synthesize(SpeechText, new global::NeuralCodecs.Onnx.Models.Kokoro.KokoroOptions { Voice = settings.Voice });
+            return Task.FromResult(new SmokeOutput(result.ToArray(), result.SampleRate));
         });
     }
 

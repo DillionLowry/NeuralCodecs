@@ -156,8 +156,10 @@ namespace NeuralCodecs.Onnx.Examples
             foreach (var topK in topKOptions)
             {
                 options.TopK = topK;
+                var timer = System.Diagnostics.Stopwatch.StartNew();
                 var result = model.Synthesize(text, refCodes, refText, options);
-                Console.WriteLine($"  [TopK={topK}] RTF: {result.Stats.AudioRealTimeFactor:F2}x, Duration: {result.DurationSeconds:F2}s, Codes: {result.CodeCount}");
+                var rtf = result.DurationSeconds > 0 ? timer.Elapsed.TotalSeconds / result.DurationSeconds : 0;
+                Console.WriteLine($"  [TopK={topK}] RTF: {rtf:F2}x, Duration: {result.DurationSeconds:F2}s, Codes: {result.CodeCount}");
                 if (result.Audio is not null && result.Audio.Length > 0)
                 {
                     if (!string.IsNullOrEmpty(tag))
@@ -192,7 +194,7 @@ namespace NeuralCodecs.Onnx.Examples
             // Initialize audio streaming
             await audioStreamer.InitializeAsync(NeuCodecDecoder.SampleRate);
 
-            await foreach (var audioChunk in model.GenerateStreamAsync(text, refCodes, refText))
+            await foreach (var audioChunk in model.GenerateAudioStreamAsync(text, refCodes, refText))
             {
                 var chunkTime = stopwatch.Elapsed;
                 chunkTimes.Add(chunkTime);

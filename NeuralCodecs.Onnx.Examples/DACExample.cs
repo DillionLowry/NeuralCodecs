@@ -218,7 +218,7 @@ public static class DACExample
             // Encode using optimized IO binding
             Console.WriteLine("Encoding with IO binding...");
             var encodeStart = DateTime.UtcNow;
-            var codes = dac.EncodeAudioWithBinding(audio);
+            var codes = dac.Encode(audio);
             var encodeTime = DateTime.UtcNow - encodeStart;
 
             Console.WriteLine($"Encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
@@ -226,7 +226,7 @@ public static class DACExample
             // Decode using optimized IO binding
             Console.WriteLine("Decoding with IO binding...");
             var decodeStart = DateTime.UtcNow;
-            var reconstructed = dac.DecodeAudioWithBinding(codes);
+            var reconstructed = dac.Decode(codes);
             var decodeTime = DateTime.UtcNow - decodeStart;
 
             Console.WriteLine($"Decoding completed in {decodeTime.TotalMilliseconds:F1}ms");

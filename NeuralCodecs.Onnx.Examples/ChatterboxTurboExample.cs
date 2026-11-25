@@ -132,7 +132,7 @@ public class ChatterboxTurboExample
         var text = "Hello, this is a test of the standard Chatterbox model.";
 
         var sw = Stopwatch.StartNew();
-        var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH, options);
+        var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH, options));
         sw.Stop();
 
         Assert(audio != null && audio.Length > 0, "Should generate audio");
@@ -154,7 +154,7 @@ public class ChatterboxTurboExample
         foreach (var exag in exaggerationLevels)
         {
             var options = new GenerationOptions { Exaggeration = exag };
-            var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH, options);
+            var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH, options));
             audioOutputs.Add(audio);
             SaveAudio(audio, $"standard_exag_{exag:F1}.wav");
         }
@@ -175,7 +175,7 @@ public class ChatterboxTurboExample
         var options = GenerationOptions.Default;
         options.MaxNewTokens = 2048;
 
-        var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH, options);
+        var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH, options));
 
         Assert(audio.Length > 24000 * 5, "Should generate at least 5 seconds of audio");
         Console.WriteLine($"✓ PASSED (Generated {audio.Length / 24000.0:F2}s of audio)");
@@ -196,7 +196,7 @@ public class ChatterboxTurboExample
 
         foreach (var (lang, text) in texts)
         {
-            var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
+            var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
             Assert(audio.Length > 0, $"Should generate audio for {lang}");
             SaveAudio(audio, $"standard_{lang}.wav");
         }
@@ -228,7 +228,7 @@ public class ChatterboxTurboExample
         var text = "Hello, this is a test of the Chatterbox Turbo model.";
 
         var sw = Stopwatch.StartNew();
-        var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH, options);
+        var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH, options));
         sw.Stop();
 
         Assert(audio != null && audio.Length > 0, "Should generate audio");
@@ -251,7 +251,7 @@ public class ChatterboxTurboExample
 
         foreach (var (text, idx) in texts.Select((t, i) => (t, i)))
         {
-            var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
+            var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
             Assert(audio.Length > 0, $"Should generate audio with paralinguistic tags");
             SaveAudio(audio, $"turbo_tag_{idx}.wav");
         }
@@ -282,7 +282,7 @@ public class ChatterboxTurboExample
                 NumCfmTimesteps = 2
             };
 
-            var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH, options);
+            var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH, options));
             Assert(audio.Length > 0, $"Should generate audio with {config.Name} settings");
             SaveAudio(audio, $"turbo_sampling_{config.Name}.wav");
         }
@@ -302,7 +302,7 @@ public class ChatterboxTurboExample
         for (int i = 0; i < iterations; i++)
         {
             var sw = Stopwatch.StartNew();
-            var audio = await model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
+            var audio = await Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
             sw.Stop();
             times.Add(sw.ElapsedMilliseconds);
         }
@@ -336,11 +336,11 @@ public class ChatterboxTurboExample
         var text = "Testing speed comparison between models.";
 
         var swStandard = Stopwatch.StartNew();
-        await standardModel.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
+        await Task.Run(() => standardModel.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
         swStandard.Stop();
 
         var swTurbo = Stopwatch.StartNew();
-        await turboModel.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
+        await Task.Run(() => turboModel.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
         swTurbo.Stop();
 
         var speedup = (double)swStandard.ElapsedMilliseconds / swTurbo.ElapsedMilliseconds;
@@ -356,8 +356,8 @@ public class ChatterboxTurboExample
 
         var text = "The quick brown fox jumps over the lazy dog.";
 
-        var standardAudio = await standardModel.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
-        var turboAudio = await turboModel.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH);
+        var standardAudio = await Task.Run(() => standardModel.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
+        var turboAudio = await Task.Run(() => turboModel.GenerateSpeech(text, REFERENCE_AUDIO_PATH));
 
         SaveAudio(standardAudio, "compare_standard.wav");
         SaveAudio(turboAudio, "compare_turbo.wav");
@@ -393,10 +393,10 @@ public class ChatterboxTurboExample
 
         for (int i = 0; i < 10; i++)
         {
-            var audio = await model.GenerateSpeechAsync(
+            var audio = await Task.Run(() => model.GenerateSpeech(
                 $"Test iteration {i}",
                 REFERENCE_AUDIO_PATH
-            );
+            ));
         }
 
         GC.Collect();
@@ -420,7 +420,7 @@ public class ChatterboxTurboExample
         for (int i = 0; i < 3; i++)
         {
             var text = $"Concurrent request number {i}";
-            tasks.Add(model.GenerateSpeechAsync(text, REFERENCE_AUDIO_PATH));
+            tasks.Add(Task.Run(() => model.GenerateSpeech(text, REFERENCE_AUDIO_PATH)));
         }
 
         var results = await Task.WhenAll(tasks);
@@ -436,14 +436,14 @@ public class ChatterboxTurboExample
         Console.Write("Test: Edge cases... ");
 
         // Very short text
-        var shortAudio = await model.GenerateSpeechAsync("Hi.", REFERENCE_AUDIO_PATH);
+        var shortAudio = await Task.Run(() => model.GenerateSpeech("Hi.", REFERENCE_AUDIO_PATH));
         Assert(shortAudio.Length > 0, "Should handle very short text");
 
         // Empty text is rejected before inference starts
         var emptyRejected = false;
         try
         {
-            await model.GenerateSpeechAsync("", REFERENCE_AUDIO_PATH);
+            await Task.Run(() => model.GenerateSpeech("", REFERENCE_AUDIO_PATH));
         }
         catch (ArgumentException)
         {
@@ -452,17 +452,17 @@ public class ChatterboxTurboExample
         Assert(emptyRejected, "Empty text should throw ArgumentException");
 
         // Special characters
-        var specialAudio = await model.GenerateSpeechAsync(
+        var specialAudio = await Task.Run(() => model.GenerateSpeech(
             "Testing: semicolons; dashes—and quotes \"like this\"!",
             REFERENCE_AUDIO_PATH
-        );
+        ));
         Assert(specialAudio.Length > 0, "Should handle special characters");
 
         // Numbers
-        var numbersAudio = await model.GenerateSpeechAsync(
+        var numbersAudio = await Task.Run(() => model.GenerateSpeech(
             "The year is 2024 and the temperature is 72 degrees.",
             REFERENCE_AUDIO_PATH
-        );
+        ));
         Assert(numbersAudio.Length > 0, "Should handle numbers");
 
         Console.WriteLine("✓ PASSED");
