@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -31,7 +32,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             var results = model.GenerateBatch(new[] { "This is text one.", "This is text two.", "This is text three." });
             for (int i = 0; i < results.Count; i++)
             {
-                AudioUtils.WriteWav($"batched_{runId}_{i}.wav", results[i].Audio, results[i].SampleRate);
+                AudioFile.WriteWav($"batched_{runId}_{i}.wav", results[i].Audio, results[i].SampleRate);
             }
 
             // Run streaming synthesis
@@ -67,7 +68,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             timer.Stop();
 
             Console.WriteLine($"{prefix}Generated {result.DurationSeconds:F2}s of audio in {timer.Elapsed.TotalSeconds:F2}s. RTF: {result.DurationSeconds / timer.Elapsed.TotalSeconds:F2}");
-            AudioUtils.WriteWav(options.Out, result.Audio, result.SampleRate);
+            AudioFile.WriteWav(options.Out, result.Audio, result.SampleRate);
         }
 /// <param name="model">Qwen3 TTS model instance.</param>
         /// <param name="options">Synthesis options.</param>
@@ -114,7 +115,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             timer.Stop();
             double durationSeconds = audioChunks.Count / 24000.0;
             Console.WriteLine($"{prefix}Generated {totalFrames} frames, {durationSeconds:F2}s of audio in {timer.Elapsed.TotalSeconds:F2}s. RTF: {durationSeconds / timer.Elapsed.TotalSeconds:F2}");
-            AudioUtils.WriteWav($"streaming_{Guid.NewGuid()}.wav", audioChunks.ToArray(), 24000);
+            AudioFile.WriteWav($"streaming_{Guid.NewGuid()}.wav", audioChunks.ToArray(), 24000);
         }
 
         /// <summary>
