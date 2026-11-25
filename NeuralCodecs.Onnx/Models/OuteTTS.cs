@@ -26,7 +26,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC speech encoding.
 /// Supports voice cloning via speaker profiles.
 /// </summary>
-public class OuteTTS : INeuralCodec, ITextToSpeech<OuteTTSConfig.GenerationOptions>
+public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Microsoft.ML.OnnxRuntimeGenAI.Tokenizer _tokenizer;
@@ -836,11 +836,6 @@ public class OuteTTS : INeuralCodec, ITextToSpeech<OuteTTSConfig.GenerationOptio
 
             _disposed = true;
         }
-    }
-
-    public void LoadWeights(string path)
-    {
-        throw new NotImplementedException("OuteTTS model loading is handled during initialization");
     }
 
     public void Dispose()

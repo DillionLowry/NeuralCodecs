@@ -18,7 +18,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// A high-quality TTS model that generates SNAC audio codec tokens from text.
 /// Supports multiple voices and emotive tags for expressive speech synthesis.
 /// </summary>
-public sealed class Orpheus : INeuralCodec, ITextToSpeech<OrpheusConfig.GenerationOptions>
+public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;

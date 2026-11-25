@@ -30,7 +30,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// 
 /// Uses ONNX Runtime for cross-platform inference with optional GPU acceleration.
 /// </remarks>
-public class Chatterbox : INeuralCodec, ITextToSpeech<ChatterboxConfig.GenerationOptions>
+public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 {
     private InferenceSession? _speechEncoderSession;
     private InferenceSession? _embedTokensSession;
