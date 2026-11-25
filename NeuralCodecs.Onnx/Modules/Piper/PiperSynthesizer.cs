@@ -126,7 +126,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             IntraOpNumThreads = Environment.ProcessorCount,
             InterOpNumThreads = 1,
-            SessionConfigEntries = new Dictionary<string, string> { ["session.intra_op.allow_spinning"] = "1" },
+            // A single CPU session, so spinning lowers wake-up latency without starving other sessions.
+            AllowSpinning = true,
         });
 
         var session = OnnxSessionFactory.Create(modelPath, sessionOptions);
