@@ -118,10 +118,10 @@ public static class ChatterboxExample
             {
                 Console.WriteLine($"\nProcessing text {i + 1}: \"{texts[i]}\"");
 
-                var audio = await chatterbox.GenerateSpeechAsync(
+                var audio = await Task.Run(() => chatterbox.GenerateSpeech(
                     texts[i],
                     targetVoicePath,
-                    options);
+                    options));
 
                 var outputPath = Path.Combine(outputDirectory, $"cloned_voice_{i + 1}.wav");
                 Console.WriteLine($"Generated {audio.Length} samples for output {i + 1}");

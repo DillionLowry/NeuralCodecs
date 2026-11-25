@@ -105,8 +105,6 @@ public static class SupertonicExample
 
         foreach (var (name, options) in configs)
         {
-            options.Verbose = true;
-
             Console.WriteLine($"\n--- {name} Settings ---");
             Console.WriteLine($"Total Steps: {options.TotalSteps}");
             Console.WriteLine($"Speed: {options.Speed}");
@@ -150,8 +148,7 @@ she had created before, blending the real world with fantastical elements.";
             TotalSteps = 5,
             Speed = 1.05f,
             SilenceDuration = 0.4f,  // Slightly longer pause between chunks
-            MaxChunkLength = 300,
-            Verbose = true
+            MaxChunkLength = 300
         };
 
         Console.WriteLine("Generating speech for long text...\n");
@@ -236,7 +233,9 @@ she had created before, blending the real world with fantastical elements.";
         using var cts = new CancellationTokenSource();
 
         // Can be cancelled if needed
-        var audioTask = supertonic.GenerateSpeechAsync(text, voiceStyle, cancellationToken: cts.Token);
+        var audioTask = Task.Run(
+            () => supertonic.Synthesize(text, new SupertonicConfig.GenerationOptions { VoiceStyle = voiceStyle }, cts.Token).ToArray(),
+            cts.Token);
 
         // Do other work while generating...
         Console.WriteLine("Doing other work while generating...");
