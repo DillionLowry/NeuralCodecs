@@ -18,9 +18,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="Examples\OuteTTSExample.cs" />
-    <Compile Remove="Examples\Qwen3TTSExample.cs" />
-    <Compile Remove="Examples\Qwen3TTSManagedExample.cs" />
     <Compile Remove="Modules\OuteTTS\CustomGenerator.cs" />
     <Compile Remove="Modules\OuteTTS\OuteTTSTokenizer.cs" />
   </ItemGroup>
@@ -37,10 +34,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NeuralCodecs.Core\NeuralCodecs.Core.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Examples\" />
   </ItemGroup>
 
   <ItemGroup>
