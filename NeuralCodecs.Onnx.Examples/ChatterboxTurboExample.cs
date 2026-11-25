@@ -542,7 +542,7 @@ public class ChatterboxTurboExample
 
         foreach (var (input, shouldSucceed) in inputs)
         {
-            var normalized = tokenizer.NormalizeText(input);
+            var normalized = ChatterboxTokenizer.NormalizeText(input);
             Assert(normalized.Length > 0, $"Should normalize: {input}");
         }
 
