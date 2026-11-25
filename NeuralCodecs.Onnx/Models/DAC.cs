@@ -409,7 +409,7 @@ public partial class DAC : INeuralCodec
         try
         {
             // Load audio using NAudio
-            var audio = await LoadAudioAsync(inputPath, sampleRate);
+            var audio = await LoadAudioAsync(inputPath, sampleRate).ConfigureAwait(false);
 
             // Encode audio
             var codes = Encode(audio);
@@ -418,7 +418,7 @@ public partial class DAC : INeuralCodec
             var reconstructedAudio = Decode(codes);
 
             // Save reconstructed audio
-            await SaveAudioAsync(outputPath, reconstructedAudio, sampleRate);
+            await SaveAudioAsync(outputPath, reconstructedAudio, sampleRate).ConfigureAwait(false);
 
             // Cleanup
             foreach (var ortValue in codes)
@@ -469,7 +469,7 @@ public partial class DAC : INeuralCodec
             }
 
             return samples.ToArray();
-        });
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -485,7 +485,7 @@ public partial class DAC : INeuralCodec
             var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
             using var writer = new WaveFileWriter(filePath, waveFormat);
             writer.WriteSamples(audio, 0, audio.Length);
-        });
+        }).ConfigureAwait(false);
     }
 
     #endregion

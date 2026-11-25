@@ -1,5 +1,6 @@
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -51,7 +52,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly string[] _decodePastNames;
         private readonly string[] _decodeKvOutNames;
         private readonly bool _gpuAvailable;
-        private readonly OnnxRuntimeOptions _runtimeOptions;
 
         // IO binding state
         private OrtIoBinding _ioBinding;
@@ -107,8 +107,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             _decodePastNames = _decode.InputNames.Length > 2 ? _decode.InputNames.Skip(2).ToArray() : Array.Empty<string>();
             _decodeKvOutNames = _decode.OutputNames.Length > 2 ? _decode.OutputNames.Skip(2).ToArray() : Array.Empty<string>();
-            _gpuAvailable = Qwen3Runtime.UsesCuda(prov);
-            _runtimeOptions = prov;
+            // The session may have fallen back to CPU, so this checks where it actually runs.
+            _gpuAvailable = OnnxSessionFactory.RunsOnCuda(_decode.Session);
 
             _decodeInputs = new Dictionary<string, OrtValue>(_decodePastNames.Length + 2);
             _cpOutputNames = new[] { "logits" };
@@ -528,7 +528,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             CleanupIoBinding();
             _ioBinding = _decode.CreateIoBinding();
-            _gpuMem = Qwen3Runtime.CreateCudaMemoryInfo(_runtimeOptions);
+            _gpuMem = OnnxSessionFactory.CreateDeviceMemoryInfo(_decode.Session);
             _cpuMem = new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
         }
 

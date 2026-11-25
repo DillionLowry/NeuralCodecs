@@ -338,7 +338,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
                     break;
                 }
 
-                await YieldAwaiter.Instance;
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 generator.GenerateNextToken();
 
                 if (generator.IsDone())
@@ -504,7 +504,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     {
         if (chunkSize <= 0)
         {
-            var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken);
+            var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken).ConfigureAwait(false);
             yield return audio;
             yield break;
         }
@@ -514,7 +514,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         var tokenBuffer = new List<long>(tokensPerChunk);
         int warmupRemaining = WarmupSamples;
 
-        await foreach (var token in GenerateTokensAsync(text, options, cancellationToken))
+        await foreach (var token in GenerateTokensAsync(text, options, cancellationToken).ConfigureAwait(false))
         {
             if (token == Maya1Config.SpecialTokens.CodeEnd)
                 break;
@@ -672,15 +672,6 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     {
         var sequence = generator.GetSequence(0);
         return sequence.Length > 0 ? sequence[^1] : null;
-    }
-
-    private sealed class YieldAwaiter : INotifyCompletion
-    {
-        public static YieldAwaiter Instance { get; } = new();
-        public YieldAwaiter GetAwaiter() => this;
-        public bool IsCompleted => false;
-        public void OnCompleted(Action continuation) => Task.Run(continuation);
-        public void GetResult() { }
     }
 
     #endregion

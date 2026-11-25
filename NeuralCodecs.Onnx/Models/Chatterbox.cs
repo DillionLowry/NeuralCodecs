@@ -7,6 +7,7 @@ using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 using NeuralCodecs.Onnx.Utils;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
@@ -391,26 +392,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         return audioValues;
     }
 
-    /// <summary>
-    /// Executes the complete text-to-audio inference pipeline using the language model.
-    /// </summary>
-    /// <param name="text">The text to synthesize into speech tokens.</param>
-    /// <param name="audioValues">The preprocessed reference voice audio of shape [1, samples].</param>
-    /// <param name="options">Generation options including max tokens, temperature, sampling parameters, and mode-specific settings.</param>
-    /// <param name="cancellationToken">Cancellation token for early termination.</param>
-    /// <returns>A tuple containing the generated speech tokens, speaker embeddings, and speaker features.</returns>
-    /// <remarks>
-    /// This method implements the main inference loop that:
-    /// 1. Encodes the reference voice to get speaker embeddings and conditioning
-    /// 2. Tokenizes the input text
-    /// 3. Generates speech tokens autoregressively using the language model
-    /// 4. Handles model-specific sampling (greedy for Standard, temperature/top-k/top-p for Turbo)
-    /// 5. Detects and stops at the end-of-speech token
-    /// 6. Post-processes tokens (Turbo-specific filtering and silence padding)
-    /// 
-    /// The implementation matches the Python reference exactly for consistency.
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">Thrown when the tokenizer is not initialized.</exception>
     private (long[,] speechTokens, float[,] speakerEmbeddings, float[,,] speakerFeatures)
         ExecuteTextToAudioInference(
             string text,
@@ -424,24 +405,20 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         // Prepare text input
         var inputIds = _tokenizer.EncodeForGenerationToTensor(text);
 
-        // Initialize generation
         var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
-        var generateTokens = new long[,] { { _config.StartSpeechToken } };
+        var generatedTokens = new List<long>(options.MaxNewTokens + 1) { _config.StartSpeechToken };
+        var random = options.Seed is int seed ? new Random(seed) : _random;
 
-        // Cached values
-        float[,,]? condEmb = null;
         long[,]? promptToken = null;
         float[,]? speakerEmbeddings = null;
         float[,,]? speakerFeatures = null;
-        Dictionary<string, OrtValue>? pastKeyValues = null;
-        long[,]? attentionMask = null;
-        long[,]? positionIds = null;
 
-        var random = options.Seed is int seed ? new Random(seed) : _random;
+        using var languageModel = new LanguageModelRunner(_languageModelSession!, _lockObject);
+        var sampling = new SamplingScratch();
+        long[] attentionMask = [];
+        int attentionLength = 0;
+        long nextPosition = 0;
 
-        try
-        {
-        // Generation loop
         for (int i = 0; i < options.MaxNewTokens; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -456,89 +433,69 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             else
             {
                 // Standard: embedding with position_ids and exaggeration
-                var posIds = i == 0 ? CalculatePositionIds(inputIds) : CreatePositionIdsSingle(i + 1);
+                var posIds = i == 0 ? CalculatePositionIds(inputIds) : new long[,] { { i + 1 } };
                 inputsEmbeds = RunEmbedTokensStandard(inputIds, posIds, options.Exaggeration);
             }
 
-            // First iteration: encode speech and concatenate
+            long[]? positionIds = null;
             if (i == 0)
             {
-                var (cond, prompt, embed, feat) = RunSpeechEncoder(audioValues);
-                condEmb = cond;
+                // First iteration: encode speech and concatenate
+                var (condEmb, prompt, embed, feat) = RunSpeechEncoder(audioValues);
                 promptToken = prompt;
                 speakerEmbeddings = embed;
                 speakerFeatures = feat;
 
-                // Concatenate conditioning with text embeddings
                 inputsEmbeds = ConcatenateAlongDim1(condEmb, inputsEmbeds);
 
-                // Initialize KV cache and attention mask
-                var batchSize = inputsEmbeds.GetLength(0);
-                var seqLen = inputsEmbeds.GetLength(1);
-                pastKeyValues = InitializeKVCache(batchSize);
-                attentionMask = CreateOnes(batchSize, seqLen);
+                // The mask grows by one per step, so it is allocated once at its final length.
+                attentionLength = inputsEmbeds.GetLength(1);
+                attentionMask = new long[attentionLength + options.MaxNewTokens];
+                attentionMask.AsSpan().Fill(1);
 
-                // Initialize position_ids for Turbo
                 if (IsTurbo)
                 {
-                    positionIds = CreateArange(batchSize, seqLen);
+                    positionIds = new long[attentionLength];
+                    for (int p = 0; p < positionIds.Length; p++)
+                        positionIds[p] = p;
+                    nextPosition = attentionLength;
                 }
             }
+            else if (IsTurbo)
+            {
+                positionIds = [nextPosition++];
+            }
 
-            // Run language model
-            var (logits, presentKV) = RunLanguageModel(inputsEmbeds, attentionMask!, pastKeyValues!, positionIds);
+            var logits = languageModel.Run(inputsEmbeds, attentionMask.AsMemory(0, attentionLength), positionIds);
 
-            // The new cache replaces the previous one before anything else can fail or exit the loop.
-            DisposeKVCache(pastKeyValues!);
-            pastKeyValues = presentKV;
+            ApplyRepetitionPenalty(repetitionPenaltyProcessor, CollectionsMarshal.AsSpan(generatedTokens), logits);
 
-            // Extract last token logits
-            var lastLogits = ExtractLastToken(logits);
-
-            // Apply repetition penalty
-            lastLogits = ApplyRepetitionPenalty(repetitionPenaltyProcessor, generateTokens, lastLogits);
-
-            // Sample next token
             long nextToken;
             if (IsTurbo)
             {
                 // Turbo: apply temperature/top-k/top-p sampling
-                lastLogits = ApplyTemperature(lastLogits, options.Temperature);
-                lastLogits = ApplyTopK(lastLogits, options.TopK);
-                lastLogits = ApplyTopP(lastLogits, options.TopP);
-                nextToken = SampleMultinomial(lastLogits, random);
+                ApplyTemperature(logits, options.Temperature);
+                ApplyTopK(logits, options.TopK, sampling);
+                ApplyTopP(logits, options.TopP, sampling);
+                nextToken = SampleMultinomial(logits, random, sampling);
             }
             else
             {
                 // Standard: greedy
-                nextToken = ArgMax(lastLogits);
+                nextToken = TensorPrimitives.IndexOfMax(logits);
             }
 
-            // Append to generated tokens
-            generateTokens = AppendTokenToSequence(generateTokens, nextToken);
+            generatedTokens.Add(nextToken);
 
-            // Check for stop token
             if (nextToken == _config.StopSpeechToken)
                 break;
 
-            // Update for next iteration
             inputIds = new long[,] { { nextToken } };
-            attentionMask = AppendOnes(attentionMask!, 1);
-
-            if (IsTurbo)
-            {
-                positionIds = IncrementLastPosition(positionIds!);
-            }
-        }
-        }
-        finally
-        {
-            if (pastKeyValues != null)
-                DisposeKVCache(pastKeyValues);
+            attentionLength++;
         }
 
         // Extract speech tokens
-        var speechTokens = ExtractSpeechTokens(generateTokens, promptToken!);
+        var speechTokens = ExtractSpeechTokens(CollectionsMarshal.AsSpan(generatedTokens), promptToken!);
 
         // Post-process for Turbo
         if (IsTurbo)
@@ -671,65 +628,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Runs the language_model session to generate next-token logits.
-    /// </summary>
-    /// <param name="inputsEmbeds">The input embeddings of shape [batch, seqLen, hiddenDim].</param>
-    /// <param name="attentionMask">Attention mask of shape [batch, seqLen].</param>
-    /// <param name="pastKV">Dictionary of cached key-value pairs from previous steps for efficient generation.</param>
-    /// <param name="positionIds">Optional position IDs for Turbo mode, shape [batch, seqLen].</param>
-    /// <returns>A tuple containing the logits and updated key-value cache.</returns>
-    private (float[,] logits, Dictionary<string, OrtValue> presentKV)
-        RunLanguageModel(float[,,] inputsEmbeds, long[,] attentionMask, Dictionary<string, OrtValue> pastKV, long[,]? positionIds)
-    {
-        var ownedInputs = new Dictionary<string, OrtValue>(3)
-        {
-            ["inputs_embeds"] = CreateOrtValue(inputsEmbeds),
-            ["attention_mask"] = CreateOrtValue(attentionMask)
-        };
-
-        try
-        {
-            // Add position_ids for Turbo
-            if (IsTurbo && positionIds != null)
-            {
-                ownedInputs["position_ids"] = CreateOrtValue(positionIds);
-            }
-
-            var inputs = new Dictionary<string, OrtValue>(ownedInputs.Count + pastKV.Count);
-            foreach (var kvp in ownedInputs)
-                inputs[kvp.Key] = kvp.Value;
-            foreach (var kvp in pastKV)
-                inputs[kvp.Key] = kvp.Value;
-
-            var outputs = RunSession(_languageModelSession!, inputs);
-
-            try
-            {
-                var logits = ToFloat2D(outputs[0]);
-                outputs[0].Dispose();
-
-                var presentKV = new Dictionary<string, OrtValue>(outputs.Count - 1);
-                for (int i = 1; i < outputs.Count; i++)
-                {
-                    var outputName = _languageModelSession!.OutputNames[i];
-                    presentKV[outputName.Replace("present", "past_key_values")] = outputs[i];
-                }
-
-                return (logits, presentKV);
-            }
-            catch
-            {
-                DisposeOrtValues(outputs);
-                throw;
-            }
-        }
-        finally
-        {
-            DisposeOrtValues(ownedInputs);
-        }
-    }
-
-    /// <summary>
     /// Executes an ONNX session with thread-safe execution.
     /// </summary>
     /// <param name="session">The ONNX inference session to run.</param>
@@ -747,6 +645,140 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             using var runOptions = new RunOptions();
             var results = session.Run(runOptions, inputs, outputNames: session.OutputNames);
             return results.ToList();
+        }
+    }
+
+    /// <summary>
+    /// Runs the language model step by step with its outputs bound to CPU memory.
+    /// </summary>
+    /// <remarks>
+    /// The present tensors are bound as the next step's past inputs, and only the last-position
+    /// logits are copied out. The cache stays in CPU memory on purpose. With this export, binding it
+    /// to CUDA memory made each decode step about twice as slow (15.8 s against 7.7 s for 9.8 s of
+    /// audio on an RTX 3090). ONNX Runtime reports Memcpy nodes for this graph, so part of it runs
+    /// on the CPU, and a device-resident cache likely adds copies rather than removing them.
+    /// </remarks>
+    private sealed class LanguageModelRunner : IDisposable
+    {
+        private const string EmbedsInput = "inputs_embeds";
+        private const string MaskInput = "attention_mask";
+        private const string PositionInput = "position_ids";
+
+        private readonly InferenceSession _session;
+        private readonly object _sessionLock;
+        private readonly OrtIoBinding? _binding;
+        private readonly RunOptions _runOptions = new();
+        private readonly OrtMemoryInfo _cpuMemory = new("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
+        private readonly string _logitsOutput;
+        private readonly string[] _presentOutputs;
+        private readonly string[] _pastInputs;
+        private readonly OrtValue?[] _cache;
+        private float[] _logits = [];
+
+        public LanguageModelRunner(InferenceSession session, object sessionLock)
+        {
+            _session = session;
+            _sessionLock = sessionLock;
+            _logitsOutput = session.OutputNames[0];
+            _presentOutputs = session.OutputNames.Skip(1).ToArray();
+            _pastInputs = _presentOutputs.Select(name => name.Replace("present", "past_key_values")).ToArray();
+            _cache = new OrtValue?[_pastInputs.Length];
+
+            try
+            {
+                // The first step starts from an empty cache of shape [1, heads, 0, headDim].
+                for (int i = 0; i < _pastInputs.Length; i++)
+                {
+                    var metadata = session.InputMetadata[_pastInputs[i]];
+                    var shape = metadata.Dimensions.Select(d => d < 0 ? 0L : d).ToArray();
+                    shape[0] = 1;
+                    _cache[i] = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, metadata.ElementDataType, shape);
+                }
+
+                _binding = session.CreateIoBinding();
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>Runs one step and returns the logits of the last position.</summary>
+        /// <returns>A buffer owned by this runner, overwritten by the next call.</returns>
+        public float[] Run(float[,,] inputsEmbeds, Memory<long> attentionMask, long[]? positionIds)
+        {
+            var binding = _binding!;
+            using var embeds = CreateOrtValue(inputsEmbeds);
+            using var mask = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, attentionMask, [1, attentionMask.Length]);
+            using var positions = positionIds is null ? null : OrtValue.CreateTensorValueFromMemory(positionIds, [1, positionIds.Length]);
+
+            binding.ClearBoundInputs();
+            binding.ClearBoundOutputs();
+            binding.BindInput(EmbedsInput, embeds);
+            binding.BindInput(MaskInput, mask);
+            if (positions is not null)
+                binding.BindInput(PositionInput, positions);
+            for (int i = 0; i < _pastInputs.Length; i++)
+                binding.BindInput(_pastInputs[i], _cache[i]!);
+
+            binding.BindOutputToDevice(_logitsOutput, _cpuMemory);
+            foreach (var name in _presentOutputs)
+                binding.BindOutputToDevice(name, _cpuMemory);
+
+            IDisposableReadOnlyCollection<OrtValue> outputs;
+            lock (_sessionLock)
+            {
+                binding.SynchronizeBoundInputs();
+                outputs = _session.RunWithBoundResults(_runOptions, binding);
+                binding.SynchronizeBoundOutputs();
+            }
+
+            // Outputs follow the binding order: logits, then each present tensor. The present tensors
+            // become the cache, so the collection itself is not disposed.
+            int index = -1;
+            try
+            {
+                foreach (var output in outputs)
+                {
+                    if (index < 0)
+                    {
+                        using (output)
+                        {
+                            var vocabSize = (int)output.GetTensorTypeAndShape().Shape[^1];
+                            if (_logits.Length != vocabSize)
+                                _logits = new float[vocabSize];
+                            output.GetTensorDataAsSpan<float>()[^vocabSize..].CopyTo(_logits);
+                        }
+                    }
+                    else
+                    {
+                        _cache[index]?.Dispose();
+                        _cache[index] = output;
+                    }
+                    index++;
+                }
+            }
+            catch
+            {
+                foreach (var output in outputs.Skip(index + 1))
+                    output.Dispose();
+                throw;
+            }
+
+            return _logits;
+        }
+
+        public void Dispose()
+        {
+            for (int i = 0; i < _cache.Length; i++)
+            {
+                _cache[i]?.Dispose();
+                _cache[i] = null;
+            }
+            _binding?.Dispose();
+            _cpuMemory.Dispose();
+            _runOptions.Dispose();
         }
     }
 
@@ -771,139 +803,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             {
                 // Matches the reference: np.where(input_ids >= START_SPEECH, 0, np.arange(n) - 1)
                 result[i, j] = inputIds[i, j] >= _config.StartSpeechToken ? 0 : j - 1;
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Creates a single position ID tensor for a specific position.
-    /// </summary>
-    /// <param name="position">The position value.</param>
-    /// <returns>A 2D array of shape [1, 1] containing the position.</returns>
-    private long[,] CreatePositionIdsSingle(int position)
-    {
-        return new long[,] { { position } };
-    }
-
-    /// <summary>
-    /// Creates an arange tensor of position indices for all positions.
-    /// </summary>
-    /// <param name="batchSize">The batch size.</param>
-    /// <param name="seqLen">The sequence length.</param>
-    /// <returns>A 2D array of shape [batchSize, seqLen] with values [0, seqLen).</returns>
-    private long[,] CreateArange(int batchSize, int seqLen)
-    {
-        var result = new long[batchSize, seqLen];
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < seqLen; j++)
-            {
-                result[i, j] = j;
-            }
-        }
-        return result;
-    }
-
-    /// <summary>
-    /// Creates new position IDs with the last position incremented by 1.
-    /// </summary>
-    /// <param name="positionIds">Current position IDs of shape [batch, seqLen].</param>
-    /// <returns>New position IDs of shape [batch, 1] with the last position incremented.</returns>
-    private long[,] IncrementLastPosition(long[,] positionIds)
-    {
-        var batchSize = positionIds.GetLength(0);
-        var lastCol = positionIds.GetLength(1) - 1;
-        var result = new long[batchSize, 1];
-
-        for (int i = 0; i < batchSize; i++)
-        {
-            result[i, 0] = positionIds[i, lastCol] + 1;
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Initializes an empty key-value cache for the language model.
-    /// </summary>
-    /// <param name="batchSize">The batch size.</param>
-    /// <returns>A dictionary of empty cache tensors for each layer's key-value pairs.</returns>
-    /// <remarks>
-    /// Creates empty cache tensors of shape [batchSize, numHeads, 0, headDim] to be populated
-    /// during autoregressive generation.
-    /// </remarks>
-    private Dictionary<string, OrtValue> InitializeKVCache(int batchSize)
-    {
-        var cache = new Dictionary<string, OrtValue>();
-        var numLayers = _config.NumHiddenLayers;
-        var numHeads = _config.NumKeyValueHeads;
-        var headDim = _config.HeadDim;
-
-        for (int layer = 0; layer < numLayers; layer++)
-        {
-            var emptyCache = new float[batchSize, numHeads, 0, headDim];
-            cache[$"past_key_values.{layer}.key"] = CreateOrtValue(emptyCache);
-            cache[$"past_key_values.{layer}.value"] = CreateOrtValue(emptyCache);
-        }
-
-        return cache;
-    }
-
-    /// <summary>
-    /// Disposes all OrtValue tensors in the key-value cache dictionary.
-    /// </summary>
-    /// <param name="cache">The key-value cache dictionary to dispose.</param>
-    private void DisposeKVCache(Dictionary<string, OrtValue> cache)
-    {
-        foreach (var value in cache.Values)
-        {
-            value.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Creates a 2D array filled with ones (used for attention masks).
-    /// </summary>
-    /// <param name="dim0">First dimension size.</param>
-    /// <param name="dim1">Second dimension size.</param>
-    /// <returns>A 2D array of shape [dim0, dim1] filled with 1s.</returns>
-    private long[,] CreateOnes(int dim0, int dim1)
-    {
-        var result = new long[dim0, dim1];
-        for (int i = 0; i < dim0; i++)
-        {
-            for (int j = 0; j < dim1; j++)
-            {
-                result[i, j] = 1;
-            }
-        }
-        return result;
-    }
-
-    /// <summary>
-    /// Appends ones to the second dimension of an attention mask.
-    /// </summary>
-    /// <param name="mask">The existing mask of shape [batchSize, oldLen].</param>
-    /// <param name="count">The number of ones to append.</param>
-    /// <returns>The extended mask of shape [batchSize, oldLen + count].</returns>
-    private long[,] AppendOnes(long[,] mask, int count)
-    {
-        var batchSize = mask.GetLength(0);
-        var oldLen = mask.GetLength(1);
-        var newLen = oldLen + count;
-        var result = new long[batchSize, newLen];
-
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < oldLen; j++)
-            {
-                result[i, j] = mask[i, j];
-            }
-            for (int j = oldLen; j < newLen; j++)
-            {
-                result[i, j] = 1;
             }
         }
 
@@ -945,143 +844,109 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         return result;
     }
 
-    /// <summary>
-    /// Extracts the logits of the last token in the sequence.
-    /// </summary>
-    /// <param name="logits">Logits of shape [batchSize, vocabSize].</param>
-    /// <returns>The last token's logits as a 2D array of shape [1, vocabSize].</returns>
-    private float[,] ExtractLastToken(float[,] logits)
+    /// <summary>Reusable buffers for the sampling steps of one generation.</summary>
+    private sealed class SamplingScratch
     {
-        var batchSize = logits.GetLength(0);
-        var vocabSize = logits.GetLength(1);
-        var result = new float[1, vocabSize];
+        private float[] _values = [];
+        private float[] _probabilities = [];
+        private double[] _exponentials = [];
+        private int[] _indices = [];
+        private bool[] _allowed = [];
 
-        for (int j = 0; j < vocabSize; j++)
+        public float[] Values(int length) => Ensure(ref _values, length);
+        public float[] Probabilities(int length) => Ensure(ref _probabilities, length);
+        public double[] Exponentials(int length) => Ensure(ref _exponentials, length);
+        public bool[] Allowed(int length) => Ensure(ref _allowed, length);
+
+        /// <summary>Returns the identity permutation 0..length-1.</summary>
+        public int[] Indices(int length)
         {
-            result[0, j] = logits[batchSize - 1, j];
+            var indices = Ensure(ref _indices, length);
+            for (int i = 0; i < length; i++)
+                indices[i] = i;
+            return indices;
         }
 
-        return result;
+        private static T[] Ensure<T>(ref T[] buffer, int length)
+        {
+            if (buffer.Length != length)
+                buffer = new T[length];
+            return buffer;
+        }
     }
 
     /// <summary>
     /// Applies repetition penalty to the logits based on previously generated tokens.
     /// </summary>
     /// <param name="processor">The repetition penalty processor.</param>
-    /// <param name="generateTokens">Previously generated tokens of shape [batch, tokenCount].</param>
-    /// <param name="logits">Current logits of shape [1, vocabSize].</param>
-    /// <returns>Modified logits with repetition penalty applied.</returns>
-    private float[,] ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, long[,] generateTokens, float[,] logits)
-    {
-        var vocabSize = logits.GetLength(1);
-        var tokenCount = generateTokens.GetLength(1);
-
-        var prevTokens = new long[tokenCount];
-        for (int t = 0; t < tokenCount; t++)
-        {
-            prevTokens[t] = generateTokens[0, t];
-        }
-
-        var logitsArray = new float[vocabSize];
-        for (int v = 0; v < vocabSize; v++)
-        {
-            logitsArray[v] = logits[0, v];
-        }
-
-        var processed = processor.ProcessLogits(prevTokens, logitsArray);
-
-        var result = new float[1, vocabSize];
-        for (int v = 0; v < vocabSize; v++)
-        {
-            result[0, v] = processed[v];
-        }
-
-        return result;
-    }
+    /// <param name="generatedTokens">Previously generated tokens.</param>
+    /// <param name="logits">Last-position logits, modified in place.</param>
+    private static void ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, ReadOnlySpan<long> generatedTokens, Span<float> logits) =>
+        processor.Apply(generatedTokens, logits);
 
     /// <summary>
     /// Applies temperature scaling to logits for sampling control.
     /// </summary>
-    /// <param name="logits">Input logits of shape [1, vocabSize].</param>
+    /// <param name="logits">Last-position logits, modified in place.</param>
     /// <param name="temperature">Temperature value (>0). Lower values make distribution sharper, higher values softer.</param>
-    /// <returns>Temperature-scaled logits.</returns>
-    private float[,] ApplyTemperature(float[,] logits, float temperature)
+    private static void ApplyTemperature(Span<float> logits, float temperature)
     {
         if (temperature <= 0 || Math.Abs(temperature - 1.0f) < 1e-6f)
-            return logits;
+            return;
 
-        var vocabSize = logits.GetLength(1);
-        var result = new float[1, vocabSize];
-
-        for (int j = 0; j < vocabSize; j++)
-        {
-            result[0, j] = logits[0, j] / temperature;
-        }
-
-        return result;
+        TensorPrimitives.Divide(logits, temperature, logits);
     }
 
     /// <summary>
     /// Applies top-k filtering to logits, keeping only the k highest probability tokens.
     /// </summary>
-    /// <param name="logits">Input logits of shape [1, vocabSize].</param>
+    /// <param name="logits">Last-position logits, modified in place. Values below the k-th largest become negative infinity.</param>
     /// <param name="topK">Number of top tokens to keep. If ≤0, no filtering is applied.</param>
-    /// <returns>Filtered logits with non-top-k values set to negative infinity.</returns>
-    private float[,] ApplyTopK(float[,] logits, int topK)
+    /// <param name="scratch">Reusable buffers.</param>
+    private static void ApplyTopK(Span<float> logits, int topK, SamplingScratch scratch)
     {
         if (topK <= 0)
-            return logits;
+            return;
 
-        var vocabSize = logits.GetLength(1);
-        var indices = Enumerable.Range(0, vocabSize).ToArray();
+        // The k-th largest value is the threshold, so sorting a copy of the values is enough.
+        var sorted = scratch.Values(logits.Length);
+        logits.CopyTo(sorted);
+        Array.Sort(sorted);
+        var threshold = sorted[logits.Length - Math.Min(topK, logits.Length)];
 
-        Array.Sort(indices, (a, b) => logits[0, b].CompareTo(logits[0, a]));
-
-        var threshold = logits[0, indices[Math.Min(topK - 1, vocabSize - 1)]];
-        var result = new float[1, vocabSize];
-
-        for (int i = 0; i < vocabSize; i++)
+        for (int i = 0; i < logits.Length; i++)
         {
-            result[0, i] = logits[0, i] < threshold ? float.NegativeInfinity : logits[0, i];
+            if (logits[i] < threshold)
+                logits[i] = float.NegativeInfinity;
         }
-
-        return result;
     }
 
     /// <summary>
     /// Applies nucleus (top-p) filtering to logits, keeping tokens until cumulative probability reaches p.
     /// </summary>
-    /// <param name="logits">Input logits of shape [1, vocabSize].</param>
+    /// <param name="logits">Last-position logits, modified in place. Tokens outside the nucleus become negative infinity.</param>
     /// <param name="topP">Cumulative probability threshold in range (0, 1). If ≥1, no filtering is applied.</param>
-    /// <returns>Filtered logits with tokens outside the nucleus set to negative infinity.</returns>
-    private float[,] ApplyTopP(float[,] logits, float topP)
+    /// <param name="scratch">Reusable buffers.</param>
+    private static void ApplyTopP(Span<float> logits, float topP, SamplingScratch scratch)
     {
         if (topP >= 1.0f)
-            return logits;
+            return;
 
-        var vocabSize = logits.GetLength(1);
+        var vocabSize = logits.Length;
+        float maxLogit = TensorPrimitives.Max(logits);
 
-        // Compute softmax
-        float maxLogit = float.NegativeInfinity;
-        for (int i = 0; i < vocabSize; i++)
-        {
-            if (logits[0, i] > maxLogit) maxLogit = logits[0, i];
-        }
-
+        // The sum is accumulated in double, as before, so seeded runs keep the same nucleus.
         double expSum = 0;
-        var probs = new float[vocabSize];
+        var probs = scratch.Probabilities(vocabSize);
         for (int i = 0; i < vocabSize; i++)
         {
-            probs[i] = (float)Math.Exp(logits[0, i] - maxLogit);
+            probs[i] = (float)Math.Exp(logits[i] - maxLogit);
             expSum += probs[i];
         }
-        for (int i = 0; i < vocabSize; i++)
-        {
-            probs[i] /= (float)expSum;
-        }
+        TensorPrimitives.Divide(probs, (float)expSum, probs);
 
         // Sort by probability descending
-        var indices = Enumerable.Range(0, vocabSize).ToArray();
+        var indices = scratch.Indices(vocabSize);
         Array.Sort(indices, (a, b) => probs[b].CompareTo(probs[a]));
 
         // Find cutoff
@@ -1097,64 +962,40 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             }
         }
 
-        // Create result
-        var allowed = new HashSet<int>(indices.Take(cutoffIdx + 1));
-        var result = new float[1, vocabSize];
+        var allowed = scratch.Allowed(vocabSize);
+        Array.Clear(allowed);
+        for (int i = 0; i <= cutoffIdx; i++)
+            allowed[indices[i]] = true;
+
         for (int i = 0; i < vocabSize; i++)
         {
-            result[0, i] = allowed.Contains(i) ? logits[0, i] : float.NegativeInfinity;
+            if (!allowed[i])
+                logits[i] = float.NegativeInfinity;
         }
-
-        return result;
-    }
-
-    /// <summary>
-    /// Returns the index of the maximum logit value (greedy sampling).
-    /// </summary>
-    /// <param name="logits">Logits of shape [1, vocabSize].</param>
-    /// <returns>The index of the maximum value.</returns>
-    private long ArgMax(float[,] logits)
-    {
-        var vocabSize = logits.GetLength(1);
-        int maxIdx = 0;
-        float maxVal = logits[0, 0];
-
-        for (int i = 1; i < vocabSize; i++)
-        {
-            if (logits[0, i] > maxVal)
-            {
-                maxVal = logits[0, i];
-                maxIdx = i;
-            }
-        }
-
-        return maxIdx;
     }
 
     /// <summary>
     /// Samples a token index from the logits distribution using multinomial sampling.
     /// </summary>
-    /// <param name="logits">Logits of shape [1, vocabSize].</param>
+    /// <param name="logits">Last-position logits.</param>
     /// <param name="random">Random source for this generation.</param>
+    /// <param name="scratch">Reusable buffers.</param>
     /// <returns>A sampled token index.</returns>
     /// <remarks>
-    /// Converts logits to probabilities using softmax, then performs weighted random sampling.
+    /// Converts logits to probabilities using softmax, then performs weighted random sampling. The
+    /// softmax is computed in double so that seeded runs reproduce earlier output.
     /// </remarks>
-    private static long SampleMultinomial(float[,] logits, Random random)
+    private static long SampleMultinomial(ReadOnlySpan<float> logits, Random random, SamplingScratch scratch)
     {
-        var vocabSize = logits.GetLength(1);
+        var vocabSize = logits.Length;
+        float maxLogit = TensorPrimitives.Max(logits);
 
-        // Compute softmax
-        float maxLogit = float.NegativeInfinity;
-        for (int i = 0; i < vocabSize; i++)
-        {
-            if (logits[0, i] > maxLogit) maxLogit = logits[0, i];
-        }
-
+        var exponentials = scratch.Exponentials(vocabSize);
         double expSum = 0;
         for (int i = 0; i < vocabSize; i++)
         {
-            expSum += Math.Exp(logits[0, i] - maxLogit);
+            exponentials[i] = Math.Exp(logits[i] - maxLogit);
+            expSum += exponentials[i];
         }
 
         var sample = random.NextDouble();
@@ -1162,7 +1003,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
         for (int i = 0; i < vocabSize; i++)
         {
-            cumProb += Math.Exp(logits[0, i] - maxLogit) / expSum;
+            cumProb += exponentials[i] / expSum;
             if (sample <= cumProb)
             {
                 return i;
@@ -1173,70 +1014,31 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Appends a new token to the end of a token sequence.
-    /// </summary>
-    /// <param name="tokens">Current tokens of shape [batch, seqLen].</param>
-    /// <param name="newToken">Token value to append.</param>
-    /// <returns>Extended token sequence of shape [batch, seqLen + 1].</returns>
-    private long[,] AppendTokenToSequence(long[,] tokens, long newToken)
-    {
-        var batchSize = tokens.GetLength(0);
-        var oldLen = tokens.GetLength(1);
-        var result = new long[batchSize, oldLen + 1];
-
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < oldLen; j++)
-            {
-                result[i, j] = tokens[i, j];
-            }
-            result[i, oldLen] = newToken;
-        }
-
-        return result;
-    }
-
-    /// <summary>
     /// Extracts speech tokens from the generated token sequence.
     /// </summary>
-    /// <param name="generateTokens">All generated tokens of shape [batch, seqLen].</param>
+    /// <param name="generatedTokens">All generated tokens, starting with the start token.</param>
     /// <param name="promptToken">The initial prompt token of shape [batch, seqLen].</param>
     /// <returns>Extracted speech tokens (prompt + generated) of shape [1, totalLen].</returns>
     /// <remarks>
     /// Skips the start token at index 0, stops at the stop token, and concatenates
     /// the prompt token with generated tokens.
     /// </remarks>
-    private long[,] ExtractSpeechTokens(long[,] generateTokens, long[,] promptToken)
+    private long[,] ExtractSpeechTokens(ReadOnlySpan<long> generatedTokens, long[,] promptToken)
     {
-        var genLen = generateTokens.GetLength(1);
-
-        // Extract tokens from index 1 onwards (skip START token at index 0)
-        // Stop when we hit STOP token
         // Python: speech_tokens = generate_tokens[:, 1:-1]
-        var tokenList = new List<long>();
-        for (int i = 1; i < genLen; i++)
-        {
-            var token = generateTokens[0, i];
-            if (token == _config.StopSpeechToken)
-                break;
-            // Include ALL tokens (they're valid speech tokens)
-            tokenList.Add(token);
-        }
+        var speech = generatedTokens[1..];
+        var stop = speech.IndexOf(_config.StopSpeechToken);
+        if (stop >= 0)
+            speech = speech[..stop];
 
-        // Concatenate prompt + generated tokens
         // Python: speech_tokens = np.concatenate([prompt_token, speech_tokens], axis=1)
         var promptLen = promptToken.GetLength(1);
-        var totalLen = promptLen + tokenList.Count;
-        var result = new long[1, totalLen];
+        var result = new long[1, promptLen + speech.Length];
+        var target = MemoryMarshal.CreateSpan(ref Unsafe.As<byte, long>(ref MemoryMarshal.GetArrayDataReference(result)), result.Length);
 
         for (int i = 0; i < promptLen; i++)
-        {
-            result[0, i] = promptToken[0, i];
-        }
-        for (int i = 0; i < tokenList.Count; i++)
-        {
-            result[0, promptLen + i] = tokenList[i];
-        }
+            target[i] = promptToken[0, i];
+        speech.CopyTo(target[promptLen..]);
 
         return result;
     }
@@ -1319,7 +1121,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="array">2D array to convert.</param>
     /// <returns>OrtValue tensor with shape [dim0, dim1].</returns>
-    private OrtValue CreateOrtValue(long[,] array)
+    private static OrtValue CreateOrtValue(long[,] array)
     {
         var dim0 = array.GetLength(0);
         var dim1 = array.GetLength(1);
@@ -1333,7 +1135,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="array">2D array to convert.</param>
     /// <returns>OrtValue tensor with shape [dim0, dim1].</returns>
-    private OrtValue CreateOrtValue(float[,] array)
+    private static OrtValue CreateOrtValue(float[,] array)
     {
         var dim0 = array.GetLength(0);
         var dim1 = array.GetLength(1);
@@ -1347,7 +1149,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="array">3D array to convert.</param>
     /// <returns>OrtValue tensor with shape [dim0, dim1, dim2].</returns>
-    private OrtValue CreateOrtValue(float[,,] array)
+    private static OrtValue CreateOrtValue(float[,,] array)
     {
         var dim0 = array.GetLength(0);
         var dim1 = array.GetLength(1);
@@ -1362,7 +1164,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="array">4D array to convert.</param>
     /// <returns>OrtValue tensor with shape [dim0, dim1, dim2, dim3].</returns>
-    private OrtValue CreateOrtValue(float[,,,] array)
+    private static OrtValue CreateOrtValue(float[,,,] array)
     {
         var dim0 = array.GetLength(0);
         var dim1 = array.GetLength(1);
@@ -1379,7 +1181,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="array">1D array to convert.</param>
     /// <returns>OrtValue tensor with shape [length].</returns>
-    private OrtValue CreateOrtValue(float[] array)
+    private static OrtValue CreateOrtValue(float[] array)
     {
         return OrtValue.CreateTensorValueFromMemory(array, new long[] { array.Length });
     }
@@ -1389,7 +1191,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="value">Integer value to wrap.</param>
     /// <returns>OrtValue tensor with shape [1].</returns>
-    private OrtValue CreateOrtValue(int value)
+    private static OrtValue CreateOrtValue(int value)
     {
         return OrtValue.CreateTensorValueFromMemory(new int[] { value }, new long[] { 1 });
     }

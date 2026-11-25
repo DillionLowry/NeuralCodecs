@@ -294,7 +294,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await YieldAwaiter.Instance;
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 generator.GenerateNextToken();
 
                 if (generator.IsDone())
@@ -397,7 +397,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken))
+        await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken).ConfigureAwait(false))
         {
             yield return code;
         }
@@ -410,7 +410,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        await foreach (var audio in GenerateAudioStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken))
+        await foreach (var audio in GenerateAudioStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken).ConfigureAwait(false))
         {
             yield return audio;
         }
@@ -429,7 +429,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
         var codeBuffer = new List<long>(ChunkSize);
 
-        await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes, refText, options, cancellationToken))
+        await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes, refText, options, cancellationToken).ConfigureAwait(false))
         {
             codeBuffer.Add(code);
 
@@ -765,24 +765,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     }
 
     #endregion Private Methods
-
-    #region Supporting Types
-
-    private sealed class YieldAwaiter : INotifyCompletion
-    {
-        public static YieldAwaiter Instance { get; } = new();
-
-        public YieldAwaiter GetAwaiter() => this;
-
-        public bool IsCompleted => false;
-
-        public void OnCompleted(Action continuation) => Task.Run(continuation);
-
-        public void GetResult()
-        { }
-    }
-
-    #endregion Supporting Types
 
     #region IDisposable
 

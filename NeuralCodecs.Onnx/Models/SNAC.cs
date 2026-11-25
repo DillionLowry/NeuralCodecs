@@ -426,7 +426,7 @@ public partial class SNAC : INeuralCodec
         try
         {
             // Load audio
-            var audio = await LoadAudioAsync(inputPath, targetSampleRate);
+            var audio = await LoadAudioAsync(inputPath, targetSampleRate).ConfigureAwait(false);
 
             // Encode audio
             var codes = Encode(audio);
@@ -435,7 +435,7 @@ public partial class SNAC : INeuralCodec
             var reconstructedAudio = Decode(codes);
 
             // Save reconstructed audio
-            await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate);
+            await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate).ConfigureAwait(false);
 
             return reconstructedAudio;
         }
@@ -486,7 +486,7 @@ public partial class SNAC : INeuralCodec
             }
 
             return samples.ToArray();
-        });
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -503,7 +503,7 @@ public partial class SNAC : INeuralCodec
 
             using var writer = new WaveFileWriter(filePath, waveFormat);
             writer.WriteSamples(audio, 0, audio.Length);
-        });
+        }).ConfigureAwait(false);
     }
 
     #endregion Audio File Processing

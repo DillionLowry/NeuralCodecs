@@ -364,7 +364,7 @@ public partial class Mimi : INeuralCodec
         try
         {
             // Load audio using NAudio
-            var audio = await LoadAudioAsync(inputPath, _config.SamplingRate);
+            var audio = await LoadAudioAsync(inputPath, _config.SamplingRate).ConfigureAwait(false);
 
             // Encode audio
             var codes = Encode(audio);
@@ -373,7 +373,7 @@ public partial class Mimi : INeuralCodec
             var reconstructedAudio = Decode(codes);
 
             // Save reconstructed audio
-            await SaveAudioAsync(outputPath, reconstructedAudio, _config.SamplingRate);
+            await SaveAudioAsync(outputPath, reconstructedAudio, _config.SamplingRate).ConfigureAwait(false);
 
             return reconstructedAudio;
         }
@@ -419,7 +419,7 @@ public partial class Mimi : INeuralCodec
             }
 
             return samples.ToArray();
-        });
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -435,7 +435,7 @@ public partial class Mimi : INeuralCodec
             var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
             using var writer = new WaveFileWriter(filePath, waveFormat);
             writer.WriteSamples(audio, 0, audio.Length);
-        });
+        }).ConfigureAwait(false);
     }
 
     #endregion
