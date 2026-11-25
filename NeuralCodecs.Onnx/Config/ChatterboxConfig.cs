@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NeuralCodecs.Core.Configuration;
 using System.Text.Json;
 
@@ -315,7 +316,7 @@ public class ChatterboxConfig : IModelConfig
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"Warning: Could not parse config.json: {ex.Message}");
+            Trace.TraceWarning($"Could not parse Chatterbox config.json, using the standard config: {ex.Message}");
             return Standard.Clone();
         }
     }

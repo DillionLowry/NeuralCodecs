@@ -1,6 +1,7 @@
 using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Tts;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -14,7 +15,7 @@ using Tokenizer = NeuralCodecs.Onnx.Models.Kokoro.Tokenizer;
 namespace NeuralCodecs.Onnx.Models.KittenTTS;
 
 /// <summary>Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.</summary>
-public sealed class KittenTts : IDisposable
+public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 {
     public const int OutputSampleRate = 24000;
 
@@ -66,21 +67,29 @@ public sealed class KittenTts : IDisposable
     public IReadOnlyList<string> Voices => [.. _aliases.Keys, .. _voices.Keys];
 
     /// <summary>Synthesizes the full text and returns the concatenated audio.</summary>
-    public float[] Generate(string text, string voice = "expr-voice-5-m", float speed = 1f, bool cleanText = true)
+    public AudioResult Synthesize(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
     {
         var audio = new List<float>();
-        foreach (var chunk in GenerateStream(text, voice, speed, cleanText))
+        foreach (var chunk in PrepareChunks(text, options, cancellationToken))
             audio.AddRange(chunk);
-        return [.. audio];
+        return new AudioResult(audio.ToArray(), SampleRate);
     }
 
-    /// <summary>Synthesizes one text chunk at a time.</summary>
-    public IEnumerable<float[]> GenerateStream(string text, string voice = "expr-voice-5-m", float speed = 1f, bool cleanText = true)
+    /// <summary>Streams one result per sentence chunk.</summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var chunks = PrepareChunks(text, options, cancellationToken);
+        return TtsStreaming.FromSynchronous(() => chunks, SampleRate, cancellationToken);
+    }
+
+    /// <summary>Validates the request and returns a lazy sequence that synthesizes one chunk per step.</summary>
+    private IEnumerable<float[]> PrepareChunks(string text, KittenTtsOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(speed);
-        var voiceId = ResolveVoice(voice);
-        return GenerateChunks(SplitText(text, cleanText), voiceId, speed);
+        options ??= new KittenTtsOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Speed, nameof(options));
+        var voiceId = ResolveVoice(options.Voice);
+        return GenerateChunks(SplitText(text, options.CleanText), voiceId, options.Speed, cancellationToken);
     }
 
     /// <summary>Applies the reference text cleanup and sentence chunking.</summary>
@@ -103,16 +112,17 @@ public sealed class KittenTts : IDisposable
         return [PadToken, .. _cleaner.Encode(tokens), EndToken, PadToken];
     }
 
-    private IEnumerable<float[]> GenerateChunks(IReadOnlyList<string> chunks, string voiceId, float speed)
+    private IEnumerable<float[]> GenerateChunks(IReadOnlyList<string> chunks, string voiceId, float speed, CancellationToken cancellationToken)
     {
         foreach (var chunk in chunks)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            yield return Synthesize(chunk, voiceId, speed);
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return SynthesizeChunk(chunk, voiceId, speed);
         }
     }
 
-    private float[] Synthesize(string chunk, string voiceId, float speed)
+    private float[] SynthesizeChunk(string chunk, string voiceId, float speed)
     {
         var ids = Tokenize(chunk);
         var voice = _voices[voiceId];
@@ -139,7 +149,7 @@ public sealed class KittenTts : IDisposable
     {
         var voiceId = _aliases.GetValueOrDefault(voice, voice);
         if (!_voices.ContainsKey(voiceId))
-            throw new ArgumentException($"Voice '{voice}' is not available. Choose from: {string.Join(", ", Voices)}.", nameof(voice));
+            throw new ArgumentException($"Voice '{voice}' is not available. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsOptions.Voice));
         return voiceId;
     }
 
@@ -173,4 +183,17 @@ public sealed class KittenTts : IDisposable
         _runOptions.Dispose();
         _session.Dispose();
     }
+}
+
+/// <summary>Per-call KittenTTS settings.</summary>
+public sealed class KittenTtsOptions
+{
+    /// <summary>Friendly voice name or underlying voice identifier. Default: expr-voice-5-m.</summary>
+    public string Voice { get; set; } = "expr-voice-5-m";
+
+    /// <summary>Speech rate multiplier, applied on top of the voice's speed prior. Default: 1.0.</summary>
+    public float Speed { get; set; } = 1f;
+
+    /// <summary>Applies the reference text cleanup (numbers, abbreviations) before chunking. Default: true.</summary>
+    public bool CleanText { get; set; } = true;
 }

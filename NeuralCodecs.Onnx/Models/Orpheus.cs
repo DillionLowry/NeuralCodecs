@@ -4,6 +4,7 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Orpheus;
 using System.Runtime.CompilerServices;
@@ -17,7 +18,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// A high-quality TTS model that generates SNAC audio codec tokens from text.
 /// Supports multiple voices and emotive tags for expressive speech synthesis.
 /// </summary>
-public sealed class Orpheus : INeuralCodec
+public sealed class Orpheus : INeuralCodec, ITextToSpeech<OrpheusConfig.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
@@ -172,7 +173,10 @@ public sealed class Orpheus : INeuralCodec
     /// <param name="options">Generation options (null for defaults)</param>
     /// <returns>Array containing generated tokens</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] GenerateTokens(string text, GenerationOptions? options = null)
+    public long[] GenerateTokens(string text, GenerationOptions? options = null) =>
+        GenerateTokens(text, options, CancellationToken.None);
+
+    private long[] GenerateTokens(string text, GenerationOptions? options, CancellationToken cancellationToken)
     {
         options ??= GenerationOptions.Default;
 
@@ -191,6 +195,7 @@ public sealed class Orpheus : INeuralCodec
 
             while (!generator.IsDone())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (options.MaxLength > 0 && allTokens.Count >= options.MaxLength)
                 {
                     break;
@@ -250,8 +255,9 @@ public sealed class Orpheus : INeuralCodec
 
             int tokenCount = 0;
 
-            while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            while (!generator.IsDone())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
                 {
                     break;
@@ -325,11 +331,14 @@ public sealed class Orpheus : INeuralCodec
     /// <param name="options">Generation options (null for defaults)</param>
     /// <returns>Audio samples as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, GenerationOptions? options = null)
+    public float[] GenerateSpeech(string text, GenerationOptions? options = null) =>
+        GenerateSpeech(text, options, CancellationToken.None);
+
+    private float[] GenerateSpeech(string text, GenerationOptions? options, CancellationToken cancellationToken)
     {
         try
         {
-            var allTokens = GenerateTokens(text, options);
+            var allTokens = GenerateTokens(text, options, cancellationToken);
             var audioTokens = ExtractAudioTokens(allTokens);
 
             if (audioTokens.Length == 0)
@@ -340,7 +349,7 @@ public sealed class Orpheus : INeuralCodec
             var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
             return DecodeAndDispose(snacCodes);
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
         {
             throw new CodecException(
                 $"Failed to generate speech: {ex.Message}",
@@ -368,7 +377,7 @@ public sealed class Orpheus : INeuralCodec
     {
         if (chunkSize <= 0)
         {
-            var audio = await Task.Run(() => GenerateSpeech(text, options), cancellationToken);
+            var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken);
             yield return audio;
             yield break;
         }
@@ -402,6 +411,34 @@ public sealed class Orpheus : INeuralCodec
             yield return audioChunk;
         }
     }
+
+    #endregion
+
+    #region ITextToSpeech
+
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => _config.SampleRate;
+
+    /// <summary>Synthesizes speech. The voice is <see cref="GenerationOptions.Voice"/>.</summary>
+    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
+        new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+
+    /// <summary>
+    /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC frames,
+    /// about 2 s). The voice is <see cref="GenerationOptions.Voice"/>.
+    /// </summary>
+    public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
+        string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var chunk in GenerateSpeechAsync(text, options, StreamChunkTokens, cancellationToken).ConfigureAwait(false))
+        {
+            if (chunk.Length > 0)
+                yield return new AudioResult(chunk, SampleRate);
+        }
+    }
+
+    /// <summary>Tokens decoded per streamed chunk: 24 frames of 7 SNAC tokens.</summary>
+    public const int StreamChunkTokens = 7 * 24;
 
     #endregion
 

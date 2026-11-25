@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
@@ -37,8 +38,8 @@ internal sealed class CommunityTalker : IQwen3Talker
         _runtimeOptions = runtimeOptions;
 
         if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16)
-            Console.Error.WriteLine(
-                "Warning: fp16 Qwen3 talkers can diverge from the original model and fail to stop. Use cuda_fp32.");
+            Trace.TraceWarning(
+                "fp16 Qwen3 talkers can diverge from the original model and fail to stop. Use cuda_fp32.");
     }
 
     /// <inheritdoc />
@@ -55,13 +56,14 @@ internal sealed class CommunityTalker : IQwen3Talker
         float repetitionPenalty,
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
-        int? seed = null)
+        int? seed = null,
+        CancellationToken cancellationToken = default)
     {
         GenerationResult? result = null;
         foreach (var output in GenerateCodesStreaming(
             inputsEmbeds, attentionMask, trailingTextHidden, ttsPadEmbed, maxNewTokens,
             doSample, topK, topP, temperature, repetitionPenalty, eosTokenId, suppressTokens,
-            subDoSample, subTopK, subTopP, subTemperature, int.MaxValue, seed))
+            subDoSample, subTopK, subTopP, subTemperature, int.MaxValue, seed, cancellationToken))
         {
             result = output.Result ?? result;
         }
@@ -77,7 +79,8 @@ internal sealed class CommunityTalker : IQwen3Talker
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
         int chunkSizeFrames,
-        int? seed = null)
+        int? seed = null,
+        CancellationToken cancellationToken = default)
     {
         var shape = inputsEmbeds.GetTensorTypeAndShape().Shape;
         if (shape[0] != 1)
@@ -89,7 +92,7 @@ internal sealed class CommunityTalker : IQwen3Talker
             inputsEmbeds, (int)shape[1], (int)shape[2], trailingTextHidden, ttsPadEmbed, maxNewTokens,
             doSample, topK, topP, temperature, repetitionPenalty, eosTokenId, suppressTokens,
             subDoSample, subTopK, subTopP, subTemperature, chunkSizeFrames,
-            seed.HasValue ? new Random(seed.Value) : _random);
+            seed.HasValue ? new Random(seed.Value) : _random, cancellationToken);
     }
 
     private IEnumerable<StreamingCoreOutput> Generate(
@@ -99,7 +102,7 @@ internal sealed class CommunityTalker : IQwen3Talker
         float repetitionPenalty,
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
-        int chunkSizeFrames, Random random)
+        int chunkSizeFrames, Random random, CancellationToken cancellationToken)
     {
         var groups = _config.NumCodeGroups;
         var vocabulary = _config.VocabSize;
@@ -146,6 +149,7 @@ internal sealed class CommunityTalker : IQwen3Talker
 
             for (var step = 0; step < maxNewTokens; step++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var sequence = (int)current[0].GetTensorTypeAndShape().Shape[1];
                 CommunityTensors.Read(current[0], (sequence - 1) * vocabulary, logitRow);
                 CommunityTensors.Write(mainLogits, logitRow);

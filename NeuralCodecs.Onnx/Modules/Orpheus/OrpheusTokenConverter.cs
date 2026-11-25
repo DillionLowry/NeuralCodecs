@@ -46,11 +46,6 @@ public static class OrpheusTokenConverter
 
         int tokensToUse = numFrames * TOKENS_PER_FRAME;
 
-        if (tokensToUse < validCount)
-        {
-            Console.WriteLine($"Note: Truncating {validCount - tokensToUse} incomplete trailing tokens (using {tokensToUse} of {validCount} tokens)");
-        }
-
         try
         {
             return RedistributeCodesOptimized(audioTokens.AsSpan(0, tokensToUse), numFrames);

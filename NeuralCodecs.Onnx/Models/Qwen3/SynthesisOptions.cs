@@ -56,6 +56,50 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// <summary>Temperature for sub-talker.</summary>
         public float SubtalkerTemperature { get; set; } = 0.9f;
 
+        /// <summary>Returns a copy of these options with <see cref="Text"/> replaced.</summary>
+        internal SynthesisOptions WithText(string text)
+        {
+            var copy = (SynthesisOptions)MemberwiseClone();
+            copy.Text = text;
+            return copy;
+        }
+
+        /// <summary>
+        /// Returns streaming options for <paramref name="text"/>. Streaming settings are kept when these
+        /// options are already <see cref="StreamingOptions"/>, and use their defaults otherwise.
+        /// </summary>
+        internal StreamingOptions ToStreaming(string text)
+        {
+            if (this is StreamingOptions streaming)
+            {
+                var clone = (StreamingOptions)streaming.MemberwiseClone();
+                clone.Text = text;
+                return clone;
+            }
+
+            return new StreamingOptions
+            {
+                Text = text,
+                ReferenceAudio = ReferenceAudio,
+                ReferenceSampleRate = ReferenceSampleRate,
+                ReferenceText = ReferenceText,
+                Language = Language,
+                Speaker = Speaker,
+                Instruct = Instruct,
+                XVectorOnly = XVectorOnly,
+                MaxNewTokens = MaxNewTokens,
+                SubtalkerDoSample = SubtalkerDoSample,
+                SubtalkerTopK = SubtalkerTopK,
+                SubtalkerTopP = SubtalkerTopP,
+                SubtalkerTemperature = SubtalkerTemperature,
+                Temperature = Temperature,
+                TopK = TopK,
+                TopP = TopP,
+                RepetitionPenalty = RepetitionPenalty,
+                DoSample = DoSample,
+                Seed = Seed
+            };
+        }
     }
 
     /// <summary>

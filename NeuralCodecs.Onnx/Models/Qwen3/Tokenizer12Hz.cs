@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
@@ -17,6 +18,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly RunOptions _runOpts = new RunOptions();
         private readonly int _inputSr;
         private readonly int _outputSr;
+
+        /// <inheritdoc />
+        public int OutputSampleRate => _outputSr;
         private readonly int _encodeDownsampleRate;
         private readonly int _decodeUpsampleRate;
         private readonly float _paddingValue;
@@ -216,7 +220,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 _decodeOnGpu && (ex.Message.Contains("BFCArena::AllocateRawInternal", StringComparison.Ordinal)
                     || ex.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase)))
             {
-                Console.Error.WriteLine("Qwen3 decoder ran out of GPU memory. Decoding on CPU for this model instance.");
+                Trace.TraceWarning("Qwen3 decoder ran out of GPU memory. Decoding on CPU for this model instance.");
                 _cpuDecode = new OrtSession(_decodePath, Qwen3Runtime.ForCpu(_runtimeOptions));
                 return _cpuDecode.Run(_runOpts, _decodeFeeds);
             }

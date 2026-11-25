@@ -1,6 +1,7 @@
 using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Tts;
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Models.KittenTTS.IO;
 using NeuralCodecs.Onnx.Models.OmniVoice;
@@ -34,6 +35,19 @@ public sealed record PocketTtsGenerationOptions
 
     /// <summary>Frames generated after end of speech. Null uses the bundle or text-length default.</summary>
     public int? FramesAfterEos { get; init; }
+
+    /// <summary>
+    /// Voice for <see cref="PocketTts.Synthesize(string, PocketTtsGenerationOptions?, CancellationToken)"/>: a
+    /// predefined voice name, a .safetensors voice state, or a WAV reference clip. Null uses
+    /// <see cref="PocketTts.DefaultVoice"/>. Ignored when <see cref="PreparedVoice"/> is set.
+    /// </summary>
+    public string? Voice { get; init; }
+
+    /// <summary>
+    /// A voice prepared with <see cref="PocketTts.CreateVoice(string)"/>, reused across calls without
+    /// re-encoding. The caller owns it and must dispose it.
+    /// </summary>
+    public PocketTtsVoice? PreparedVoice { get; init; }
 }
 
 /// <summary>A prepared voice that can be reused across generations.</summary>
@@ -47,7 +61,7 @@ public sealed class PocketTtsVoice : IDisposable
 }
 
 /// <summary>Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.</summary>
-public sealed class PocketTts : IDisposable
+public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
     public const string DefaultLanguage = "english_2026-04";
 
@@ -278,6 +292,64 @@ public sealed class PocketTts : IDisposable
         using var prepared = CreateVoice(voice);
         return Generate(text, prepared, options, cancellationToken);
     }
+
+    /// <summary>The first predefined voice in the bundle, used when no voice is given.</summary>
+    public string DefaultVoice => _bundle.PredefinedVoices.Length > 0
+        ? _bundle.PredefinedVoices[0]
+        : throw new InvalidOperationException(
+            "This Pocket TTS bundle has no predefined voices. Set PocketTtsGenerationOptions.Voice or PreparedVoice.");
+
+    /// <summary>
+    /// Synthesizes speech with <see cref="PocketTtsGenerationOptions.PreparedVoice"/>, then
+    /// <see cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>.
+    /// </summary>
+    public AudioResult Synthesize(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+
+        var (voice, owned) = ResolveVoice(options);
+        try
+        {
+            return new AudioResult(Generate(text, voice, options, cancellationToken), SampleRate);
+        }
+        finally
+        {
+            if (owned)
+                voice.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Streams audio with the adaptive playback buffer of <see cref="GenerateStream"/> and its default
+    /// chunk sizes. The voice is chosen as in Synthesize.
+    /// </summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, options, cancellationToken), SampleRate, cancellationToken);
+    }
+
+    private IEnumerable<float[]> StreamWithVoice(string text, PocketTtsGenerationOptions? options, CancellationToken cancellationToken)
+    {
+        var (voice, owned) = ResolveVoice(options);
+        try
+        {
+            foreach (var chunk in GenerateStream(text, voice, options, cancellationToken: cancellationToken))
+                yield return chunk;
+        }
+        finally
+        {
+            if (owned)
+                voice.Dispose();
+        }
+    }
+
+    private (PocketTtsVoice Voice, bool Owned) ResolveVoice(PocketTtsGenerationOptions? options) =>
+        options?.PreparedVoice is { } prepared
+            ? (prepared, false)
+            : (CreateVoice(options?.Voice ?? DefaultVoice), true);
 
     /// <summary>Decodes flattened latent frames to audio.</summary>
     public float[] DecodeLatents(float[] latents, int chunkFrames = 15)

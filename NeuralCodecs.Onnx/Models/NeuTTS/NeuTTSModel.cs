@@ -1,5 +1,7 @@
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Tts;
+using System.Diagnostics;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -8,7 +10,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-public sealed partial class NeuTTS : IDisposable
+public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
@@ -27,6 +29,9 @@ public sealed partial class NeuTTS : IDisposable
 
     public bool HasDecoder => _neuCodecDecoder != null;
 
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => NeuCodecDecoder.SampleRate;
+
     [GeneratedRegex(@"<\|speech_(\d+)\|>", RegexOptions.Compiled | RegexOptions.CultureInvariant)]
     private static partial Regex SpeechCodeRegex();
 
@@ -42,8 +47,6 @@ public sealed partial class NeuTTS : IDisposable
         _modelPath = modelPath;
         _codecModelPath = codecModelPath;
 
-        Console.WriteLine($"Loading NeuTTS model from: {modelPath}");
-
         _ownsModel = true;
         _ownsDecoder = true;
         _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
@@ -52,13 +55,10 @@ public sealed partial class NeuTTS : IDisposable
 
         if (!_phonemizer.ValidateEspeakInstallation())
         {
-            Console.WriteLine("Warning: espeak-ng validation failed. Phonemization may not work correctly.");
+            Trace.TraceWarning("espeak-ng validation failed. Phonemization may not work correctly.");
         }
 
         _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
-        Console.WriteLine($"NeuCodec decoder loaded from: {codecModelPath}");
-        Console.WriteLine($"Sample Rate: {NeuCodecDecoder.SampleRate} Hz, Hop Length: {NeuCodecDecoder.HopLength} samples");
-        Console.WriteLine("NeuTTS model loaded successfully");
     }
 
     public NeuTTS(Model model, string codecModelPath, bool ownsModel = true)
@@ -79,7 +79,7 @@ public sealed partial class NeuTTS : IDisposable
 
         if (!_phonemizer.ValidateEspeakInstallation())
         {
-            Console.WriteLine("Warning: espeak-ng validation failed. Phonemization may not work correctly.");
+            Trace.TraceWarning("espeak-ng validation failed. Phonemization may not work correctly.");
         }
 
         _neuCodecDecoder = new NeuCodecDecoder(codecModelPath);
@@ -174,7 +174,10 @@ public sealed partial class NeuTTS : IDisposable
         return GenerateSpeechCodes(text, refCodes.AsSpan(), refText, options);
     }
 
-    public long[] GenerateSpeechCodes(string text, ReadOnlySpan<long> refCodes, string refText, GenerationOptions? options = null)
+    public long[] GenerateSpeechCodes(string text, ReadOnlySpan<long> refCodes, string refText, GenerationOptions? options = null) =>
+        GenerateSpeechCodes(text, refCodes, refText, options, CancellationToken.None);
+
+    private long[] GenerateSpeechCodes(string text, ReadOnlySpan<long> refCodes, string refText, GenerationOptions? options, CancellationToken cancellationToken)
     {
         options ??= GenerationOptions.Default;
 
@@ -200,6 +203,7 @@ public sealed partial class NeuTTS : IDisposable
 
             while (!generator.IsDone())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 generator.GenerateNextToken();
 
                 if (generator.IsDone())
@@ -215,7 +219,7 @@ public sealed partial class NeuTTS : IDisposable
                         duplicateCount++;
                         if (duplicateCount >= MaxDuplicates && options.Fp16Mode)
                         {
-                            Console.WriteLine($"WARNING: Mode collapse detected - {duplicateCount} consecutive duplicates of token {currentToken}");
+                            Trace.TraceWarning($"NeuTTS mode collapse: {duplicateCount} consecutive duplicates of token {currentToken}.");
                             break;
                         }
                     }
@@ -233,21 +237,14 @@ public sealed partial class NeuTTS : IDisposable
 
                     if (tokenList.Count >= options.MaxLength)
                     {
-                        Console.WriteLine("WARNING: Reached max length, stopping generation");
+                        Trace.TraceWarning("NeuTTS reached MaxLength before the end-of-speech token.");
                         break;
                     }
                 }
             }
 
-            if (tokenList.Count == 0)
-            {
-                Console.WriteLine("ERROR: Generated 0 tokens - possible fp16 numerical instability");
-                Console.WriteLine($"Prompt length: {promptLength}, Do sample: {options.DoSample}, Temperature: {options.Temperature}");
-            }
-            else if (tokenList.Count < 5)
-            {
-                Console.WriteLine($"WARNING: Generated only {tokenList.Count} tokens - may indicate fp16 issues");
-            }
+            if (tokenList.Count < 5)
+                Trace.TraceWarning($"NeuTTS generated only {tokenList.Count} tokens (prompt {promptLength} tokens), which usually means fp16 numerical problems.");
 
             return tokenList.ToArray();
         }
@@ -294,8 +291,9 @@ public sealed partial class NeuTTS : IDisposable
             int duplicateCount = 0;
             const int MaxDuplicates = 15;
 
-            while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            while (!generator.IsDone())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await YieldAwaiter.Instance;
                 generator.GenerateNextToken();
 
@@ -312,7 +310,7 @@ public sealed partial class NeuTTS : IDisposable
                         duplicateCount++;
                         if (duplicateCount >= MaxDuplicates && options.Fp16Mode)
                         {
-                            Console.WriteLine($"Stream WARNING: Mode collapse detected at token {tokenList.Count}");
+                            Trace.TraceWarning($"NeuTTS mode collapse at token {tokenList.Count}.");
                             break;
                         }
                     }
@@ -357,7 +355,7 @@ public sealed partial class NeuTTS : IDisposable
 
                     if (tokenList.Count >= options.MaxLength)
                     {
-                        Console.WriteLine("Stream WARNING: Reached max length");
+                        Trace.TraceWarning("NeuTTS reached MaxLength before the end-of-speech token.");
                         break;
                     }
                 }
@@ -384,13 +382,7 @@ public sealed partial class NeuTTS : IDisposable
             }
 
             if (streamedCount == 0)
-            {
-                Console.WriteLine($"ERROR: Streamed 0 codes from {tokenList.Count} tokens - possible fp16 issue");
-            }
-            else
-            {
-                Console.WriteLine($"Streaming completed. Generated {streamedCount} speech codes from {tokenList.Count} tokens");
-            }
+                Trace.TraceWarning($"NeuTTS streamed no speech codes from {tokenList.Count} tokens, which usually means fp16 numerical problems.");
         }
         finally
         {
@@ -458,51 +450,18 @@ public sealed partial class NeuTTS : IDisposable
 
     #region Generation Methods
 
-    public float[] Generate(string text, ReadOnlySpan<long> referenceCodes, string referenceText)
-    {
-        EnsureDecoderInitialized();
-
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
-        if (referenceCodes.Length == 0)
-            throw new ArgumentException("Reference codes cannot be empty", nameof(referenceCodes));
-        if (string.IsNullOrWhiteSpace(referenceText))
-            throw new ArgumentException("Reference text cannot be null or empty", nameof(referenceText));
-
-        try
-        {
-            Console.WriteLine($"Synthesizing: \"{text}\"");
-            Console.WriteLine($"Reference: \"{referenceText}\"");
-
-            var generatedTokens = GenerateSpeechCodes(text, referenceCodes, referenceText);
-            var speechCodes = ExtractSpeechCodes(generatedTokens.AsSpan());
-
-            Console.WriteLine($"Generated {speechCodes.Length} speech codes");
-            if (speechCodes.Length == 0)
-            {
-                Console.WriteLine("WARNING: No speech codes were generated");
-                return Array.Empty<float>();
-            }
-
-            return _neuCodecDecoder!.DecodeToMonoAudio(speechCodes);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException($"Synthesis failed: {ex.Message}", ex);
-        }
-    }
-
-    public float[] Synthesize(string text, long[] referenceCodes, string referenceText)
-    {
-        return Generate(text, referenceCodes.AsSpan(), referenceText);
-    }
+    public float[] Synthesize(string text, long[] referenceCodes, string referenceText) =>
+        Synthesize(text, referenceCodes.AsSpan(), referenceText, null).Audio;
 
     public SynthesisResult Synthesize(string text, long[] referenceCodes, string referenceText, GenerationOptions? options)
     {
         return Synthesize(text, referenceCodes.AsSpan(), referenceText, options);
     }
 
-    public SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options)
+    public SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options) =>
+        Synthesize(text, referenceCodes, referenceText, options, CancellationToken.None);
+
+    private SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options, CancellationToken cancellationToken)
     {
         EnsureDecoderInitialized();
 
@@ -515,19 +474,12 @@ public sealed partial class NeuTTS : IDisposable
 
         try
         {
-            Console.WriteLine($"Synthesizing: \"{text}\"");
-            Console.WriteLine($"Reference: \"{referenceText}\"");
-
-            var ttsStopwatch = System.Diagnostics.Stopwatch.StartNew();
-            var generatedTokens = GenerateSpeechCodes(text, referenceCodes, referenceText, options);
+            var generatedTokens = GenerateSpeechCodes(text, referenceCodes, referenceText, options, cancellationToken);
             var speechCodes = ExtractSpeechCodes(generatedTokens.AsSpan());
-            ttsStopwatch.Stop();
-
-            Console.WriteLine($"Generated {speechCodes.Length} speech codes from {generatedTokens.Length} tokens in {ttsStopwatch.ElapsedMilliseconds}ms");
 
             if (speechCodes.Length == 0)
             {
-                Console.WriteLine("WARNING: No speech codes were generated");
+                Trace.TraceWarning("NeuTTS generated no speech codes.");
                 return new SynthesisResult
                 {
                     Audio = Array.Empty<float>(),
@@ -547,40 +499,44 @@ public sealed partial class NeuTTS : IDisposable
                 ReferenceText = referenceText,
             };
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             throw new InvalidOperationException($"Synthesis failed: {ex.Message}", ex);
         }
     }
 
-    public async IAsyncEnumerable<float[]> GenerateStreamAsync(
-        string text,
-        long[] referenceCodes,
-        string referenceText,
-        GenerationOptions? options = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Synthesizes speech in the voice of <see cref="GenerationOptions.ReferenceCodes"/> and
+    /// <see cref="GenerationOptions.ReferenceText"/>. NeuTTS has no built-in voice, so both are required.
+    /// </summary>
+    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        await foreach (var chunk in GenerateStreamAsync(text, referenceCodes.AsMemory(), referenceText, options, cancellationToken))
+        var (codes, referenceText) = RequireReference(options);
+        return new AudioResult(Synthesize(text, codes.Span, referenceText, options, cancellationToken).Audio, SampleRate);
+    }
+
+    /// <summary>
+    /// Streams audio decoded every 25 speech codes (0.5 s). The voice is chosen as in
+    /// <see cref="Synthesize(string, GenerationOptions?, CancellationToken)"/>.
+    /// </summary>
+    public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
+        string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var (codes, referenceText) = RequireReference(options);
+        await foreach (var chunk in GenerateAudioStreamAsync(text, codes, referenceText, options, cancellationToken).ConfigureAwait(false))
         {
-            yield return chunk;
+            if (chunk.Length > 0)
+                yield return new AudioResult(chunk, SampleRate);
         }
     }
 
-    public async IAsyncEnumerable<float[]> GenerateStreamAsync(
-        string text,
-        ReadOnlyMemory<long> referenceCodes,
-        string referenceText,
-        GenerationOptions? options = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    private static (ReadOnlyMemory<long> Codes, string Text) RequireReference(GenerationOptions? options)
     {
-        Console.WriteLine($"Starting streaming synthesis for: \"{text}\"");
-
-        await foreach (var audioChunk in GenerateAudioStreamAsync(text, referenceCodes, referenceText, options, cancellationToken))
-        {
-            yield return audioChunk;
-        }
-
-        Console.WriteLine("Streaming synthesis completed");
+        if (options?.ReferenceCodes is not { Length: > 0 } codes || string.IsNullOrWhiteSpace(options.ReferenceText))
+            throw new InvalidOperationException(
+                "NeuTTS clones a reference voice and has no default. Set GenerationOptions.ReferenceCodes " +
+                "(see LoadReferenceCodes) and GenerationOptions.ReferenceText.");
+        return (codes, options.ReferenceText);
     }
 
     #endregion Generation Methods
@@ -649,13 +605,8 @@ public sealed partial class NeuTTS : IDisposable
         return (tokens.Length, speechTokens, textTokens);
     }
 
-    public string TestPhonemization(string text)
-    {
-        var result = ToPhones(text);
-        Console.WriteLine($"Input: \"{text}\"");
-        Console.WriteLine($"Phonemized: \"{result}\"");
-        return result;
-    }
+    /// <summary>Returns the en-us phonemes NeuTTS feeds to the model for <paramref name="text"/>.</summary>
+    public string Phonemize(string text) => ToPhones(text);
 
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
@@ -721,7 +672,6 @@ public sealed partial class NeuTTS : IDisposable
                     throw new NotSupportedException($"Unsupported output format: {extension}");
             }
 
-            Console.WriteLine($"Saved {codes.Length} reference codes to {filePath}");
         }
         catch (Exception ex) when (ex is not NotSupportedException)
         {

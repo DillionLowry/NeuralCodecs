@@ -1,6 +1,7 @@
 ﻿using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 using NeuralCodecs.Onnx.Utils;
 using System.Text.Json;
@@ -11,7 +12,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 /// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning support.
 /// Supports single generation, batch processing, and streaming synthesis with optional reference audio.
 /// </summary>
-public class Qwen3TTS : IDisposable, IQwenTTS
+public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 {
     /// <summary>
     /// Pass as the codec directory to use an onnx-community export's stock fixed-size codec,
@@ -68,6 +69,9 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// Gets the model configuration.
     /// </summary>
     public ModelConfig Config => _config;
+
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => _tokenizer.OutputSampleRate;
 
     #region Construction
 
@@ -219,9 +223,9 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// <param name="opts">Synthesis options including text, sampling parameters, and optional voice cloning.</param>
     /// <returns>Synthesis result with audio samples and sample rate.</returns>
     /// <exception cref="ArgumentException">Thrown if text is empty.</exception>
-    public SynthesisResult Generate(SynthesisOptions opts) => Generate(opts, opts.MaxNewTokens);
+    public SynthesisResult Generate(SynthesisOptions opts) => Generate(opts, opts.MaxNewTokens, CancellationToken.None);
 
-    private SynthesisResult Generate(SynthesisOptions opts, int maxNewTokens)
+    private SynthesisResult Generate(SynthesisOptions opts, int maxNewTokens, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
@@ -237,7 +241,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
         // Wrap single-item data in fixed-size lists to avoid repeated List<T> boxing overhead
         // for the common single-sample case. InputBuilder receives IReadOnlyList so no API change needed.
-        var voiceClone = new VoiceClonePrompt
+        using var voiceClone = new VoiceClonePrompt
         {
             RefCode = [hasRef ? refCode : default],
             RefSpkEmbedding = [spkEmb],
@@ -277,7 +281,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             opts.RepetitionPenalty,
             eosId, _suppressTokens,
             opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
-            opts.Seed);
+            opts.Seed, cancellationToken);
 
         // Dispose voiceClone — OrtValues inside are no longer needed after GenerateCodes
         voiceClone.Dispose();
@@ -316,6 +320,33 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             SampleRate = srOut,
             Codes = codesOut
         };
+    }
+
+    /// <summary>
+    /// Synthesizes <paramref name="text"/>. The voice comes from <paramref name="options"/>: a built-in
+    /// <see cref="SynthesisOptions.Speaker"/> (CustomVoice), an <see cref="SynthesisOptions.Instruct"/>
+    /// description (VoiceDesign), or <see cref="SynthesisOptions.ReferenceAudio"/> (Base voice cloning).
+    /// <see cref="SynthesisOptions.Text"/> is ignored, and <paramref name="options"/> is not modified.
+    /// </summary>
+    public AudioResult Synthesize(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var request = (options ?? new SynthesisOptions()).WithText(text);
+        var result = Generate(request, request.MaxNewTokens, cancellationToken);
+        return new AudioResult(result.Audio, result.SampleRate);
+    }
+
+    /// <summary>
+    /// Streams decoded audio chunks. Pass <see cref="StreamingOptions"/> to control the chunk size and
+    /// overlap. The voice is chosen as in <see cref="Synthesize(string, SynthesisOptions?, CancellationToken)"/>.
+    /// </summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var request = (options ?? new StreamingOptions()).ToStreaming(text);
+        request.DecodeChunks = true;
+        return TtsStreaming.FromSynchronous(
+            () => GenerateStreaming(request, cancellationToken).Select(chunk => chunk.Audio ?? []),
+            SampleRate,
+            cancellationToken);
     }
 
     public SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null)
@@ -419,7 +450,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
     /// </summary>
     /// <param name="opts">Streaming options including text, chunk size, and decode options.</param>
     /// <returns>Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.</returns>
-    public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts)
+    public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
@@ -439,7 +470,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
 
         var (spkEmb, refCode, hasRef) = refResult;
 
-        var voiceClone = new VoiceClonePrompt
+        using var voiceClone = new VoiceClonePrompt
         {
             RefCode = [hasRef ? refCode : default],
             RefSpkEmbedding = [spkEmb],
@@ -488,7 +519,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             eosId, _suppressTokens,
             opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
             opts.ChunkSizeFrames,
-            opts.Seed))
+            opts.Seed, cancellationToken))
         {
             // Take batch element 0 (single-text streaming)
             var chunk = coreOutput.Chunks[0];
@@ -616,8 +647,6 @@ public class Qwen3TTS : IDisposable, IQwenTTS
                 IsLast = isLast
             };
         }
-
-        voiceClone.Dispose();
     }
 
     /// <summary>
@@ -666,7 +695,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             // The KV-cache talker has a fixed batch of 1, so each item runs with its own sampling options.
             var sequential = new List<SynthesisResult>(items.Count);
             foreach (var item in items)
-                sequential.Add(Generate(item, batchOpts.MaxNewTokens ?? item.MaxNewTokens));
+                sequential.Add(Generate(item, batchOpts.MaxNewTokens ?? item.MaxNewTokens, CancellationToken.None));
             return sequential;
         }
 
@@ -701,7 +730,7 @@ public class Qwen3TTS : IDisposable, IQwenTTS
             }
         }
 
-        var voiceClone = new VoiceClonePrompt
+        using var voiceClone = new VoiceClonePrompt
         {
             RefCode = refCodes,
             RefSpkEmbedding = spkEmbs,

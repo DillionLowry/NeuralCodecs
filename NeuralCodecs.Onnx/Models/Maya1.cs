@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Maya1;
 using System.Runtime.CompilerServices;
@@ -19,7 +21,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// and audio decoding. It provides both synchronous and asynchronous APIs for speech generation.
 /// Supports repetition loop detection and GPU acceleration via CUDA.
 /// </remarks>
-public sealed class Maya1 : INeuralCodec
+public sealed class Maya1 : INeuralCodec, ITextToSpeech<Maya1Config.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
@@ -207,16 +209,14 @@ public sealed class Maya1 : INeuralCodec
     /// </remarks>
     /// <exception cref="CodecException">Thrown when token generation fails.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
+    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null) =>
+        GenerateTokens(text, options, CancellationToken.None);
+
+    private long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
     {
         options ??= Maya1Config.GenerationOptions.Default;
 
         var promptTokens = BuildPromptTokens(text, options.Description);
-
-        if (options.Verbose)
-        {
-            Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
-        }
 
         using var generatorParams = new GeneratorParams(_model);
         UpdateGeneratorParamsFromOptions(generatorParams, options);
@@ -234,6 +234,7 @@ public sealed class Maya1 : INeuralCodec
 
             while (!generator.IsDone())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (options.MaxLength > 0 && tokenList.Count >= options.MaxLength)
                 {
                     break;
@@ -275,8 +276,6 @@ public sealed class Maya1 : INeuralCodec
 
                         if (isLoop)
                         {
-                            if (options.Verbose)
-                                Console.WriteLine($"Detected repetition loop at token {tokenList.Count}, stopping generation");
                             break;
                         }
                     }
@@ -317,11 +316,6 @@ public sealed class Maya1 : INeuralCodec
 
         var promptTokens = BuildPromptTokens(text, options.Description);
 
-        if (options.Verbose)
-        {
-            Console.WriteLine($"Prompt length: {promptTokens.Length} tokens");
-        }
-
         using var generatorParams = new GeneratorParams(_model);
         UpdateGeneratorParamsFromOptions(generatorParams, options);
         var generator = new Generator(_model, generatorParams);
@@ -336,8 +330,9 @@ public sealed class Maya1 : INeuralCodec
             int windowIndex = 0;
             bool windowFull = false;
 
-            while (!generator.IsDone() && !cancellationToken.IsCancellationRequested)
+            while (!generator.IsDone())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
                 {
                     break;
@@ -380,10 +375,7 @@ public sealed class Maya1 : INeuralCodec
                             }
 
                             if (isLoop)
-                            {
-                                Console.WriteLine($"Detected repetition loop at token {tokenCount}, stopping generation");
                                 yield break;
-                            }
                         }
                     }
                 }
@@ -445,33 +437,26 @@ public sealed class Maya1 : INeuralCodec
     /// </remarks>
     /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null)
+    public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null) =>
+        GenerateSpeech(text, options, CancellationToken.None);
+
+    private float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
     {
         options ??= Maya1Config.GenerationOptions.Default;
 
         try
         {
-            var allTokens = GenerateTokens(text, options);
-
-            if (options.Verbose)
-            {
-                Console.WriteLine($"Generated {allTokens.Length} total tokens");
-            }
+            var allTokens = GenerateTokens(text, options, cancellationToken);
 
             var audioTokens = ExtractAudioTokens(allTokens);
 
-            if (options.Verbose)
-            {
-                Console.WriteLine($"Extracted {audioTokens.Length} audio tokens");
-            }
-
             if (audioTokens.Length == 0)
             {
-                Console.WriteLine("Warning: No audio tokens generated");
+                Trace.TraceWarning("Maya1 generated no audio tokens.");
                 return Array.Empty<float>();
             }
 
-            var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd, options.Verbose);
+            var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd);
             var audio = DecodeAndDispose(snacCodes);
 
             if (audio.Length > WarmupSamples)
@@ -480,18 +465,12 @@ public sealed class Maya1 : INeuralCodec
                 var trimmedAudio = new float[trimmedLength];
                 Array.Copy(audio, WarmupSamples, trimmedAudio, 0, trimmedLength);
 
-                if (options.Verbose)
-                {
-                    double duration = trimmedLength / (double)_config.SampleRate;
-                    Console.WriteLine($"Generated {trimmedLength} samples ({duration:F2}s at {_config.SampleRate}Hz)");
-                }
-
                 return trimmedAudio;
             }
 
             return audio;
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
         {
             throw new CodecException(
                 $"Failed to generate speech: {ex.Message}",
@@ -525,7 +504,7 @@ public sealed class Maya1 : INeuralCodec
     {
         if (chunkSize <= 0)
         {
-            var audio = await Task.Run(() => GenerateSpeech(text, options), cancellationToken);
+            var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken);
             yield return audio;
             yield break;
         }
@@ -563,10 +542,38 @@ public sealed class Maya1 : INeuralCodec
         }
     }
 
+    #region ITextToSpeech
+
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => _config.SampleRate;
+
+    /// <summary>Synthesizes speech. The voice is described by <see cref="Maya1Config.GenerationOptions.Description"/>.</summary>
+    public AudioResult Synthesize(string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
+        new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+
+    /// <summary>
+    /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC frames,
+    /// about 2 s). The voice is described by <see cref="Maya1Config.GenerationOptions.Description"/>.
+    /// </summary>
+    public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
+        string text, Maya1Config.GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await foreach (var chunk in GenerateSpeechAsync(text, options, StreamChunkTokens, cancellationToken).ConfigureAwait(false))
+        {
+            if (chunk.Length > 0)
+                yield return new AudioResult(chunk, SampleRate);
+        }
+    }
+
+    /// <summary>Tokens decoded per streamed chunk: 24 frames of 7 SNAC tokens.</summary>
+    public const int StreamChunkTokens = 7 * 24;
+
+    #endregion
+
     private float[] DecodeStreamChunk(List<long> tokens, int count, ref int warmupRemaining)
     {
         var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(
-            CollectionsMarshal.AsSpan(tokens)[..count], Maya1Config.SpecialTokens.CodeEnd, false);
+            CollectionsMarshal.AsSpan(tokens)[..count], Maya1Config.SpecialTokens.CodeEnd);
         var audio = DecodeAndDispose(snacCodes);
 
         int trim = Math.Min(warmupRemaining, audio.Length);

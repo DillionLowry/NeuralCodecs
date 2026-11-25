@@ -433,33 +433,6 @@ public static class MemoryPoolUtils
     }
 
     /// <summary>
-    /// Scoped memory tracker for debugging memory allocations.
-    /// </summary>
-    public sealed class MemoryScope : IDisposable
-    {
-        private readonly string _name;
-        private readonly long _startMemory;
-        private readonly DateTime _startTime;
-
-        public MemoryScope(string name)
-        {
-            _name = name;
-            _startMemory = GC.GetTotalMemory(false);
-            _startTime = DateTime.UtcNow;
-        }
-
-        public void Dispose()
-        {
-            var endMemory = GC.GetTotalMemory(false);
-            var duration = DateTime.UtcNow - _startTime;
-            var memoryDelta = endMemory - _startMemory;
-
-            Console.WriteLine($"[{_name}] Duration: {duration.TotalMilliseconds:F1}ms, " +
-                            $"Memory delta: {memoryDelta / 1024.0:F1} KB");
-        }
-    }
-
-    /// <summary>
     /// Batch allocator for efficiently allocating multiple tensors at once.
     /// </summary>
     public class BatchAllocator : IDisposable

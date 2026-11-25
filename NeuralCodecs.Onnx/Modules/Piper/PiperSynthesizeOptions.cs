@@ -1,4 +1,4 @@
-namespace Piper;
+namespace NeuralCodecs.Onnx.Modules.Piper;
 
 public readonly record struct PiperSynthesizeOptions(
     long SpeakerId,

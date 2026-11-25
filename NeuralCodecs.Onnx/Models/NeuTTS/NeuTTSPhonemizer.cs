@@ -38,8 +38,6 @@ public class NeuTTSPhonemizer : IDisposable
         _espeakPath = espeakPath ?? @"C:\Program Files\eSpeak NG\espeak-ng.exe";
         _maxCacheSize = maxCacheSize;
         _phonemizationCache = new Dictionary<string, string>(maxCacheSize);
-
-        Console.WriteLine($"Phonemization caching enabled (max size: {maxCacheSize})");
     }
 
     public string Phonemize(string text, string language = "en-us")
@@ -258,13 +256,7 @@ public class NeuTTSPhonemizer : IDisposable
             errorTask.GetAwaiter().GetResult();
             process.WaitForExit(5000);
 
-            if (process.ExitCode == 0 && output.Contains("eSpeak"))
-            {
-                Console.WriteLine($"espeak-ng validated: {output.Trim().Split('\n')[0]}");
-                return true;
-            }
-
-            return false;
+            return process.ExitCode == 0 && output.Contains("eSpeak");
         }
         catch
         {

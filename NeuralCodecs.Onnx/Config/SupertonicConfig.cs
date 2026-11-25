@@ -80,6 +80,12 @@ public class SupertonicConfig : IModelConfig
         public string? VoiceStylePath { get; set; }
 
         /// <summary>
+        /// A loaded voice style. Takes precedence over <see cref="VoiceStylePath"/> and avoids
+        /// reloading the JSON on every call.
+        /// </summary>
+        public VoiceStyle? VoiceStyle { get; set; }
+
+        /// <summary>
         /// Number of denoising steps. Higher values = better quality but slower.
         /// Default: 5. Recommended range: 3-10.
         /// </summary>
@@ -102,11 +108,6 @@ public class SupertonicConfig : IModelConfig
         /// split into smaller chunks.
         /// </summary>
         public int MaxChunkLength { get; set; } = 300;
-
-        /// <summary>
-        /// Whether to output verbose logging during generation. Default: false.
-        /// </summary>
-        public bool Verbose { get; set; } = false;
 
         /// <summary>
         /// Optional seed for reproducible sampling. Null uses non-deterministic sampling.

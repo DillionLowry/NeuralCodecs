@@ -1,14 +1,14 @@
 using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Tts;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
-using System.Threading.Channels;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
-public sealed class KokoroTts : IDisposable
+public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
 {
     private static readonly Regex PunctuationSplit = new("([.,!?;])", RegexOptions.Compiled);
 
@@ -157,78 +157,59 @@ public sealed class KokoroTts : IDisposable
 
     public IReadOnlyList<string> GetVoices() => _voices.Names;
 
-    public (float[] Audio, int SampleRate) Create(
-        string text,
-        string voiceName,
-        float speed = 1.0f,
-        string lang = "en-us",
-        bool isPhonemes = false,
-        bool trim = true)
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => KokoroConfig.SampleRate;
+
+    /// <summary>
+    /// Voice used when <see cref="KokoroOptions.Voice"/> is not set: af_heart when the voice bank has it,
+    /// otherwise the first voice by name.
+    /// </summary>
+    public string DefaultVoice => _voices.Names.Contains(PreferredDefaultVoice) ? PreferredDefaultVoice : _voices.Names[0];
+
+    private const string PreferredDefaultVoice = "af_heart";
+
+    /// <summary>Synthesizes the whole text.</summary>
+    public AudioResult Synthesize(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ValidateSpeed(speed);
-
-        var styleBank = _voices.GetStyleBank(voiceName);
-        var phonemes = isPhonemes ? text : _tokenizer.Phonemize(text, lang);
-        var batches = SplitPhonemes(phonemes);
-
-        var parts = new List<float[]>(batches.Count);
-        foreach (var batch in batches)
-        {
-            var audio = CreateAudio(batch, styleBank, speed);
-            parts.Add(trim ? AudioTrim.Trim(audio).Trimmed : audio);
-        }
-
-        return (Concat(parts), KokoroConfig.SampleRate);
+        var parts = new List<float[]>();
+        foreach (var part in SynthesizeBatches(text, options, cancellationToken))
+            parts.Add(part);
+        return new AudioResult(Concat(parts), SampleRate);
     }
 
-    public async IAsyncEnumerable<(float[] Audio, int SampleRate)> CreateStreamAsync(
-        string text,
-        string voiceName,
-        float speed = 1.0f,
-        string lang = "en-us",
-        bool isPhonemes = false,
-        bool trim = true,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    /// <summary>Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).</summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ValidateSpeed(speed);
+        // Validate before the first MoveNext so argument errors surface at the call.
+        options ??= new KokoroOptions();
+        ValidateSpeed(options.Speed);
+        var styleBank = _voices.GetStyleBank(options.Voice ?? DefaultVoice);
+        return TtsStreaming.FromSynchronous(() => SynthesizeBatches(text, options, styleBank, cancellationToken), SampleRate, cancellationToken);
+    }
 
-        var styleBank = _voices.GetStyleBank(voiceName);
-        var phonemes = isPhonemes ? text : _tokenizer.Phonemize(text, lang);
-        var batches = SplitPhonemes(phonemes);
+    private IEnumerable<float[]> SynthesizeBatches(string text, KokoroOptions? options, CancellationToken cancellationToken)
+    {
+        options ??= new KokoroOptions();
+        ValidateSpeed(options.Speed);
+        return SynthesizeBatches(text, options, _voices.GetStyleBank(options.Voice ?? DefaultVoice), cancellationToken);
+    }
 
-        var channel = Channel.CreateUnbounded<(float[], int)>(new UnboundedChannelOptions
+    private IEnumerable<float[]> SynthesizeBatches(string text, KokoroOptions options, NpyArray styleBank, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var phonemes = options.IsPhonemes ? text : _tokenizer.Phonemize(text, options.Language);
+        foreach (var batch in SplitPhonemes(phonemes))
         {
-            SingleReader = true,
-            SingleWriter = true,
-        });
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                foreach (var batch in batches)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var audio = CreateAudio(batch, styleBank, speed);
-                    if (trim) audio = AudioTrim.Trim(audio).Trimmed;
-                    await channel.Writer.WriteAsync((audio, KokoroConfig.SampleRate), cancellationToken);
-                }
-                channel.Writer.Complete();
-            }
-            catch (Exception ex)
-            {
-                channel.Writer.Complete(ex);
-            }
-        }, cancellationToken);
-
-        await foreach (var chunk in channel.Reader.ReadAllAsync(cancellationToken))
-            yield return chunk;
+            cancellationToken.ThrowIfCancellationRequested();
+            var audio = CreateAudio(batch, styleBank, options.Speed);
+            yield return options.Trim ? AudioTrim.Trim(audio).Trimmed : audio;
+        }
     }
 
     private static void ValidateSpeed(float speed)
     {
         if (speed is < 0.5f or > 2.0f)
-            throw new ArgumentOutOfRangeException(nameof(speed), "Speed should be between 0.5 and 2.0");
+            throw new ArgumentOutOfRangeException(nameof(speed), speed, "KokoroOptions.Speed must be between 0.5 and 2.0.");
     }
 
     private float[] CreateAudio(string phonemes, NpyArray styleBank, float speed)

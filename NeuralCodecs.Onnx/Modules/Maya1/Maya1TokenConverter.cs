@@ -23,8 +23,7 @@ public static class Maya1TokenConverter
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static IReadOnlyCollection<OrtValue> ConvertTokensToSnacCodes(
         ReadOnlySpan<long> tokenIds,
-        int? stopTokenId = 128258,
-        bool verbose = false)
+        int? stopTokenId = 128258)
     {
         int audioCount = CountAndFindStop(tokenIds, stopTokenId, out int stopIndex);
 
@@ -40,19 +39,16 @@ public static class Maya1TokenConverter
 
         int tokensToUse = numFrames * TOKENS_PER_FRAME;
 
-        if (tokensToUse < audioCount && verbose)
-            Console.WriteLine($"Note: Truncating {audioCount - tokensToUse} incomplete trailing tokens (using {tokensToUse} of {audioCount} tokens)");
-
-        return RedistributeCodes(tokenIds, stopIndex, numFrames, tokensToUse, verbose);
+        return RedistributeCodes(tokenIds, stopIndex, numFrames, tokensToUse);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static IReadOnlyCollection<OrtValue> ConvertTokensToSnacCodes(long[] tokenIds, int? stopTokenId = 128258, bool verbose = false)
-        => ConvertTokensToSnacCodes(tokenIds.AsSpan(), stopTokenId, verbose);
+    public static IReadOnlyCollection<OrtValue> ConvertTokensToSnacCodes(long[] tokenIds, int? stopTokenId = 128258)
+        => ConvertTokensToSnacCodes(tokenIds.AsSpan(), stopTokenId);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static IReadOnlyCollection<OrtValue> ConvertTokensToSnacCodes(List<long> tokenIds, int? stopTokenId = 128258, bool verbose = false)
-        => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds), stopTokenId, verbose);
+    public static IReadOnlyCollection<OrtValue> ConvertTokensToSnacCodes(List<long> tokenIds, int? stopTokenId = 128258)
+        => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds), stopTokenId);
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static int CountAndFindStop(ReadOnlySpan<long> tokenIds, int? stopTokenId, out int stopIndex)
@@ -120,8 +116,7 @@ public static class Maya1TokenConverter
         ReadOnlySpan<long> tokenIds,
         int stopIndex,
         int numFrames,
-        int tokensToUse,
-        bool verbose)
+        int tokensToUse)
     {
         long[] codes0 = ArrayPool<long>.Shared.Rent(numFrames);
         long[] codes1 = ArrayPool<long>.Shared.Rent(numFrames * 2);
@@ -180,12 +175,6 @@ public static class Maya1TokenConverter
                 }
 
                 audioTokensProcessed++;
-            }
-
-            if (verbose && numFrames > 0)
-            {
-                Console.WriteLine($"SNAC conversion: {numFrames} frames ({tokensToUse} tokens)");
-                Console.WriteLine($"  First frame codes - L0: {codes0[0]}, L1: [{codes1[0]}, {codes1[1]}], L2: [{codes2[0]}, {codes2[1]}, {codes2[2]}, {codes2[3]}]");
             }
 
             var codes0Tensor = new DenseTensor<long>(new[] { 1, numFrames });

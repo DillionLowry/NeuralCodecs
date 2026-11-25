@@ -226,8 +226,6 @@ public class NeMoNano : INeuralCodec
         // Pad audio to complete frames
         var (paddedAudio, originalLength, numFrames) = PadAudioToFrames(audio);
 
-        Console.WriteLine($"Encoding: {originalLength} samples → {paddedAudio.Length} samples ({numFrames} frames)");
-
         // Create input tensors
         // audio: [batch=1, samples]
         var audioTensor = new DenseTensor<float>(new[] { 1, paddedAudio.Length });
@@ -254,8 +252,6 @@ public class NeMoNano : INeuralCodec
         var encodedLenTensor = results.First(r => r.Name == ENCODER_OUTPUT_LEN).AsTensor<long>();
         int frameCount = (int)encodedLenTensor[0];
 
-        Console.WriteLine($"Encoded to {frameCount} frames, token shape: [{string.Join(", ", tokensTensor.Dimensions.ToArray())}]");
-
         return (tokensTensor, frameCount);
     }
 
@@ -280,8 +276,6 @@ public class NeMoNano : INeuralCodec
 
         ArgumentNullException.ThrowIfNull(tokens);
 
-        Console.WriteLine($"Decoding {frameCount} frames...");
-
         // Create tokens_len tensor: [batch=1]
         var tokensLenTensor = new DenseTensor<long>(new[] { 1 });
         tokensLenTensor[0] = frameCount;
@@ -302,8 +296,6 @@ public class NeMoNano : INeuralCodec
         // audio_len: [batch] - int64
         var audioLenTensor = results.First(r => r.Name == DECODER_OUTPUT_AUDIO_LEN).AsTensor<long>();
         int audioLength = (int)audioLenTensor[0];
-
-        Console.WriteLine($"Decoded to {audioLength} samples");
 
         // Convert to array
         var audio = new float[audioLength];
@@ -336,46 +328,6 @@ public class NeMoNano : INeuralCodec
 
     #endregion Primary API - Standard Tensor-based (NeMoNano's natural format)
 
-    #region Legacy API - For Consistency with Other Codecs
-
-    /// <summary>
-    /// Encodes audio (wrapper for consistency with other codec APIs). Returns encoded data, but
-    /// note that NeMoNano requires frame count for decoding. Consider using EncodeAudio() directly
-    /// for full control.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [Obsolete("Use EncodeAudio() for NeMoNano as it returns necessary frame count")]
-    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
-    {
-        throw new NotSupportedException(
-            "NeMoNano requires frame count for decoding. Use EncodeAudio() which returns (tokens, frameCount).");
-    }
-
-    /// <summary>
-    /// Decodes audio (wrapper for consistency with other codec APIs).
-    /// Note: NeMoNano's Decode requires frame count which is not available from generic OrtValue.
-    /// Consider using DecodeAudio(tokens, frameCount) directly.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [Obsolete("Use DecodeAudio(tokens, frameCount) for NeMoNano as it requires frame count")]
-    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
-    {
-        throw new NotSupportedException(
-            "NeMoNano requires frame count for decoding. Use DecodeAudio(tokens, frameCount).");
-    }
-
-    /// <summary>
-    /// Legacy async wrapper (for compatibility).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [Obsolete("Use Run() instead")]
-    public async Task<IEnumerable<float>> RunAsync(float[] audio)
-    {
-        return await Task.Run(() => Run(audio));
-    }
-
-    #endregion Legacy API - For Consistency with Other Codecs
-
     #region Audio File Processing
 
     /// <summary>
@@ -403,47 +355,10 @@ public class NeMoNano : INeuralCodec
 
         try
         {
-            Console.WriteLine($"Loading audio from: {inputPath}");
-
-            // Load audio
             var audio = await LoadAudioAsync(inputPath, targetSampleRate);
-
-            Console.WriteLine($"Original audio length: {audio.Length} samples, Sample rate: {targetSampleRate}Hz");
-            Console.WriteLine($"Duration: {audio.Length / (double)targetSampleRate:F2} seconds");
-
-            // Encode audio
-            Console.WriteLine("Encoding audio...");
-            var encStartTime = DateTime.UtcNow;
-
             var (tokens, frameCount) = EncodeAudio(audio);
-
-            var encodeTime = DateTime.UtcNow - encStartTime;
-            Console.WriteLine($"Encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
-
-            // Decode audio
-            Console.WriteLine("Decoding audio...");
-            var decStartTime = DateTime.UtcNow;
-
             var reconstructedAudio = DecodeAudio(tokens, frameCount);
-
-            var decodeTime = DateTime.UtcNow - decStartTime;
-            Console.WriteLine($"Decoding completed in {decodeTime.TotalMilliseconds:F1}ms");
-
-            // Save reconstructed audio
-            Console.WriteLine($"Saving reconstructed audio to: {outputPath}");
             await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate);
-
-            // Calculate metrics
-            var originalSize = audio.Length * sizeof(float);
-            var compressedSize = frameCount * _numCodebooks * sizeof(int);
-            var compressionRatio = compressedSize > 0 ? (double)originalSize / compressedSize : 0;
-
-            Console.WriteLine($"\nCompression Statistics:");
-            Console.WriteLine($"  Original size: {originalSize / 1024.0:F1} KB");
-            Console.WriteLine($"  Compressed size: {compressedSize / 1024.0:F1} KB");
-            Console.WriteLine($"  Compression ratio: {compressionRatio:F2}:1");
-            Console.WriteLine($"  Frames: {frameCount}, Codebooks: {_numCodebooks}");
-
             return reconstructedAudio;
         }
         catch (Exception ex) when (ex is not CodecException)
@@ -465,14 +380,12 @@ public class NeMoNano : INeuralCodec
             ISampleProvider sampleProvider = audioFile;
             if (audioFile.WaveFormat.SampleRate != targetSampleRate)
             {
-                Console.WriteLine($"Resampling from {audioFile.WaveFormat.SampleRate}Hz to {targetSampleRate}Hz");
                 sampleProvider = new MediaFoundationResampler(audioFile, targetSampleRate).ToSampleProvider();
             }
 
             // Convert to mono if necessary
             if (sampleProvider.WaveFormat.Channels > 1)
             {
-                Console.WriteLine("Converting to mono");
                 sampleProvider = sampleProvider.ToMono();
             }
 
@@ -507,27 +420,14 @@ public class NeMoNano : INeuralCodec
     #endregion Audio File Processing
 
     /// <summary>
-    /// Gets metadata information about the loaded models.
+    /// Gets the ONNX metadata of the loaded models. The encoder entry is null for a decoder-only instance.
     /// </summary>
-    public void GetModelMetadata()
+    public (Microsoft.ML.OnnxRuntime.ModelMetadata? Encoder, Microsoft.ML.OnnxRuntime.ModelMetadata Decoder) GetModelMetadata()
     {
         if (_decoderSession == null)
             throw new InvalidOperationException("Decoder not initialized");
 
-        if (_encoderSession != null)
-        {
-            var encoderMeta = _encoderSession.ModelMetadata;
-            Console.WriteLine("\nEncoder Model Metadata:");
-            Console.WriteLine($"  Producer: {encoderMeta.ProducerName ?? "Unknown"}");
-            Console.WriteLine($"  Version: {encoderMeta.Version}");
-            Console.WriteLine($"  Description: {encoderMeta.Description ?? "No description"}");
-        }
-
-        var decoderMeta = _decoderSession.ModelMetadata;
-        Console.WriteLine("\nDecoder Model Metadata:");
-        Console.WriteLine($"  Producer: {decoderMeta.ProducerName ?? "Unknown"}");
-        Console.WriteLine($"  Version: {decoderMeta.Version}");
-        Console.WriteLine($"  Description: {decoderMeta.Description ?? "No description"}");
+        return (_encoderSession?.ModelMetadata, _decoderSession.ModelMetadata);
     }
 
     /// <summary>

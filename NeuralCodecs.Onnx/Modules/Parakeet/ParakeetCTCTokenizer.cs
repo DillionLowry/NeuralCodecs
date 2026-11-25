@@ -75,8 +75,6 @@ public class ParakeetCTCTokenizer : IDisposable
         _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
 
-        Console.WriteLine($"Parakeet CTC Tokenizer loaded: {VocabSize} tokens, vocab range 0-{VocabSize-1}");
-        Console.WriteLine($"Special tokens: UNK={UnkTokenId}, PAD/BLANK={PadTokenId}");
     }
 
     /// <summary>

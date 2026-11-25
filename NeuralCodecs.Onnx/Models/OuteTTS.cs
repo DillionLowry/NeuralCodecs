@@ -4,6 +4,7 @@ using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
@@ -25,7 +26,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC speech encoding.
 /// Supports voice cloning via speaker profiles.
 /// </summary>
-public class OuteTTS : INeuralCodec
+public class OuteTTS : INeuralCodec, ITextToSpeech<OuteTTSConfig.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Microsoft.ML.OnnxRuntimeGenAI.Tokenizer _tokenizer;
@@ -36,6 +37,9 @@ public class OuteTTS : INeuralCodec
     private bool _disposed = false;
 
     public IModelConfig Config => _config;
+
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => _config.SampleRate;
 
     /// <summary>
     /// Initializes the OuteTTS model with decoder only (for generation without voice cloning).
@@ -126,7 +130,10 @@ public class OuteTTS : INeuralCodec
     /// <param name="speaker">Optional speaker profile for voice cloning</param>
     /// <returns>ReadOnlyMemory containing generated tokens</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
+    public ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null) =>
+        GenerateTokens(text, options, speaker, CancellationToken.None);
+
+    private ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options, SpeakerProfile? speaker, CancellationToken cancellationToken)
     {
         options ??= GenerationOptions.Default;
 
@@ -140,7 +147,7 @@ public class OuteTTS : INeuralCodec
         using var generator = new Generator(_model, generatorParams);
         generator.AppendTokenSequences(sequences);
 
-        return GenerateTokensOptimized(generator);
+        return GenerateTokensOptimized(generator, cancellationToken);
     }
 
     /// <summary>
@@ -173,7 +180,7 @@ public class OuteTTS : INeuralCodec
     /// Updated for ONNX GenAI v0.11.0+ with GetNextTokens() API - MAJOR PERFORMANCE IMPROVEMENT.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private ReadOnlyMemory<long> GenerateTokensOptimized(Generator generator)
+    private ReadOnlyMemory<long> GenerateTokensOptimized(Generator generator, CancellationToken cancellationToken)
     {
         const int InitialCapacity = 4096;
         long[] buffer = ArrayPool<long>.Shared.Rent(InitialCapacity);
@@ -184,6 +191,7 @@ public class OuteTTS : INeuralCodec
         {
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 generator.GenerateNextToken();
                 step++;
 
@@ -484,6 +492,79 @@ public class OuteTTS : INeuralCodec
 
     #endregion
 
+    #region ITextToSpeech
+
+    /// <summary>
+    /// Synthesizes speech. The voice is <see cref="GenerationOptions.Speaker"/>. An empty profile, such as
+    /// <see cref="SpeakerProfile.None"/>, uses the model's own voice. <see cref="GenerationOptions.GenerationType"/>
+    /// selects regular, chunked or batch generation.
+    /// </summary>
+    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+
+        options ??= GenerationOptions.Default;
+        var speaker = SpeakerFrom(options);
+
+        if (options.GenerationType == GenerationType.Batch)
+        {
+            var batched = Task.Run(() => GenerateSpeechBatchAsync(text, options, speaker, cancellationToken), cancellationToken)
+                .GetAwaiter().GetResult();
+            return new AudioResult(batched, SampleRate);
+        }
+
+        if (options.GenerationType == GenerationType.Chunked)
+        {
+            var parts = TextChunker.ChunkText(text)
+                .Select(chunk => SynthesizeChunk(chunk, options, speaker, cancellationToken))
+                .ToArray();
+            return new AudioResult(ConcatenateAudio(parts), SampleRate);
+        }
+
+        return new AudioResult(SynthesizeChunk(text, options, speaker, cancellationToken), SampleRate);
+    }
+
+    /// <summary>
+    /// Streams one result per sentence group. OuteTTS decodes whole utterances through DAC, so each
+    /// group is generated and decoded separately. The voice is chosen as in Synthesize.
+    /// </summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+
+        options ??= GenerationOptions.Default;
+        var speaker = SpeakerFrom(options);
+        return TtsStreaming.PerChunk(
+            TextChunker.ChunkText(text, StreamChunkCharacters),
+            (chunk, token) => SynthesizeChunk(chunk, options, speaker, token),
+            SampleRate,
+            cancellationToken);
+    }
+
+    // About one or two sentences, which keeps the first chunk's latency low.
+    private const int StreamChunkCharacters = 300;
+
+    private static SpeakerProfile? SpeakerFrom(GenerationOptions options) =>
+        options.Speaker is { } speaker && (speaker.Words.Count > 0 || !string.IsNullOrEmpty(speaker.Text)) ? speaker : null;
+
+    private float[] SynthesizeChunk(string text, GenerationOptions options, SpeakerProfile? speaker, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var tokens = GenerateTokens(text, options, speaker, cancellationToken);
+            using var audio = DecodeTokensToAudioPooled(tokens.Span);
+            return audio.Memory.ToArray();
+        }
+        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
+        {
+            throw new CodecException($"Error generating speech: {ex.Message}", "OuteTTS", CodecOperation.Encoding, innerException: ex);
+        }
+    }
+
+    #endregion
+
     #region Batch Generation (Async)
 
     /// <summary>
@@ -507,9 +588,6 @@ public class OuteTTS : INeuralCodec
         try
         {
             var textChunks = TextChunker.ChunkText(text);
-#if DEBUG
-            Console.WriteLine($"Total text batches created: {textChunks.Length}");
-#endif
 
             if (textChunks.Length == 0)
                 throw new ArgumentException("Text produced no valid chunks", nameof(text));
@@ -518,9 +596,6 @@ public class OuteTTS : INeuralCodec
 
             var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken);
 
-#if DEBUG
-            Console.WriteLine("\nBatch generation finished!");
-#endif
 
             var allC1 = new List<int>();
             var allC2 = new List<int>();
@@ -531,9 +606,6 @@ public class OuteTTS : INeuralCodec
 
                 if (c1.Length == 0 || c2.Length == 0)
                 {
-#if DEBUG
-                    Console.WriteLine($"Warning: Batch {result.Id} produced empty codebooks, skipping...");
-#endif
                     continue;
                 }
 
@@ -549,9 +621,6 @@ public class OuteTTS : INeuralCodec
                     CodecOperation.Encoding);
             }
 
-#if DEBUG
-            Console.WriteLine("Decoding audio from batch results");
-#endif
 
             var dacCodes = new int[1, 2, allC1.Count];
             for (int i = 0; i < allC1.Count; i++)
@@ -566,9 +635,6 @@ public class OuteTTS : INeuralCodec
             {
                 audioSamples = _dacDecoder.Decode(ortCodes);
 
-#if DEBUG
-                Console.WriteLine($"Generated audio duration: {audioSamples.Length / (float)_config.SampleRate:F2}s");
-#endif
             }
             finally
             {
@@ -616,9 +682,6 @@ public class OuteTTS : INeuralCodec
 
                 if (audioTokens.Length == 0)
                 {
-#if DEBUG
-                    Console.WriteLine($"Warning: Batch {id} generated no audio tokens");
-#endif
                     return (Array.Empty<int>(), Array.Empty<int>());
                 }
 
@@ -627,9 +690,6 @@ public class OuteTTS : INeuralCodec
                 {
                     var (c1, c2) = ExtractCodesFromOrtValue(dacCodes);
 
-#if DEBUG
-                    Console.WriteLine($"Batch {id} extracted {c1.Length} DAC code pairs");
-#endif
                     return (c1, c2);
                 }
                 finally

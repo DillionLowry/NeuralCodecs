@@ -110,7 +110,6 @@ public class ChatterboxTokenizer : IDisposable
             _preTokenizeRegex = new Regex(@"\w+|[^\w\s]", RegexOptions.Compiled);
         }
 
-        Console.WriteLine($"Tokenizer loaded: {Type} type, {VocabSize} tokens");
     }
 
     private JsonDocument LoadTokenizerJson(string path)
