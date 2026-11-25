@@ -51,7 +51,7 @@ namespace NeuralCodecs.Core.Loading.Cache
             var modelDir = GetModelCacheDir(modelId, revision);
             var metaPath = Path.Combine(modelDir, "cache_meta.json");
 
-            if (File.Exists(metaPath) && await GetCacheMetadata(metaPath) is CacheMetadata meta)
+            if (File.Exists(metaPath) && await GetCacheMetadata(metaPath).ConfigureAwait(false) is CacheMetadata meta)
             {
                 return Path.Combine(modelDir, meta.ModelFileName);
             }
@@ -110,22 +110,28 @@ namespace NeuralCodecs.Core.Loading.Cache
                     Directory.CreateDirectory(targetDir);
                 }
 
-                await using (var source = File.OpenRead(Path.Combine(sourcePath, targetFileName)))
-                await using (var target = File.OpenWrite(targetPath))
+                var modelSource = File.OpenRead(Path.Combine(sourcePath, targetFileName));
+                await using (modelSource.ConfigureAwait(false))
                 {
-                    await source.CopyToAsync(target);
+                    var modelTarget = File.OpenWrite(targetPath);
+                    await using (modelTarget.ConfigureAwait(false))
+                    {
+                        await modelSource.CopyToAsync(modelTarget).ConfigureAwait(false);
+                    }
                 }
 
                 if (!string.IsNullOrWhiteSpace(targetConfigFileName))
                 {
                     var targetConfigPath = Path.Combine(targetDir, targetConfigFileName);
 
-                    await using var source = File.OpenRead(Path.Combine(sourcePath, targetConfigFileName));
-                    await using var targetConfig = File.OpenWrite(targetConfigPath);
-                    await source.CopyToAsync(targetConfig);
+                    var source = File.OpenRead(Path.Combine(sourcePath, targetConfigFileName));
+                    await using var sourceDisposal = source.ConfigureAwait(false);
+                    var targetConfig = File.OpenWrite(targetConfigPath);
+                    await using var targetConfigDisposal = targetConfig.ConfigureAwait(false);
+                    await source.CopyToAsync(targetConfig).ConfigureAwait(false);
                 }
 
-                await CreateCacheMetadata(targetDir, modelId, revision, targetFileName, targetConfigFileName);
+                await CreateCacheMetadata(targetDir, modelId, revision, targetFileName, targetConfigFileName).ConfigureAwait(false);
 
                 return targetPath;
             }
@@ -193,7 +199,7 @@ namespace NeuralCodecs.Core.Loading.Cache
             try
             {
                 var meta = JsonSerializer.Deserialize<CacheMetadata>(
-                    await File.ReadAllTextAsync(metaPath));
+                    await File.ReadAllTextAsync(metaPath).ConfigureAwait(false));
 
                 if (meta == null) return false;
 
@@ -223,7 +229,7 @@ namespace NeuralCodecs.Core.Loading.Cache
             try
             {
                 var meta = JsonSerializer.Deserialize<CacheMetadata>(
-                    await File.ReadAllTextAsync(metaPath));
+                    await File.ReadAllTextAsync(metaPath).ConfigureAwait(false));
 
                 if (meta == null) return null;
 
@@ -273,7 +279,7 @@ namespace NeuralCodecs.Core.Loading.Cache
                 JsonSerializer.Serialize(meta, new JsonSerializerOptions
                 {
                     WriteIndented = true
-                }));
+                })).ConfigureAwait(false);
         }
 
         private string ComputeFileHash(string path)

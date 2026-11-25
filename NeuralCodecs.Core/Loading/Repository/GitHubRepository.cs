@@ -70,10 +70,10 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                await _rateLimiter.WaitForResource();
+                await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
                 // First try to find the file in releases
-                var release = await GetRelease(repoId, revision);
+                var release = await GetRelease(repoId, revision).ConfigureAwait(false);
                 if (release != null)
                 {
                     var asset = release.Assets.FirstOrDefault(a =>
@@ -86,7 +86,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 }
 
                 // Fallback to repository contents
-                var files = await GetRepositoryContents(repoId, revision);
+                var files = await GetRepositoryContents(repoId, revision).ConfigureAwait(false);
                 var modelFile = files.FirstOrDefault(f =>
                     _allowedFilePatterns.Any(p => new WildcardPattern(p).IsMatch(f.Path)));
 
@@ -113,14 +113,14 @@ namespace NeuralCodecs.Core.Loading.Repository
             try
             {
                 var repoId = GetRepoIdFromUrl(repo);
-                await _rateLimiter.WaitForResource();
+                await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
-                var repoInfo = await GetRepositoryInfo(repoId);
+                var repoInfo = await GetRepositoryInfo(repoId).ConfigureAwait(false);
 
                 // First try to find the file in releases if revision is specified
                 if (!string.IsNullOrEmpty(revision) && revision != "main")
                 {
-                    var release = await GetRelease(repoId, revision);
+                    var release = await GetRelease(repoId, revision).ConfigureAwait(false);
                     if (release != null)
                     {
                         var modelAsset = release.Assets.FirstOrDefault(a =>
@@ -157,7 +157,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 }
 
                 // Fallback to repository contents
-                var files = await GetRepositoryContents(repoId, revision ?? "main");
+                var files = await GetRepositoryContents(repoId, revision ?? "main").ConfigureAwait(false);
 
                 var modelFile = files.FirstOrDefault(f =>
                     _allowedFilePatterns.Any(p => new WildcardPattern(p).IsMatch(f.Path)));
@@ -274,12 +274,12 @@ namespace NeuralCodecs.Core.Loading.Repository
             try
             {
                 var repoId = GetRepoIdFromUrl(repo);
-                await _rateLimiter.WaitForResource();
+                await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
                 // Check if a specific release is requested
                 if (!string.IsNullOrEmpty(options.Revision))
                 {
-                    var release = await GetRelease(repoId, options.Revision);
+                    var release = await GetRelease(repoId, options.Revision).ConfigureAwait(false);
                     if (release != null && release.Assets.Count != 0)
                     {
                         var releaseFiles = release.Assets.Where(a =>
@@ -302,7 +302,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                                 {
                                     downloaded += bytesDownloaded;
                                     progress.Report((double)downloaded / releaseSize);
-                                }));
+                                })).ConfigureAwait(false);
                         }
                         // Create corresponding GitHubContent objects for validation
                         var contentFiles = releaseFiles.Select(a => new GitHubContent
@@ -313,7 +313,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                             Type = "file"
                         }).ToList();
 
-                        await ValidateDownload(targetPath, contentFiles, options);
+                        await ValidateDownload(targetPath, contentFiles, options).ConfigureAwait(false);
                         return;
                     }
                 }
@@ -322,7 +322,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                     options.Revision = "main";
                 }
 
-                    var files = await GetRepositoryContents(repoId, options.Revision);
+                    var files = await GetRepositoryContents(repoId, options.Revision).ConfigureAwait(false);
                 var filesToDownload = files.Where(f =>
                     _allowedFilePatterns.Any(p => new WildcardPattern(p).IsMatch(f.Path))).ToList();
 
@@ -336,7 +336,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                     if (destDir != null) Directory.CreateDirectory(destDir);
 
                     // Check if file is stored in LFS
-                    var isLfsFile = await IsLfsFile(repoId, file.Path);
+                    var isLfsFile = await IsLfsFile(repoId, file.Path).ConfigureAwait(false);
 
                     if (isLfsFile)
                     {
@@ -344,7 +344,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                         {
                             downloadedSize += bytesDownloaded;
                             progress.Report((double)downloadedSize / totalSize);
-                        }));
+                        })).ConfigureAwait(false);
                     }
                     else
                     {
@@ -352,11 +352,11 @@ namespace NeuralCodecs.Core.Loading.Repository
                         {
                             downloadedSize += bytesDownloaded;
                             progress.Report((double)downloadedSize / totalSize);
-                        }));
+                        })).ConfigureAwait(false);
                     }
                 }
 
-                await ValidateDownload(targetPath, filesToDownload, options);
+                await ValidateDownload(targetPath, filesToDownload, options).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -378,12 +378,12 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                var response = await _client.GetAsync($"{API_BASE}/repos/{repoId}/releases/tags/{tag}");
+                var response = await _client.GetAsync($"{API_BASE}/repos/{repoId}/releases/tags/{tag}").ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
                     return null;
 
-                var json = await response.Content.ReadAsStringAsync();
+                var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 return JsonSerializer.Deserialize<GitHubRelease>(json,
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             }
@@ -396,18 +396,18 @@ namespace NeuralCodecs.Core.Loading.Repository
         private async Task<List<GitHubContent>> GetRepositoryContents(string repoId, string revision)
         {
             var contents = new List<GitHubContent>();
-            await GetContentsRecursive(repoId, "", revision, contents);
+            await GetContentsRecursive(repoId, "", revision, contents).ConfigureAwait(false);
             return contents;
         }
 
         private async Task GetContentsRecursive(string repoId, string path, string revision, List<GitHubContent> contents)
         {
-            await _rateLimiter.WaitForResource();
+            await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
-            var response = await _client.GetAsync($"{API_BASE}/repos/{repoId}/contents/{path}?ref={revision}");
+            var response = await _client.GetAsync($"{API_BASE}/repos/{repoId}/contents/{path}?ref={revision}").ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             var items = JsonSerializer.Deserialize<List<GitHubContent>>(json,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
@@ -422,19 +422,19 @@ namespace NeuralCodecs.Core.Loading.Repository
                 }
                 else if (item.Type == "dir")
                 {
-                    await GetContentsRecursive(repoId, item.Path, revision, contents);
+                    await GetContentsRecursive(repoId, item.Path, revision, contents).ConfigureAwait(false);
                 }
             }
         }
 
         private async Task<GitHubRepositoryInfo> GetRepositoryInfo(string repoId)
         {
-            await _rateLimiter.WaitForResource();
+            await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
-            var response = await _client.GetAsync($"{API_BASE}/repos/{repoId}");
+            var response = await _client.GetAsync($"{API_BASE}/repos/{repoId}").ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             return JsonSerializer.Deserialize<GitHubRepositoryInfo>(json,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                 ?? throw new LoadException("Failed to get repository information");
@@ -442,12 +442,12 @@ namespace NeuralCodecs.Core.Loading.Repository
 
         private async Task<bool> IsLfsFile(string repoId, string path)
         {
-            await _rateLimiter.WaitForResource();
+            await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
             try
             {
-                var response = await _client.GetAsync($"{RAW_BASE}/{repoId}/main/{path}");
-                var content = await response.Content.ReadAsStringAsync();
+                var response = await _client.GetAsync($"{RAW_BASE}/{repoId}/main/{path}").ConfigureAwait(false);
+                var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
                 return content.StartsWith("version https://git-lfs.github.com/spec/");
             }
@@ -467,8 +467,8 @@ namespace NeuralCodecs.Core.Loading.Repository
             CancellationToken cancellationToken = default)
         {
             // Get LFS pointer
-            var response = await _client.GetAsync($"{RAW_BASE}/{repoId}/{revision}/{file.Path}");
-            var pointer = await response.Content.ReadAsStringAsync();
+            var response = await _client.GetAsync($"{RAW_BASE}/{repoId}/{revision}/{file.Path}").ConfigureAwait(false);
+            var pointer = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
 
             // Parse the OID from the pointer
             var oid = pointer.Split('\n')
@@ -484,8 +484,8 @@ namespace NeuralCodecs.Core.Loading.Repository
             };
 
             var lfsResponse = await _client.PostAsync(lfsUrl,
-                new StringContent(JsonSerializer.Serialize(lfsRequest)));
-            var lfsData = await lfsResponse.Content.ReadAsStringAsync();
+                new StringContent(JsonSerializer.Serialize(lfsRequest))).ConfigureAwait(false);
+            var lfsData = await lfsResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
             var lfsResult = JsonSerializer.Deserialize<GitHubLfsResponse>(lfsData);
 
             if (lfsResult?.Objects?[0].Actions?.Download?.Href == null)
@@ -495,7 +495,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 lfsResult.Objects[0].Actions.Download.Href,
                 destPath,
                 progress,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
         }
 
         private async Task DownloadFile(
@@ -510,7 +510,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 $"{RAW_BASE}/{repoId}/{revision}/{file.Path}",
                 destPath,
                 progress,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
         }
         private async Task DownloadFileFromUrl(
             string url,
@@ -522,24 +522,26 @@ namespace NeuralCodecs.Core.Loading.Repository
             const int BUFFER_SIZE = 1024 * 1024; // 1MB buffer
             try
             {
-                await _rateLimiter.WaitForResource();
+                await _rateLimiter.WaitForResource().ConfigureAwait(false);
 
                 using var response = await _client.GetAsync(
                     url,
                     HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken);
+                    cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
-                await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                await using var fileStream = new FileStream(
+                var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                await using var contentStreamDisposal = contentStream.ConfigureAwait(false);
+                var fileStream = new FileStream(
                     tempPath,
                     FileMode.Create,
                     FileAccess.Write,
                     FileShare.None,
                     bufferSize: BUFFER_SIZE,
                     useAsync: true);
+                await using var fileStreamDisposal = fileStream.ConfigureAwait(false);
 
-                await contentStream.CopyToAsync(fileStream, BUFFER_SIZE, progress, cancellationToken);
+                await contentStream.CopyToAsync(fileStream, BUFFER_SIZE, progress, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -615,7 +617,7 @@ missingFiles.Select(f => f.Path))}");
             // Verify model file format
             if (options.ValidateModel)
             {
-                var fileType = await FileUtils.DetectFileTypeFromContentsAsync(modelPath);
+                var fileType = await FileUtils.DetectFileTypeFromContentsAsync(modelPath).ConfigureAwait(false);
 
                 if (fileType is ModelFileType.Unknown)
                 {
@@ -722,7 +724,7 @@ missingFiles.Select(f => f.Path))}");
 
         public async Task WaitForResource()
         {
-            await _semaphore.WaitAsync();
+            await _semaphore.WaitAsync().ConfigureAwait(false);
             try
             {
                 var now = DateTime.UtcNow;
@@ -741,7 +743,7 @@ missingFiles.Select(f => f.Path))}");
                     var waitTime = _timeWindow - (now - oldestRequest);
                     if (waitTime > TimeSpan.Zero)
                     {
-                        await Task.Delay(waitTime);
+                        await Task.Delay(waitTime).ConfigureAwait(false);
                     }
                     // Remove expired timestamps again after waiting
                     while (_requestTimestamps.Count > 0 &&
