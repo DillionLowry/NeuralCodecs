@@ -109,6 +109,13 @@ internal static class GenAiModelLoader
         if (options.OptimizationLevel is { } optimizationLevel)
             sessionOptions["graph_optimization_level"] = ToGenAiName(optimizationLevel);
 
+        // GenAI reads unknown session_options keys as ORT config entries. Raw entries win.
+        if (options.AllowSpinning is { } allowSpinning)
+        {
+            foreach (var key in OnnxSessionFactory.SpinningKeys)
+                sessionOptions[key] = allowSpinning ? "1" : "0";
+        }
+
         if (options.SessionConfigEntries is not null)
         {
             foreach (var (key, value) in options.SessionConfigEntries)

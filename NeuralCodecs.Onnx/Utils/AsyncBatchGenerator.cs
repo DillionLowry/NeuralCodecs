@@ -83,7 +83,7 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         ).ToArray();
 
         // Wait for all tasks to complete
-        var results = await Task.WhenAll(tasks);
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
         stopwatch.Stop();
 
@@ -101,12 +101,12 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         object lockObject,
         CancellationToken cancellationToken)
     {
-        await _semaphore.WaitAsync(cancellationToken);
+        await _semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var itemStopwatch = Stopwatch.StartNew();
 
-            var output = await GenerateSingleAsync(input, id, cancellationToken);
+            var output = await GenerateSingleAsync(input, id, cancellationToken).ConfigureAwait(false);
 
             itemStopwatch.Stop();
 

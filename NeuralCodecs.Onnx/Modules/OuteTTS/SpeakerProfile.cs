@@ -76,7 +76,7 @@ public class SpeakerProfile
     public async Task SaveToFileAsync(string filePath)
     {
         var json = System.Text.Json.JsonSerializer.Serialize(this, _jsonOptions);
-        await File.WriteAllTextAsync(filePath, json);
+        await File.WriteAllTextAsync(filePath, json).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -84,7 +84,7 @@ public class SpeakerProfile
     /// </summary>
     public static async Task<SpeakerProfile> LoadFromFileAsync(string filePath)
     {
-        var json = await File.ReadAllTextAsync(filePath);
+        var json = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
         var profile = System.Text.Json.JsonSerializer.Deserialize<SpeakerProfile>(json);
         return profile ?? throw new InvalidOperationException($"Failed to deserialize speaker profile from {filePath}");
     }

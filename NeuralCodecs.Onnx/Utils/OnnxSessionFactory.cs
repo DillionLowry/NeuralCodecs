@@ -3,6 +3,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Utils;
 
@@ -12,6 +13,13 @@ namespace NeuralCodecs.Onnx.Utils;
 public static class OnnxSessionFactory
 {
     private const string CudaProvider = "CUDAExecutionProvider";
+
+    /// <summary>Session config keys that control thread-pool spinning.</summary>
+    internal static readonly string[] SpinningKeys = ["session.intra_op.allow_spinning", "session.inter_op.allow_spinning"];
+
+    // The device each session actually runs on, after any CPU fallback. Sessions from a named
+    // provider are not recorded.
+    private static readonly ConditionalWeakTable<InferenceSession, DeviceConfiguration> SessionDevices = new();
 
     /// <summary>Gets whether the loaded ONNX Runtime includes the CUDA provider.</summary>
     public static bool IsCudaAvailable => OrtEnv.Instance().GetAvailableProviders().Contains(CudaProvider);
@@ -50,7 +58,7 @@ public static class OnnxSessionFactory
                 try
                 {
                     using var cudaOptions = BuildSessionOptions(options, useCuda: true);
-                    return new InferenceSession(modelPath, cudaOptions);
+                    return Record(new InferenceSession(modelPath, cudaOptions), options.Device);
                 }
                 catch (OnnxRuntimeException ex)
                 {
@@ -64,7 +72,37 @@ public static class OnnxSessionFactory
         }
 
         using var cpuOptions = BuildSessionOptions(options, useCuda: false);
-        return new InferenceSession(modelPath, cpuOptions);
+        return Record(new InferenceSession(modelPath, cpuOptions), DeviceConfiguration.CPU);
+    }
+
+    /// <summary>
+    /// Gets the device a session created by this factory runs on. This is CPU when a CUDA request
+    /// fell back, so I/O-bound outputs should be placed with it rather than with the requested device.
+    /// </summary>
+    /// <returns>The device, or null for a session that uses <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
+    /// or was not created by this factory. Bind outputs of such sessions to CPU memory.</returns>
+    public static DeviceConfiguration? GetDevice(InferenceSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return SessionDevices.TryGetValue(session, out var device) ? device : null;
+    }
+
+    /// <summary>Gets whether a session created by this factory runs on CUDA.</summary>
+    public static bool RunsOnCuda(InferenceSession session) => GetDevice(session)?.Type == DeviceType.CUDA;
+
+    /// <summary>
+    /// Creates memory info for the device a session runs on: CUDA device memory on the session's
+    /// device index for a CUDA session, and CPU memory otherwise.
+    /// </summary>
+    public static OrtMemoryInfo CreateDeviceMemoryInfo(InferenceSession session) =>
+        GetDevice(session) is { Type: DeviceType.CUDA } device
+            ? new OrtMemoryInfo("Cuda", OrtAllocatorType.DeviceAllocator, device.Index, OrtMemType.Default)
+            : new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
+
+    private static InferenceSession Record(InferenceSession session, DeviceConfiguration device)
+    {
+        SessionDevices.AddOrUpdate(session, device);
+        return session;
     }
 
     private static SessionOptions BuildSessionOptions(OnnxRuntimeOptions options, bool useCuda)
@@ -93,6 +131,14 @@ public static class OnnxSessionFactory
             {
                 foreach (var (key, value) in options.SessionConfigEntries)
                     sessionOptions.AddSessionConfigEntry(key, value);
+            }
+
+            // Raw entries win over AllowSpinning.
+            var spinning = options.AllowSpinning == true ? "1" : "0";
+            foreach (var key in SpinningKeys)
+            {
+                if (options.SessionConfigEntries?.ContainsKey(key) != true)
+                    sessionOptions.AddSessionConfigEntry(key, spinning);
             }
 
             if (useCuda)

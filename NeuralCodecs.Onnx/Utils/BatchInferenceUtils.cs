@@ -87,8 +87,8 @@ public static class BatchInferenceUtils
             {
                 try
                 {
-                    await Task.Delay(_maxWaitTime, _cts.Token);
-                    await FlushBatchAsync();
+                    await Task.Delay(_maxWaitTime, _cts.Token).ConfigureAwait(false);
+                    await FlushBatchAsync().ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -102,7 +102,7 @@ public static class BatchInferenceUtils
             if (_queue.IsEmpty)
                 return;
 
-            await _batchSemaphore.WaitAsync();
+            await _batchSemaphore.WaitAsync().ConfigureAwait(false);
             try
             {
                 var batch = new List<BatchItem>();
@@ -123,7 +123,7 @@ public static class BatchInferenceUtils
 
                 try
                 {
-                    outputs = await _inferenceFunc(inputs);
+                    outputs = await _inferenceFunc(inputs).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -191,7 +191,7 @@ public static class BatchInferenceUtils
                 {
                     results[i] = _preprocessFunc(inputs[i]);
                 });
-            });
+            }).ConfigureAwait(false);
 
             return results;
         }
@@ -258,7 +258,7 @@ public static class BatchInferenceUtils
         {
             var item = new QueueItem(input);
 
-            await _queueSemaphore.WaitAsync();
+            await _queueSemaphore.WaitAsync().ConfigureAwait(false);
             try
             {
                 _queue.Enqueue(item, priority);
@@ -268,7 +268,7 @@ public static class BatchInferenceUtils
                 _queueSemaphore.Release();
             }
 
-            return await item.CompletionSource.Task;
+            return await item.CompletionSource.Task.ConfigureAwait(false);
         }
 
         private async Task WorkerLoop(CancellationToken cancellationToken)
@@ -277,7 +277,7 @@ public static class BatchInferenceUtils
             {
                 QueueItem? item = null;
 
-                await _queueSemaphore.WaitAsync(cancellationToken);
+                await _queueSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
                     if (_queue.Count > 0)
@@ -292,13 +292,13 @@ public static class BatchInferenceUtils
 
                 if (item == null)
                 {
-                    await Task.Delay(10, cancellationToken);
+                    await Task.Delay(10, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
                 try
                 {
-                    var result = await _inferenceFunc(item.Input);
+                    var result = await _inferenceFunc(item.Input).ConfigureAwait(false);
                     item.CompletionSource.SetResult(result);
                 }
                 catch (Exception ex)
@@ -404,20 +404,20 @@ public static class BatchInferenceUtils
         {
             TIntermediate intermediate;
 
-            await _stage1Semaphore.WaitAsync();
+            await _stage1Semaphore.WaitAsync().ConfigureAwait(false);
             try
             {
-                intermediate = await _stage1(input);
+                intermediate = await _stage1(input).ConfigureAwait(false);
             }
             finally
             {
                 _stage1Semaphore.Release();
             }
 
-            await _stage2Semaphore.WaitAsync();
+            await _stage2Semaphore.WaitAsync().ConfigureAwait(false);
             try
             {
-                return await _stage2(intermediate);
+                return await _stage2(intermediate).ConfigureAwait(false);
             }
             finally
             {
@@ -431,7 +431,7 @@ public static class BatchInferenceUtils
         public async Task<TOutput[]> RunBatchAsync(TInput[] inputs)
         {
             var tasks = inputs.Select(RunAsync).ToArray();
-            return await Task.WhenAll(tasks);
+            return await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
         public void Dispose()
@@ -535,7 +535,7 @@ public static class BatchInferenceUtils
                 async inputs =>
                 {
                     _stopwatch.Restart();
-                    var results = await inferenceFunc(inputs);
+                    var results = await inferenceFunc(inputs).ConfigureAwait(false);
                     _stopwatch.Stop();
                     _metrics.RecordBatch(inputs.Length, _stopwatch.ElapsedMilliseconds);
                     return results;
@@ -549,7 +549,7 @@ public static class BatchInferenceUtils
         public async Task<TOutput[]> InferBatchAsync(TInput[] inputs)
         {
             var tasks = inputs.Select(i => _batcher.EnqueueAsync(i)).ToArray();
-            return await Task.WhenAll(tasks);
+            return await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
         public void Dispose() => _batcher?.Dispose();
