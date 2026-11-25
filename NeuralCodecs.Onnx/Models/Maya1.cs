@@ -21,7 +21,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// and audio decoding. It provides both synchronous and asynchronous APIs for speech generation.
 /// Supports repetition loop detection and GPU acceleration via CUDA.
 /// </remarks>
-public sealed class Maya1 : INeuralCodec, ITextToSpeech<Maya1Config.GenerationOptions>
+public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;

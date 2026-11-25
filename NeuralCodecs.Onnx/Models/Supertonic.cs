@@ -25,7 +25,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// 3. Vector Estimator - iteratively denoises latent vectors
 /// 4. Vocoder - converts latent vectors to audio waveform
 /// </summary>
-public class Supertonic : INeuralCodec, ITextToSpeech<SupertonicConfig.GenerationOptions>
+public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 {
     private readonly InferenceSession _dpSession;
     private readonly InferenceSession _textEncSession;
