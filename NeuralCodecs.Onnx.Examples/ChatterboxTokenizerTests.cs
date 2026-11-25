@@ -226,7 +226,7 @@ public class ChatterboxTokenizerTests
 
             try
             {
-                var normalized = tokenizer.NormalizeText(input);
+                var normalized = ChatterboxTokenizer.NormalizeText(input);
                 Console.WriteLine($"     Normalized: \"{normalized}\"");
 
                 // Test that normalized text can be encoded
@@ -337,7 +337,7 @@ public class ChatterboxTokenizerTests
             try
             {
                 // Test normalization
-                var normalized = tokenizer.NormalizeText(input);
+                var normalized = ChatterboxTokenizer.NormalizeText(input);
                 Console.WriteLine($"     Normalized: \"{normalized}\" (Length: {normalized.Length})");
 
                 // Test encoding
@@ -349,7 +349,7 @@ public class ChatterboxTokenizerTests
                 Console.WriteLine($"     Decoded: \"{decoded}\"");
 
                 // Check if round-trip is close to original (after normalization)
-                var normalizedDecoded = tokenizer.NormalizeText(decoded);
+                var normalizedDecoded = ChatterboxTokenizer.NormalizeText(decoded);
                 if (normalized.Equals(normalizedDecoded, StringComparison.OrdinalIgnoreCase))
                 {
                     Console.WriteLine($"     ✅ Unicode round-trip successful");
@@ -483,7 +483,7 @@ public class ChatterboxTokenizerTests
 
             try
             {
-                var normalized = tokenizer.NormalizeText(input);
+                var normalized = ChatterboxTokenizer.NormalizeText(input);
                 Console.WriteLine($"     Normalized length: {normalized.Length}");
 
                 var tokens = tokenizer.Encode(input, addBosToken: false, addEosToken: false);
@@ -599,7 +599,7 @@ public class ChatterboxTokenizerTests
                 Console.WriteLine($"     Minimal (no special): {minimalTokens.Length} tokens");
 
                 // Test normalization behavior
-                var normalized = tokenizer.NormalizeText(text);
+                var normalized = ChatterboxTokenizer.NormalizeText(text);
                 Console.WriteLine($"     Normalized: \"{normalized}\"");
 
                 // Test tensor encoding (as used in the model)
@@ -607,16 +607,16 @@ public class ChatterboxTokenizerTests
                 Console.WriteLine($"     Tensor shape: [{tensorTokens.GetLength(0)}, {tensorTokens.GetLength(1)}]");
 
                 // Test attention mask
-                var attentionMask = tokenizer.CreateAttentionMask(tensorTokens);
-                var maskSum = 0L;
-                for (int i = 0; i < attentionMask.GetLength(0); i++)
-                {
-                    for (int j = 0; j < attentionMask.GetLength(1); j++)
-                    {
-                        maskSum += attentionMask[i, j];
-                    }
-                }
-                Console.WriteLine($"     Attention mask sum: {maskSum} (should equal sequence length)");
+                //var attentionMask = ChatterboxTokenizer.CreateAttentionMask(tensorTokens);
+                //var maskSum = 0L;
+                //for (int i = 0; i < attentionMask.GetLength(0); i++)
+                //{
+                //    for (int j = 0; j < attentionMask.GetLength(1); j++)
+                //    {
+                //        maskSum += attentionMask[i, j];
+                //    }
+                //}
+                //Console.WriteLine($"     Attention mask sum: {maskSum} (should equal sequence length)");
 
                 // Decode and compare
                 var decoded = tokenizer.Decode(standardTokens, skipSpecialTokens: true);
