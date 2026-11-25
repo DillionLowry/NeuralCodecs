@@ -138,8 +138,12 @@ public class OrpheusConfig : IModelConfig
         public int MinLength { get; set; } = 0;
         public int NumBeams { get; set; } = 1;
         public int NumReturnSequences { get; set; } = 1;
-        // A shared buffer is pre-sized to MaxLength, which makes every decode step far slower.
-        public bool PastPresentShareBuffer { get; set; } = false;
+        /// <summary>
+        /// Whether to share the past and present KV cache buffers. Default: null, which uses the export's
+        /// genai_config.json value (true for GroupQueryAttention exports). On an RTX 3090, sharing measured
+        /// 97 vs 91 tok/s on the fp16 exports, and 181 vs 38 tok/s on the onnx-community q4f16 export.
+        /// </summary>
+        public bool? PastPresentShareBuffer { get; set; }
 
         /// <summary>
         /// Default options optimized for balanced quality and speed.
