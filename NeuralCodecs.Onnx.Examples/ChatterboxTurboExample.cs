@@ -1,6 +1,6 @@
 ﻿using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Modules.Chatterbox;
+using NeuralCodecs.Onnx.Models.Chatterbox;
+using NeuralCodecs.Onnx.Models.Chatterbox;
 using System.Diagnostics;
 using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 
@@ -486,7 +486,7 @@ public class ChatterboxTurboExample
         Console.Write("Test: Standard tokenizer... ");
 
         var tokenizerPath = Path.Combine(STANDARD_MODEL_PATH, "tokenizer.json");
-        using var tokenizer = new ChatterboxTokenizer(tokenizerPath);
+        var tokenizer = new ChatterboxTokenizer(tokenizerPath);
 
         Assert(tokenizer.Type == ChatterboxTokenizer.TokenizerType.Standard,
                "Should detect Standard tokenizer");
@@ -507,7 +507,7 @@ public class ChatterboxTurboExample
         Console.Write("Test: Turbo tokenizer... ");
 
         var tokenizerPath = Path.Combine(TURBO_MODEL_PATH, "tokenizer.json");
-        using var tokenizer = new ChatterboxTokenizer(tokenizerPath);
+        var tokenizer = new ChatterboxTokenizer(tokenizerPath);
 
         Assert(tokenizer.Type == ChatterboxTokenizer.TokenizerType.Turbo,
                "Should detect Turbo tokenizer");
@@ -528,7 +528,7 @@ public class ChatterboxTurboExample
         Console.Write("Test: Tokenizer text normalization... ");
 
         var tokenizerPath = Path.Combine(TURBO_MODEL_PATH, "tokenizer.json");
-        using var tokenizer = new ChatterboxTokenizer(tokenizerPath);
+        var tokenizer = new ChatterboxTokenizer(tokenizerPath);
 
         var inputs = new[]
         {

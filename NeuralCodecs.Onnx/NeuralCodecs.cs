@@ -3,6 +3,8 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Models.NeuCodec;
+using NeuralCodecs.Onnx.Models.Parakeet;
 
 
 namespace NeuralCodecs.Onnx;

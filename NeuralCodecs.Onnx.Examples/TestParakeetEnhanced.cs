@@ -1,7 +1,7 @@
 using NeuralCodecs.Onnx.Examples;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models;
 using System.Diagnostics;
+using NeuralCodecs.Onnx.Models.Parakeet;
 
 namespace NeuralCodecs.Onnx.TestConsole;
 

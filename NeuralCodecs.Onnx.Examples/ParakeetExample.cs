@@ -1,5 +1,5 @@
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Models.Parakeet;
 
 namespace NeuralCodecs.Onnx.Examples;
 

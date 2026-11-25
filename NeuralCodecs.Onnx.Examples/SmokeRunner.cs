@@ -1,6 +1,13 @@
 using NAudio.Wave;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Models.Chatterbox;
+using NeuralCodecs.Onnx.Models.Maya1;
+using NeuralCodecs.Onnx.Models.NeuCodec;
+using NeuralCodecs.Onnx.Models.Orpheus;
+using NeuralCodecs.Onnx.Models.OuteTTS;
+using NeuralCodecs.Onnx.Models.Parakeet;
+using NeuralCodecs.Onnx.Models.Supertonic;
 using System.Diagnostics;
 using System.Text.Json;
 using QwenTts = NeuralCodecs.Onnx.Models.Qwen3.Qwen3TTS;
@@ -334,7 +341,7 @@ public static class SmokeRunner
     private static SmokeCase LoadPiper(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Piper;
-        var model = global::NeuralCodecs.Onnx.Modules.Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
+        var model = global::NeuralCodecs.Onnx.Models.Piper.PiperSynthesizer.Create(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
         return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText).ToArray(), model.SampleRate)));
     }
 

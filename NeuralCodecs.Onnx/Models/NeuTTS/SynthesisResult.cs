@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Models.NeuCodec;
+
 namespace NeuralCodecs.Onnx.Models;
 
 public sealed partial class NeuTTS

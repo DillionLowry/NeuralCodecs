@@ -1,6 +1,6 @@
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Modules.OuteTTS;
+using NeuralCodecs.Onnx.Models.OuteTTS;
 using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Examples;
