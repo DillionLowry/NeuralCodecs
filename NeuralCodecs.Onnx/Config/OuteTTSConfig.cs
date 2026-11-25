@@ -274,10 +274,12 @@ public class OuteTTSConfig : IModelConfig
         public int NumReturnSequences { get; set; } = 1;
 
         /// <summary>
-        /// Whether to share buffer between past and present KV cache. Default: true (memory optimization).
+        /// Whether to share the past and present KV cache buffers. Default: null, which uses the export's
+        /// genai_config.json value. The GenAI model builder sets it to true for GroupQueryAttention exports and
+        /// false for MultiHeadAttention exports, which fail with sharing on. On the official fp16 GQA export,
+        /// sharing measured 229 vs 200 tok/s on an RTX 3090 at MaxLength 7000.
         /// </summary>
-        // A shared buffer is pre-sized to MaxLength, which makes every decode step far slower.
-        public bool PastPresentShareBuffer { get; set; } = false;
+        public bool? PastPresentShareBuffer { get; set; }
 
         /// <summary>
         /// Default options optimized for quality (based on OuteTTS documentation).
