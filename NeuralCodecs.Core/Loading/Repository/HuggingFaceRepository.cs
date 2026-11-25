@@ -55,7 +55,7 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                var files = await GetRepositoryFiles(modelId, revision);
+                var files = await GetRepositoryFiles(modelId, revision).ConfigureAwait(false);
                 var modelFile = files.FirstOrDefault(f =>
                     Path.GetExtension(f.Path) is ".bin" or ".pt" or ".pth");
 
@@ -83,9 +83,9 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                var metadata = await GetRepositoryMetadata(modelId);
+                var metadata = await GetRepositoryMetadata(modelId).ConfigureAwait(false);
                 // Get files for the specific revision
-                metadata.Files = await GetRepositoryFiles(modelId, revision ?? "main");
+                metadata.Files = await GetRepositoryFiles(modelId, revision ?? "main").ConfigureAwait(false);
 
                 // Find model file
                 var modelFile = metadata.Files.FirstOrDefault(f => FileUtils.IsValidModelFile(f.Path));
@@ -140,7 +140,7 @@ namespace NeuralCodecs.Core.Loading.Repository
             try
             {
                 var revision = options.Revision ?? "main";
-                var files = await GetRepositoryFiles(modelId, revision);
+                var files = await GetRepositoryFiles(modelId, revision).ConfigureAwait(false);
                 var exts = ModelFileTypeExtensions.GetDefaultExtensions();
                 var filesToDownload = files.Where(f => exts.Any(ext => f.Path.EndsWith(ext))).ToList();
                 var totalSize = filesToDownload.Sum(f => f.Size);
@@ -155,10 +155,10 @@ namespace NeuralCodecs.Core.Loading.Repository
                     {
                         downloadedSize += bytesDownloaded;
                         progress.Report((double)downloadedSize / totalSize);
-                    }));
+                    })).ConfigureAwait(false);
                 }
 
-                await ValidateDownload(targetPath, filesToDownload, options);
+                await ValidateDownload(targetPath, filesToDownload, options).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -180,10 +180,10 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                var response = await _client.GetAsync($"{API_BASE}/models/{modelId}/tree/{revision}");
+                var response = await _client.GetAsync($"{API_BASE}/models/{modelId}/tree/{revision}").ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
-                var json = await response.Content.ReadAsStringAsync();
+                var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var files = JsonSerializer.Deserialize<List<RepositoryFile>>(json,
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
@@ -199,10 +199,10 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                var response = await _client.GetAsync($"{API_BASE}/models/{modelId}");
+                var response = await _client.GetAsync($"{API_BASE}/models/{modelId}").ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
-                var json = await response.Content.ReadAsStringAsync();
+                var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var metadata = JsonSerializer.Deserialize<RepositoryMetadata>(json,
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
@@ -235,19 +235,21 @@ namespace NeuralCodecs.Core.Loading.Repository
                 using var response = await _client.GetAsync(
                     url,
                     HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken);
+                    cancellationToken).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
-                await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                await using var fileStream = new FileStream(
+                var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                await using var contentStreamDisposal = contentStream.ConfigureAwait(false);
+                var fileStream = new FileStream(
                     tempPath,
                     FileMode.Create,
                     FileAccess.Write,
                     FileShare.None,
                     bufferSize: 81920,
                     useAsync: true);
+                await using var fileStreamDisposal = fileStream.ConfigureAwait(false);
 
-                await contentStream.CopyToAsync(fileStream, progress, cancellationToken);
+                await contentStream.CopyToAsync(fileStream, progress, cancellationToken).ConfigureAwait(false);
 
                 // Verify file size if known
                 if (file.Size > 0 && fileStream.Length != file.Size)
@@ -330,7 +332,7 @@ namespace NeuralCodecs.Core.Loading.Repository
             // Verify model file format
             if (options.ValidateModel)
             {
-                var fileType = await FileUtils.DetectFileTypeFromContentsAsync(modelPath);
+                var fileType = await FileUtils.DetectFileTypeFromContentsAsync(modelPath).ConfigureAwait(false);
 
                 if (fileType is ModelFileType.Unknown)
                 {

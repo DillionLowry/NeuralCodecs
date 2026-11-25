@@ -110,13 +110,13 @@ namespace NeuralCodecs.Core.Loading.Repository
 
             // Check if config exists by trying to access it
             var configUrl = $"{urlDir}/{configFilename}";
-            var hasConfig = await DoesFileExist(configUrl);
+            var hasConfig = await DoesFileExist(configUrl).ConfigureAwait(false);
 
             // Try to get file size via HEAD request
             long fileSize = 0;
             try
             {
-                var response = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url));
+                var response = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url)).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode && response.Content.Headers.ContentLength.HasValue)
                 {
                     fileSize = response.Content.Headers.ContentLength.Value;
@@ -164,7 +164,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 Directory.CreateDirectory(targetPath);
                 
                 // Download the model file
-                await DownloadFile(url, modelFilePath, progress);
+                await DownloadFile(url, modelFilePath, progress).ConfigureAwait(false);
                 
                 // Try to download a matching config file if requested
                 if (options.HasConfigFile)
@@ -178,13 +178,13 @@ namespace NeuralCodecs.Core.Loading.Repository
                     var configUrl = $"{urlDir}/{configFilename}";
                     var configFilePath = Path.Combine(targetPath, configFilename);
                     
-                    if (await DoesFileExist(configUrl))
+                    if (await DoesFileExist(configUrl).ConfigureAwait(false))
                     {
-                        await DownloadFile(configUrl, configFilePath, null);
+                        await DownloadFile(configUrl, configFilePath, null).ConfigureAwait(false);
                     }
                 }
                 
-                await ValidateDownload(targetPath, filename, options);
+                await ValidateDownload(targetPath, filename, options).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -206,7 +206,7 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             try
             {
-                var response = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url));
+                var response = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url)).ConfigureAwait(false);
                 return response.IsSuccessStatusCode;
             }
             catch
@@ -223,28 +223,30 @@ namespace NeuralCodecs.Core.Loading.Repository
             {
                 using var response = await _client.GetAsync(
                     url,
-                    HttpCompletionOption.ResponseHeadersRead);
+                    HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
                 var totalBytes = response.Content.Headers.ContentLength ?? -1L;
 
-                await using var contentStream = await response.Content.ReadAsStreamAsync();
-                await using var fileStream = new FileStream(
+                var contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                await using var contentStreamDisposal = contentStream.ConfigureAwait(false);
+                var fileStream = new FileStream(
                     tempPath,
                     FileMode.Create,
                     FileAccess.Write,
                     FileShare.None,
                     bufferSize: 81920,
                     useAsync: true);
+                await using var fileStreamDisposal = fileStream.ConfigureAwait(false);
 
                 if (progress != null && totalBytes > 0)
                 {
                     await contentStream.CopyToAsync(fileStream, 
-                        new Progress<long>(bytesRead => progress.Report((double)bytesRead / totalBytes)));
+                        new Progress<long>(bytesRead => progress.Report((double)bytesRead / totalBytes))).ConfigureAwait(false);
                 }
                 else
                 {
-                    await contentStream.CopyToAsync(fileStream);
+                    await contentStream.CopyToAsync(fileStream).ConfigureAwait(false);
                 }
             }
             catch (Exception ex)
@@ -293,7 +295,7 @@ namespace NeuralCodecs.Core.Loading.Repository
 
             if (options.ValidateModel)
             {
-                var fileType = await FileUtils.DetectFileTypeFromContentsAsync(modelPath);
+                var fileType = await FileUtils.DetectFileTypeFromContentsAsync(modelPath).ConfigureAwait(false);
                 if (fileType is ModelFileType.Unknown)
                 {
                     throw new LoadException("Failed to validate model file type");

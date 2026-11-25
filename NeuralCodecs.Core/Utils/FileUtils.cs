@@ -49,7 +49,7 @@ namespace NeuralCodecs.Core.Utils
         {
             using var sha256 = SHA256.Create();
             using var stream = File.OpenRead(filePath);
-            var hash = await sha256.ComputeHashAsync(stream);
+            var hash = await sha256.ComputeHashAsync(stream).ConfigureAwait(false);
             return Convert.ToBase64String(hash);
         }
 
@@ -101,7 +101,7 @@ namespace NeuralCodecs.Core.Utils
                     if (stream.Length < 8)
                         return ModelFileType.Unknown;
                         
-                    await stream.ReadAsync(signature.AsMemory(0, 8));
+                    await stream.ReadAsync(signature.AsMemory(0, 8)).ConfigureAwait(false);
                 }
 
                 // PyTorch files often start with these signatures
@@ -152,7 +152,7 @@ namespace NeuralCodecs.Core.Utils
 
                 // Read a small portion of the file to check for typical state dict patterns
                 var buffer = new byte[1024];
-                var bytesRead = await stream.ReadAsync(buffer);
+                var bytesRead = await stream.ReadAsync(buffer).ConfigureAwait(false);
                 var content = Encoding.ASCII.GetString(buffer, 0, bytesRead);
 
                 // Look for typical PyTorch state dict patterns
