@@ -36,7 +36,8 @@ public interface IQwen3Talker : IDisposable
         float repetitionPenalty,
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
-        int? seed = null);
+        int? seed = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Generates codes and yields them in chunks of <paramref name="chunkSizeFrames"/>.</summary>
     IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
@@ -47,7 +48,8 @@ public interface IQwen3Talker : IDisposable
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
         int chunkSizeFrames,
-        int? seed = null);
+        int? seed = null,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -57,6 +59,9 @@ public interface IQwen3Codec : IDisposable
 {
     /// <summary>Gets the number of output samples per code frame.</summary>
     int DecodeUpsampleRate { get; }
+
+    /// <summary>Sample rate of decoded audio.</summary>
+    int OutputSampleRate { get; }
 
     /// <summary>Encodes waveforms to code frames.</summary>
     List<(long[] Codes, int Frames, int Groups)> Encode(List<float[]> wavs, List<int> sampleRates);

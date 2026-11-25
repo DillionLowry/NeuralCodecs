@@ -80,8 +80,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private OrtValue _subNextIds2D;     // [batch, 1] long — reused for code predictor embed input
         private readonly string[] _cpOutputNames; // cached output names for code predictor
 
-        /// <summary>Enable verbose logging during generation.</summary>
-        public bool Verbose { get; set; }
         /// <summary>Gets the embeddings instance for text/codec projection.</summary>
         public TalkerEmbeddings Embeddings => _embeddings;
 
@@ -130,7 +128,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             float repetitionPenalty,
             int eosTokenId, int[] suppressTokens,
             bool subDoSample, int subTopK, float subTopP, float subTemperature,
-            int? seed = null)
+            int? seed = null,
+            CancellationToken cancellationToken = default)
         {
             // Collect all chunks from the streaming core with maximal chunk size (no intermediate yields)
             GenerationResult result = null;
@@ -139,7 +138,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 maxNewTokens, doSample, topK, topP, temperature,
                 repetitionPenalty, eosTokenId, suppressTokens,
                 subDoSample, subTopK, subTopP, subTemperature,
-                chunkSizeFrames: int.MaxValue, seed))
+                chunkSizeFrames: int.MaxValue, seed, cancellationToken))
             {
                 // With int.MaxValue chunk size, only one chunk (the final) is yielded
                 result = chunk.Result;
@@ -168,14 +167,15 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             int eosTokenId, int[] suppressTokens,
             bool subDoSample, int subTopK, float subTopP, float subTemperature,
             int chunkSizeFrames,
-            int? seed = null)
+            int? seed = null,
+            CancellationToken cancellationToken = default)
         {
             return GenerateCodesCore(
                 inputsEmbeds, attentionMask, trailingTextHidden, ttsPadEmbed,
                 maxNewTokens, doSample, topK, topP, temperature,
                 repetitionPenalty, eosTokenId, suppressTokens,
                 subDoSample, subTopK, subTopP, subTemperature,
-                chunkSizeFrames, seed);
+                chunkSizeFrames, seed, cancellationToken);
         }
 
         /// <summary>
@@ -193,7 +193,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             int eosTokenId, int[] suppressTokens,
             bool subDoSample, int subTopK, float subTopP, float subTemperature,
             int chunkSizeFrames,
-            int? seed = null)
+            int? seed,
+            CancellationToken cancellationToken)
         {
             var rng = seed.HasValue ? new Random(seed.Value) : _rng;
 
@@ -236,8 +237,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             if (_subcodeIds == null || _subcodeIds.Length < subIdLen)
                 _subcodeIds = new long[subIdLen];
 
-            if (Verbose) LogPrefillInputs(curEmbeds);
-
             OrtValue logitsOrt = null, hiddenOrt = null;
             OrtValue[] pastKvs = null;
             SamplingScratch subScratch = null;
@@ -256,12 +255,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             // Pre-allocate reusable decode-step buffers (items 1, 4, 5)
             EnsureDecodeBuffers(batch, talkerV, hidDim);
 
-            if (Verbose) Log($"Prefill done: vocabSize={talkerV}");
-
             if (_gpuAvailable && _decodePastNames.Length > 0)
             {
                 try { InitIoBinding(); useIoBinding = true; }
-                catch (Exception ex) { if (Verbose) Log($"IO bind failed: {ex.Message}"); CleanupIoBinding(); }
+                catch (Exception) { CleanupIoBinding(); }
             }
 
             // Initialize hot-loop embed buffers (IO binding on GPU, pre-allocated output on CPU)
@@ -270,6 +267,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             for (int step = 0; step < maxNewTokens; step++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var ls = logitsOrt.GetTensorTypeAndShape();
                 int S = (int)ls.Shape[1];
                 int V = (int)ls.Shape[2];
@@ -315,7 +313,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 for (int b = 0; b < batch; b++)
                     if (nextIds[b] == eosTokenId) finished[b] = true;
 
-                if (Verbose && step < 5) LogStepStats(step, logitsOrt, batch, S, V, eosTokenId);
                 // Item 1: skip dispose when pointing to pre-allocated buffer
                 if (logitsOrt != _preLogits) logitsOrt.Dispose();
                 logitsOrt = null;
@@ -423,7 +420,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 }
 
                 // Allocation-free early-exit check
-                if (allDone) { if (Verbose) Log($"All finished at step {step}"); break; }
+                if (allDone) break;
 
                 bool hasKv = (pastKvs != null || _kvCache != null) && _decodePastNames.Length > 0;
 
@@ -701,27 +698,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             return new GenerationResult { Codes = codesList, Hidden = hiddenList };
         }
-
-        // Diagnostics
-
-        private void LogPrefillInputs(OrtValue embeds)
-        {
-            var info = embeds.GetTensorTypeAndShape();
-            var s = info.Shape;
-            Log($"inputs_embeds: [{s[0]}, {s[1]}, {s[2]}]");
-            Log($"inputs_embeds[0,0,0:5]: {string.Join(", ", embeds.GetTensorDataAsSpan<float>().Slice(0, 5).ToArray())}");
-        }
-
-        private void LogStepStats(int step, OrtValue logitsOrt, int B, int S, int V, int eosId)
-        {
-            var span = logitsOrt.GetTensorDataAsSpan<float>();
-            float min = float.PositiveInfinity, max = float.NegativeInfinity;
-            foreach (var v in span) { if (v < min) min = v; if (v > max) max = v; }
-            float eosLogit = span[(S - 1) * V + eosId];
-            Log($"[Step {step}] logits min={min:F4} max={max:F4} eos={eosLogit:F4} delta={max - eosLogit:F4}");
-        }
-
-        private void Log(string msg) => Console.WriteLine($"[C#] {msg}");
 
         /// <summary>
         /// Ensures pre-allocated decode-step buffers match the required dimensions.

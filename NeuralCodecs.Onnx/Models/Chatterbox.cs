@@ -3,6 +3,7 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Chatterbox;
 using NeuralCodecs.Onnx.Utils;
@@ -29,7 +30,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// 
 /// Uses ONNX Runtime for cross-platform inference with optional GPU acceleration.
 /// </remarks>
-public class Chatterbox : INeuralCodec
+public class Chatterbox : INeuralCodec, ITextToSpeech<ChatterboxConfig.GenerationOptions>
 {
     private InferenceSession? _speechEncoderSession;
     private InferenceSession? _embedTokensSession;
@@ -66,6 +67,9 @@ public class Chatterbox : INeuralCodec
     /// Gets a value indicating whether this model is running in Turbo mode.
     /// </summary>
     public bool IsTurbo => _config.MVersion == ModelVersion.Turbo;
+
+    /// <summary>Sample rate of the generated audio.</summary>
+    public int SampleRate => _config.SampleRate;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Chatterbox"/> class from a model directory.
@@ -193,33 +197,6 @@ public class Chatterbox : INeuralCodec
     #region Speech Generation
 
     /// <summary>
-    /// Generates audio samples asynchronously for the given text using a reference voice.
-    /// </summary>
-    /// <param name="text">The text to synthesize into speech.</param>
-    /// <param name="targetVoicePath">Path to a reference audio file to clone the voice from. If null, uses default voice.</param>
-    /// <param name="options">Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode defaults if null.</param>
-    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
-    /// <returns>A task that represents the asynchronous operation and returns an array of audio samples.</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="text"/> is null or empty.</exception>
-    /// <exception cref="ObjectDisposedException">Thrown if the instance has been disposed.</exception>
-    /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
-    public Task<float[]> GenerateSpeechAsync(
-        string text,
-        string? targetVoicePath = null,
-        GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
-
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        options ??= IsTurbo ? GenerationOptions.Turbo : GenerationOptions.Default;
-
-        return Task.Run(() => GenerateSpeechCore(text, targetVoicePath, options, cancellationToken), cancellationToken);
-    }
-
-    /// <summary>
     /// Generates audio samples synchronously for the given text using a reference voice.
     /// </summary>
     /// <param name="text">The text to synthesize into speech.</param>
@@ -273,11 +250,38 @@ public class Chatterbox : INeuralCodec
                 ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
             return DecodeToAudio(speechTokens, speakerEmbeddings, speakerFeatures, options);
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
         {
             throw new CodecException($"Error during speech generation: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
         }
     }
+
+    /// <summary>
+    /// Synthesizes speech. The voice is <see cref="GenerationOptions.TargetVoicePath"/>, or
+    /// default_voice.wav in the model directory when it is not set.
+    /// </summary>
+    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
+        new(GenerateSpeech(text, null, options, cancellationToken), SampleRate);
+
+    /// <summary>
+    /// Streams one result per sentence group. Chatterbox decodes whole utterances, so each group is
+    /// synthesized separately.
+    /// </summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        return TtsStreaming.PerChunk(
+            TextChunker.ChunkText(text, StreamChunkCharacters),
+            (chunk, token) => GenerateSpeech(chunk, null, options, token),
+            SampleRate,
+            cancellationToken);
+    }
+
+    // About one or two sentences, which keeps the first chunk's latency low.
+    private const int StreamChunkCharacters = 300;
 
     /// <summary>
     /// Generates speech tokens without running the conditional decoder.
@@ -334,9 +338,9 @@ public class Chatterbox : INeuralCodec
     private float[,] LoadTargetVoice(string? targetVoicePath, GenerationOptions options)
     {
         if (string.IsNullOrEmpty(targetVoicePath))
-        {
+            targetVoicePath = options.TargetVoicePath;
+        if (string.IsNullOrEmpty(targetVoicePath))
             targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
-        }
 
         if (!File.Exists(targetVoicePath))
         {

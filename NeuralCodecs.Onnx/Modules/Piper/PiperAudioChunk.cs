@@ -1,4 +1,4 @@
-namespace Piper;
+namespace NeuralCodecs.Onnx.Modules.Piper;
 
 /// <summary>
 /// A chunk of synthesized audio. Backed by the owning <see cref="PiperSynthesizer"/>'s

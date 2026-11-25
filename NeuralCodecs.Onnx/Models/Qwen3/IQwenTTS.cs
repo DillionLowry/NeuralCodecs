@@ -21,7 +21,7 @@ public interface IQwenTTS
     /// Yields audio chunks as they are generated, enabling low-latency playback.
     /// The enumerator must be fully consumed or disposed to release ONNX resources.
     /// </summary>
-    IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions options);
+    IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Streaming generation with voice cloning from a reference audio file.

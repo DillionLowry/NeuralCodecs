@@ -1,42 +1,28 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Result of the TTS synthesis process.
-/// </summary>
-public class SynthesisResult
+public sealed partial class NeuTTS
 {
     /// <summary>
-    /// Generated audio waveform.
+    /// Audio and speech codes from <see cref="Synthesize(string, ReadOnlySpan{long}, string, GenerationOptions?)"/>.
     /// </summary>
-    public float[] Audio { get; init; } = Array.Empty<float>();
+    public sealed class SynthesisResult
+    {
+        /// <summary>Generated audio at <see cref="NeuCodecDecoder.SampleRate"/>.</summary>
+        public float[] Audio { get; init; } = Array.Empty<float>();
 
-    /// <summary>
-    /// Generated speech codes (intermediate representation).
-    /// </summary>
-    public long[] SpeechCodes { get; init; } = Array.Empty<long>();
+        /// <summary>Generated NeuCodec speech codes.</summary>
+        public long[] SpeechCodes { get; init; } = Array.Empty<long>();
 
-    /// <summary>
-    /// Input text that was synthesized.
-    /// </summary>
-    public string InputText { get; init; } = "";
+        /// <summary>Input text that was synthesized.</summary>
+        public string InputText { get; init; } = "";
 
-    /// <summary>
-    /// Reference text used for voice cloning.
-    /// </summary>
-    public string ReferenceText { get; init; } = "";
+        /// <summary>Transcript of the reference voice.</summary>
+        public string ReferenceText { get; init; } = "";
 
-    /// <summary>
-    /// Audio duration in seconds.
-    /// </summary>
-    public double DurationSeconds => (double)Audio.Length / NeuCodecDecoder.SampleRate;
+        /// <summary>Audio duration in seconds.</summary>
+        public double DurationSeconds => (double)Audio.Length / NeuCodecDecoder.SampleRate;
 
-    /// <summary>
-    /// Number of generated speech codes.
-    /// </summary>
-    public int CodeCount => SpeechCodes.Length;
-
-    /// <summary>
-    /// Processing statistics.
-    /// </summary>
-    public ProcessingStats Stats { get; init; } = new();
+        /// <summary>Number of generated speech codes.</summary>
+        public int CodeCount => SpeechCodes.Length;
+    }
 }

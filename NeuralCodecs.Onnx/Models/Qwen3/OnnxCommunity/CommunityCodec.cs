@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
@@ -13,6 +14,9 @@ internal sealed class CommunityCodec : IQwen3Codec
     public const string VariableCodecFolder = "codec-variable";
 
     private const int SampleRate = 24000;
+
+    /// <inheritdoc />
+    public int OutputSampleRate => SampleRate;
     private const int FrameSamples = 1920;
     private const int FixedDecoderFrames = 25;
     private const int FixedEncoderSamples = 24000;
@@ -239,7 +243,7 @@ internal sealed class CommunityCodec : IQwen3Codec
             _decoderOnGpu && (ex.Message.Contains("BFCArena::AllocateRawInternal", StringComparison.Ordinal)
                 || ex.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase)))
         {
-            Console.Error.WriteLine("Qwen3 decoder ran out of GPU memory. Decoding on CPU for this model instance.");
+            Trace.TraceWarning("Qwen3 decoder ran out of GPU memory. Decoding on CPU for this model instance.");
             _cpuDecoder = CommunityManifest.OpenFile(_decoderPath, Qwen3Runtime.ForCpu(_runtimeOptions));
             return _cpuDecoder.Run(_runOptions, feeds);
         }

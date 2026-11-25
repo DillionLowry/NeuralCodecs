@@ -1,6 +1,7 @@
 using NeuralCodecs.Onnx.Utils;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Tts;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -8,9 +9,9 @@ using Microsoft.ML.OnnxRuntime;
 using EspeakConfig = NeuralCodecs.Onnx.Models.Kokoro.EspeakConfig;
 using EspeakPhonemizer = NeuralCodecs.Onnx.Models.Kokoro.Tokenizer;
 
-namespace Piper;
+namespace NeuralCodecs.Onnx.Modules.Piper;
 
-public sealed class PiperSynthesizer : IDisposable
+public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
 {
     private const long PadId = 0;
     private const long BosId = 1;
@@ -154,17 +155,45 @@ public sealed class PiperSynthesizer : IDisposable
         BuildPhonemeIdQueue(sentencePhonemes);
     }
 
-    /// <summary>Synthesizes all sentences and returns the concatenated audio.</summary>
-    public float[] Synthesize(string text, PiperSynthesizeOptions? options = null)
+    /// <summary>
+    /// Synthesizes all sentences and returns the concatenated audio. Null options use
+    /// <see cref="GetDefaultOptions"/>. This resets any synthesis started with <see cref="StartSynthesis"/>.
+    /// </summary>
+    public AudioResult Synthesize(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var audio = new List<float>();
+        foreach (var sentence in SynthesizeSentences(text, options, cancellationToken))
+            audio.AddRange(sentence);
+        return new AudioResult(audio.ToArray(), SampleRate);
+    }
+
+    /// <summary>
+    /// Streams one result per sentence. The synthesizer holds one sentence queue, so do not interleave this
+    /// with <see cref="StartSynthesis"/> or another stream on the same instance.
+    /// </summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(text);
+        return TtsStreaming.FromSynchronous(() => SynthesizeSentences(text, options, cancellationToken), SampleRate, cancellationToken);
+    }
+
+    private IEnumerable<float[]> SynthesizeSentences(string text, PiperSynthesizeOptions? options, CancellationToken cancellationToken)
     {
         StartSynthesis(text, options);
-        var audio = new List<float>();
-        while (SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok)
+        while (true)
         {
-            audio.AddRange(chunk.Samples);
+            cancellationToken.ThrowIfCancellationRequested();
+            var samples = NextSentence();
+            if (samples is null)
+                yield break;
+            yield return samples;
         }
-        return [.. audio];
     }
+
+    /// <summary>Copies the next sentence out of the reused chunk buffers, or returns null when done.</summary>
+    private float[]? NextSentence() =>
+        SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok ? chunk.Samples.ToArray() : null;
 
     public PiperSynthesisStatus SynthesizeNext(out PiperAudioChunk chunk)
     {

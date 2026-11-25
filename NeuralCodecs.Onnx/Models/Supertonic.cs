@@ -3,6 +3,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Modules.Supertonic;
 using NeuralCodecs.Onnx.Utils;
@@ -24,7 +25,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// 3. Vector Estimator - iteratively denoises latent vectors
 /// 4. Vocoder - converts latent vectors to audio waveform
 /// </summary>
-public class Supertonic : INeuralCodec
+public class Supertonic : INeuralCodec, ITextToSpeech<SupertonicConfig.GenerationOptions>
 {
     private readonly InferenceSession _dpSession;
     private readonly InferenceSession _textEncSession;
@@ -33,6 +34,8 @@ public class Supertonic : INeuralCodec
     private readonly UnicodeProcessor _textProcessor;
     private readonly SupertonicConfig _config;
     private readonly OnnxSessionManager? _sessionManager;
+    private readonly string _modelDirectory;
+    private SupertonicConfig.VoiceStyle? _defaultVoiceStyle;
     private bool _disposed;
 
     public IModelConfig Config => _config;
@@ -57,6 +60,7 @@ public class Supertonic : INeuralCodec
 
         try
         {
+            _modelDirectory = modelDirectory;
             _config = LoadConfig(modelDirectory);
             _config.ModelPath = modelDirectory;
 
@@ -303,39 +307,9 @@ public class Supertonic : INeuralCodec
 
         options ??= SupertonicConfig.GenerationOptions.Default;
 
-        var textChunks = SupertonicTextChunker.ChunkText(text, options.MaxChunkLength);
-        var random = CreateRandom(options);
         var wavCat = new List<float>();
-        float durCat = 0.0f;
-
-        if (options.Verbose)
-        {
-            Console.WriteLine($"Text split into {textChunks.Count} chunk(s)");
-        }
-
-        foreach (var chunk in textChunks)
-        {
-            var (wav, duration) = InferSingle(new List<string> { chunk }, voiceStyle, options.TotalSteps, options.Speed, random);
-
-            if (wavCat.Count == 0)
-            {
-                wavCat.AddRange(wav);
-                durCat = duration[0];
-            }
-            else
-            {
-                int silenceLen = (int)(options.SilenceDuration * SampleRate);
-                var silence = new float[silenceLen];
-                wavCat.AddRange(silence);
-                wavCat.AddRange(wav);
-                durCat += duration[0] + options.SilenceDuration;
-            }
-        }
-
-        if (options.Verbose)
-        {
-            Console.WriteLine($"Generated {wavCat.Count} samples ({durCat:F2}s at {SampleRate}Hz)");
-        }
+        foreach (var part in GenerateChunks(text, voiceStyle, options, CancellationToken.None))
+            wavCat.AddRange(part);
 
         var buffer = ArrayPool<float>.Shared.Rent(wavCat.Count);
         wavCat.CopyTo(buffer);
@@ -350,6 +324,34 @@ public class Supertonic : INeuralCodec
     {
         var voiceStyle = LoadVoiceStyle(voiceStylePath);
         return GenerateSpeechPooled(text, voiceStyle, options);
+    }
+
+    /// <summary>
+    /// Synthesizes each text chunk in turn. Every chunk after the first starts with
+    /// <see cref="SupertonicConfig.GenerationOptions.SilenceDuration"/> of silence, so the chunks
+    /// concatenate to the same audio as the one-shot methods.
+    /// </summary>
+    private IEnumerable<float[]> GenerateChunks(
+        string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions options, CancellationToken cancellationToken)
+    {
+        var textChunks = SupertonicTextChunker.ChunkText(text, options.MaxChunkLength);
+        var random = CreateRandom(options);
+        var silenceLength = (int)(options.SilenceDuration * SampleRate);
+
+        for (var i = 0; i < textChunks.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (wav, _) = InferSingle(new List<string> { textChunks[i] }, voiceStyle, options.TotalSteps, options.Speed, random);
+            if (i == 0 || silenceLength == 0)
+            {
+                yield return wav;
+                continue;
+            }
+
+            var withSilence = new float[silenceLength + wav.Length];
+            wav.CopyTo(withSilence, silenceLength);
+            yield return withSilence;
+        }
     }
 
     /// <summary>
@@ -447,38 +449,71 @@ public class Supertonic : INeuralCodec
 
     #region Async Generation
 
-    /// <summary>
-    /// Generates speech asynchronously for better UI responsiveness.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Audio samples as float array</returns>
-    public Task<float[]> GenerateSpeechAsync(
-        string text,
-        SupertonicConfig.VoiceStyle voiceStyle,
-        SupertonicConfig.GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        return Task.Run(() => GenerateSpeech(text, voiceStyle, options), cancellationToken);
-    }
+    #endregion
+
+    #region ITextToSpeech
 
     /// <summary>
-    /// Generates speech asynchronously using a voice style file.
+    /// Synthesizes speech. The voice comes from <see cref="SupertonicConfig.GenerationOptions.VoiceStyle"/>,
+    /// then <see cref="SupertonicConfig.GenerationOptions.VoiceStylePath"/>, then the default voice
+    /// (M1.json in a voice_styles folder inside or next to the model directory).
     /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="voiceStylePath">Path to voice style JSON file</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Audio samples as float array</returns>
-    public Task<float[]> GenerateSpeechAsync(
-        string text,
-        string voiceStylePath,
-        SupertonicConfig.GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
+    public AudioResult Synthesize(string text, SupertonicConfig.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        return Task.Run(() => GenerateSpeech(text, voiceStylePath, options), cancellationToken);
+        var (voiceStyle, resolved) = PrepareSynthesis(text, options);
+        var audio = new List<float>();
+        foreach (var part in GenerateChunks(text, voiceStyle, resolved, cancellationToken))
+            audio.AddRange(part);
+        return new AudioResult(audio.ToArray(), SampleRate);
+    }
+
+    /// <summary>Streams one result per text chunk. The voice is chosen as in Synthesize.</summary>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SupertonicConfig.GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var (voiceStyle, resolved) = PrepareSynthesis(text, options);
+        return TtsStreaming.FromSynchronous(() => GenerateChunks(text, voiceStyle, resolved, cancellationToken), SampleRate, cancellationToken);
+    }
+
+    private (SupertonicConfig.VoiceStyle Voice, SupertonicConfig.GenerationOptions Options) PrepareSynthesis(
+        string text, SupertonicConfig.GenerationOptions? options)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+
+        options ??= SupertonicConfig.GenerationOptions.Default;
+        var voiceStyle = options.VoiceStyle
+            ?? (options.VoiceStylePath is { Length: > 0 } path ? LoadVoiceStyle(path) : GetDefaultVoiceStyle());
+        if (voiceStyle.TtlShape[0] != 1)
+            throw new ArgumentException("Single speaker synthesis only supports single voice style", nameof(options));
+        return (voiceStyle, options);
+    }
+
+    private SupertonicConfig.VoiceStyle GetDefaultVoiceStyle()
+    {
+        if (_defaultVoiceStyle is not null)
+            return _defaultVoiceStyle;
+
+        string[] directories =
+        [
+            Path.Combine(_modelDirectory, "voice_styles"),
+            Path.Combine(_modelDirectory, "..", "voice_styles")
+        ];
+        foreach (var directory in directories)
+        {
+            if (!Directory.Exists(directory))
+                continue;
+            var preferred = Path.Combine(directory, "M1.json");
+            var path = File.Exists(preferred)
+                ? preferred
+                : Directory.EnumerateFiles(directory, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+            if (path is not null)
+                return _defaultVoiceStyle = LoadVoiceStyle(path);
+        }
+
+        throw new InvalidOperationException(
+            $"No default Supertonic voice style was found in a voice_styles folder inside or next to '{_modelDirectory}'. " +
+            "Set GenerationOptions.VoiceStyle or GenerationOptions.VoiceStylePath.");
     }
 
     #endregion

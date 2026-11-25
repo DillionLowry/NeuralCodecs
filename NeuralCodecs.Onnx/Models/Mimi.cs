@@ -346,27 +346,6 @@ public partial class Mimi : INeuralCodec
         }
     }
 
-    /// <summary>
-    /// Legacy sync wrapper (for compatibility).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [Obsolete("Use Run() instead")]
-    public IEnumerable<float> RunAsync(float[] audio)
-    {
-        return Run(audio);
-    }
-
-    /// <summary>
-    /// Legacy method names (for compatibility).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [Obsolete("Use Encode() instead for better performance")]
-    public IReadOnlyCollection<OrtValue> EncodeAudioWithBinding(float[] audio) => Encode(audio);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    [Obsolete("Use Decode() instead for better performance")]
-    public float[] DecodeAudioWithBinding(IReadOnlyCollection<OrtValue> codes) => Decode(codes);
-
     #endregion
 
     #region Audio File Processing

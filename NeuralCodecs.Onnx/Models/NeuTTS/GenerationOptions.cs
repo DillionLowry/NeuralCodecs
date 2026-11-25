@@ -13,6 +13,16 @@ public partial class NeuTTS
         }
 
         /// <summary>
+        /// NeuCodec codes of the reference voice, used by <see cref="NeuTTS.Synthesize(string, GenerationOptions?, CancellationToken)"/>
+        /// and <see cref="NeuTTS.SynthesizeStreamAsync(string, GenerationOptions?, CancellationToken)"/>.
+        /// Load them with <see cref="NeuTTS.LoadReferenceCodes"/>.
+        /// </summary>
+        public long[]? ReferenceCodes { get; set; }
+
+        /// <summary>Transcript of the reference audio that <see cref="ReferenceCodes"/> encode.</summary>
+        public string? ReferenceText { get; set; }
+
+        /// <summary>
         /// Maximum number of tokens to generate. Default: 2048.
         /// </summary>
         public int MaxLength { get; set; } = 2048;

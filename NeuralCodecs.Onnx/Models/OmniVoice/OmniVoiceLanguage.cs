@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -40,7 +41,7 @@ public sealed class OmniVoiceLanguageMap
         if (_nameToId.TryGetValue(language.ToLowerInvariant(), out var id))
             return id;
 
-        Console.Error.WriteLine(
+        Trace.TraceWarning(
             $"Language '{language}' is not recognized. Use an ID such as 'en' or a name such as 'English'. " +
             "Falling back to language-agnostic mode.");
         return null;

@@ -153,11 +153,6 @@ public class Maya1Config : IModelConfig
         public bool DetectRepetitionLoops { get; set; } = false;
 
         /// <summary>
-        /// Whether to output verbose logging during generation. Default: false.
-        /// </summary>
-        public bool Verbose { get; set; } = false;
-
-        /// <summary>
         /// Default options optimized for balanced quality and speed.
         /// </summary>
         public static GenerationOptions Default => new();

@@ -1,7 +1,7 @@
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
 /// <summary>Controls OmniVoice iterative decoding and audio post-processing.</summary>
-public sealed class OmniVoiceGenerationConfig
+public class OmniVoiceGenerationConfig
 {
     public int NumStep { get; init; } = 32;
     public float GuidanceScale { get; init; } = 2.0f;
@@ -19,6 +19,28 @@ public sealed class OmniVoiceGenerationConfig
 
     /// <summary>Seeds position and class sampling. Null uses a shared random source.</summary>
     public int? Seed { get; init; }
+}
+
+/// <summary>
+/// Settings for one OmniVoice utterance: the voice and pacing, plus the decoding settings it inherits.
+/// With no voice clone prompt and no instruction, OmniVoice picks a voice automatically.
+/// </summary>
+public sealed class OmniVoiceOptions : OmniVoiceGenerationConfig
+{
+    /// <summary>Language name or id, such as "English" or "en". Null lets the model infer it.</summary>
+    public string? Language { get; init; }
+
+    /// <summary>Voice design instruction, such as "female, low pitch".</summary>
+    public string? Instruct { get; init; }
+
+    /// <summary>Voice to clone. Create it with <see cref="OmniVoiceTts.CreateVoiceClonePrompt(string, string?, bool)"/>.</summary>
+    public VoiceClonePrompt? VoiceClonePrompt { get; init; }
+
+    /// <summary>Fixed output duration in seconds. Overrides <see cref="Speed"/>.</summary>
+    public double? Duration { get; init; }
+
+    /// <summary>Speech rate multiplier used to estimate the output length.</summary>
+    public double? Speed { get; init; }
 }
 
 /// <summary>Reusable voice-clone conditioning created from reference audio.</summary>

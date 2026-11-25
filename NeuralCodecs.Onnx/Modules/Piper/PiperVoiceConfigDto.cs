@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Piper;
+namespace NeuralCodecs.Onnx.Modules.Piper;
 
 internal sealed class PiperVoiceConfigDto
 {
