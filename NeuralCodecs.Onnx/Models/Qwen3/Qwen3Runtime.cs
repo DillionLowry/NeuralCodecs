@@ -36,6 +36,13 @@ internal static class Qwen3Runtime
 
     public static bool UsesCuda(OnnxRuntimeOptions options) => options.Device?.Type == DeviceType.CUDA;
 
+    /// <summary>
+    /// Creates device memory info for the CUDA device the options select. I/O-bound outputs must
+    /// live on the session's device, so this must not assume device 0.
+    /// </summary>
+    public static OrtMemoryInfo CreateCudaMemoryInfo(OnnxRuntimeOptions options) =>
+        new("Cuda", OrtAllocatorType.DeviceAllocator, UsesCuda(options) ? options.Device!.Index : 0, OrtMemType.Default);
+
     public static OnnxRuntimeOptions ForCpu(OnnxRuntimeOptions options) =>
         options with { Device = DeviceConfiguration.CPU };
 }
