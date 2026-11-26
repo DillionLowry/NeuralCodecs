@@ -1,7 +1,7 @@
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 
-namespace NeuralCodecs.Onnx.Utils
+namespace NeuralCodecs.Onnx.Runtime
 {
     /// <summary>
     /// Wrapper around an <see cref="InferenceSession"/> created by <see cref="OnnxSessionFactory"/>,

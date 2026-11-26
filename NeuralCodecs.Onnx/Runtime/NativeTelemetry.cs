@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
 /// Disables ONNX Runtime and ONNX Runtime GenAI telemetry unless the host has already chosen a value.

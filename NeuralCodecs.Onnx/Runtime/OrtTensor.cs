@@ -2,7 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using System.Runtime.CompilerServices;
 
-namespace NeuralCodecs.Onnx.Utils
+namespace NeuralCodecs.Onnx.Runtime
 {
     /// <summary>
     /// Helper methods for creating and manipulating OrtValue tensors.

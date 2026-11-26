@@ -48,7 +48,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         {
             _ownsModel = true;
             _ownsDecoder = true;
-            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
+            _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }

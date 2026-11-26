@@ -8,7 +8,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
 /// High-performance utilities for OrtValue operations with zero-copy tensor creation,

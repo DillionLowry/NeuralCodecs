@@ -7,7 +7,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
 /// Loads ONNX Runtime GenAI models from <see cref="OnnxRuntimeOptions"/>. Unset options keep the

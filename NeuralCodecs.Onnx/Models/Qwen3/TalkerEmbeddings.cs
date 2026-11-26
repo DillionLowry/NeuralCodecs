@@ -1,4 +1,4 @@
-﻿using NeuralCodecs.Onnx.Utils;
+﻿using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using System.Buffers;

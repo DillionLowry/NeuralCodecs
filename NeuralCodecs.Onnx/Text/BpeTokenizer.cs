@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Utils
+namespace NeuralCodecs.Onnx.Text
 {
     /// <summary>
     /// BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs.

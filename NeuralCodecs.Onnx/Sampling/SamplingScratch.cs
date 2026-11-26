@@ -1,7 +1,8 @@
 using Microsoft.ML.OnnxRuntime;
 using System.Runtime.CompilerServices;
+using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Utils
+namespace NeuralCodecs.Onnx.Sampling
 {
     /// <summary>
     /// Pre-allocated buffers for token sampling during generation.

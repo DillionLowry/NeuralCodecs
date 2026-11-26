@@ -3,7 +3,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models.NeuCodec;
 

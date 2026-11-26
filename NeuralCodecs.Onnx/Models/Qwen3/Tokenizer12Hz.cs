@@ -1,4 +1,5 @@
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;

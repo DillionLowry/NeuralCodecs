@@ -1,6 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 
-namespace NeuralCodecs.Onnx.Utils
+namespace NeuralCodecs.Onnx.Runtime
 {
     /// <summary>
     /// Reusable scratch for the sub-group embed sequence built each decode step.

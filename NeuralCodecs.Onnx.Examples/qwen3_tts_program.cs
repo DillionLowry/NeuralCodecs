@@ -1,4 +1,4 @@
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {

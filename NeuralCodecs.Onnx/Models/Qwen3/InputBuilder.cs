@@ -1,5 +1,5 @@
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Runtime;
 using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3

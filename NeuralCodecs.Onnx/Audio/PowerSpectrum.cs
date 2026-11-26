@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Numerics;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Audio;
 
 /// <summary>
 /// Computes one-sided power spectra for real-valued audio frames.

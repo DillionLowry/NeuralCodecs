@@ -1,4 +1,5 @@
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
@@ -51,7 +52,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
         _ownsModel = true;
         _ownsDecoder = true;
-        _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
+        _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
         _tokenizer = new Tokenizer(_model);
         _phonemizer = new NeuTTSPhonemizer(espeakConfig);
 

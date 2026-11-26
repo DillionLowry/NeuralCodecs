@@ -5,7 +5,8 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Runtime;
 using System;
 using System.Buffers;
 using System.Collections.Concurrent;
@@ -316,7 +317,7 @@ public class ParakeetCTC : INeuralCodec
                 frame[i] *= window[i];
             }
 
-            var powerSpectrum = global::NeuralCodecs.Onnx.Utils.PowerSpectrum.Compute(frame);
+            var powerSpectrum = global::NeuralCodecs.Onnx.Audio.PowerSpectrum.Compute(frame);
 
             for (int melIdx = 0; melIdx < config.NumMelBins; melIdx++)
             {

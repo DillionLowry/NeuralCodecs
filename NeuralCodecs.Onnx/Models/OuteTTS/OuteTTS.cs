@@ -8,6 +8,8 @@ using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
 using NeuralCodecs.Onnx.Utils;
 using System.Buffers;
 using System.Runtime.CompilerServices;
@@ -78,7 +80,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
         try
         {
-            _model = global::NeuralCodecs.Onnx.Utils.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
+            _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
 
             _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));

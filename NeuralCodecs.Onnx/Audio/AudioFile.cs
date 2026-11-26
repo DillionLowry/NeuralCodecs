@@ -2,8 +2,9 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using System.Buffers.Binary;
 using System.Text;
+using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Audio;
 
 /// <summary>Sample encoding of a written WAV file.</summary>
 public enum WavSampleFormat
