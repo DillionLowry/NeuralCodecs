@@ -67,15 +67,14 @@ public class TestParakeetEnhanced
             Decoding = new ParakeetConfig.DecodingConfig
             {
                 Strategy = "greedy",
-                BeamWidth = 1,
-                CleanupEnabled = true   // Use enhanced CTC decoding
+                BeamWidth = 1
             }
         };
 
         Console.WriteLine($"📁 Model Path: {modelPath}");
         Console.WriteLine($"🔧 Device: {runtimeOptions.Device}");
         Console.WriteLine($"🎵 Audio Config: {options.AudioPreprocessing.SampleRate}Hz, {options.AudioPreprocessing.NumMelBins} mel bins");
-        Console.WriteLine($"🧠 Decoding: {options.Decoding.Strategy} with cleanup enabled");
+        Console.WriteLine($"🧠 Decoding: {options.Decoding.Strategy}");
         Console.WriteLine();
 
         var stopwatch = Stopwatch.StartNew();

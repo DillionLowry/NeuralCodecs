@@ -1,4 +1,4 @@
-﻿using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NeuralCodecs.Core;
@@ -31,6 +31,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames. Audio must
 /// be padded to multiples of samplesPerFrame before encoding.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public class NeMoNano : INeuralCodec
 {
     private readonly NeMoNanoConfig _config;
@@ -169,6 +170,7 @@ public class NeMoNano : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         int originalLength = audio.Length;
         int numFrames = (originalLength + _samplesPerFrame - 1) / _samplesPerFrame; // Round up
         int paddedLength = numFrames * _samplesPerFrame;
@@ -203,6 +205,7 @@ public class NeMoNano : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoderSession == null)
             throw new CodecException(
                 "Encoder not initialized. Use constructor with encoderPath.",
@@ -245,6 +248,7 @@ public class NeMoNano : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_decoderSession == null)
             throw new CodecException(
                 "Decoder not initialized.",
@@ -280,6 +284,7 @@ public class NeMoNano : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoderSession == null)
             throw new CodecException(
                 "Encoder not initialized. Use constructor with encoderPath.",
@@ -308,6 +313,7 @@ public class NeMoNano : INeuralCodec
         string outputPath,
         int targetSampleRate = 22050)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoderSession == null)
             throw new CodecException(
                 "Encoder not initialized. Use constructor with encoderPath.",
@@ -334,14 +340,20 @@ public class NeMoNano : INeuralCodec
     /// <summary>
     /// Loads audio from a file and converts it to the target format.
     /// </summary>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate) =>
-        AudioFile.LoadAsync(filePath, targetSampleRate);
+    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.LoadAsync(filePath, targetSampleRate);
+    }
 
     /// <summary>
     /// Saves audio data to a WAV file.
     /// </summary>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate) =>
-        AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    }
 
     #endregion Audio File Processing
 
@@ -350,6 +362,7 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     public (Microsoft.ML.OnnxRuntime.ModelMetadata? Encoder, Microsoft.ML.OnnxRuntime.ModelMetadata Decoder) GetModelMetadata()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_decoderSession == null)
             throw new InvalidOperationException("Decoder not initialized");
 

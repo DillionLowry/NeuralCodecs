@@ -19,6 +19,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="NeuralCodecs.Onnx.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="WIP\**" />
     <EmbeddedResource Remove="WIP\**" />
     <None Remove="WIP\**" />

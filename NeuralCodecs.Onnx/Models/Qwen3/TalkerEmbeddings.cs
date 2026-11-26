@@ -26,7 +26,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         // Hot-loop state — initialized via InitHotLoop, cleaned up in CleanupHotLoop/Dispose.
         // Avoids per-call alloc+clone in CodecEmbed/CodePredictorEmbed during the decode loop.
-        private bool _hotInitialized;
         private bool _hotUseIoBinding;
         private OrtValue _hotCodecOutput;        // [B, 1, D] pre-allocated codec embed output
         private OrtValue _hotCpOutput;           // [B, 1, D] pre-allocated code predictor embed output
@@ -186,8 +185,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     _hotUseIoBinding = false;
                 }
             }
-
-            _hotInitialized = true;
         }
 
         /// <summary>
@@ -250,7 +247,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _codecInputArr = null; _codecOutputArr = null;
             _cpInputArr = null; _cpOutputArr = null;
             _hotUseIoBinding = false;
-            _hotInitialized = false;
         }
 
         #endregion Hot-loop embed

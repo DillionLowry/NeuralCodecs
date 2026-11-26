@@ -125,8 +125,7 @@ public static class OuteTTSBatchExample
             MaxBatchSize = 16, // Process up to 16 chunks in parallel
             Temperature = 0.4f,
             RepetitionPenalty = 1.1f,
-            MaxLength = 8000,
-            DacDecodingChunk = 2048 // DAC decoder chunk size
+            MaxLength = 8000
         };
 
         // Load speaker profile

@@ -62,6 +62,7 @@ public sealed class PocketTtsVoice : IDisposable
 }
 
 /// <summary>Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.</summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
     public const string DefaultLanguage = "english_2026-04";
@@ -158,10 +159,18 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     public IReadOnlyList<string> PredefinedVoices => _bundle.PredefinedVoices;
 
     /// <summary>Returns the text chunks used for generation.</summary>
-    public IReadOnlyList<string> SplitText(string text) => _text.SplitIntoChunks(text);
+    public IReadOnlyList<string> SplitText(string text)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _text.SplitIntoChunks(text);
+    }
 
     /// <summary>Returns token IDs for one text chunk.</summary>
-    public long[] Tokenize(string chunk) => _text.Tokenize(chunk);
+    public long[] Tokenize(string chunk)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _text.Tokenize(chunk);
+    }
 
     /// <summary>Encodes 24 kHz mono audio to flat voice embeddings shaped (frames, conditioning dimension).</summary>
     public float[] EncodeVoice(float[] audio)
@@ -196,7 +205,11 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     }
 
     /// <summary>Prepares a voice from 24 kHz mono reference audio.</summary>
-    public PocketTtsVoice CreateVoice(float[] audio) => CreateVoiceFromEmbeddings(EncodeVoice(audio));
+    public PocketTtsVoice CreateVoice(float[] audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return CreateVoiceFromEmbeddings(EncodeVoice(audio));
+    }
 
     /// <summary>Prepares a voice from embeddings returned by <see cref="EncodeVoice"/>.</summary>
     public PocketTtsVoice CreateVoiceFromEmbeddings(float[] embeddings)
@@ -232,6 +245,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         Validate(text, voice, ref options);
         var random = CreateRandom(options);
         var latents = new List<float>();
@@ -248,6 +262,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         Validate(text, voice, ref options);
         var random = CreateRandom(options);
         var audio = new List<float>();
@@ -290,6 +305,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         string text, string voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var prepared = CreateVoice(voice);
         return Generate(text, prepared, options, cancellationToken);
     }
@@ -382,6 +398,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         int maxChunkFrames = 15,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         Validate(text, voice, ref options);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(firstChunkFrames);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxChunkFrames);

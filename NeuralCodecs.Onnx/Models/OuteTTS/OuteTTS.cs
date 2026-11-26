@@ -28,6 +28,7 @@ namespace NeuralCodecs.Onnx.Models.OuteTTS;
 /// Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC speech encoding.
 /// Supports voice cloning via speaker profiles.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 {
     private readonly Model _model;
@@ -113,6 +114,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatPrompt(string text, string? language = null, SpeakerProfile? speaker = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -132,8 +134,11 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// <param name="speaker">Optional speaker profile for voice cloning</param>
     /// <returns>ReadOnlyMemory containing generated tokens</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null) =>
-        GenerateTokens(text, options, speaker, CancellationToken.None);
+    public ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GenerateTokens(text, options, speaker, CancellationToken.None);
+    }
 
     private ReadOnlyMemory<long> GenerateTokens(string text, GenerationOptions? options, SpeakerProfile? speaker, CancellationToken cancellationToken)
     {
@@ -149,7 +154,49 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         using var generator = new Generator(_model, generatorParams);
         generator.AppendTokenSequences(sequences);
 
-        return GenerateTokensOptimized(generator, cancellationToken);
+        return OuteTTSSampler.IsRequired(options)
+            ? GenerateTokensWithSampler(generator, options, cancellationToken)
+            : GenerateTokensOptimized(generator, cancellationToken);
+    }
+
+    /// <summary>
+    /// Generation loop that samples each token in C# with <see cref="OuteTTSSampler"/>, so min-p and the
+    /// windowed repetition penalty apply. Each step reads the logits, picks a token, and appends it, which runs
+    /// the model for the next step.
+    /// </summary>
+    /// <exception cref="ArgumentException">Beam search was requested together with min-p or a penalty window.</exception>
+    private static ReadOnlyMemory<long> GenerateTokensWithSampler(Generator generator, GenerationOptions options, CancellationToken cancellationToken)
+    {
+        if (options.NumBeams > 1)
+            throw new ArgumentException(
+                $"{nameof(GenerationOptions.MinP)} and {nameof(GenerationOptions.RepetitionPenaltyRange)} need " +
+                $"{nameof(GenerationOptions.NumBeams)} = 1. Set both to 0 to use ONNX Runtime GenAI beam search.");
+
+        var sampler = new OuteTTSSampler(options);
+        var tokens = new List<long>(4096);
+        Span<int> next = stackalloc int[1];
+
+        while ((int)generator.TokenCount() < options.MaxLength)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            int token;
+            using (var logits = generator.GetOutput("logits"))
+                token = sampler.Next(logits, generator.GetSequence(0));
+
+            tokens.Add(token);
+            if (token == OuteTTSConfig.EosTokenId || token == OuteTTSConfig.AudioEndTokenId)
+                break;
+
+            // The last token that fits needs no model run.
+            if ((int)generator.TokenCount() + 1 >= options.MaxLength)
+                break;
+
+            next[0] = token;
+            generator.AppendTokens(next);
+        }
+
+        return tokens.ToArray();
     }
 
     /// <summary>
@@ -260,6 +307,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IMemoryOwner<long> GenerateTokensPooled(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var tokens = GenerateTokens(text, options, speaker);
 
         // Rent buffer and copy
@@ -316,6 +364,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return OuteTTSTokenConverter.ExtractAudioTokens(allTokens.Span);
     }
 
@@ -335,6 +384,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public float[] GenerateSpeech(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var owner = GenerateSpeechPooled(text, options, speaker);
         return owner.Memory.ToArray();
     }
@@ -354,6 +404,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IMemoryOwner<float> GenerateSpeechPooled(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= GenerationOptions.Default;
 
         try
@@ -364,14 +415,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
                 GenerationType.Chunked => GenerateSpeechChunkedPooled(text, options, speaker),
                 GenerationType.Batch => throw new NotSupportedException(
                     "Batch generation requires async API. Use GenerateSpeechBatchAsync instead."),
-                GenerationType.GuidedWords => throw new NotImplementedException(
-                    "Guided words generation not yet implemented in C#"),
-                GenerationType.Stream => throw new NotImplementedException(
-                    "Streaming generation not yet implemented"),
                 _ => throw new ArgumentOutOfRangeException(nameof(options.GenerationType))
             };
         }
-        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not NotImplementedException)
+        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not ArgumentException)
         {
             throw new CodecException(
                 $"Error generating speech: {ex.Message}",
@@ -503,6 +550,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// </summary>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -533,6 +581,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -584,7 +633,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         SpeakerProfile? speaker = null,
         CancellationToken cancellationToken = default)
     {
-        options ??= GenerationOptions.Default;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        // Work on a copy so the caller's options keep their GenerationType.
+        options = (options ?? GenerationOptions.Default).Clone();
         options.GenerationType = GenerationType.Batch;
 
         try
@@ -739,6 +790,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// </summary>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (tokens.IsEmpty)
             return string.Empty;
 
@@ -782,6 +834,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return OuteTTSTokenConverter.GetTokenStats(tokens);
     }
 

@@ -11,6 +11,7 @@ using NeuralCodecs.Onnx.Models.Piper;
 
 namespace NeuralCodecs.Onnx.Models.Piper;
 
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
 {
     private const long PadId = 0;
@@ -134,11 +135,15 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
     }
 
-    public PiperSynthesizeOptions GetDefaultOptions() => new(
+    public PiperSynthesizeOptions GetDefaultOptions()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new(
         SpeakerId: 0,
         LengthScale: _defaultLengthScale,
         NoiseScale: _defaultNoiseScale,
         NoiseWScale: _defaultNoiseWScale);
+    }
 
     public void StartSynthesis(string text, PiperSynthesizeOptions? options = null)
     {
@@ -162,6 +167,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     /// </summary>
     public AudioResult Synthesize(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var audio = new List<float>();
         foreach (var sentence in SynthesizeSentences(text, options, cancellationToken))
             audio.AddRange(sentence);

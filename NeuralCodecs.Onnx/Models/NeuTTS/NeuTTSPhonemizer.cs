@@ -49,6 +49,7 @@ public class NeuTTSPhonemizer : IDisposable
     /// <returns>Phonemes separated by single spaces.</returns>
     public string Phonemize(string text, string language = "en-us")
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(text);
         string cacheKey = $"{language}:{text}";
         lock (_cacheLock)
@@ -84,6 +85,7 @@ public class NeuTTSPhonemizer : IDisposable
     /// </summary>
     public bool ValidateEspeakInstallation()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
             return _espeak.Phonemize("test", "en-us").Length > 0;
@@ -116,6 +118,7 @@ public class NeuTTSPhonemizer : IDisposable
     /// </summary>
     public (int currentSize, int maxSize) GetCacheStats()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_cacheLock)
         {
             return (_phonemizationCache.Count, _maxCacheSize);
@@ -127,6 +130,7 @@ public class NeuTTSPhonemizer : IDisposable
     /// </summary>
     public void WarmCache(IEnumerable<string> phrases, string language = "en-us")
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         foreach (var phrase in phrases)
             Phonemize(phrase, language);
     }
@@ -136,6 +140,7 @@ public class NeuTTSPhonemizer : IDisposable
     /// </summary>
     public void ClearCache()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_cacheLock)
         {
             _phonemizationCache.Clear();

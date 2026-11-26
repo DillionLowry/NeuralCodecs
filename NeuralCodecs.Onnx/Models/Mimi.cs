@@ -1,4 +1,4 @@
-﻿using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -20,6 +20,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Mimi is a state-of-the-art audio codec that combines semantic and acoustic information
 /// into audio tokens running at 12.5Hz with a bitrate of 1.1kbps.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public partial class Mimi : INeuralCodec
 {
     private readonly MimiConfig _config;
@@ -140,7 +141,11 @@ public partial class Mimi : INeuralCodec
     /// <returns>OrtValue collection containing codes of shape [batch, 32, frames]. The caller disposes it.</returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> Encode(float[] audio) => EncodeCore(audio, outputMemory: null);
+    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return EncodeCore(audio, outputMemory: null);
+    }
 
     /// <summary>
     /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory.
@@ -152,6 +157,7 @@ public partial class Mimi : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Decode(IReadOnlyCollection<OrtValue> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
 
@@ -173,6 +179,7 @@ public partial class Mimi : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var codes = Encode(audio);
         try
         {
@@ -215,6 +222,7 @@ public partial class Mimi : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Tensor<long> EncodeAudio(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
             using var codes = EncodeCore(audio, _cpuMemoryInfo);
@@ -236,6 +244,7 @@ public partial class Mimi : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
 
         try
@@ -261,6 +270,7 @@ public partial class Mimi : INeuralCodec
     /// <returns>Reconstructed audio waveform</returns>
     public async Task<float[]> ProcessAudioFileAsync(string inputPath, string outputPath)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!File.Exists(inputPath))
             throw new LoadException($"Input audio file not found: {inputPath}", "Mimi-Input", inputPath);
 
@@ -296,8 +306,11 @@ public partial class Mimi : INeuralCodec
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <returns>Audio data as float array</returns>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate) =>
-        AudioFile.LoadAsync(filePath, targetSampleRate);
+    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.LoadAsync(filePath, targetSampleRate);
+    }
 
     /// <summary>
     /// Saves audio data to a WAV file.
@@ -305,8 +318,11 @@ public partial class Mimi : INeuralCodec
     /// <param name="filePath">Output file path</param>
     /// <param name="audio">Audio data</param>
     /// <param name="sampleRate">Sample rate</param>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate) =>
-        AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    }
 
     #endregion
 
@@ -316,6 +332,7 @@ public partial class Mimi : INeuralCodec
     /// <returns>Dictionary containing encoder and decoder metadata</returns>
     public Dictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>();
 
         if (_encoderSession != null)

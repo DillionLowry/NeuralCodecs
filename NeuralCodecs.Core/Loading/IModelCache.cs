@@ -10,8 +10,8 @@
         /// </summary>
         /// <param name="modelId">The unique identifier of the model.</param>
         /// <param name="revision">The revision or version of the model.</param>
-        /// <returns>A task that resolves to the cached path of the model.</returns>
-        Task<string> GetCachedPath(string modelId, string revision);
+        /// <returns>A task that resolves to the cached path of the model, or null when it is not cached.</returns>
+        Task<string?> GetCachedPath(string modelId, string revision);
 
         /// <summary>
         /// Caches a model and its associated files.

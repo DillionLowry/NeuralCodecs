@@ -13,6 +13,7 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design,
 /// automatic voice selection, batching, and long-text chunking.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 {
     public const int OutputSampleRate = HiggsAudioCodec.SampleRate;
@@ -84,8 +85,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     public IReadOnlyCollection<string> SupportedLanguageNames => _languages.LanguageNames;
 
     /// <summary>Synthesizes one utterance. Long text is split and cross-faded internally.</summary>
-    public AudioResult Synthesize(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default) =>
-        new(Generate(SingleRequest(text, options), options, cancellationToken)[0], SampleRate);
+    public AudioResult Synthesize(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new(Generate(SingleRequest(text, options), options, cancellationToken)[0], SampleRate);
+    }
 
     /// <summary>
     /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so each group
@@ -175,8 +179,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     }
 
     /// <summary>Creates a reusable clone prompt from a WAV file.</summary>
-    public VoiceClonePrompt CreateVoiceClonePrompt(string wavPath, string? refText = null, bool preprocessPrompt = true) =>
-        CreateVoiceClonePrompt(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
+    public VoiceClonePrompt CreateVoiceClonePrompt(string wavPath, string? refText = null, bool preprocessPrompt = true)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return CreateVoiceClonePrompt(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
+    }
 
     /// <summary>Creates a reusable clone prompt from 24 kHz mono audio.</summary>
     public VoiceClonePrompt CreateVoiceClonePrompt(float[] waveform, string? refText = null, bool preprocessPrompt = true)

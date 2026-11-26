@@ -165,17 +165,7 @@ public class OuteTTSConfig : IModelConfig
         /// Optimized batch generation for processing multiple text chunks simultaneously. Requires
         /// async batch-capable backends. Uses parallel processing.
         /// </summary>
-        Batch,
-
-        /// <summary>
-        /// Experimental guided generation by words.
-        /// </summary>
-        GuidedWords,
-
-        /// <summary>
-        /// Streaming generation (not yet implemented).
-        /// </summary>
-        Stream
+        Batch
     }
 
     /// <summary>
@@ -206,14 +196,23 @@ public class OuteTTSConfig : IModelConfig
         public int MaxLength { get; set; } = 7000;
 
         /// <summary>
-        /// Min-p sampling parameter. Default: 0.05 (recommended by OuteTTS documentation).
+        /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are dropped after
+        /// top-k and top-p. Default: 0.05, as the OuteTTS model card recommends. Zero turns it off.
         /// </summary>
+        /// <remarks>ONNX Runtime GenAI has no min-p, so a value above zero samples each token in C#
+        /// (<see cref="RepetitionPenaltyRange"/> describes the cost).</remarks>
         public float MinP { get; set; } = 0.05f;
 
         /// <summary>
-        /// Repetition penalty range (critical for OuteTTS). Default: 64 tokens. OuteTTS requires
-        /// penalization applied to recent 64-token window, not entire context.
+        /// Number of most recent tokens, prompt included, that the repetition penalty applies to. Default: 64.
+        /// The OuteTTS model card calls this critical: penalizing the whole context degrades the audio.
+        /// Zero or less penalizes the whole sequence.
         /// </summary>
+        /// <remarks>ONNX Runtime GenAI applies its repetition penalty to the whole sequence. When this is above
+        /// zero (and <see cref="SamplingOptions.RepetitionPenalty"/> is not 1), or <see cref="MinP"/> is above zero,
+        /// OuteTTS samples each token in C# from the model logits instead of with GenAI's search. That copies the
+        /// logits to the CPU every step and supports only <see cref="NumBeams"/> = 1. Set both to zero to use
+        /// GenAI's search and beam search.</remarks>
         public int RepetitionPenaltyRange { get; set; } = 64;
 
         /// <summary>
@@ -226,27 +225,6 @@ public class OuteTTSConfig : IModelConfig
         /// Default: 16 (matches Python implementation).
         /// </summary>
         public int MaxBatchSize { get; set; } = 16;
-
-        /// <summary>
-        /// DAC decoding chunk size for processing audio in batches.
-        /// Default: 2048 (matches Python implementation). Larger values use more memory but may be faster.
-        /// </summary>
-        public int DacDecodingChunk { get; set; } = 2048;
-
-        /// <summary>
-        /// Whether to enable voice cloning mode for custom speakers.
-        /// </summary>
-        public bool VoiceCloningMode { get; set; } = false;
-
-        /// <summary>
-        /// Path to reference audio for voice cloning (minimum 10 seconds recommended).
-        /// </summary>
-        public string? ReferenceAudioPath { get; set; }
-
-        /// <summary>
-        /// Diversity penalty for diverse beam search. Default: 0.0.
-        /// </summary>
-        public float DiversityPenalty { get; set; } = 0.0f;
 
         /// <summary>
         /// Whether to stop generation early when all beams finish. Default: true.
@@ -282,6 +260,11 @@ public class OuteTTSConfig : IModelConfig
         public bool? PastPresentShareBuffer { get; set; }
 
         /// <summary>
+        /// Creates a shallow copy of these options. The speaker profile is shared, not copied.
+        /// </summary>
+        public GenerationOptions Clone() => (GenerationOptions)MemberwiseClone();
+
+        /// <summary>
         /// Default options optimized for quality (based on OuteTTS documentation).
         /// </summary>
         public static GenerationOptions Default => new();
@@ -308,13 +291,12 @@ public class OuteTTSConfig : IModelConfig
         };
 
         /// <summary>
-        /// Options optimized for voice cloning applications.
+        /// Options for speaking with a cloned voice. Set <see cref="Speaker"/> to the speaker profile.
         /// </summary>
         public static GenerationOptions VoiceCloning => new()
         {
             Temperature = 0.4f,
             RepetitionPenalty = 1.1f,
-            VoiceCloningMode = true,
             MaxLength = 5000
         };
     }

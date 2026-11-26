@@ -177,6 +177,7 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string NormalizeText(string text)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             return string.Empty;
 
@@ -249,6 +250,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>Number of tokens written</returns>
     public int Encode(string text, Span<int> output)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             return 0;
 
@@ -290,6 +292,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>Array of token IDs</returns>
     public int[] Encode(string text)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             return Array.Empty<int>();
 
@@ -326,6 +329,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>True if all tokens fit in the buffer, false if truncated</returns>
     public bool TryEncode(string text, Span<int> output, out int tokensWritten)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         tokensWritten = 0;
         
         if (string.IsNullOrEmpty(text) || output.IsEmpty)
@@ -371,6 +375,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>Array of token ID arrays</returns>
     public int[][] EncodeBatch(ReadOnlySpan<string> texts)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var results = new int[texts.Length][];
         
         for (int i = 0; i < texts.Length; i++)
@@ -386,6 +391,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// </summary>
     public int[][] EncodeBatch(IReadOnlyList<string> texts)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var results = new int[texts.Count][];
         
         for (int i = 0; i < texts.Count; i++)
@@ -514,6 +520,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// </summary>
     public string Decode(ReadOnlySpan<int> tokenIds, bool skipSpecialTokens = true)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (tokenIds.IsEmpty)
             return string.Empty;
 
@@ -562,6 +569,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>Decoded text</returns>
     public string Decode(int[] tokenIds, bool skipSpecialTokens = true)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return Decode(tokenIds.AsSpan(), skipSpecialTokens);
     }
 
@@ -574,6 +582,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>Decoded text</returns>
     public string DecodeCTC(float[,] logits, int[]? inputLengths = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         int timeSteps = logits.GetLength(0);
         int vocabSize = logits.GetLength(1);
         
@@ -634,6 +643,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// <returns>Array of decoded texts</returns>
     public string[] DecodeCTCBatch(float[][,] logitsBatch)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var results = new string[logitsBatch.Length];
         
         for (int i = 0; i < logitsBatch.Length; i++)
@@ -649,6 +659,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// </summary>
     public string DecodeCTCPath(int[] path)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return DecodeCTCPath(path.AsSpan());
     }
 
@@ -658,6 +669,7 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string DecodeCTCPath(ReadOnlySpan<int> path)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (path.IsEmpty)
             return string.Empty;
 
@@ -694,6 +706,7 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TokenInfo GetTokenInfo(int[] tokenIds)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return GetTokenInfo(tokenIds.AsSpan());
     }
 
@@ -702,6 +715,7 @@ public class ParakeetCTCTokenizer : IDisposable
     /// </summary>
     public TokenInfo GetTokenInfo(ReadOnlySpan<int> tokenIds)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var specialTokenCounts = new Dictionary<string, int>();
         
         foreach (var tokenId in tokenIds)
@@ -727,6 +741,7 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsValidTokenId(int tokenId)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return _reverseVocab.ContainsKey(tokenId);
     }
 
@@ -736,6 +751,7 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string? GetTokenString(int tokenId)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return _reverseVocab.GetValueOrDefault(tokenId);
     }
 
@@ -745,6 +761,7 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int? GetTokenId(string token)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return _vocab.TryGetValue(token, out var id) ? id : null;
     }
 
@@ -816,8 +833,12 @@ public class ParakeetCTCTokenizer : IDisposable
         _charArrayPool = ArrayPool<char>.Shared;
     }
 
+    private bool _disposed;
+
+    /// <summary>Marks the tokenizer as disposed. It holds no unmanaged resources.</summary>
     public void Dispose()
     {
-        // Nothing to dispose in this implementation
+        _disposed = true;
+        GC.SuppressFinalize(this);
     }
 }
