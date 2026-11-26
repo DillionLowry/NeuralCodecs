@@ -15,7 +15,11 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// NeuCodec ONNX decoder for converting FSQ codes to audio. Provides high-performance neural audio
 /// decoding using ONNX Runtime.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public class NeuCodecDecoder : INeuralCodec
 {
     private static readonly string[] CodesInput = ["codes"];
@@ -38,10 +42,15 @@ public class NeuCodecDecoder : INeuralCodec
     /// Initializes the NeuCodec ONNX decoder.
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
-    /// <param name="config">Model configuration. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
-    /// <see cref="OnnxRuntimeOptions.Device"/> is ignored. The decoder defaults to CPU because on CUDA it is about
-    /// 12x slower (RTF 0.29 vs 0.016 on an RTX 3090): ORT adds 177 Memcpy nodes around ops with no CUDA kernel.</param>
+    /// <param name="config">
+    /// Model configuration. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.
+    /// </param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. <see
+    /// cref="OnnxRuntimeOptions.Device"/> is ignored. The decoder defaults to CPU because on CUDA
+    /// it is about 12x slower (RTF 0.29 vs 0.016 on an RTX 3090): ORT adds 177 Memcpy nodes around
+    /// ops with no CUDA kernel.
+    /// </param>
     public NeuCodecDecoder(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -543,8 +552,8 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
-    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
+    /// no weights to load afterwards. Construct a new instance, or use the matching
     /// <c>NeuralCodecs.CreateNeuCodecDecoderAsync</c> factory, to load a different model file.
     /// </summary>
     /// <exception cref="NotSupportedException">Always thrown.</exception>

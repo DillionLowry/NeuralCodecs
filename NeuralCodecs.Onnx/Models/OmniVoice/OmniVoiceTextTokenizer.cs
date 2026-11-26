@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
-/// <summary>Reads the Qwen byte-level BPE tokenizer from a Hugging Face tokenizer.json file.</summary>
+/// <summary>
+/// Reads the Qwen byte-level BPE tokenizer from a Hugging Face tokenizer.json file.
+/// </summary>
 public sealed class OmniVoiceTextTokenizer
 {
     private const char AstralLetter = '一';
@@ -50,7 +52,9 @@ public sealed class OmniVoiceTextTokenizer
         _splitPattern = new Regex(splitRegex, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     }
 
-    /// <summary>Encodes text. Qwen adds no implicit special tokens.</summary>
+    /// <summary>
+    /// Encodes text. Qwen adds no implicit special tokens.
+    /// </summary>
     public long[] Encode(string text)
     {
         var ids = new List<long>(text.Length / 2 + 4);

@@ -1,19 +1,23 @@
-using NeuralCodecs.Onnx.Audio;
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Text;
-using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
+using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
-using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
 /// <summary>
-/// Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design,
-/// automatic voice selection, batching, and long-text chunking.
+/// Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design, automatic
+/// voice selection, batching, and long-text chunking.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 {
     public const int OutputSampleRate = HiggsAudioCodec.SampleRate;
@@ -84,7 +88,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     public IReadOnlySet<string> SupportedLanguageIds => _languages.LanguageIds;
     public IReadOnlyCollection<string> SupportedLanguageNames => _languages.LanguageNames;
 
-    /// <summary>Synthesizes one utterance. Long text is split and cross-faded internally.</summary>
+    /// <summary>
+    /// Synthesizes one utterance. Long text is split and cross-faded internally.
+    /// </summary>
     public AudioResult Synthesize(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -92,8 +98,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     }
 
     /// <summary>
-    /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so each group
-    /// is generated separately with the same voice settings.
+    /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so
+    /// each group is generated separately with the same voice settings.
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -119,7 +125,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         Speeds = options?.Speed is { } speed ? [speed] : null,
     };
 
-    /// <summary>Generates a batch and returns one 24 kHz waveform per input text.</summary>
+    /// <summary>
+    /// Generates a batch and returns one 24 kHz waveform per input text.
+    /// </summary>
     public List<float[]> Generate(OmniVoiceRequest request, OmniVoiceGenerationConfig? config = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -159,7 +167,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return audio;
     }
 
-    /// <summary>Runs iterative decoding for one text and returns codes shaped (codebooks, frames).</summary>
+    /// <summary>
+    /// Runs iterative decoding for one text and returns codes shaped (codebooks, frames).
+    /// </summary>
     public long[,] DecodeTokens(
         string text,
         string? language = null,
@@ -178,14 +188,18 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return GenerateIterative(task, config, random, CancellationToken.None)[0];
     }
 
-    /// <summary>Creates a reusable clone prompt from a WAV file.</summary>
+    /// <summary>
+    /// Creates a reusable clone prompt from a WAV file.
+    /// </summary>
     public VoiceClonePrompt CreateVoiceClonePrompt(string wavPath, string? refText = null, bool preprocessPrompt = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return CreateVoiceClonePrompt(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
     }
 
-    /// <summary>Creates a reusable clone prompt from 24 kHz mono audio.</summary>
+    /// <summary>
+    /// Creates a reusable clone prompt from 24 kHz mono audio.
+    /// </summary>
     public VoiceClonePrompt CreateVoiceClonePrompt(float[] waveform, string? refText = null, bool preprocessPrompt = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -251,7 +265,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         _runOptions.Dispose();
     }
 
-    /// <summary>Returns how many codebook positions are unmasked at each decoding step.</summary>
+    /// <summary>
+    /// Returns how many codebook positions are unmasked at each decoding step.
+    /// </summary>
     public static int[] BuildSchedule(int totalMask, int numStep, double tShift)
     {
         var timesteps = GetTimeSteps(numStep, tShift);
@@ -596,7 +612,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         }, static _ => { });
     }
 
-    /// <summary>Fills the guided log probabilities for one position and returns the most likely class.</summary>
+    /// <summary>
+    /// Fills the guided log probabilities for one position and returns the most likely class.
+    /// </summary>
     private static int ComputeLogProbs(
         ReadOnlySpan<float> logits,
         int conditionalRow,

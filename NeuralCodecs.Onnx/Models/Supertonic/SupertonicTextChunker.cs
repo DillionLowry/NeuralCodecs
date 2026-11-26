@@ -3,10 +3,9 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models.Supertonic;
 
 /// <summary>
-/// Text chunking utilities specifically for Supertonic TTS.
-/// Splits long texts into manageable chunks for synthesis.
-/// Uses abbreviation-aware sentence splitting and paragraph handling
-/// to match the Python Supertonic implementation.
+/// Text chunking utilities specifically for Supertonic TTS. Splits long texts into manageable
+/// chunks for synthesis. Uses abbreviation-aware sentence splitting and paragraph handling to match
+/// the Python Supertonic implementation.
 /// </summary>
 public static class SupertonicTextChunker
 {

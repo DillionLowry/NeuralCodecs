@@ -22,10 +22,14 @@ public sealed class Tokenizer
         _phonemizer = new EspeakPhonemizer(espeakConfig, vocab);
     }
 
-    /// <summary>Normalizes text before phonemization.</summary>
+    /// <summary>
+    /// Normalizes text before phonemization.
+    /// </summary>
     public static string NormalizeText(string text) => text.Trim();
 
-    /// <summary>Maps phonemes to token IDs, skipping characters outside the vocabulary.</summary>
+    /// <summary>
+    /// Maps phonemes to token IDs, skipping characters outside the vocabulary.
+    /// </summary>
     /// <exception cref="ArgumentException">The phonemes exceed <see cref="KokoroConfig.MaxPhonemeLength"/>.</exception>
     public int[] Tokenize(string phonemes)
     {
@@ -39,7 +43,9 @@ public sealed class Tokenizer
         return [.. tokens];
     }
 
-    /// <summary>Converts text to phonemes in the vocabulary. See <see cref="EspeakPhonemizer.Phonemize"/>.</summary>
+    /// <summary>
+    /// Converts text to phonemes in the vocabulary. See <see cref="EspeakPhonemizer.Phonemize"/>.
+    /// </summary>
     public string Phonemize(string text, string lang = "en-us", bool norm = true) =>
         _phonemizer.Phonemize(norm ? NormalizeText(text) : text, lang, normalize: false);
 }

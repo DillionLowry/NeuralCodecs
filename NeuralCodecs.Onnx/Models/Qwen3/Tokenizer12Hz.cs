@@ -1,14 +1,14 @@
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
-using NeuralCodecs.Onnx.Config;
-using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
     /// <summary>
-    /// Codec tokenizer for encoding/decoding audio at 12 Hz codec rate.
-    /// Handles resampling, padding, and zero-copy codec operations.
+    /// Codec tokenizer for encoding/decoding audio at 12 Hz codec rate. Handles resampling,
+    /// padding, and zero-copy codec operations.
     /// </summary>
     public class Tokenizer12Hz : IQwen3Codec
     {
@@ -21,8 +21,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly int _inputSr;
         private readonly int _outputSr;
 
-        /// <inheritdoc />
+        /// <inheritdoc/>
         public int OutputSampleRate => _outputSr;
+
         private readonly int _encodeDownsampleRate;
         private readonly int _decodeUpsampleRate;
         private readonly float _paddingValue;
@@ -72,8 +73,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Encodes audio waveforms into codec codes.
-        /// Handles batch processing with automatic padding and resampling.
+        /// Encodes audio waveforms into codec codes. Handles batch processing with automatic
+        /// padding and resampling.
         /// </summary>
         /// <param name="wavs">List of audio waveforms (mono float PCM).</param>
         /// <param name="sampleRates">Sample rates for each waveform.</param>

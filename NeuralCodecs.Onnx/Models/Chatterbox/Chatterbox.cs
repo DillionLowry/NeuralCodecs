@@ -1,14 +1,11 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.Chatterbox;
 using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Sampling;
 using NeuralCodecs.Onnx.Text;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
@@ -18,8 +15,8 @@ using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 namespace NeuralCodecs.Onnx.Models.Chatterbox;
 
 /// <summary>
-/// Chatterbox Text-to-Speech model using ONNX Runtime.
-/// Faithful port of the Python reference implementation with support for both standard and turbo modes.
+/// Chatterbox Text-to-Speech model using ONNX Runtime. Faithful port of the Python reference
+/// implementation with support for both standard and turbo modes.
 /// </summary>
 /// <remarks>
 /// Chatterbox is a full TTS pipeline that includes:
@@ -27,13 +24,17 @@ namespace NeuralCodecs.Onnx.Models.Chatterbox;
 /// - Text embedding with optional exaggeration
 /// - Autoregressive language model token generation
 /// - Conditional decoding to audio waveforms
-/// 
+///
 /// The model supports two modes:
 /// - Standard: Greedy token sampling with exaggeration control
 /// - Turbo: Faster inference with temperature, top-k, and top-p sampling
-/// 
+///
 /// Uses ONNX Runtime for cross-platform inference with optional GPU acceleration.
-/// <para>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</para>
+/// <para>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </para>
 /// </remarks>
 public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 {
@@ -56,6 +57,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private readonly object _lockObject = new();
     private readonly Random _random = new();
     private bool _disposed = false;
+
     // Null when the instance was built from sessions, so there is no default voice to fall back to.
     private readonly string? _modelDirectory;
 
@@ -74,17 +76,25 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     public bool IsTurbo => _config.MVersion == ModelVersion.Turbo;
 
-    /// <summary>Sample rate of the generated audio.</summary>
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Chatterbox"/> class from a model directory.
     /// </summary>
-    /// <param name="modelDirectory">The directory path containing the Chatterbox model files and configuration.</param>
+    /// <param name="modelDirectory">
+    /// The directory path containing the Chatterbox model files and configuration.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="modelDirectory"/> is null or empty.</exception>
-    /// <exception cref="LoadException">Thrown when the model directory is not found or model loading fails.</exception>
-    public Chatterbox(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null) 
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when <paramref name="modelDirectory"/> is null or empty.
+    /// </exception>
+    /// <exception cref="LoadException">
+    /// Thrown when the model directory is not found or model loading fails.
+    /// </exception>
+    public Chatterbox(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelDirectory))
             throw new ArgumentNullException(nameof(modelDirectory));
@@ -134,11 +144,19 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="embedTokens">The ONNX session for token embedding.</param>
     /// <param name="languageModel">The ONNX session for language model inference.</param>
     /// <param name="conditionalDecoder">The ONNX session for conditional audio decoding.</param>
-    /// <param name="tokenizer">The tokenizer for text encoding. Can be null if text encoding is handled externally.</param>
+    /// <param name="tokenizer">
+    /// The tokenizer for text encoding. Can be null if text encoding is handled externally.
+    /// </param>
     /// <param name="config">The Chatterbox model configuration.</param>
-    /// <param name="ownsSessions">Whether this instance owns the session lifecycle. Defaults to true.</param>
-    /// <param name="ownsTokenizer">Whether this instance owns the tokenizer lifecycle. Defaults to true.</param>
-    /// <exception cref="ArgumentNullException">Thrown when required sessions or configuration are null.</exception>
+    /// <param name="ownsSessions">
+    /// Whether this instance owns the session lifecycle. Defaults to true.
+    /// </param>
+    /// <param name="ownsTokenizer">
+    /// Whether this instance owns the tokenizer lifecycle. Defaults to true.
+    /// </param>
+    /// <exception cref="ArgumentNullException">
+    /// Thrown when required sessions or configuration are null.
+    /// </exception>
     public Chatterbox(
         InferenceSession speechEncoder,
         InferenceSession embedTokens,
@@ -168,7 +186,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <summary>
     /// Validates that all required ONNX model files exist in the expected locations.
     /// </summary>
-    /// <exception cref="FileNotFoundException">Thrown when one or more required model files are missing.</exception>
+    /// <exception cref="FileNotFoundException">
+    /// Thrown when one or more required model files are missing.
+    /// </exception>
     private void ValidateModelFiles()
     {
         var requiredFiles = new[] { _speechEncoderPath, _embedTokensPath, _languageModelPath, _conditionalDecoderPath };
@@ -207,11 +227,18 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Generates audio samples synchronously for the given text using a reference voice.
     /// </summary>
     /// <param name="text">The text to synthesize into speech.</param>
-    /// <param name="targetVoicePath">Path to a reference audio file to clone the voice from. If null, uses default voice.</param>
-    /// <param name="options">Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode defaults if null.</param>
+    /// <param name="targetVoicePath">
+    /// Path to a reference audio file to clone the voice from. If null, uses default voice.
+    /// </param>
+    /// <param name="options">
+    /// Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode
+    /// defaults if null.
+    /// </param>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <returns>An array of audio samples (float values, typically in the range [-1.0, 1.0]).</returns>
-    /// <exception cref="ArgumentException">Thrown when <paramref name="text"/> is null or empty.</exception>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <paramref name="text"/> is null or empty.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">Thrown if the instance has been disposed.</exception>
     /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     public float[] GenerateSpeech(
@@ -329,14 +356,16 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Speech Generation
 
     #region Core Inference Pipeline
 
     /// <summary>
     /// Loads and processes a target voice audio file for voice cloning.
     /// </summary>
-    /// <param name="targetVoicePath">Path to the reference audio file. If null or empty, uses default_voice.wav.</param>
+    /// <param name="targetVoicePath">
+    /// Path to the reference audio file. If null or empty, uses default_voice.wav.
+    /// </param>
     /// <param name="options">Generation options (currently unused but available for future expansion).</param>
     /// <returns>A 2D array of shape [1, sampleCount] containing normalized audio samples.</returns>
     /// <remarks>
@@ -506,13 +535,18 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Decodes generated speech tokens to audio waveform using the conditional decoder.
     /// </summary>
     /// <param name="speechTokens">The speech tokens from generation, shape [1, tokenCount].</param>
-    /// <param name="speakerEmbeddings">The speaker embeddings extracted from reference voice, shape [1, embeddingDim].</param>
-    /// <param name="speakerFeatures">The speaker features from speech encoding, shape [1, seqLen, featureDim].</param>
+    /// <param name="speakerEmbeddings">
+    /// The speaker embeddings extracted from reference voice, shape [1, embeddingDim].
+    /// </param>
+    /// <param name="speakerFeatures">
+    /// The speaker features from speech encoding, shape [1, seqLen, featureDim].
+    /// </param>
     /// <param name="options">Generation options including CFM timesteps.</param>
     /// <returns>A 1D array of audio samples.</returns>
     /// <remarks>
-    /// Converts discrete speech tokens back to continuous audio waveform using the conditional flow matching decoder.
-    /// For models with Meanflow enabled, uses the specified number of CFM timesteps for improved quality.
+    /// Converts discrete speech tokens back to continuous audio waveform using the conditional flow
+    /// matching decoder. For models with Meanflow enabled, uses the specified number of CFM
+    /// timesteps for improved quality.
     /// </remarks>
     private float[] DecodeToAudio(
         long[,] speechTokens,
@@ -541,7 +575,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         return Squeeze(wav);
     }
 
-    #endregion
+    #endregion Core Inference Pipeline
 
     #region ONNX Session Runners
 
@@ -570,7 +604,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Runs the embed_tokens session with position IDs and exaggeration (Standard mode).
     /// </summary>
     /// <param name="inputIds">The input token IDs of shape [batch, seqLen].</param>
-    /// <param name="positionIds">The position IDs for position-aware embeddings, shape [batch, seqLen].</param>
+    /// <param name="positionIds">
+    /// The position IDs for position-aware embeddings, shape [batch, seqLen].
+    /// </param>
     /// <param name="exaggeration">Exaggeration factor for emphasis in the embeddings.</param>
     /// <returns>The token embeddings of shape [batch, seqLen, hiddenDim].</returns>
     private float[,,] RunEmbedTokensStandard(long[,] inputIds, long[,] positionIds, float exaggeration)
@@ -595,7 +631,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Runs the speech_encoder session to extract speaker embeddings and conditioning from audio.
     /// </summary>
     /// <param name="audioValues">The input audio samples of shape [1, audioSamples].</param>
-    /// <returns>A tuple containing:
+    /// <returns>
+    /// A tuple containing:
     /// - condEmb: Conditioning embeddings from speech encoding
     /// - promptToken: The prompt token for initialization
     /// - speakerEmbeddings: Speaker identity embeddings
@@ -629,8 +666,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="inputs">Dictionary of input names to OrtValue tensors.</param>
     /// <returns>A list of output OrtValue tensors in the session's output order.</returns>
     /// <remarks>
-    /// Uses locking to ensure thread-safe session execution, as ONNX Runtime sessions
-    /// may not be safe for concurrent access.
+    /// Uses locking to ensure thread-safe session execution, as ONNX Runtime sessions may not be
+    /// safe for concurrent access.
     /// </remarks>
     private List<OrtValue> RunSession(InferenceSession session, Dictionary<string, OrtValue> inputs)
     {
@@ -648,10 +685,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <remarks>
     /// The present tensors are bound as the next step's past inputs, and only the last-position
-    /// logits are copied out. The cache stays in CPU memory on purpose. With this export, binding it
-    /// to CUDA memory made each decode step about twice as slow (15.8 s against 7.7 s for 9.8 s of
-    /// audio on an RTX 3090). ONNX Runtime reports Memcpy nodes for this graph, so part of it runs
-    /// on the CPU, and a device-resident cache likely adds copies rather than removing them.
+    /// logits are copied out. The cache stays in CPU memory on purpose. With this export, binding
+    /// it to CUDA memory made each decode step about twice as slow (15.8 s against 7.7 s for 9.8 s
+    /// of audio on an RTX 3090). ONNX Runtime reports Memcpy nodes for this graph, so part of it
+    /// runs on the CPU, and a device-resident cache likely adds copies rather than removing them.
     /// </remarks>
     private sealed class LanguageModelRunner : IDisposable
     {
@@ -699,7 +736,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             }
         }
 
-        /// <summary>Runs one step and returns the logits of the last position.</summary>
+        /// <summary>
+        /// Runs one step and returns the logits of the last position.
+        /// </summary>
         /// <returns>A buffer owned by this runner, overwritten by the next call.</returns>
         public float[] Run(float[,,] inputsEmbeds, Memory<long> attentionMask, long[]? positionIds)
         {
@@ -729,8 +768,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
                 binding.SynchronizeBoundOutputs();
             }
 
-            // Outputs follow the binding order: logits, then each present tensor. The present tensors
-            // become the cache, so the collection itself is not disposed.
+            // Outputs follow the binding order: logits, then each present tensor. The present
+            // tensors become the cache, so the collection itself is not disposed.
             int index = -1;
             try
             {
@@ -777,7 +816,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion ONNX Session Runners
 
     #region Tensor Operations
 
@@ -839,7 +878,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         return result;
     }
 
-    /// <summary>Reusable buffers for the sampling steps of one generation.</summary>
+    /// <summary>
+    /// Reusable buffers for the sampling steps of one generation.
+    /// </summary>
     private sealed class SamplingScratch
     {
         private float[] _values = [];
@@ -849,11 +890,16 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         private bool[] _allowed = [];
 
         public float[] Values(int length) => Ensure(ref _values, length);
+
         public float[] Probabilities(int length) => Ensure(ref _probabilities, length);
+
         public double[] Exponentials(int length) => Ensure(ref _exponentials, length);
+
         public bool[] Allowed(int length) => Ensure(ref _allowed, length);
 
-        /// <summary>Returns the identity permutation 0..length-1.</summary>
+        /// <summary>
+        /// Returns the identity permutation 0..length-1.
+        /// </summary>
         public int[] Indices(int length)
         {
             var indices = Ensure(ref _indices, length);
@@ -883,7 +929,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Applies temperature scaling to logits for sampling control.
     /// </summary>
     /// <param name="logits">Last-position logits, modified in place.</param>
-    /// <param name="temperature">Temperature value (>0). Lower values make distribution sharper, higher values softer.</param>
+    /// <param name="temperature">
+    /// Temperature value (&gt;0). Lower values make distribution sharper, higher values softer.
+    /// </param>
     private static void ApplyTemperature(Span<float> logits, float temperature)
     {
         if (temperature <= 0 || Math.Abs(temperature - 1.0f) < 1e-6f)
@@ -895,7 +943,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <summary>
     /// Applies top-k filtering to logits, keeping only the k highest probability tokens.
     /// </summary>
-    /// <param name="logits">Last-position logits, modified in place. Values below the k-th largest become negative infinity.</param>
+    /// <param name="logits">
+    /// Last-position logits, modified in place. Values below the k-th largest become negative infinity.
+    /// </param>
     /// <param name="topK">Number of top tokens to keep. If ≤0, no filtering is applied.</param>
     /// <param name="scratch">Reusable buffers.</param>
     private static void ApplyTopK(Span<float> logits, int topK, SamplingScratch scratch)
@@ -917,10 +967,15 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Applies nucleus (top-p) filtering to logits, keeping tokens until cumulative probability reaches p.
+    /// Applies nucleus (top-p) filtering to logits, keeping tokens until cumulative probability
+    /// reaches p.
     /// </summary>
-    /// <param name="logits">Last-position logits, modified in place. Tokens outside the nucleus become negative infinity.</param>
-    /// <param name="topP">Cumulative probability threshold in range (0, 1). If ≥1, no filtering is applied.</param>
+    /// <param name="logits">
+    /// Last-position logits, modified in place. Tokens outside the nucleus become negative infinity.
+    /// </param>
+    /// <param name="topP">
+    /// Cumulative probability threshold in range (0, 1). If ≥1, no filtering is applied.
+    /// </param>
     /// <param name="scratch">Reusable buffers.</param>
     private static void ApplyTopP(Span<float> logits, float topP, SamplingScratch scratch)
     {
@@ -970,8 +1025,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Applies min-p filtering: tokens whose probability is below <paramref name="minP"/> times the largest
-    /// probability become negative infinity. In log space that is every logit below <c>max + ln(minP)</c>.
+    /// Applies min-p filtering: tokens whose probability is below <paramref name="minP"/> times the
+    /// largest probability become negative infinity. In log space that is every logit below <c>max
+    /// + ln(minP)</c>.
     /// </summary>
     /// <param name="logits">Last-position logits, modified in place.</param>
     /// <param name="minP">Relative probability floor in (0, 1]. Zero or less applies no filtering.</param>
@@ -1034,8 +1090,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="promptToken">The initial prompt token of shape [batch, seqLen].</param>
     /// <returns>Extracted speech tokens (prompt + generated) of shape [1, totalLen].</returns>
     /// <remarks>
-    /// Skips the start token at index 0, stops at the stop token, and concatenates
-    /// the prompt token with generated tokens.
+    /// Skips the start token at index 0, stops at the stop token, and concatenates the prompt token
+    /// with generated tokens.
     /// </remarks>
     private long[,] ExtractSpeechTokens(ReadOnlySpan<long> generatedTokens, long[,] promptToken)
     {
@@ -1126,7 +1182,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         return result;
     }
 
-    #endregion
+    #endregion Tensor Operations
 
     #region OrtValue Helpers
 
@@ -1215,9 +1271,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="value">OrtValue tensor to convert.</param>
     /// <returns>3D float array of shape [dim0, dim1, dim2].</returns>
-    /// <remarks>
-    /// Handles tensors of shape [d0, d1, d2] or expands 2D tensors to 3D.
-    /// </remarks>
+    /// <remarks>Handles tensors of shape [d0, d1, d2] or expands 2D tensors to 3D.</remarks>
     private float[,,] ToFloat3D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
@@ -1270,9 +1324,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="value">OrtValue tensor to convert.</param>
     /// <returns>2D long array of shape [dim0, dim1].</returns>
-    /// <remarks>
-    /// Handles tensors of shapes [length] or [d0, d1].
-    /// </remarks>
+    /// <remarks>Handles tensors of shapes [length] or [d0, d1].</remarks>
     private long[,] ToLong2D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
@@ -1323,14 +1375,16 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion OrtValue Helpers
 
     #region IDisposable
 
     /// <summary>
     /// Releases the unmanaged resources and optionally releases managed resources.
     /// </summary>
-    /// <param name="disposing">True to release both managed and unmanaged resources; false to release only unmanaged resources.</param>
+    /// <param name="disposing">
+    /// True to release both managed and unmanaged resources; false to release only unmanaged resources.
+    /// </param>
     private void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
@@ -1366,9 +1420,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Releases all resources used by the <see cref="Chatterbox"/> instance.
     /// </summary>
     /// <remarks>
-    /// This method disposes all ONNX sessions (if owned), the tokenizer (if owned),
-    /// and the session manager. Call this method when the instance is no longer needed
-    /// to free GPU and CPU resources.
+    /// This method disposes all ONNX sessions (if owned), the tokenizer (if owned), and the session
+    /// manager. Call this method when the instance is no longer needed to free GPU and CPU resources.
     /// </remarks>
     public void Dispose()
     {
@@ -1376,5 +1429,5 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         GC.SuppressFinalize(this);
     }
 
-    #endregion
+    #endregion IDisposable
 }

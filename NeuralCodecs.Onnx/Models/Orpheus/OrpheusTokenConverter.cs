@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -7,9 +6,9 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Models.Orpheus;
 
 /// <summary>
-/// Converts Orpheus TTS model tokens to SNAC audio codes.
-/// Orpheus is a Llama-3B based TTS model that generates audio tokens in groups of 7.
-/// These tokens must be redistributed into SNAC's 3-layer hierarchical structure.
+/// Converts Orpheus TTS model tokens to SNAC audio codes. Orpheus is a Llama-3B based TTS model
+/// that generates audio tokens in groups of 7. These tokens must be redistributed into SNAC's
+/// 3-layer hierarchical structure.
 /// </summary>
 public static class OrpheusTokenConverter
 {
@@ -18,10 +17,10 @@ public static class OrpheusTokenConverter
     private const int CODEBOOK_SIZE = 4096;
 
     /// <summary>
-    /// Converts Orpheus TTS token IDs to SNAC audio codes.
-    /// Automatically filters out invalid tokens (stop tokens, padding) and truncates to nearest multiple of 7.
+    /// Converts Orpheus TTS token IDs to SNAC audio codes. Automatically filters out invalid tokens
+    /// (stop tokens, padding) and truncates to nearest multiple of 7.
     /// </summary>
-    /// <param name="tokenIds">Token IDs from Orpheus TTS model (must be >= CODE_TOKEN_OFFSET)</param>
+    /// <param name="tokenIds">Token IDs from Orpheus TTS model (must be &gt;= CODE_TOKEN_OFFSET)</param>
     /// <returns>Array of 3 OrtValue objects representing SNAC codes at hierarchical levels</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static OrtValue[] ConvertTokensToSnacCodes(ReadOnlySpan<long> tokenIds)
@@ -63,8 +62,8 @@ public static class OrpheusTokenConverter
         => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds));
 
     /// <summary>
-    /// Filters tokens to only include valid audio tokens using vectorized operations where possible.
-    /// Returns a rented array from ArrayPool - caller must return it.
+    /// Filters tokens to only include valid audio tokens using vectorized operations where
+    /// possible. Returns a rented array from ArrayPool - caller must return it.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static long[] FilterAudioTokensOptimized(ReadOnlySpan<long> tokenIds, out int validCount)
@@ -101,8 +100,8 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Redistributes Orpheus tokens into SNAC's 3-layer hierarchical code structure.
-    /// Uses direct memory operations for maximum performance.
+    /// Redistributes Orpheus tokens into SNAC's 3-layer hierarchical code structure. Uses direct
+    /// memory operations for maximum performance.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static OrtValue[] RedistributeCodesOptimized(ReadOnlySpan<long> audioTokens, int numFrames)
@@ -225,8 +224,7 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Pre-allocates and reuses filtering buffer for repeated conversions.
-    /// Use for high-throughput scenarios.
+    /// Pre-allocates and reuses filtering buffer for repeated conversions. Use for high-throughput scenarios.
     /// </summary>
     public sealed class ReusableConverter : IDisposable
     {

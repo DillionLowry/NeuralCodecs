@@ -1,20 +1,26 @@
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Text;
-using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models.KittenTTS.IO;
 using NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
 using NeuralCodecs.Onnx.Models.KittenTTS.Text;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS;
 
-/// <summary>Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.</summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <summary>
+/// Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.
+/// </summary>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 {
     public const int OutputSampleRate = 24000;
@@ -36,7 +42,9 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     private readonly TextPreprocessor _preprocessor = new(new TextPreprocessorOptions { RemovePunctuation = false });
     private bool _disposed;
 
-    /// <param name="modelDirectory">Directory containing kitten_config.json, voices.npz, and the ONNX model.</param>
+    /// <param name="modelDirectory">
+    /// Directory containing kitten_config.json, voices.npz, and the ONNX model.
+    /// </param>
     /// <param name="espeakDataPath">Directory containing the espeak-ng library and data.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     public KittenTts(string modelDirectory, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
@@ -63,10 +71,14 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 
     public int SampleRate => OutputSampleRate;
 
-    /// <summary>Friendly voice names followed by the underlying voice identifiers.</summary>
+    /// <summary>
+    /// Friendly voice names followed by the underlying voice identifiers.
+    /// </summary>
     public IReadOnlyList<string> Voices => [.. _aliases.Keys, .. _voices.Keys];
 
-    /// <summary>Synthesizes the full text and returns the concatenated audio.</summary>
+    /// <summary>
+    /// Synthesizes the full text and returns the concatenated audio.
+    /// </summary>
     public AudioResult Synthesize(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -76,7 +88,9 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         return new AudioResult(audio.ToArray(), SampleRate);
     }
 
-    /// <summary>Streams one result per sentence chunk.</summary>
+    /// <summary>
+    /// Streams one result per sentence chunk.
+    /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -84,7 +98,9 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         return TtsStreaming.FromSynchronous(() => chunks, SampleRate, cancellationToken);
     }
 
-    /// <summary>Validates the request and returns a lazy sequence that synthesizes one chunk per step.</summary>
+    /// <summary>
+    /// Validates the request and returns a lazy sequence that synthesizes one chunk per step.
+    /// </summary>
     private IEnumerable<float[]> PrepareChunks(string text, KittenTtsOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -94,14 +110,18 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         return GenerateChunks(SplitText(text, options.CleanText), voiceId, options.Speed, cancellationToken);
     }
 
-    /// <summary>Applies the reference text cleanup and sentence chunking.</summary>
+    /// <summary>
+    /// Applies the reference text cleanup and sentence chunking.
+    /// </summary>
     public IReadOnlyList<string> SplitText(string text, bool cleanText = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return ChunkTextUtil.ChunkText(cleanText ? _preprocessor.Process(text) : text);
     }
 
-    /// <summary>Converts one chunk to model token IDs, including start and end tokens.</summary>
+    /// <summary>
+    /// Converts one chunk to model token IDs, including start and end tokens.
+    /// </summary>
     public long[] Tokenize(string chunk)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -191,15 +211,23 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     }
 }
 
-/// <summary>Per-call KittenTTS settings.</summary>
+/// <summary>
+/// Per-call KittenTTS settings.
+/// </summary>
 public sealed class KittenTtsOptions
 {
-    /// <summary>Friendly voice name or underlying voice identifier. Default: expr-voice-5-m.</summary>
+    /// <summary>
+    /// Friendly voice name or underlying voice identifier. Default: expr-voice-5-m.
+    /// </summary>
     public string Voice { get; set; } = "expr-voice-5-m";
 
-    /// <summary>Speech rate multiplier, applied on top of the voice's speed prior. Default: 1.0.</summary>
+    /// <summary>
+    /// Speech rate multiplier, applied on top of the voice's speed prior. Default: 1.0.
+    /// </summary>
     public float Speed { get; set; } = 1f;
 
-    /// <summary>Applies the reference text cleanup (numbers, abbreviations) before chunking. Default: true.</summary>
+    /// <summary>
+    /// Applies the reference text cleanup (numbers, abbreviations) before chunking. Default: true.
+    /// </summary>
     public bool CleanText { get; set; } = true;
 }

@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
-/// <summary>Resolves language IDs and names using the table shipped with OmniVoice.</summary>
+/// <summary>
+/// Resolves language IDs and names using the table shipped with OmniVoice.
+/// </summary>
 public sealed class OmniVoiceLanguageMap
 {
     private const string ResourceSuffix = "omnivoice_languages.json";
@@ -31,7 +33,9 @@ public sealed class OmniVoiceLanguageMap
         return new OmniVoiceLanguageMap(new Dictionary<string, string>(table, StringComparer.Ordinal));
     }
 
-    /// <summary>Returns a language ID, or null for language-agnostic generation.</summary>
+    /// <summary>
+    /// Returns a language ID, or null for language-agnostic generation.
+    /// </summary>
     public string? Resolve(string? language)
     {
         if (language is null || language.Equals("none", StringComparison.OrdinalIgnoreCase))
@@ -48,7 +52,9 @@ public sealed class OmniVoiceLanguageMap
     }
 }
 
-/// <summary>Validates and normalizes voice-design instructions, matching _resolve_instruct.</summary>
+/// <summary>
+/// Validates and normalizes voice-design instructions, matching _resolve_instruct.
+/// </summary>
 public sealed class VoiceDesignResolver
 {
     private static readonly (string English, string Chinese)[][] PairedCategories =

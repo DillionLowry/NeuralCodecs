@@ -3,22 +3,34 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
-/// <summary>Per-call Kokoro settings.</summary>
+/// <summary>
+/// Per-call Kokoro settings.
+/// </summary>
 public sealed class KokoroOptions
 {
-    /// <summary>Voice name from the voice bank. Null uses <see cref="KokoroTts.DefaultVoice"/>.</summary>
+    /// <summary>
+    /// Voice name from the voice bank. Null uses <see cref="KokoroTts.DefaultVoice"/>.
+    /// </summary>
     public string? Voice { get; set; }
 
-    /// <summary>Speech rate, from 0.5 to 2.0. Default: 1.0.</summary>
+    /// <summary>
+    /// Speech rate, from 0.5 to 2.0. Default: 1.0.
+    /// </summary>
     public float Speed { get; set; } = 1.0f;
 
-    /// <summary>espeak-ng language used to phonemize the text. Default: en-us.</summary>
+    /// <summary>
+    /// espeak-ng language used to phonemize the text. Default: en-us.
+    /// </summary>
     public string Language { get; set; } = "en-us";
 
-    /// <summary>Treats the input as phonemes and skips phonemization. Default: false.</summary>
+    /// <summary>
+    /// Treats the input as phonemes and skips phonemization. Default: false.
+    /// </summary>
     public bool IsPhonemes { get; set; }
 
-    /// <summary>Trims leading and trailing silence from each phoneme batch. Default: true.</summary>
+    /// <summary>
+    /// Trims leading and trailing silence from each phoneme batch. Default: true.
+    /// </summary>
     public bool Trim { get; set; } = true;
 }
 

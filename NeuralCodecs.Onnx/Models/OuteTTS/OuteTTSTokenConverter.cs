@@ -1,6 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
-using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -8,10 +6,9 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Converts OuteTTS model tokens to DAC audio codes.
-/// OuteTTS is a Llama-backboned TTS model that generates audio tokens for DAC with two codebooks (c1 and c2).
-/// Based on the DAC speech model from ibm-research/DAC.speech.v1.0.
-/// Token ranges: c1 tokens (128256-129279), c2 tokens (129280-130303)
+/// Converts OuteTTS model tokens to DAC audio codes. OuteTTS is a Llama-backboned TTS model that
+/// generates audio tokens for DAC with two codebooks (c1 and c2). Based on the DAC speech model
+/// from ibm-research/DAC.speech.v1.0. Token ranges: c1 tokens (128256-129279), c2 tokens (129280-130303)
 /// </summary>
 public static class OuteTTSTokenConverter
 {
@@ -52,9 +49,8 @@ public static class OuteTTSTokenConverter
     private const int TOKENS_PER_TIMESTEP = NUM_CODEBOOKS;
 
     /// <summary>
-    /// Converts OuteTTS token IDs to DAC audio codes.
-    /// Automatically filters out non-audio tokens and converts to DAC's dual-codebook format.
-    /// Span-based version for zero-copy operation.
+    /// Converts OuteTTS token IDs to DAC audio codes. Automatically filters out non-audio tokens
+    /// and converts to DAC's dual-codebook format. Span-based version for zero-copy operation.
     /// </summary>
     /// <param name="tokenIds">Token IDs from OuteTTS model</param>
     /// <returns>Collection of OrtValue objects representing DAC codes for c1 and c2 codebooks</returns>
@@ -96,8 +92,8 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Converts an int array of DAC codes to OrtValue collection.
-    /// Used for batch processing where codes are extracted from text.
+    /// Converts an int array of DAC codes to OrtValue collection. Used for batch processing where
+    /// codes are extracted from text.
     /// </summary>
     /// <param name="dacCodesArray">DAC codes as int array [batch, num_codebooks, time_steps]</param>
     /// <returns>Collection of OrtValue objects</returns>
@@ -116,11 +112,11 @@ public static class OuteTTSTokenConverter
         // Calculate total size for flat conversion
         var totalSize = batchSize * numCodebooks * timeSteps;
         var longArray = new long[totalSize];
-        
-        // IMPORTANT: Multi-dimensional arrays in C# are NOT contiguous in memory!
-        // We must use explicit indexing to properly flatten the array.
-        // Memory layout for [1, 2, timeSteps]: [c1_0, c1_1, ..., c1_N, c2_0, c2_1, ..., c2_N]
-        
+
+        // IMPORTANT: Multi-dimensional arrays in C# are NOT contiguous in memory! We must use
+        // explicit indexing to properly flatten the array. Memory layout for [1, 2, timeSteps]:
+        // [c1_0, c1_1, ..., c1_N, c2_0, c2_1, ..., c2_N]
+
         int flatIndex = 0;
         for (int b = 0; b < batchSize; b++)
         {
@@ -144,8 +140,8 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Converts an int array of DAC codes to OrtValue collection using ReadOnlySpan.
-    /// Most efficient version for when data is already in a flat format.
+    /// Converts an int array of DAC codes to OrtValue collection using ReadOnlySpan. Most efficient
+    /// version for when data is already in a flat format.
     /// </summary>
     /// <param name="dacCodes">DAC codes as flat ReadOnlySpan of ints</param>
     /// <param name="batchSize">Batch dimension size (typically 1)</param>
@@ -154,9 +150,9 @@ public static class OuteTTSTokenConverter
     /// <returns>Collection of OrtValue objects</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static ReadOnlyCollection<OrtValue> ConvertIntSpanToDacCodes(
-        ReadOnlySpan<int> dacCodes, 
-        int batchSize = 1, 
-        int numCodebooks = NUM_CODEBOOKS, 
+        ReadOnlySpan<int> dacCodes,
+        int batchSize = 1,
+        int numCodebooks = NUM_CODEBOOKS,
         int timeSteps = -1)
     {
         if (numCodebooks != NUM_CODEBOOKS)
@@ -176,7 +172,7 @@ public static class OuteTTSTokenConverter
         // Allocate exact size for long array
         var longArray = new long[dacCodes.Length];
         var dest = longArray.AsSpan();
-        
+
         // Direct conversion using span
         for (int i = 0; i < dacCodes.Length; i++)
         {
@@ -194,8 +190,8 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Converts separate int arrays for each codebook to OrtValue collection.
-    /// Most efficient when codebooks are already separated.
+    /// Converts separate int arrays for each codebook to OrtValue collection. Most efficient when
+    /// codebooks are already separated.
     /// </summary>
     /// <param name="c1Codes">Codebook 1 codes (size: timeSteps)</param>
     /// <param name="c2Codes">Codebook 2 codes (size: timeSteps)</param>
@@ -233,10 +229,9 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Filters tokens to only include valid audio tokens from OuteTTS.
-    /// Audio tokens are c1 tokens (128256-129279) and c2 tokens (129280-130303).
-    /// Converts them directly to DAC code values (0-1023 for each codebook).
-    /// Returns ReadOnlyMemory for efficient span-based processing.
+    /// Filters tokens to only include valid audio tokens from OuteTTS. Audio tokens are c1 tokens
+    /// (128256-129279) and c2 tokens (129280-130303). Converts them directly to DAC code values
+    /// (0-1023 for each codebook). Returns ReadOnlyMemory for efficient span-based processing.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static ReadOnlyMemory<long> FilterAudioTokensToMemory(ReadOnlySpan<long> tokenIds)
@@ -268,7 +263,7 @@ public static class OuteTTSTokenConverter
         foreach (var token in tokenIds)
         {
             long codeValue = -1;
-            
+
             // Check if it's a c1 token
             if (token >= C1_TOKEN_START && token <= C1_TOKEN_END)
             {
@@ -279,7 +274,7 @@ public static class OuteTTSTokenConverter
             {
                 codeValue = token - C2_TOKEN_START;
             }
-            
+
             // If valid DAC token, add the code value
             if (codeValue >= 0 && codeValue < CODEBOOK_SIZE)
             {
@@ -291,16 +286,15 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Converts filtered audio tokens to DAC's dual-codebook format.
-    /// OuteTTS generates tokens sequentially for c1 and c2 codebooks.
-    /// This method redistributes them into separate codebook tensors.
-    /// Span-based version for maximum efficiency.
+    /// Converts filtered audio tokens to DAC's dual-codebook format. OuteTTS generates tokens
+    /// sequentially for c1 and c2 codebooks. This method redistributes them into separate codebook
+    /// tensors. Span-based version for maximum efficiency.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static ReadOnlyCollection<OrtValue> ConvertToDacCodes(ReadOnlySpan<long> audioTokens)
     {
-        // Calculate the number of time steps
-        // OuteTTS generates tokens in pairs (c1, c2) for each time step
+        // Calculate the number of time steps OuteTTS generates tokens in pairs (c1, c2) for each
+        // time step
         int numTimeSteps = audioTokens.Length / NUM_CODEBOOKS;
 
         if (numTimeSteps == 0)
@@ -315,12 +309,12 @@ public static class OuteTTSTokenConverter
             audioTokens = audioTokens[..tokensToUse];
         }
 
-        // Create a 3D tensor with shape [batch_size, num_codebooks, num_frames]
-        // This matches the expected input shape for DAC decoder: [1, 2, numTimeSteps]
+        // Create a 3D tensor with shape [batch_size, num_codebooks, num_frames] This matches the
+        // expected input shape for DAC decoder: [1, 2, numTimeSteps]
         var codes = new long[NUM_CODEBOOKS * numTimeSteps];
 
-        // Redistribute tokens into codebooks
-        // OuteTTS pattern: [c1_0, c2_0, c1_1, c2_1, ...] -> [batch, codebook, frame] tensor
+        // Redistribute tokens into codebooks OuteTTS pattern: [c1_0, c2_0, c1_1, c2_1, ...] ->
+        // [batch, codebook, frame] tensor
         for (int timeStep = 0; timeStep < numTimeSteps; timeStep++)
         {
             int baseIdx = timeStep * NUM_CODEBOOKS;
@@ -338,8 +332,8 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Validates that token IDs are within the expected range for OuteTTS audio tokens.
-    /// Optimized version with early exit.
+    /// Validates that token IDs are within the expected range for OuteTTS audio tokens. Optimized
+    /// version with early exit.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static bool ValidateTokens(ReadOnlySpan<long> tokenIds)
@@ -363,8 +357,7 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Gets statistics about OuteTTS tokens for debugging.
-    /// Pure span-based implementation.
+    /// Gets statistics about OuteTTS tokens for debugging. Pure span-based implementation.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokenIds)
@@ -387,9 +380,9 @@ public static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Extracts only audio tokens from a sequence of tokens.
-    /// Audio tokens are c1 tokens (128256-129279) and c2 tokens (129280-130303).
-    /// Returns ReadOnlyMemory for efficient downstream processing without copies.
+    /// Extracts only audio tokens from a sequence of tokens. Audio tokens are c1 tokens
+    /// (128256-129279) and c2 tokens (129280-130303). Returns ReadOnlyMemory for efficient
+    /// downstream processing without copies.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlySpan<long> allTokens)

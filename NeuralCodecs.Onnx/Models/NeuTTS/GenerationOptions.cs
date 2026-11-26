@@ -1,4 +1,5 @@
 using NeuralCodecs.Onnx.Config;
+
 namespace NeuralCodecs.Onnx.Models;
 
 public partial class NeuTTS
@@ -13,13 +14,16 @@ public partial class NeuTTS
         }
 
         /// <summary>
-        /// NeuCodec codes of the reference voice, used by <see cref="NeuTTS.Synthesize(string, GenerationOptions?, CancellationToken)"/>
-        /// and <see cref="NeuTTS.SynthesizeStreamAsync(string, GenerationOptions?, CancellationToken)"/>.
+        /// NeuCodec codes of the reference voice, used by <see cref="NeuTTS.Synthesize(string,
+        /// GenerationOptions?, CancellationToken)"/> and <see
+        /// cref="NeuTTS.SynthesizeStreamAsync(string, GenerationOptions?, CancellationToken)"/>.
         /// Load them with <see cref="NeuTTS.LoadReferenceCodes"/>.
         /// </summary>
         public long[]? ReferenceCodes { get; set; }
 
-        /// <summary>Transcript of the reference audio that <see cref="ReferenceCodes"/> encode.</summary>
+        /// <summary>
+        /// Transcript of the reference audio that <see cref="ReferenceCodes"/> encode.
+        /// </summary>
         public string? ReferenceText { get; set; }
 
         /// <summary>
@@ -36,9 +40,10 @@ public partial class NeuTTS
         public bool Fp16Mode { get; set; } = false;
 
         /// <summary>
-        /// Shares past and present KV buffers. Default: false. Sharing needs a GroupQueryAttention export.
-        /// The recommended fp32 CUDA export uses MultiHeadAttention and fails with sharing on. On the official
-        /// fp32 GQA export, sharing was 2x slower on CUDA, because ORT has no fp32 CUDA GQA kernel.
+        /// Shares past and present KV buffers. Default: false. Sharing needs a GroupQueryAttention
+        /// export. The recommended fp32 CUDA export uses MultiHeadAttention and fails with sharing
+        /// on. On the official fp32 GQA export, sharing was 2x slower on CUDA, because ORT has no
+        /// fp32 CUDA GQA kernel.
         /// </summary>
         public bool PastPresentShareBuffer { get; set; } = false;
 
@@ -62,6 +67,7 @@ public partial class NeuTTS
         /// Default options optimized for quality.
         /// </summary>
         public static GenerationOptions Default => new();
+
         public static GenerationOptions Fp16Default => new()
         {
             //DoSample = true,
@@ -69,8 +75,9 @@ public partial class NeuTTS
             TopK = 50,
             TopP = 0.8f,
             RepetitionPenalty = 1.1f,
-            Fp16Mode =true
+            Fp16Mode = true
         };
+
         /// <summary>
         /// Options for fast generation.
         /// </summary>

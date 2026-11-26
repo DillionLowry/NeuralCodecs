@@ -1,24 +1,27 @@
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
-using NeuralCodecs.Onnx.Config;
-using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 
 /// <summary>
-/// Qwen3 12 Hz codec. Uses the variable-length export when available, and otherwise stitches the stock
-/// fixed-size encoder (1 s) and decoder (25 frames) with overlapping windows.
+/// Qwen3 12 Hz codec. Uses the variable-length export when available, and otherwise stitches the
+/// stock fixed-size encoder (1 s) and decoder (25 frames) with overlapping windows.
 /// </summary>
 internal sealed class CommunityCodec : IQwen3Codec
 {
-    /// <summary>Folder name of the variable-length codec export.</summary>
+    /// <summary>
+    /// Folder name of the variable-length codec export.
+    /// </summary>
     public const string VariableCodecFolder = "codec-variable";
 
     private const int SampleRate = 24000;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public int OutputSampleRate => SampleRate;
+
     private const int FrameSamples = 1920;
     private const int FixedDecoderFrames = 25;
     private const int FixedEncoderSamples = 24000;
@@ -61,13 +64,17 @@ internal sealed class CommunityCodec : IQwen3Codec
         _decoderOnGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
     }
 
-    /// <summary>Gets whether decoding is exact rather than stitched from fixed windows.</summary>
+    /// <summary>
+    /// Gets whether decoding is exact rather than stitched from fixed windows.
+    /// </summary>
     public bool UsesVariableLengthDecoder => _variableDecoder;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public int DecodeUpsampleRate => FrameSamples;
 
-    /// <summary>Finds a variable-length codec in the given folder, the export, or its two parents.</summary>
+    /// <summary>
+    /// Finds a variable-length codec in the given folder, the export, or its two parents.
+    /// </summary>
     internal static string? FindVariableCodec(string exportDirectory, string? codecDirectory)
     {
         if (codecDirectory == Qwen3TTS.StockCodec)
@@ -95,7 +102,7 @@ internal sealed class CommunityCodec : IQwen3Codec
         File.Exists(Path.Combine(directory, "tok_encoder.onnx")) &&
         File.Exists(Path.Combine(directory, "tok_decoder.onnx"));
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public List<(long[] Codes, int Frames, int Groups)> Encode(List<float[]> wavs, List<int> sampleRates)
     {
         var encoded = new List<(long[], int, int)>(wavs.Count);
@@ -111,7 +118,7 @@ internal sealed class CommunityCodec : IQwen3Codec
         return encoded;
     }
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public (List<float[]> Wavs, int SampleRate) Decode(List<(long[] Codes, int Frames, int Groups)> audioCodesList)
     {
         var wavs = new List<float[]>(audioCodesList.Count);
@@ -230,7 +237,9 @@ internal sealed class CommunityCodec : IQwen3Codec
         return output;
     }
 
-    /// <summary>Runs the decoder, moving it to CPU for this instance if the GPU is out of memory.</summary>
+    /// <summary>
+    /// Runs the decoder, moving it to CPU for this instance if the GPU is out of memory.
+    /// </summary>
     private IDisposableReadOnlyCollection<OrtValue> RunDecoder(OrtValue codes)
     {
         var feeds = new Dictionary<string, OrtValue>(1) { ["audio_codes"] = codes };

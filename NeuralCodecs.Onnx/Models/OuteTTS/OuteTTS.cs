@@ -1,34 +1,29 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntimeGenAI;
-using NAudio.Wave;
-using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
-using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using NeuralCodecs.Onnx.Utils;
 using System.Buffers;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
 using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
-using System.Diagnostics;
-using NeuralCodecs.Onnx.Models.OuteTTS;
 
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// OuteTTS (Oute Text-to-Speech) implementation.
-/// A Llama-backboned text-to-speech model that uses DAC (Descript Audio Codec) for audio generation.
-/// Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC speech encoding.
-/// Supports voice cloning via speaker profiles.
+/// OuteTTS (Oute Text-to-Speech) implementation. A Llama-backboned text-to-speech model that uses
+/// DAC (Descript Audio Codec) for audio generation. Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC
+/// speech encoding. Supports voice cloning via speaker profiles.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 {
     private readonly Model _model;
@@ -41,7 +36,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     public IModelConfig Config => _config;
 
-    /// <summary>Sample rate of the generated audio.</summary>
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
@@ -103,8 +100,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #region Prompt Formatting
 
     /// <summary>
-    /// Formats a text prompt for OuteTTS generation.
-    /// OuteTTS v1 format: &lt;|im_start|&gt;\n&lt;|text_start|&gt;{text}&lt;|text_end|&gt;\n&lt;|audio_start|&gt;\n
+    /// Formats a text prompt for OuteTTS generation. OuteTTS v1 format:
+    /// &lt;|im_start|&gt;\n&lt;|text_start|&gt;{text}&lt;|text_end|&gt;\n&lt;|audio_start|&gt;\n
     /// When a speaker profile is provided, it includes speaker codes for voice cloning.
     /// </summary>
     /// <param name="text">Text to synthesize (normalized, readable text without newlines recommended)</param>
@@ -121,13 +118,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return PromptFormatter.GetCompletionPrompt(text, speaker);
     }
 
-    #endregion
+    #endregion Prompt Formatting
 
     #region Token Generation - Primary API
 
     /// <summary>
-    /// Generates audio tokens from text using the OuteTTS model.
-    /// Returns ReadOnlyMemory for efficient, span-backed storage.
+    /// Generates audio tokens from text using the OuteTTS model. Returns ReadOnlyMemory for
+    /// efficient, span-backed storage.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -160,11 +157,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Generation loop that samples each token in C# with <see cref="OuteTTSSampler"/>, so min-p and the
-    /// windowed repetition penalty apply. Each step reads the logits, picks a token, and appends it, which runs
-    /// the model for the next step.
+    /// Generation loop that samples each token in C# with <see cref="OuteTTSSampler"/>, so min-p
+    /// and the windowed repetition penalty apply. Each step reads the logits, picks a token, and
+    /// appends it, which runs the model for the next step.
     /// </summary>
-    /// <exception cref="ArgumentException">Beam search was requested together with min-p or a penalty window.</exception>
+    /// <exception cref="ArgumentException">
+    /// Beam search was requested together with min-p or a penalty window.
+    /// </exception>
     private static ReadOnlyMemory<long> GenerateTokensWithSampler(Generator generator, GenerationOptions options, CancellationToken cancellationToken)
     {
         if (options.NumBeams > 1)
@@ -200,8 +199,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Configures generator parameters efficiently.
-    /// Enables graph capture for CUDA performance optimization.
+    /// Configures generator parameters efficiently. Enables graph capture for CUDA performance optimization.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options)
@@ -225,8 +223,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Optimized token generation loop using ArrayPool and returning ReadOnlyMemory.
-    /// Updated for ONNX GenAI v0.11.0+ with GetNextTokens() API - MAJOR PERFORMANCE IMPROVEMENT.
+    /// Optimized token generation loop using ArrayPool and returning ReadOnlyMemory. Updated for
+    /// ONNX GenAI v0.11.0+ with GetNextTokens() API - MAJOR PERFORMANCE IMPROVEMENT.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private ReadOnlyMemory<long> GenerateTokensOptimized(Generator generator, CancellationToken cancellationToken)
@@ -292,13 +290,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         buffer = newBuffer;
     }
 
-    #endregion
+    #endregion Token Generation - Primary API
 
     #region Token Generation - Pooled API (Advanced)
 
     /// <summary>
-    /// Generates audio tokens with pooled memory for zero-copy performance.
-    /// Caller must dispose the returned IMemoryOwner.
+    /// Generates audio tokens with pooled memory for zero-copy performance. Caller must dispose the
+    /// returned IMemoryOwner.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -353,13 +351,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Token Generation - Pooled API (Advanced)
 
     #region Audio Token Extraction
 
     /// <summary>
-    /// Extracts only audio tokens from a sequence of tokens.
-    /// Audio tokens are those >= OuteTTSTokenConverter.AUDIO_TOKEN_OFFSET.
+    /// Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;= OuteTTSTokenConverter.AUDIO_TOKEN_OFFSET.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
@@ -368,14 +365,14 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return OuteTTSTokenConverter.ExtractAudioTokens(allTokens.Span);
     }
 
-    #endregion
+    #endregion Audio Token Extraction
 
     #region Speech Generation - Primary API
 
     /// <summary>
-    /// Generates speech from text and returns audio samples.
-    /// When a speaker profile is provided, the generated voice will match the speaker's characteristics.
-    /// This is the primary speech generation method.
+    /// Generates speech from text and returns audio samples. When a speaker profile is provided,
+    /// the generated voice will match the speaker's characteristics. This is the primary speech
+    /// generation method.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -389,13 +386,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return owner.Memory.ToArray();
     }
 
-    #endregion
+    #endregion Speech Generation - Primary API
 
     #region Speech Generation - Pooled API (Advanced)
 
     /// <summary>
-    /// Generates speech with pooled memory for zero-copy performance.
-    /// Caller must dispose the returned IMemoryOwner.
+    /// Generates speech with pooled memory for zero-copy performance. Caller must dispose the
+    /// returned IMemoryOwner.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -447,7 +444,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
         for (int i = 0; i < chunks.Length; i++)
         {
-
             var tokens = GenerateTokens(chunks[i], options, speaker);
 
             using var audioChunkOwner = DecodeTokensToAudioPooled(tokens.Span);
@@ -536,17 +532,19 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     private sealed class EmptyMemoryOwner : IMemoryOwner<float>
     {
         public Memory<float> Memory => Memory<float>.Empty;
-        public void Dispose() { }
+
+        public void Dispose()
+        { }
     }
 
-    #endregion
+    #endregion Speech Generation - Pooled API (Advanced)
 
     #region ITextToSpeech
 
     /// <summary>
-    /// Synthesizes speech. The voice is <see cref="GenerationOptions.Speaker"/>. An empty profile, such as
-    /// <see cref="SpeakerProfile.None"/>, uses the model's own voice. <see cref="GenerationOptions.GenerationType"/>
-    /// selects regular, chunked or batch generation.
+    /// Synthesizes speech. The voice is <see cref="GenerationOptions.Speaker"/>. An empty profile,
+    /// such as <see cref="SpeakerProfile.None"/>, uses the model's own voice. <see
+    /// cref="GenerationOptions.GenerationType"/> selects regular, chunked or batch generation.
     /// </summary>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -614,13 +612,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion ITextToSpeech
 
     #region Batch Generation (Async)
 
     /// <summary>
-    /// Batch generation for processing multiple text chunks in parallel (async).
-    /// Optimized for throughput when generating speech from long texts.
+    /// Batch generation for processing multiple text chunks in parallel (async). Optimized for
+    /// throughput when generating speech from long texts.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (must have GenerationType.Batch)</param>
@@ -649,7 +647,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
             var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken).ConfigureAwait(false);
 
-
             var allC1 = new List<int>();
             var allC2 = new List<int>();
 
@@ -674,7 +671,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
                     CodecOperation.Encoding);
             }
 
-
             var dacCodes = new int[1, 2, allC1.Count];
             for (int i = 0; i < allC1.Count; i++)
             {
@@ -687,7 +683,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             try
             {
                 audioSamples = _dacDecoder.Decode(ortCodes);
-
             }
             finally
             {
@@ -781,7 +776,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Batch Generation (Async)
 
     #region Utility Methods
 
@@ -876,7 +871,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return result;
     }
 
-    #endregion
+    #endregion Utility Methods
 
     #region IDisposable
 
@@ -899,7 +894,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         GC.SuppressFinalize(this);
     }
 
-    #endregion
+    #endregion IDisposable
 }
 
 /// <summary>

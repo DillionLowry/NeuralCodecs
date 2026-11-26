@@ -1,27 +1,26 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
-using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Core.Utils;
-using NeuralCodecs.Onnx;
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the DAC (Descript Audio Codec) neural audio codec that combines encoding, quantization, and decoding
-/// for efficient audio compression and reconstruction.
-/// Based on the Descript DAC model architecture.
+/// Implements the DAC (Descript Audio Codec) neural audio codec that combines encoding,
+/// quantization, and decoding for efficient audio compression and reconstruction. Based on the
+/// Descript DAC model architecture.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public partial class DAC : INeuralCodec
 {
     private readonly DACConfig _config;
@@ -29,6 +28,7 @@ public partial class DAC : INeuralCodec
 
     // Input/Output tensor names based on DAC ONNX model structure
     private const string ENCODER_INPUT_NAME = "input_values";
+
     private const string ENCODER_OUTPUT_NAME = "audio_codes";
     private const string DECODER_INPUT_NAME = "audio_codes";
     private const string DECODER_OUTPUT_NAME = "audio_values";
@@ -115,8 +115,8 @@ public partial class DAC : INeuralCodec
     }
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
-    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
+    /// no weights to load afterwards. Construct a new instance, or use the matching
     /// <c>NeuralCodecs.CreateDACAsync</c> factory, to load a different model file.
     /// </summary>
     /// <exception cref="NotSupportedException">Always thrown.</exception>
@@ -134,7 +134,10 @@ public partial class DAC : INeuralCodec
     /// memory and can be passed straight to <see cref="Decode"/>.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>OrtValue collection containing codes of shape [batch, codebooks, frames]. The caller disposes it.</returns>
+    /// <returns>
+    /// OrtValue collection containing codes of shape [batch, codebooks, frames]. The caller
+    /// disposes it.
+    /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyCollection<OrtValue> Encode(float[] audio)
@@ -144,8 +147,8 @@ public partial class DAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory.
-    /// This is the recommended decoding method.
+    /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory. This is
+    /// the recommended decoding method.
     /// </summary>
     /// <param name="codes">OrtValue collection containing codes of shape [batch, codebooks, frames]</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
@@ -188,7 +191,9 @@ public partial class DAC : INeuralCodec
         }
     }
 
-    /// <summary>Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.</summary>
+    /// <summary>
+    /// Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
+    /// </summary>
     private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
     {
         ArgumentNullException.ThrowIfNull(audio);
@@ -204,7 +209,7 @@ public partial class DAC : INeuralCodec
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
     }
 
-    #endregion
+    #endregion Primary API - OrtValue-based (Recommended)
 
     #region Legacy API - Tensor-based (For Compatibility)
 
@@ -272,8 +277,8 @@ public partial class DAC : INeuralCodec
     }
 
     /// <summary>
-    /// Encodes audio and returns the encoder outputs as named values for code that uses the
-    /// <see cref="NamedOnnxValue"/> API. The caller disposes them.
+    /// Encodes audio and returns the encoder outputs as named values for code that uses the <see
+    /// cref="NamedOnnxValue"/> API. The caller disposes them.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
@@ -288,7 +293,7 @@ public partial class DAC : INeuralCodec
         return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
-    #endregion
+    #endregion Legacy API - Tensor-based (For Compatibility)
 
     #region Audio File Processing
 
@@ -297,7 +302,9 @@ public partial class DAC : INeuralCodec
     /// </summary>
     /// <param name="inputPath">Path to input audio file</param>
     /// <param name="outputPath">Path to save reconstructed audio</param>
-    /// <param name="targetSampleRate">Target sample rate for processing (uses config sample rate if null)</param>
+    /// <param name="targetSampleRate">
+    /// Target sample rate for processing (uses config sample rate if null)
+    /// </param>
     /// <returns>Reconstructed audio as float array</returns>
     public async Task<float[]> ProcessAudioFileAsync(
         string inputPath, string outputPath, int? targetSampleRate = null)
@@ -358,7 +365,7 @@ public partial class DAC : INeuralCodec
         return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
     }
 
-    #endregion
+    #endregion Audio File Processing
 
     /// <summary>
     /// Gets metadata information about the loaded models.

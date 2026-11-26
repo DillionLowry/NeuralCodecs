@@ -1,8 +1,8 @@
-using System.Diagnostics;
-using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
+using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 
@@ -43,13 +43,13 @@ internal sealed class CommunityTalker : IQwen3Talker
                 "fp16 Qwen3 talkers can diverge from the original model and fail to stop. Use cuda_fp32.");
     }
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public ITalkerEmbeddings Embeddings => _embeddings;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public bool SupportsBatch => false;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public GenerationResult GenerateCodes(
         OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
         int maxNewTokens,
@@ -71,7 +71,7 @@ internal sealed class CommunityTalker : IQwen3Talker
         return result!;
     }
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
         OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
         int maxNewTokens,
@@ -351,6 +351,8 @@ internal sealed class CommunityTalker : IQwen3Talker
 
 internal static class CommunityOrtValueExtensions
 {
-    /// <summary>Copies a float tensor to a managed array.</summary>
+    /// <summary>
+    /// Copies a float tensor to a managed array.
+    /// </summary>
     public static float[] GetTensorDataAsSpanCopy(this OrtValue value) => value.GetTensorDataAsSpan<float>().ToArray();
 }

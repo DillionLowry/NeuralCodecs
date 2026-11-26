@@ -4,9 +4,10 @@ using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Picks the next OuteTTS token from raw model logits, with the sampling OuteTTS recommends: a repetition penalty
-/// over a recent token window, then temperature, top-k, top-p and min-p. ONNX Runtime GenAI applies its
-/// repetition penalty to the whole sequence and has no min-p, so OuteTTS uses this when either is set.
+/// Picks the next OuteTTS token from raw model logits, with the sampling OuteTTS recommends: a
+/// repetition penalty over a recent token window, then temperature, top-k, top-p and min-p. ONNX
+/// Runtime GenAI applies its repetition penalty to the whole sequence and has no min-p, so OuteTTS
+/// uses this when either is set.
 /// </summary>
 internal sealed class OuteTTSSampler
 {
@@ -25,7 +26,8 @@ internal sealed class OuteTTSSampler
     }
 
     /// <summary>
-    /// Whether <paramref name="options"/> need this sampler: min-p or a windowed repetition penalty is set.
+    /// Whether <paramref name="options"/> need this sampler: min-p or a windowed repetition penalty
+    /// is set.
     /// </summary>
     public static bool IsRequired(GenerationOptions options) =>
         options.MinP > 0f || (options.RepetitionPenaltyRange > 0 && options.RepetitionPenalty != 1f);
@@ -33,15 +35,21 @@ internal sealed class OuteTTSSampler
     /// <summary>
     /// Picks the next token from the last position of <paramref name="logits"/>.
     /// </summary>
-    /// <param name="logits">Model logits, shape [batch, positions, vocab]; only the last row of batch 0 is used.</param>
-    /// <param name="sequence">Every token so far, prompt included. The penalty window is taken from its end.</param>
+    /// <param name="logits">
+    /// Model logits, shape [batch, positions, vocab]; only the last row of batch 0 is used.
+    /// </param>
+    /// <param name="sequence">
+    /// Every token so far, prompt included. The penalty window is taken from its end.
+    /// </param>
     public int Next(Tensor logits, ReadOnlySpan<int> sequence)
     {
         var row = LastRow(logits);
         return Next(row, sequence);
     }
 
-    /// <summary>Picks the next token from one row of logits. The row is modified.</summary>
+    /// <summary>
+    /// Picks the next token from one row of logits. The row is modified.
+    /// </summary>
     internal int Next(Span<float> row, ReadOnlySpan<int> sequence)
     {
         ApplyRepetitionPenalty(row, sequence);
@@ -129,11 +137,13 @@ internal sealed class OuteTTSSampler
             case ElementType.float32:
                 logits.GetData<float>().Slice(offset, vocab).CopyTo(_row);
                 break;
+
             case ElementType.float16:
                 var half = logits.GetData<Half>().Slice(offset, vocab);
                 for (int i = 0; i < vocab; i++)
                     _row[i] = (float)half[i];
                 break;
+
             default:
                 throw new NotSupportedException($"OuteTTS logits of type {logits.Type()} are not supported.");
         }
@@ -141,9 +151,9 @@ internal sealed class OuteTTSSampler
     }
 
     /// <summary>
-    /// Penalizes each distinct token in the last <see cref="GenerationOptions.RepetitionPenaltyRange"/> tokens once:
-    /// positive logits are divided by the penalty and negative ones multiplied. A range of zero or less uses the
-    /// whole sequence.
+    /// Penalizes each distinct token in the last <see
+    /// cref="GenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are divided
+    /// by the penalty and negative ones multiplied. A range of zero or less uses the whole sequence.
     /// </summary>
     private void ApplyRepetitionPenalty(Span<float> row, ReadOnlySpan<int> sequence)
     {
@@ -164,8 +174,8 @@ internal sealed class OuteTTSSampler
     }
 
     /// <summary>
-    /// Fills <see cref="_candidates"/> with the top-k token ids, or every id when top-k is off, sorted by
-    /// descending logit.
+    /// Fills <see cref="_candidates"/> with the top-k token ids, or every id when top-k is off,
+    /// sorted by descending logit.
     /// </summary>
     private int SelectCandidates(ReadOnlySpan<float> row)
     {

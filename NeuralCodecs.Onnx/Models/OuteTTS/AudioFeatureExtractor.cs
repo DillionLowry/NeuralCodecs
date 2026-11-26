@@ -3,8 +3,8 @@ using System.Numerics;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Extracts audio features for OuteTTS speaker profiling.
-/// Features include energy, spectral centroid, and pitch.
+/// Extracts audio features for OuteTTS speaker profiling. Features include energy, spectral
+/// centroid, and pitch.
 /// </summary>
 public class AudioFeatureExtractor
 {
@@ -82,8 +82,8 @@ public class AudioFeatureExtractor
     }
 
     /// <summary>
-    /// Calculates spectral centroid normalized to [0, 1].
-    /// The spectral centroid indicates where the "center of mass" of the spectrum is located.
+    /// Calculates spectral centroid normalized to [0, 1]. The spectral centroid indicates where the
+    /// "center of mass" of the spectrum is located.
     /// </summary>
     private static float CalculateSpectralCentroid(float[] audio, int sampleRate)
     {
@@ -175,8 +175,8 @@ public class AudioFeatureExtractor
     }
 
     /// <summary>
-    /// Simple DFT implementation (Discrete Fourier Transform).
-    /// For production, consider using a proper FFT library.
+    /// Simple DFT implementation (Discrete Fourier Transform). For production, consider using a
+    /// proper FFT library.
     /// </summary>
     private static Complex[] ComputeDFT(Complex[] input)
     {

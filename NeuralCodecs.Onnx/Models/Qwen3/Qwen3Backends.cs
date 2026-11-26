@@ -7,13 +7,19 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 /// </summary>
 public interface ITalkerEmbeddings : IDisposable
 {
-    /// <summary>Projects text token IDs [B,S] to embeddings [B,S,D].</summary>
+    /// <summary>
+    /// Projects text token IDs [B,S] to embeddings [B,S,D].
+    /// </summary>
     OrtValue TextProject(OrtValue inputIds);
 
-    /// <summary>Embeds first-codebook or control IDs [B,S] to embeddings [B,S,D].</summary>
+    /// <summary>
+    /// Embeds first-codebook or control IDs [B,S] to embeddings [B,S,D].
+    /// </summary>
     OrtValue CodecEmbed(OrtValue inputIds);
 
-    /// <summary>Sums all code-group embeddings for each frame, returning [1,Frames,D].</summary>
+    /// <summary>
+    /// Sums all code-group embeddings for each frame, returning [1,Frames,D].
+    /// </summary>
     OrtValue SumCodeEmbeddings((long[] Data, int Frames, int Groups) codes, int hiddenSize);
 }
 
@@ -22,13 +28,19 @@ public interface ITalkerEmbeddings : IDisposable
 /// </summary>
 public interface IQwen3Talker : IDisposable
 {
-    /// <summary>Gets the embedding lookups that belong to this talker.</summary>
+    /// <summary>
+    /// Gets the embedding lookups that belong to this talker.
+    /// </summary>
     ITalkerEmbeddings Embeddings { get; }
 
-    /// <summary>Gets whether one generation loop can process more than one prompt.</summary>
+    /// <summary>
+    /// Gets whether one generation loop can process more than one prompt.
+    /// </summary>
     bool SupportsBatch { get; }
 
-    /// <summary>Generates all codes and returns the complete result.</summary>
+    /// <summary>
+    /// Generates all codes and returns the complete result.
+    /// </summary>
     GenerationResult GenerateCodes(
         OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
         int maxNewTokens,
@@ -39,7 +51,9 @@ public interface IQwen3Talker : IDisposable
         int? seed = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Generates codes and yields them in chunks of <paramref name="chunkSizeFrames"/>.</summary>
+    /// <summary>
+    /// Generates codes and yields them in chunks of <paramref name="chunkSizeFrames"/>.
+    /// </summary>
     IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
         OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
         int maxNewTokens,
@@ -57,15 +71,23 @@ public interface IQwen3Talker : IDisposable
 /// </summary>
 public interface IQwen3Codec : IDisposable
 {
-    /// <summary>Gets the number of output samples per code frame.</summary>
+    /// <summary>
+    /// Gets the number of output samples per code frame.
+    /// </summary>
     int DecodeUpsampleRate { get; }
 
-    /// <summary>Sample rate of decoded audio.</summary>
+    /// <summary>
+    /// Sample rate of decoded audio.
+    /// </summary>
     int OutputSampleRate { get; }
 
-    /// <summary>Encodes waveforms to code frames.</summary>
+    /// <summary>
+    /// Encodes waveforms to code frames.
+    /// </summary>
     List<(long[] Codes, int Frames, int Groups)> Encode(List<float[]> wavs, List<int> sampleRates);
 
-    /// <summary>Decodes code frames to waveforms.</summary>
+    /// <summary>
+    /// Decodes code frames to waveforms.
+    /// </summary>
     (List<float[]> Wavs, int SampleRate) Decode(List<(long[] Codes, int Frames, int Groups)> audioCodesList);
 }

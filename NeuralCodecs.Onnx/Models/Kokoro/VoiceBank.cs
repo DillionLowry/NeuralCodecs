@@ -116,10 +116,12 @@ public sealed class NpyArray
             case "<f4" or "|f4" or "=f4":
                 Buffer.BlockCopy(bytes, dataStart, data, 0, elementCount * sizeof(float));
                 break;
+
             case "<f8" or "=f8":
                 for (var i = 0; i < elementCount; i++)
                     data[i] = (float)BitConverter.ToDouble(bytes, dataStart + i * sizeof(double));
                 break;
+
             default:
                 throw new NotSupportedException($"Unsupported npy dtype: {descr}");
         }

@@ -153,8 +153,9 @@ public class SNACConfig() : IModelConfig
     };
 
     /// <summary>
-    /// Gets or sets the model path: an export directory, a decoder <c>.onnx</c> file, or a repository id.
-    /// Informational only; the SNAC constructors and <c>NeuralCodecs.CreateSNACAsync</c> take the path directly.
+    /// Gets or sets the model path: an export directory, a decoder <c>.onnx</c> file, or a
+    /// repository id. Informational only; the SNAC constructors and
+    /// <c>NeuralCodecs.CreateSNACAsync</c> take the path directly.
     /// </summary>
     [JsonIgnore]
     public string? ModelPath { get; set; }

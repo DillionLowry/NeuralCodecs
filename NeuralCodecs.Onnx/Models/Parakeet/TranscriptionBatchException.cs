@@ -9,8 +9,8 @@ namespace NeuralCodecs.Onnx.Models.Parakeet;
 public sealed record TranscriptionFailure(int Index, string Path, Exception Error);
 
 /// <summary>
-/// Thrown when one or more files in a batch transcription fail. The batch still attempts every file, so
-/// <see cref="Results"/> holds the transcriptions that succeeded.
+/// Thrown when one or more files in a batch transcription fail. The batch still attempts every
+/// file, so <see cref="Results"/> holds the transcriptions that succeeded.
 /// </summary>
 public sealed class TranscriptionBatchException : AggregateException
 {
@@ -29,9 +29,13 @@ public sealed class TranscriptionBatchException : AggregateException
         Failures = failures;
     }
 
-    /// <summary>One entry per input file, in input order. Null where the file failed.</summary>
+    /// <summary>
+    /// One entry per input file, in input order. Null where the file failed.
+    /// </summary>
     public IReadOnlyList<string?> Results { get; }
 
-    /// <summary>The files that failed, in input order.</summary>
+    /// <summary>
+    /// The files that failed, in input order.
+    /// </summary>
     public IReadOnlyList<TranscriptionFailure> Failures { get; }
 }

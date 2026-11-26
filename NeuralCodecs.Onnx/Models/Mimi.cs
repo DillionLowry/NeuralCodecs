@@ -1,26 +1,26 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
-using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Core.Utils;
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the Mimi neural audio codec developed by Kyutai.
-/// Mimi is a state-of-the-art audio codec that combines semantic and acoustic information
-/// into audio tokens running at 12.5Hz with a bitrate of 1.1kbps.
+/// Implements the Mimi neural audio codec developed by Kyutai. Mimi is a state-of-the-art audio
+/// codec that combines semantic and acoustic information into audio tokens running at 12.5Hz with a
+/// bitrate of 1.1kbps.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public partial class Mimi : INeuralCodec
 {
     private readonly MimiConfig _config;
@@ -119,8 +119,8 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
-    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
+    /// no weights to load afterwards. Construct a new instance, or use the matching
     /// <c>NeuralCodecs.CreateMimiAsync</c> factory, to load a different model file.
     /// </summary>
     /// <exception cref="NotSupportedException">Always thrown.</exception>
@@ -138,7 +138,9 @@ public partial class Mimi : INeuralCodec
     /// memory and can be passed straight to <see cref="Decode"/>.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>OrtValue collection containing codes of shape [batch, 32, frames]. The caller disposes it.</returns>
+    /// <returns>
+    /// OrtValue collection containing codes of shape [batch, 32, frames]. The caller disposes it.
+    /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyCollection<OrtValue> Encode(float[] audio)
@@ -148,8 +150,8 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory.
-    /// This is the recommended decoding method.
+    /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory. This is
+    /// the recommended decoding method.
     /// </summary>
     /// <param name="codes">OrtValue collection containing codes of shape [batch, 32, frames]</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
@@ -192,7 +194,9 @@ public partial class Mimi : INeuralCodec
         }
     }
 
-    /// <summary>Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.</summary>
+    /// <summary>
+    /// Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
+    /// </summary>
     private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
     {
         ArgumentNullException.ThrowIfNull(audio);
@@ -208,7 +212,7 @@ public partial class Mimi : INeuralCodec
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
     }
 
-    #endregion
+    #endregion Primary API - OrtValue-based (Recommended)
 
     #region Legacy API - Tensor-based (For Compatibility)
 
@@ -258,7 +262,7 @@ public partial class Mimi : INeuralCodec
         }
     }
 
-    #endregion
+    #endregion Legacy API - Tensor-based (For Compatibility)
 
     #region Audio File Processing
 
@@ -324,7 +328,7 @@ public partial class Mimi : INeuralCodec
         return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
     }
 
-    #endregion
+    #endregion Audio File Processing
 
     /// <summary>
     /// Gets metadata information about the loaded models.

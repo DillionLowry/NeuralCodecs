@@ -1,17 +1,20 @@
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Text;
-using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Onnx.Models.Piper;
 
 namespace NeuralCodecs.Onnx.Models.Piper;
 
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
 {
     private const long PadId = 0;
@@ -162,8 +165,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     }
 
     /// <summary>
-    /// Synthesizes all sentences and returns the concatenated audio. Null options use
-    /// <see cref="GetDefaultOptions"/>. This resets any synthesis started with <see cref="StartSynthesis"/>.
+    /// Synthesizes all sentences and returns the concatenated audio. Null options use <see
+    /// cref="GetDefaultOptions"/>. This resets any synthesis started with <see cref="StartSynthesis"/>.
     /// </summary>
     public AudioResult Synthesize(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -175,8 +178,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     }
 
     /// <summary>
-    /// Streams one result per sentence. The synthesizer holds one sentence queue, so do not interleave this
-    /// with <see cref="StartSynthesis"/> or another stream on the same instance.
+    /// Streams one result per sentence. The synthesizer holds one sentence queue, so do not
+    /// interleave this with <see cref="StartSynthesis"/> or another stream on the same instance.
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -198,7 +201,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         }
     }
 
-    /// <summary>Copies the next sentence out of the reused chunk buffers, or returns null when done.</summary>
+    /// <summary>
+    /// Copies the next sentence out of the reused chunk buffers, or returns null when done.
+    /// </summary>
     private float[]? NextSentence() =>
         SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok ? chunk.Samples.ToArray() : null;
 

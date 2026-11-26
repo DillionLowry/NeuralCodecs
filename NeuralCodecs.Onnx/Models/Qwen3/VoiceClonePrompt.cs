@@ -7,16 +7,24 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// </summary>
     public class VoiceClonePrompt : IDisposable
     {
-        /// <summary>Reference codec codes for ICL mode.</summary>
+        /// <summary>
+        /// Reference codec codes for ICL mode.
+        /// </summary>
         public List<(long[] Data, int Frames, int Groups)> RefCode { get; set; } = [];
-        
-        /// <summary>Reference speaker embeddings (x-vectors). Null for items without reference audio.</summary>
+
+        /// <summary>
+        /// Reference speaker embeddings (x-vectors). Null for items without reference audio.
+        /// </summary>
         public List<OrtValue?> RefSpkEmbedding { get; set; } = [];
-        
-        /// <summary>Flags indicating x-vector-only mode per batch element.</summary>
+
+        /// <summary>
+        /// Flags indicating x-vector-only mode per batch element.
+        /// </summary>
         public List<bool> XVectorOnlyMode { get; set; } = [];
-        
-        /// <summary>Flags indicating ICL (In-Context Learning) mode per batch element.</summary>
+
+        /// <summary>
+        /// Flags indicating ICL (In-Context Learning) mode per batch element.
+        /// </summary>
         public List<bool> IclMode { get; set; } = [];
 
         /// <summary>
