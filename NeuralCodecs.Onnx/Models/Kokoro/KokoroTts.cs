@@ -9,6 +9,7 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
 {
     private static readonly Regex PunctuationSplit = new("([.,!?;])", RegexOptions.Compiled);
@@ -156,7 +157,11 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         }
     }
 
-    public IReadOnlyList<string> GetVoices() => _voices.Names;
+    public IReadOnlyList<string> GetVoices()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _voices.Names;
+    }
 
     /// <summary>Sample rate of the generated audio.</summary>
     public int SampleRate => KokoroConfig.SampleRate;
@@ -172,6 +177,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
     /// <summary>Synthesizes the whole text.</summary>
     public AudioResult Synthesize(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var parts = new List<float[]>();
         foreach (var part in SynthesizeBatches(text, options, cancellationToken))
             parts.Add(part);
@@ -181,6 +187,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
     /// <summary>Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).</summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         // Validate before the first MoveNext so argument errors surface at the call.
         options ??= new KokoroOptions();
         ValidateSpeed(options.Speed);
@@ -306,7 +313,12 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         _runOptions.Dispose();
         if (_ownsSession) _session.Dispose();
     }
+
+    private bool _disposed;
 }

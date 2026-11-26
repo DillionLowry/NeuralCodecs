@@ -11,6 +11,7 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// NeuCodec ONNX encoder for converting 16 kHz audio to 50 Hz FSQ codes.
 /// Use the model produced by python_tools/conversion-scripts/neucodec/export_encoder_onnx.py.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class NeuCodecEncoder : IDisposable
 {
     public const int SampleRate = NeuCodecFeatureExtractor.SampleRate;

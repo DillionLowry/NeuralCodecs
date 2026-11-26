@@ -15,6 +15,7 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// NeuCodec ONNX decoder for converting FSQ codes to audio. Provides high-performance neural audio
 /// decoding using ONNX Runtime.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public class NeuCodecDecoder : INeuralCodec
 {
     private static readonly string[] CodesInput = ["codes"];
@@ -107,6 +108,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <exception cref="InvalidOperationException">No encoder model was provided</exception>
     public int[] EncodeAudio(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoder is null)
@@ -123,6 +125,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Decoded audio waveform with shape [batch_size, 1, audio_length]</returns>
     public float[,,] DecodeToAudio(int[,,] codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
 
         if (codes.GetLength(1) != 1)
@@ -213,6 +216,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Decoded mono audio waveform</returns>
     public float[] DecodeToMonoAudio(int[] codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
@@ -223,6 +227,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Decoded mono audio waveform</returns>
     public float[] DecodeToMonoAudio(ReadOnlySpan<int> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         int seqLength = codes.Length;
         var reshapedCodes = new int[1, 1, seqLength];
 
@@ -253,6 +258,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Number of samples written</returns>
     public int DecodeToMonoAudio(ReadOnlySpan<int> codes, Span<float> destination)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var audio = DecodeToMonoAudio(codes);
         var sourceSpan = audio.AsSpan();
         int copyLength = Math.Min(sourceSpan.Length, destination.Length);
@@ -267,6 +273,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Decoded mono audio waveform</returns>
     public float[] DecodeToMonoAudio(long[] codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
@@ -277,6 +284,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Decoded mono audio waveform</returns>
     public float[] DecodeToMonoAudio(ReadOnlySpan<long> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         int length = codes.Length;
         var intCodes = ArrayPool<int>.Shared.Rent(length);
 
@@ -331,6 +339,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>List of decoded audio waveforms</returns>
     public List<float[]> DecodeBatch(List<int[]> batchCodes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (batchCodes == null || !batchCodes.Any())
             throw new ArgumentException("Batch codes cannot be null or empty", nameof(batchCodes));
 
@@ -386,6 +395,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>List of decoded audio waveforms</returns>
     public List<float[]> DecodeBatch(ReadOnlySpan<int[]> batchCodes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (batchCodes.IsEmpty)
             throw new ArgumentException("Batch codes cannot be empty", nameof(batchCodes));
 
@@ -455,6 +465,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Task containing decoded mono audio waveform</returns>
     public async Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return await Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -470,6 +481,7 @@ public class NeuCodecDecoder : INeuralCodec
     /// <returns>Task containing decoded mono audio waveform</returns>
     public async Task<float[]> DecodeToMonoAudioAsync(ReadOnlyMemory<int> codes, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return await Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -510,27 +522,23 @@ public class NeuCodecDecoder : INeuralCodec
         return ValidateFSQCodes(codes.AsSpan());
     }
 
-    // TODO: decide if this stays
     /// <summary>
     /// Gets information about the loaded model.
     /// </summary>
-    /// <returns>Model information including input/output shapes</returns>
+    /// <returns>The decoder file, sample rate, hop length, and decoder inputs and outputs.</returns>
     public ModelInfo GetModelInfo()
     {
-        var inputMeta = _session.InputMetadata.First();
-        var outputMeta = _session.OutputMetadata.First();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var (inputs, outputs) = ModelInfo.Describe(_session);
 
         return new ModelInfo
         {
+            ModelName = "NeuCodec",
             ModelPath = _modelPath,
-            InputName = inputMeta.Key,
-            InputShape = inputMeta.Value.Dimensions.ToArray(),
-            InputType = inputMeta.Value.ElementType.ToString(),
-            OutputName = outputMeta.Key,
-            OutputShape = outputMeta.Value.Dimensions.ToArray(),
-            OutputType = outputMeta.Value.ElementType.ToString(),
             SampleRate = SampleRate,
-            HopLength = HopLength
+            HopLength = HopLength,
+            Inputs = inputs,
+            Outputs = outputs
         };
     }
 

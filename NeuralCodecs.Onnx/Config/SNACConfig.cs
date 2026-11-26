@@ -1,4 +1,4 @@
-﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Configuration;
 using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Config;

@@ -56,6 +56,7 @@ public sealed class OnnxSessionManager : IDisposable
     /// <exception cref="LoadException">Thrown when model loading fails</exception>
     public InferenceSession CreateSession(string modelPath)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
 
@@ -85,6 +86,7 @@ public sealed class OnnxSessionManager : IDisposable
     /// <returns>Dictionary of name to inference session mappings</returns>
     public Dictionary<string, InferenceSession> CreateSessions(Dictionary<string, string> modelPaths)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var sessions = new Dictionary<string, InferenceSession>();
 
         foreach (var kvp in modelPaths)

@@ -24,6 +24,7 @@ namespace NeuralCodecs.Onnx.Models.Supertonic;
 /// 3. Vector Estimator - iteratively denoises latent vectors
 /// 4. Vocoder - converts latent vectors to audio waveform
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 {
     private readonly InferenceSession _dpSession;
@@ -262,6 +263,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public float[] GenerateSpeech(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var owner = GenerateSpeechPooled(text, voiceStyle, options);
         return owner.Memory.ToArray();
     }
@@ -276,6 +278,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] GenerateSpeech(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var voiceStyle = LoadVoiceStyle(voiceStylePath);
         return GenerateSpeech(text, voiceStyle, options);
     }
@@ -295,6 +298,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public IMemoryOwner<float> GenerateSpeechPooled(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -321,6 +325,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IMemoryOwner<float> GenerateSpeechPooled(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var voiceStyle = LoadVoiceStyle(voiceStylePath);
         return GenerateSpeechPooled(text, voiceStyle, options);
     }
@@ -406,6 +411,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         SupertonicConfig.VoiceStyle voiceStyle,
         SupertonicConfig.GenerationOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (textList == null || textList.Count == 0)
             throw new ArgumentException("Text list cannot be null or empty", nameof(textList));
 
@@ -429,6 +435,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <returns>Array of individual audio segments</returns>
     public float[][] ExtractBatchSegments(float[] batchWav, float[] durations)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         int bsz = durations.Length;
         var segments = new float[bsz][];
         int segmentSize = batchWav.Length / bsz;
@@ -459,6 +466,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// </summary>
     public AudioResult Synthesize(string text, SupertonicConfig.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (voiceStyle, resolved) = PrepareSynthesis(text, options);
         var audio = new List<float>();
         foreach (var part in GenerateChunks(text, voiceStyle, resolved, cancellationToken))
@@ -469,6 +477,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <summary>Streams one result per text chunk. The voice is chosen as in Synthesize.</summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SupertonicConfig.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (voiceStyle, resolved) = PrepareSynthesis(text, options);
         return TtsStreaming.FromSynchronous(() => GenerateChunks(text, voiceStyle, resolved, cancellationToken), SampleRate, cancellationToken);
     }
@@ -689,8 +698,11 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <param name="filename">Output path.</param>
     /// <param name="audioData">Mono samples.</param>
     /// <param name="sampleRate">Sample rate, or null for <see cref="SampleRate"/>.</param>
-    public void WriteWavFile(string filename, float[] audioData, int? sampleRate = null) =>
+    public void WriteWavFile(string filename, float[] audioData, int? sampleRate = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         AudioFile.WriteWav(filename, audioData, sampleRate ?? SampleRate);
+    }
 
     #endregion
 

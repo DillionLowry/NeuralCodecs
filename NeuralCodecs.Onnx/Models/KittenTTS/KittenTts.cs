@@ -14,6 +14,7 @@ using NeuralCodecs.Onnx.Models.KittenTTS.Text;
 namespace NeuralCodecs.Onnx.Models.KittenTTS;
 
 /// <summary>Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.</summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 {
     public const int OutputSampleRate = 24000;
@@ -68,6 +69,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     /// <summary>Synthesizes the full text and returns the concatenated audio.</summary>
     public AudioResult Synthesize(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var audio = new List<float>();
         foreach (var chunk in PrepareChunks(text, options, cancellationToken))
             audio.AddRange(chunk);
@@ -77,6 +79,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     /// <summary>Streams one result per sentence chunk.</summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var chunks = PrepareChunks(text, options, cancellationToken);
         return TtsStreaming.FromSynchronous(() => chunks, SampleRate, cancellationToken);
     }
@@ -92,12 +95,16 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     }
 
     /// <summary>Applies the reference text cleanup and sentence chunking.</summary>
-    public IReadOnlyList<string> SplitText(string text, bool cleanText = true) =>
-        ChunkTextUtil.ChunkText(cleanText ? _preprocessor.Process(text) : text);
+    public IReadOnlyList<string> SplitText(string text, bool cleanText = true)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return ChunkTextUtil.ChunkText(cleanText ? _preprocessor.Process(text) : text);
+    }
 
     /// <summary>Converts one chunk to model token IDs, including start and end tokens.</summary>
     public long[] Tokenize(string chunk)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var phonemes = new StringBuilder();
         foreach (var part in PunctuationSplit.Split(chunk))
         {

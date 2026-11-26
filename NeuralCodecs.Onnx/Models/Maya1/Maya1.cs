@@ -19,6 +19,7 @@ namespace NeuralCodecs.Onnx.Models.Maya1;
 /// This class manages the complete TTS pipeline including tokenization, token generation,
 /// and audio decoding. It provides both synchronous and asynchronous APIs for speech generation.
 /// Supports repetition loop detection and GPU acceleration via CUDA.
+/// <para>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</para>
 /// </remarks>
 public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 {
@@ -152,6 +153,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public int[] BuildPromptTokens(string text, string description)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -208,8 +210,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </remarks>
     /// <exception cref="CodecException">Thrown when token generation fails.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null) =>
-        GenerateTokens(text, options, CancellationToken.None);
+    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GenerateTokens(text, options, CancellationToken.None);
+    }
 
     private long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
     {
@@ -311,6 +316,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         Maya1Config.GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= Maya1Config.GenerationOptions.Default;
 
         var promptTokens = BuildPromptTokens(text, options.Description);
@@ -402,6 +408,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return Maya1TokenConverter.ExtractAudioTokens(allTokens, Maya1Config.SpecialTokens.CodeEnd);
     }
 
@@ -413,6 +420,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(long[] allTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return ExtractAudioTokens(allTokens.AsSpan());
     }
 
@@ -436,8 +444,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </remarks>
     /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null) =>
-        GenerateSpeech(text, options, CancellationToken.None);
+    public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GenerateSpeech(text, options, CancellationToken.None);
+    }
 
     private float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
     {
@@ -501,6 +512,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         int chunkSize = 0,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (chunkSize <= 0)
         {
             var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken).ConfigureAwait(false);
@@ -547,8 +559,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>Synthesizes speech. The voice is described by <see cref="Maya1Config.GenerationOptions.Description"/>.</summary>
-    public AudioResult Synthesize(string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
-        new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+    public AudioResult Synthesize(string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+    }
 
     /// <summary>
     /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC frames,
@@ -557,6 +572,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
         string text, Maya1Config.GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await foreach (var chunk in GenerateSpeechAsync(text, options, StreamChunkTokens, cancellationToken).ConfigureAwait(false))
         {
             if (chunk.Length > 0)
@@ -614,6 +630,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </remarks>
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return
             serviceKey is not null ? null :
             serviceType == typeof(Model) ? _model :

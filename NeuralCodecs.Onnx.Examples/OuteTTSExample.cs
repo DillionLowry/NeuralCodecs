@@ -285,7 +285,6 @@ public static class OuteTTSExample
         // Voice cloning configuration
         var vcConfig = OuteTTSConfig.GenerationOptions.VoiceCloning;
         Console.WriteLine("Voice Cloning Configuration:");
-        Console.WriteLine($"  Voice Cloning Mode: {vcConfig.VoiceCloningMode}");
         Console.WriteLine($"  Temperature: {vcConfig.Temperature}");
         Console.WriteLine($"  Max Length: {vcConfig.MaxLength}");
         Console.WriteLine();

@@ -13,6 +13,7 @@ using NeuralCodecs.Onnx.Models.NeuCodec;
 
 namespace NeuralCodecs.Onnx.Models;
 
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 {
     private readonly Model _model;
@@ -174,11 +175,15 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     public long[] GenerateSpeechCodes(string text, long[] refCodes, string refText, GenerationOptions? options = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return GenerateSpeechCodes(text, refCodes.AsSpan(), refText, options);
     }
 
-    public long[] GenerateSpeechCodes(string text, ReadOnlySpan<long> refCodes, string refText, GenerationOptions? options = null) =>
-        GenerateSpeechCodes(text, refCodes, refText, options, CancellationToken.None);
+    public long[] GenerateSpeechCodes(string text, ReadOnlySpan<long> refCodes, string refText, GenerationOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GenerateSpeechCodes(text, refCodes, refText, options, CancellationToken.None);
+    }
 
     private long[] GenerateSpeechCodes(string text, ReadOnlySpan<long> refCodes, string refText, GenerationOptions? options, CancellationToken cancellationToken)
     {
@@ -268,6 +273,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= GenerationOptions.Default;
 
         var promptText = ApplyChatTemplate(refCodes.Span, refText, text);
@@ -400,6 +406,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken).ConfigureAwait(false))
         {
             yield return code;
@@ -413,6 +420,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await foreach (var audio in GenerateAudioStreamAsync(text, refCodes.AsMemory(), refText, options, cancellationToken).ConfigureAwait(false))
         {
             yield return audio;
@@ -426,6 +434,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureDecoderInitialized();
         options ??= GenerationOptions.Default;
         const int ChunkSize = 25;
@@ -453,16 +462,23 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     #region Generation Methods
 
-    public float[] Synthesize(string text, long[] referenceCodes, string referenceText) =>
-        Synthesize(text, referenceCodes.AsSpan(), referenceText, null).Audio;
+    public float[] Synthesize(string text, long[] referenceCodes, string referenceText)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Synthesize(text, referenceCodes.AsSpan(), referenceText, null).Audio;
+    }
 
     public SynthesisResult Synthesize(string text, long[] referenceCodes, string referenceText, GenerationOptions? options)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return Synthesize(text, referenceCodes.AsSpan(), referenceText, options);
     }
 
-    public SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options) =>
-        Synthesize(text, referenceCodes, referenceText, options, CancellationToken.None);
+    public SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Synthesize(text, referenceCodes, referenceText, options, CancellationToken.None);
+    }
 
     private SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options, CancellationToken cancellationToken)
     {
@@ -514,6 +530,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// </summary>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (codes, referenceText) = RequireReference(options);
         return new AudioResult(Synthesize(text, codes.Span, referenceText, options, cancellationToken).Audio, SampleRate);
     }
@@ -525,6 +542,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
         string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (codes, referenceText) = RequireReference(options);
         await foreach (var chunk in GenerateAudioStreamAsync(text, codes, referenceText, options, cancellationToken).ConfigureAwait(false))
         {
@@ -548,11 +566,13 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     public long[] ExtractSpeechCodes(long[] generatedTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return ExtractSpeechCodes(generatedTokens.AsSpan());
     }
 
     public long[] ExtractSpeechCodes(ReadOnlySpan<long> generatedTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var decodedText = DecodeTokens(generatedTokens);
         var matches = SpeechCodeRegex().Matches(decodedText);
 
@@ -584,6 +604,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var tokenizerStream = _tokenizer.CreateStream();
         var sb = new StringBuilder(tokens.Length * 4);
 
@@ -597,11 +618,13 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     public (int totalTokens, int speechTokens, int textTokens) GetTokenStats(long[] tokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return GetTokenStats(tokens.AsSpan());
     }
 
     public (int totalTokens, int speechTokens, int textTokens) GetTokenStats(ReadOnlySpan<long> tokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var decodedText = DecodeTokens(tokens);
         int speechTokens = SpeechCodeRegex().Count(decodedText);
         int textTokens = tokens.Length - speechTokens;
@@ -609,10 +632,15 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     }
 
     /// <summary>Returns the en-us phonemes NeuTTS feeds to the model for <paramref name="text"/>.</summary>
-    public string Phonemize(string text) => ToPhones(text);
+    public string Phonemize(string text)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return ToPhones(text);
+    }
 
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return
             serviceKey is not null ? null :
             serviceType == typeof(Model) ? _model :

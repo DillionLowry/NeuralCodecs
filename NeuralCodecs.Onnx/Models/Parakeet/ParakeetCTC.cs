@@ -1,4 +1,4 @@
-﻿using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
@@ -24,11 +24,13 @@ namespace NeuralCodecs.Onnx.Models.Parakeet;
 /// Supports FastConformer-CTC architecture for speech-to-text conversion.
 /// This is an ASR model (speech-to-text), not a TTS model.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public class ParakeetCTC : INeuralCodec
 {
     private readonly OnnxSessionManager _sessionManager;
     private InferenceSession? _session;
     private readonly ParakeetConfig _config;
+    private readonly string _modelPath;
     private readonly ParakeetConfig.InferenceOptions _options;
     private readonly ParakeetCTCTokenizer? _tokenizer;
     private bool _disposed = false;
@@ -36,11 +38,6 @@ public class ParakeetCTC : INeuralCodec
     private const string AudioInputName = "input_features";
     private const string AttentionMaskInputName = "attention_mask";
     private const string LogitsOutputName = "logits";
-
-    // Token IDs based on actual tokenizer config
-    private const int UnkTokenId = 0;      // <unk> token
-    private const int PadTokenId = 1024;   // <pad> token (also CTC blank)
-    private const int VocabSize = 1025;    // Total vocabulary size
 
     /// <summary>
     /// Initializes the Parakeet CTC model.
@@ -61,6 +58,7 @@ public class ParakeetCTC : INeuralCodec
         if (!File.Exists(modelPath))
             throw new LoadException($"Model file not found: {modelPath}", "ParakeetCTC", modelPath);
 
+        _modelPath = modelPath;
         _config = config ?? ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         _options = options ?? ParakeetConfig.InferenceOptions.Default;
 
@@ -106,31 +104,312 @@ public class ParakeetCTC : INeuralCodec
     /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
     /// <returns>Transcribed text</returns>
     public string Transcribe(float[] audioData, int sampleRate = 16000)
-        => Transcribe(audioData, sampleRate, CancellationToken.None);
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return TranscribeDetailed(audioData, sampleRate).Text;
+    }
 
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private string Transcribe(float[] audioData, int sampleRate, CancellationToken cancellationToken)
+    /// <summary>
+    /// Transcribes speech and returns the text with the details that <see cref="ParakeetConfig.InferenceOptions"/>
+    /// requests: word and token timestamps, confidence scores, the frame alignment and beam search alternatives.
+    /// </summary>
+    /// <param name="audioData">Audio samples (16kHz, mono)</param>
+    /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
+    /// <param name="cancellationToken">Cancels the model run.</param>
+    /// <returns>The detailed transcription.</returns>
+    /// <exception cref="ArgumentException">The sample rate is wrong, or the audio is shorter than
+    /// <see cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/>.</exception>
+    public ParakeetTranscription TranscribeDetailed(float[] audioData, int sampleRate = 16000, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (audioData == null || audioData.Length == 0)
-            return string.Empty;
+            return EmptyTranscription;
 
         if (sampleRate != _config.SampleRate)
+            throw new ArgumentException($"Sample rate must be {_config.SampleRate}Hz, got {sampleRate}Hz", nameof(sampleRate));
+
+        ValidateDuration(audioData.Length, sampleRate);
+
+        var windows = SplitWindows(audioData, sampleRate);
+        var parts = RunBatches(windows.Select(w => w.Samples).ToList(), sampleRate, cancellationToken);
+        return ParakeetCtcDecoder.Merge(parts, windows.Select(w => w.Offset).ToList());
+    }
+
+    /// <summary>
+    /// Transcribes speech from audio file to text (synchronous).
+    /// </summary>
+    /// <param name="audioFilePath">Path to the audio file</param>
+    /// <returns>Transcribed text</returns>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public string TranscribeFile(string audioFilePath)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return TranscribeFileDetailed(audioFilePath).Text;
+    }
+
+    /// <summary>
+    /// Transcribes an audio file and returns the detailed result. See <see cref="TranscribeDetailed"/>.
+    /// </summary>
+    /// <param name="audioFilePath">Path to the audio file. It is downmixed and resampled to 16 kHz.</param>
+    /// <param name="cancellationToken">Cancels the model run.</param>
+    /// <returns>The detailed transcription.</returns>
+    public ParakeetTranscription TranscribeFileDetailed(string audioFilePath, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return TranscribeDetailed(LoadAudioFile(audioFilePath), _config.SampleRate, cancellationToken);
+    }
+
+    /// <summary>
+    /// Transcribes multiple audio files in batch (synchronous). Files are run through the model
+    /// <see cref="ParakeetConfig.InferenceOptions.BatchSize"/> at a time, padded as
+    /// <see cref="ParakeetConfig.AudioPreprocessConfig.PaddingSide"/> and
+    /// <see cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/> specify. Every file is attempted, even
+    /// after one fails.
+    /// </summary>
+    /// <param name="audioFilePaths">Paths to audio files</param>
+    /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
+    /// <exception cref="TranscriptionBatchException">One or more files failed. The exception holds the
+    /// transcriptions that succeeded and the error for each file that failed.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public string[] TranscribeFiles(string[] audioFilePaths)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (audioFilePaths == null || audioFilePaths.Length == 0)
+            return Array.Empty<string>();
+
+        var detailed = TranscribeFilesCore(audioFilePaths, CancellationToken.None, out var failures);
+        var results = detailed.Select(d => d?.Text).ToArray();
+
+        if (failures.Count > 0)
+            throw new TranscriptionBatchException(results, failures);
+
+        return results!;
+    }
+
+    /// <summary>
+    /// Transcribes multiple audio files in batch and returns the detailed results. See <see cref="TranscribeFiles"/>.
+    /// </summary>
+    /// <param name="audioFilePaths">Paths to audio files</param>
+    /// <param name="cancellationToken">Cancels the remaining model runs.</param>
+    /// <returns>Detailed transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
+    /// <exception cref="TranscriptionBatchException">One or more files failed.</exception>
+    public ParakeetTranscription[] TranscribeFilesDetailed(string[] audioFilePaths, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (audioFilePaths == null || audioFilePaths.Length == 0)
+            return Array.Empty<ParakeetTranscription>();
+
+        var detailed = TranscribeFilesCore(audioFilePaths, cancellationToken, out var failures);
+
+        if (failures.Count > 0)
+            throw new TranscriptionBatchException(detailed.Select(d => d?.Text).ToArray(), failures);
+
+        return detailed!;
+    }
+
+    private static readonly ParakeetTranscription EmptyTranscription = new() { Text = string.Empty };
+
+    private float[] LoadAudioFile(string audioFilePath)
+    {
+        if (string.IsNullOrEmpty(audioFilePath))
+            throw new ArgumentNullException(nameof(audioFilePath));
+
+        if (!File.Exists(audioFilePath))
+            throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
+
+        return AudioFile.Load(audioFilePath, _config.SampleRate);
+    }
+
+    private void ValidateDuration(int samples, int sampleRate)
+    {
+        var minDuration = _options.AudioPreprocessing.MinDuration;
+        var seconds = samples / (double)sampleRate;
+        if (seconds < minDuration)
+            throw new ArgumentException(
+                $"Audio is {seconds:F2}s, shorter than AudioPreprocessing.MinDuration ({minDuration:F2}s).");
+    }
+
+    /// <summary>
+    /// Splits audio longer than <see cref="ParakeetConfig.AudioPreprocessConfig.MaxDuration"/> into consecutive
+    /// windows of that length. Audio within the limit, or with no limit, is one window.
+    /// </summary>
+    private List<(float[] Samples, double Offset)> SplitWindows(float[] audio, int sampleRate)
+    {
+        var maxDuration = _options.AudioPreprocessing.MaxDuration;
+        if (maxDuration is not > 0f)
+            return [(audio, 0.0)];
+
+        var windowSamples = Math.Max(1, (int)(maxDuration.Value * sampleRate));
+        if (audio.Length <= windowSamples)
+            return [(audio, 0.0)];
+
+        var windows = new List<(float[] Samples, double Offset)>();
+        for (int start = 0; start < audio.Length; start += windowSamples)
         {
-            throw new ArgumentException($"Sample rate must be {_config.SampleRate}Hz, got {sampleRate}Hz");
+            var length = Math.Min(windowSamples, audio.Length - start);
+            windows.Add((audio.AsSpan(start, length).ToArray(), start / (double)sampleRate));
         }
+        return windows;
+    }
+
+    private ParakeetTranscription?[] TranscribeFilesCore(
+        string[] audioFilePaths, CancellationToken cancellationToken, out List<TranscriptionFailure> failures)
+    {
+        failures = [];
+        var sampleRate = _config.SampleRate;
+        var results = new ParakeetTranscription?[audioFilePaths.Length];
+
+        // Load every file and split it into windows, so windows of all files share batches.
+        var owners = new List<int>();
+        var windowAudio = new List<float[]>();
+        var windowOffsets = new List<double>();
+        var errors = new Exception?[audioFilePaths.Length];
+        var hasAudio = new bool[audioFilePaths.Length];
+
+        for (int i = 0; i < audioFilePaths.Length; i++)
+        {
+            try
+            {
+                var audio = LoadAudioFile(audioFilePaths[i]);
+                if (audio.Length == 0)
+                {
+                    results[i] = EmptyTranscription;
+                    continue;
+                }
+
+                ValidateDuration(audio.Length, sampleRate);
+                foreach (var (samples, offset) in SplitWindows(audio, sampleRate))
+                {
+                    owners.Add(i);
+                    windowAudio.Add(samples);
+                    windowOffsets.Add(offset);
+                }
+                hasAudio[i] = true;
+            }
+            catch (Exception ex)
+            {
+                errors[i] = ex;
+            }
+        }
+
+        var windowResults = new ParakeetTranscription?[windowAudio.Count];
+        var batchSize = Math.Max(1, _options.BatchSize);
+        for (int start = 0; start < windowAudio.Count; start += batchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var count = Math.Min(batchSize, windowAudio.Count - start);
+            var batch = windowAudio.GetRange(start, count);
+            try
+            {
+                var decoded = RunModel(batch, sampleRate, cancellationToken);
+                for (int j = 0; j < count; j++)
+                    windowResults[start + j] = decoded[j];
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception) when (count > 1)
+            {
+                // Run the windows one at a time so each failure is reported against its own file.
+                for (int j = 0; j < count; j++)
+                {
+                    try
+                    {
+                        windowResults[start + j] = RunModel([batch[j]], sampleRate, cancellationToken)[0];
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        errors[owners[start + j]] ??= ex;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                errors[owners[start]] ??= ex;
+            }
+        }
+
+        for (int i = 0; i < audioFilePaths.Length; i++)
+        {
+            if (errors[i] is { } error)
+            {
+                failures.Add(new TranscriptionFailure(i, audioFilePaths[i], error));
+                continue;
+            }
+            if (!hasAudio[i])
+                continue;
+
+            var parts = new List<ParakeetTranscription>();
+            var offsets = new List<double>();
+            for (int w = 0; w < owners.Count; w++)
+            {
+                if (owners[w] != i)
+                    continue;
+                parts.Add(windowResults[w]!);
+                offsets.Add(windowOffsets[w]);
+            }
+            results[i] = ParakeetCtcDecoder.Merge(parts, offsets);
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Runs windows through the model <see cref="ParakeetConfig.InferenceOptions.BatchSize"/> at a time.
+    /// </summary>
+    private List<ParakeetTranscription> RunBatches(List<float[]> windows, int sampleRate, CancellationToken cancellationToken)
+    {
+        var batchSize = Math.Max(1, _options.BatchSize);
+        var results = new List<ParakeetTranscription>(windows.Count);
+        for (int start = 0; start < windows.Count; start += batchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            results.AddRange(RunModel(windows.GetRange(start, Math.Min(batchSize, windows.Count - start)), sampleRate, cancellationToken));
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// Runs one batch of audio through the model and decodes each item. Mel features of different lengths are
+    /// padded to the longest, and the attention mask marks the valid frames.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private List<ParakeetTranscription> RunModel(List<float[]> batch, int sampleRate, CancellationToken cancellationToken)
+    {
+        var preprocessing = _options.AudioPreprocessing;
+        var padLeft = preprocessing.PaddingSide switch
+        {
+            "right" => false,
+            "left" => true,
+            _ => throw new ArgumentException(
+                $"Unsupported AudioPreprocessing.PaddingSide '{preprocessing.PaddingSide}'. Use 'right' or 'left'.")
+        };
 
         try
         {
-            var melSpectrogram = AudioToMelSpectrogram(audioData, sampleRate);
-            var timeSteps = melSpectrogram.Dimensions[1];
+            var mels = batch.Select(audio => AudioToMelSpectrogram(audio, sampleRate)).ToList();
+            var lengths = mels.Select(m => m.Dimensions[1]).ToArray();
+            var maxFrames = lengths.Max();
+            var features = preprocessing.NumMelBins;
+            var batchCount = batch.Count;
 
-            var attentionMask = new long[timeSteps];
-            Array.Fill(attentionMask, 1L);
+            var input = new float[batchCount * maxFrames * features];
+            var mask = new long[batchCount * maxFrames];
+            for (int b = 0; b < batchCount; b++)
+            {
+                var length = lengths[b];
+                var pad = maxFrames - length;
+                var first = padLeft ? pad : 0;
+                var itemInput = input.AsSpan(b * maxFrames * features, maxFrames * features);
+                itemInput.Fill(preprocessing.PaddingValue);
+                mels[b].Buffer.Span.CopyTo(itemInput.Slice(first * features, length * features));
+                mask.AsSpan(b * maxFrames + first, length).Fill(1L);
+            }
 
-            using var melValue = OrtValueUtils.CreateFromTensor(melSpectrogram);
-            using var maskValue = OrtValue.CreateTensorValueFromMemory(attentionMask, [1, timeSteps]);
+            using var melValue = OrtValue.CreateTensorValueFromMemory(input, [batchCount, maxFrames, features]);
+            using var maskValue = OrtValue.CreateTensorValueFromMemory(mask, [batchCount, maxFrames]);
 
             using var runOptions = new RunOptions();
             using var registration = cancellationToken.CanBeCanceled
@@ -146,77 +425,59 @@ public class ParakeetCTC : INeuralCodec
             using var outputs = _session.Run(
                 runOptions, [AudioInputName, AttentionMaskInputName], [melValue, maskValue], [LogitsOutputName]);
 
-            var logits = outputs[0].ToDenseTensor<float>();
+            var shape = outputs[0].GetTensorTypeAndShape().Shape;
+            var outFrames = (int)shape[1];
+            var vocabSize = (int)shape[2];
+            var logits = outputs[0].GetTensorDataAsSpan<float>();
 
-            return DecodeCTC(logits);
+            // Seconds per output frame: the mel hop times the encoder's subsampling factor.
+            var frameDuration = preprocessing.HopLength / (double)sampleRate * maxFrames / outFrames;
+
+            var results = new List<ParakeetTranscription>(batchCount);
+            for (int b = 0; b < batchCount; b++)
+            {
+                var valid = Math.Min(outFrames, SubsampledLength(lengths[b], maxFrames, outFrames));
+                var first = padLeft ? outFrames - valid : 0;
+                var itemLogits = logits.Slice((b * outFrames + first) * vocabSize, valid * vocabSize);
+                results.Add(ParakeetCtcDecoder.Decode(
+                    itemLogits, valid, vocabSize, _tokenizer!.BlankTokenId, _tokenizer, _options,
+                    frameDuration, batch[b].Length / (double)sampleRate));
+            }
+            return results;
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
         {
             throw new CodecException(
                 $"Failed to transcribe audio: {ex.Message}",
                 "ParakeetCTC",
                 CodecOperation.Decoding,
-                $"{audioData.Length} samples",
-                ex
-            );
+                $"{batch.Sum(a => a.Length)} samples in {batch.Count} item(s)",
+                ex);
         }
     }
 
     /// <summary>
-    /// Transcribes speech from audio file to text (synchronous).
+    /// Number of encoder output frames for an item with <paramref name="melFrames"/> valid mel frames. The
+    /// FastConformer front end halves the length three times (stride-2 convolutions with padding), which is
+    /// checked against the padded batch; other front ends fall back to the length ratio.
     /// </summary>
-    /// <param name="audioFilePath">Path to the audio file</param>
-    /// <returns>Transcribed text</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public string TranscribeFile(string audioFilePath)
+    internal static int SubsampledLength(int melFrames, int maxMelFrames, int outFrames)
     {
-        if (string.IsNullOrEmpty(audioFilePath))
-            throw new ArgumentNullException(nameof(audioFilePath));
-
-        if (!File.Exists(audioFilePath))
-            throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
-
-        var audioSamples = AudioFile.Load(audioFilePath, _config.SampleRate);
-
-        return Transcribe(audioSamples, _config.SampleRate);
-    }
-
-    /// <summary>
-    /// Transcribes multiple audio files in batch (synchronous). Every file is attempted, even after one fails.
-    /// </summary>
-    /// <param name="audioFilePaths">Paths to audio files</param>
-    /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
-    /// <exception cref="TranscriptionBatchException">One or more files failed. The exception holds the
-    /// transcriptions that succeeded and the error for each file that failed.</exception>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public string[] TranscribeFiles(string[] audioFilePaths)
-    {
-        if (audioFilePaths == null || audioFilePaths.Length == 0)
-            return Array.Empty<string>();
-
-        var results = new string?[audioFilePaths.Length];
-        List<TranscriptionFailure>? failures = null;
-
-        for (int i = 0; i < audioFilePaths.Length; i++)
+        static int Halve3(int length)
         {
-            try
-            {
-                results[i] = TranscribeFile(audioFilePaths[i]);
-            }
-            catch (Exception ex)
-            {
-                (failures ??= []).Add(new TranscriptionFailure(i, audioFilePaths[i], ex));
-            }
+            for (int i = 0; i < 3; i++)
+                length = (length + 1) / 2;
+            return length;
         }
 
-        if (failures is not null)
-            throw new TranscriptionBatchException(results, failures);
+        if (Halve3(maxMelFrames) == outFrames)
+            return Halve3(melFrames);
 
-        return results!;
+        return Math.Max(1, (int)Math.Round(melFrames * (double)outFrames / maxMelFrames));
     }
 
     #endregion
@@ -236,7 +497,8 @@ public class ParakeetCTC : INeuralCodec
         int sampleRate = 16000,
         CancellationToken cancellationToken = default)
     {
-        return Task.Run(() => Transcribe(audioData, sampleRate), cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Task.Run(() => TranscribeDetailed(audioData, sampleRate, cancellationToken).Text, cancellationToken);
     }
 
     /// <summary>
@@ -250,7 +512,8 @@ public class ParakeetCTC : INeuralCodec
         string audioFilePath,
         CancellationToken cancellationToken = default)
     {
-        return Task.Run(() => TranscribeFile(audioFilePath), cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Task.Run(() => TranscribeFileDetailed(audioFilePath, cancellationToken).Text, cancellationToken);
     }
 
     /// <summary>
@@ -265,6 +528,7 @@ public class ParakeetCTC : INeuralCodec
         string[] audioFilePaths,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return Task.FromResult(Array.Empty<string>());
 
@@ -471,169 +735,31 @@ public class ParakeetCTC : INeuralCodec
 
     #endregion
 
-    #region CTC Decoding
-
-    private string DecodeCTC(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> logits)
-    {
-        var config = _options.Decoding;
-
-        if (config.Strategy == "greedy")
-        {
-            return DecodeGreedy(logits);
-        }
-        else if (config.Strategy == "beam_search")
-        {
-            return DecodeBeamSearch(logits, config.BeamWidth);
-        }
-        else
-        {
-            throw new ArgumentException($"Unsupported decoding strategy: {config.Strategy}");
-        }
-    }
-
-    /// <summary>
-    /// Proper CTC decoding based on the Rust tokenizer implementation
-    /// Handles deduplication, pad token filtering, and word delimiter processing
-    /// </summary>
-    private string DecodeGreedy(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> logits)
-    {
-        var timeSteps = logits.Dimensions[1];
-        var vocabSize = logits.Dimensions[2];
-
-        var rawTokens = new List<int>();
-        for (int t = 0; t < timeSteps; t++)
-        {
-            int bestToken = 0;
-            float bestScore = logits[0, t, 0];
-
-            for (int v = 1; v < vocabSize; v++)
-            {
-                var score = logits[0, t, v];
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestToken = v;
-                }
-            }
-            rawTokens.Add(bestToken);
-        }
-
-        if (_tokenizer != null)
-        {
-            return _tokenizer.DecodeCTCPath(rawTokens.ToArray());
-        }
-
-        var tokenStrings = new List<string>();
-        foreach (var tokenId in rawTokens)
-        {
-            if (tokenId == PadTokenId)
-            {
-                tokenStrings.Add("<pad>");
-            }
-            else if (tokenId == UnkTokenId)
-            {
-                tokenStrings.Add("<unk>");
-            }
-            else
-            {
-                tokenStrings.Add($"<{tokenId}>");
-            }
-        }
-
-        var decodedTokens = DecodeCTCChain(tokenStrings);
-        var result = string.Join("", decodedTokens);
-        result = result.Replace("|", " ");
-        result = System.Text.RegularExpressions.Regex.Replace(result, @"\s+", " ");
-
-        return result.Trim();
-    }
-
-    private List<string> DecodeCTCChain(List<string> tokens)
-    {
-        var result = new List<string>();
-        string? previousToken = null;
-
-        foreach (var token in tokens)
-        {
-            if (token == previousToken)
-            {
-                continue;
-            }
-
-            var processedToken = token.Replace("<pad>", "");
-
-            if (_options.Decoding.CleanupEnabled)
-            {
-                processedToken = CleanupToken(processedToken);
-            }
-
-            if (!string.IsNullOrEmpty(processedToken))
-            {
-                result.Add(processedToken);
-            }
-
-            previousToken = token;
-        }
-
-        return result;
-    }
-
-    private string CleanupToken(string token)
-    {
-        if (string.IsNullOrEmpty(token)) return token;
-
-        token = token.Replace("|", " ");
-        token = System.Text.RegularExpressions.Regex.Replace(token, @"([.!?,:;])", " $1");
-
-        token = token.Replace(" 't", "'t");
-        token = token.Replace(" 're", "'re");
-        token = token.Replace(" 've", "'ve");
-        token = token.Replace(" 'll", "'ll");
-        token = token.Replace(" 's", "'s");
-        token = token.Replace(" 'm", "'m");
-        token = token.Replace(" 'd", "'d");
-
-        return token;
-    }
-
-    private string DecodeBeamSearch(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> logits, int beamWidth)
-    {
-        // Fallback to greedy for now
-        // TODO: Implement proper CTC beam search
-        return DecodeGreedy(logits);
-    }
-
-    #endregion
-
     #region Utility Methods
 
     /// <summary>
     /// Gets information about the loaded model.
     /// </summary>
-    public string GetModelInfo()
+    /// <returns>The model file, architecture, sample rate, configuration metadata, and graph inputs and outputs.
+    /// <see cref="ModelInfo.ToString"/> formats it for display.</returns>
+    public ModelInfo GetModelInfo()
     {
-        var sb = new StringBuilder();
-        sb.AppendLine("Parakeet CTC Model Information:");
-        sb.AppendLine($"Architecture: {_config.Architecture}");
-        sb.AppendLine($"Sample Rate: {_config.SampleRate}Hz");
-        sb.AppendLine($"Version: {_config.Version}");
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        IReadOnlyList<TensorInfo> inputs = [], outputs = [];
+        if (_session is not null)
+            (inputs, outputs) = ModelInfo.Describe(_session);
 
-        if (_config.Metadata.Any())
+        return new ModelInfo
         {
-            sb.AppendLine("Metadata:");
-            foreach (var kvp in _config.Metadata)
-            {
-                sb.AppendLine($"  {kvp.Key}: {kvp.Value}");
-            }
-        }
-
-        if (_session != null)
-        {
-            sb.AppendLine($"Input Names: {string.Join(", ", _session.InputMetadata.Keys)}");
-            sb.AppendLine($"Output Names: {string.Join(", ", _session.OutputMetadata.Keys)}");
-        }
-
-        return sb.ToString();
+            ModelName = "Parakeet CTC",
+            ModelPath = _modelPath,
+            Architecture = _config.Architecture,
+            Version = _config.Version,
+            SampleRate = _config.SampleRate,
+            Metadata = new Dictionary<string, string>(_config.Metadata),
+            Inputs = inputs,
+            Outputs = outputs
+        };
     }
 
     /// <summary>

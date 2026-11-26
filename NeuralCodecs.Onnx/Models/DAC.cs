@@ -1,4 +1,4 @@
-﻿using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NeuralCodecs.Core;
@@ -21,6 +21,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// for efficient audio compression and reconstruction.
 /// Based on the Descript DAC model architecture.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public partial class DAC : INeuralCodec
 {
     private readonly DACConfig _config;
@@ -136,7 +137,11 @@ public partial class DAC : INeuralCodec
     /// <returns>OrtValue collection containing codes of shape [batch, codebooks, frames]. The caller disposes it.</returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> Encode(float[] audio) => EncodeCore(audio, outputMemory: null);
+    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return EncodeCore(audio, outputMemory: null);
+    }
 
     /// <summary>
     /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory.
@@ -148,6 +153,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Decode(IReadOnlyCollection<OrtValue> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
 
@@ -169,6 +175,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var codes = Encode(audio);
         try
         {
@@ -211,6 +218,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Tensor<long> EncodeAudio(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
             using var codes = EncodeCore(audio, _cpuMemoryInfo);
@@ -232,6 +240,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
 
         try
@@ -253,6 +262,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
         if (codes.Count == 0)
             throw new ArgumentException("Codes cannot be empty", nameof(codes));
@@ -268,6 +278,7 @@ public partial class DAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoderSession == null)
             throw new InvalidOperationException("Encoder session not initialized. Use constructor with encoder path.");
 
@@ -291,6 +302,7 @@ public partial class DAC : INeuralCodec
     public async Task<float[]> ProcessAudioFileAsync(
         string inputPath, string outputPath, int? targetSampleRate = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!File.Exists(inputPath))
             throw new LoadException($"Input audio file not found: {inputPath}", "DAC-Input", inputPath);
 
@@ -328,8 +340,11 @@ public partial class DAC : INeuralCodec
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <returns>Audio data as float array</returns>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate) =>
-        AudioFile.LoadAsync(filePath, targetSampleRate);
+    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.LoadAsync(filePath, targetSampleRate);
+    }
 
     /// <summary>
     /// Saves audio data to a WAV file.
@@ -337,8 +352,11 @@ public partial class DAC : INeuralCodec
     /// <param name="filePath">Output file path</param>
     /// <param name="audio">Audio data</param>
     /// <param name="sampleRate">Sample rate</param>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate) =>
-        AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    }
 
     #endregion
 
@@ -348,6 +366,7 @@ public partial class DAC : INeuralCodec
     /// <returns>Dictionary containing encoder and decoder metadata</returns>
     public Dictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>();
 
         if (_encoderSession != null)

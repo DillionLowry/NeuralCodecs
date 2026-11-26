@@ -14,6 +14,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 /// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning support.
 /// Supports single generation, batch processing, and streaming synthesis with optional reference audio.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 {
     /// <summary>
@@ -231,7 +232,11 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <param name="opts">Synthesis options including text, sampling parameters, and optional voice cloning.</param>
     /// <returns>Synthesis result with audio samples and sample rate.</returns>
     /// <exception cref="ArgumentException">Thrown if text is empty.</exception>
-    public SynthesisResult Generate(SynthesisOptions opts) => Generate(opts, opts.MaxNewTokens, CancellationToken.None);
+    public SynthesisResult Generate(SynthesisOptions opts)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Generate(opts, opts.MaxNewTokens, CancellationToken.None);
+    }
 
     private SynthesisResult Generate(SynthesisOptions opts, int maxNewTokens, CancellationToken cancellationToken)
     {
@@ -338,6 +343,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     public AudioResult Synthesize(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var request = (options ?? new SynthesisOptions()).WithText(text);
         var result = Generate(request, request.MaxNewTokens, cancellationToken);
         return new AudioResult(result.Audio, result.SampleRate);
@@ -349,6 +355,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var request = (options ?? new StreamingOptions()).ToStreaming(text);
         request.DecodeChunks = true;
         return TtsStreaming.FromSynchronous(
@@ -358,13 +365,17 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     public SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null)
-        => Generate(new SynthesisOptions { Text = text, MaxNewTokens = maxNewTokens, Seed = seed });
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Generate(new SynthesisOptions { Text = text, MaxNewTokens = maxNewTokens, Seed = seed });
+    }
 
     public SynthesisResult GenerateWithVoiceClone(
         string text, string referenceAudioPath,
         string referenceText = null, string language = "auto",
         bool xVectorOnly = false, int maxNewTokens = 1024, int? seed = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (wav, sr) = AudioFile.ReadWavMono(referenceAudioPath);
         return Generate(new SynthesisOptions
         {
@@ -389,6 +400,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <returns>Speaker embedding vector of dimension <see cref="Qwen3TTSConfig.SpeakerEncoderConfig.EncoderDimension"/>.</returns>
     public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var spkCfg = _config.SpeakerEncoder
             ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         if (sampleRate != spkCfg.SampleRate)
@@ -412,6 +424,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <returns>Speaker embedding OrtValue that must be disposed by the caller.</returns>
     public OrtValue ComputeSpeakerEmbedding(float[] wav)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_usesCommunityExport)
             return ComputeCommunitySpeakerEmbedding(wav);
 
@@ -430,10 +443,14 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <param name="sampleRate">Sample rate of the audio.</param>
     /// <returns>Codec codes with frame and group information.</returns>
     public (long[] Codes, int Frames, int Groups) EncodeAudio(float[] wav, int sampleRate)
-        => _tokenizer.Encode([wav], [sampleRate])[0];
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _tokenizer.Encode([wav], [sampleRate])[0];
+    }
 
     public (float[] Audio, int SampleRate) DecodeAudio((long[] Codes, int Frames, int Groups) codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (wavs, sr) = _tokenizer.Decode([codes]);
         return (wavs[0], sr);
     }
@@ -460,6 +477,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <returns>Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.</returns>
     public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
         ValidateModelFeatures(opts);
@@ -667,6 +685,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         int chunkSizeFrames = 10, bool decodeChunks = true,
         int overlapFrames = 3, int? seed = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var (wav, sr) = AudioFile.ReadWavMono(referenceAudioPath);
         return GenerateStreaming(new StreamingOptions
         {
@@ -694,6 +713,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     public List<SynthesisResult> GenerateBatch(BatchSynthesisOptions batchOpts)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var items = batchOpts.Items;
         if (items == null || items.Count == 0)
             throw new ArgumentException("Batch must contain at least one item.", nameof(batchOpts));
@@ -845,6 +865,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     public List<SynthesisResult> GenerateBatch(
         IReadOnlyList<string> texts, int maxNewTokens = 1024, int? seed = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var items = texts.Select(t => new SynthesisOptions
         {
             Text = t,

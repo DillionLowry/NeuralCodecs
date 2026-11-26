@@ -33,6 +33,8 @@ public enum AudioOutputType
 /// Accepts audio chunks as they arrive and plays them back with minimal latency.
 /// Thread-safe: audio can be fed from any thread while playback runs on the NAudio thread.
 /// </summary>
+/// <remarks>Windows only: playback uses the WinMM and WASAPI output devices.</remarks>
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class RealtimeAudioPlayer : IDisposable
 {
     private readonly IWavePlayer _outputDevice;
@@ -411,14 +413,16 @@ public sealed class RealtimeAudioPlayer : IDisposable
                 NumberOfBuffers = 2,
                 BufferMilliseconds = Math.Max(1, (desiredLatencyMs + 1) / 2)
             },
-            AudioOutputType.WasapiShared => new WasapiOut(
-                AudioClientShareMode.Shared,
-                useEventSync: true,
-                desiredLatencyMs),
-            AudioOutputType.WasapiExclusive => new WasapiOut(
-                AudioClientShareMode.Exclusive,
-                useEventSync: true,
-                desiredLatencyMs),
+            AudioOutputType.WasapiShared => new WasapiPlayerBuilder()
+                .WithSharedMode()
+                .WithEventSync()
+                .WithLatency(desiredLatencyMs)
+                .Build(),
+            AudioOutputType.WasapiExclusive => new WasapiPlayerBuilder()
+                .WithExclusiveMode()
+                .WithEventSync()
+                .WithLatency(desiredLatencyMs)
+                .Build(),
             _ => throw new ArgumentOutOfRangeException(nameof(outputType), outputType, "Unknown output type.")
         };
     }

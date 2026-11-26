@@ -1,4 +1,4 @@
-﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using System.Text.Json;
 

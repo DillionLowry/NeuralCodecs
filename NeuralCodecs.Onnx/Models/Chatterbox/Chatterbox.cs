@@ -1,4 +1,4 @@
-﻿using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
@@ -33,6 +33,7 @@ namespace NeuralCodecs.Onnx.Models.Chatterbox;
 /// - Turbo: Faster inference with temperature, top-k, and top-p sampling
 /// 
 /// Uses ONNX Runtime for cross-platform inference with optional GPU acceleration.
+/// <para>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</para>
 /// </remarks>
 public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 {
@@ -218,6 +219,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         GenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -265,8 +267,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Synthesizes speech. The voice is <see cref="GenerationOptions.TargetVoicePath"/>, or
     /// default_voice.wav in the model directory when it is not set.
     /// </summary>
-    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
-        new(GenerateSpeech(text, null, options, cancellationToken), SampleRate);
+    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new(GenerateSpeech(text, null, options, cancellationToken), SampleRate);
+    }
 
     /// <summary>
     /// Streams one result per sentence group. Chatterbox decodes whole utterances, so each group is
@@ -274,6 +279,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -302,6 +308,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         GenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 

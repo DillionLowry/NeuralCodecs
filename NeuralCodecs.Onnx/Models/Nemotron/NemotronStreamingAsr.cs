@@ -1,4 +1,4 @@
-﻿using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Onnx.Audio;
@@ -14,6 +14,7 @@ namespace NeuralCodecs.Onnx.Models.Nemotron;
 /// Nemotron 3.5 multilingual streaming ASR, running the ONNX export through the ONNX Runtime GenAI
 /// streaming processor. Audio must be mono 16 kHz float PCM.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed partial class NemotronStreamingAsr : IDisposable
 {
     public const int SampleRate = 16000;
@@ -49,6 +50,7 @@ public sealed partial class NemotronStreamingAsr : IDisposable
     /// <summary>Transcribes a complete mono 16 kHz clip.</summary>
     public string Transcribe(ReadOnlySpan<float> audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var stream = CreateStream();
         var text = new StringBuilder(stream.Push(audio));
         text.Append(stream.Flush());
@@ -58,6 +60,7 @@ public sealed partial class NemotronStreamingAsr : IDisposable
     /// <summary>Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>, then transcribes it.</summary>
     public string TranscribeFile(string audioFilePath)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
 

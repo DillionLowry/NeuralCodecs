@@ -19,6 +19,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Implements the SNAC (Specialized Neural Audio Codec) model for efficient audio compression and
 /// reconstruction. SNAC uses a hierarchical vector quantization approach with three levels of audio codes.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public partial class SNAC : INeuralCodec
 {
     private readonly SNACConfig _config;
@@ -140,7 +141,11 @@ public partial class SNAC : INeuralCodec
     /// <returns>OrtValue collection containing the three SNAC codebook levels. The caller disposes it.</returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> Encode(float[] audio) => EncodeCore(audio, outputMemory: null);
+    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return EncodeCore(audio, outputMemory: null);
+    }
 
     /// <summary>
     /// Decodes audio from the three codebook levels produced by <see cref="Encode"/>, in host or device
@@ -152,6 +157,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Decode(IReadOnlyCollection<OrtValue> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
         if (codes.Count != _encoderOutputNames.Count)
@@ -182,6 +188,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var codes = Encode(audio);
         try
         {
@@ -224,6 +231,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public List<Tensor<long>> EncodeAudio(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
             using var codes = EncodeCore(audio, _cpuMemoryInfo);
@@ -256,6 +264,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(List<Tensor<long>> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
         if (codes.Count != 3)
@@ -292,6 +301,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
 
         var levels = new List<Tensor<long>>(_encoderOutputNames.Count);
@@ -311,6 +321,7 @@ public partial class SNAC : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoderSession == null)
             throw new CodecException(
                 "Encoder session not initialized. Use constructor with encoder path.",
@@ -337,6 +348,7 @@ public partial class SNAC : INeuralCodec
     public async Task<float[]> ProcessAudioFileAsync(
         string inputPath, string outputPath, int targetSampleRate = 24000)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!File.Exists(inputPath))
             throw new LoadException($"Input audio file not found: {inputPath}", "SNAC-Input", inputPath);
 
@@ -377,8 +389,11 @@ public partial class SNAC : INeuralCodec
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <returns>Audio data as float array</returns>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate) =>
-        AudioFile.LoadAsync(filePath, targetSampleRate);
+    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.LoadAsync(filePath, targetSampleRate);
+    }
 
     /// <summary>
     /// Saves audio data to a WAV file.
@@ -386,8 +401,11 @@ public partial class SNAC : INeuralCodec
     /// <param name="filePath">Output file path</param>
     /// <param name="audio">Audio data</param>
     /// <param name="sampleRate">Sample rate</param>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate) =>
-        AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
+    }
 
     #endregion Audio File Processing
 
@@ -397,6 +415,7 @@ public partial class SNAC : INeuralCodec
     /// <returns>Dictionary containing encoder and decoder metadata</returns>
     public Dictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>();
 
         if (_encoderSession != null)

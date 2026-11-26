@@ -17,6 +17,7 @@ namespace NeuralCodecs.Onnx.Models.Orpheus;
 /// A high-quality TTS model that generates SNAC audio codec tokens from text.
 /// Supports multiple voices and emotive tags for expressive speech synthesis.
 /// </summary>
+/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
 public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 {
     private readonly Model _model;
@@ -120,6 +121,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <returns>Formatted prompt string</returns>
     public string FormatPrompt(string text, string voice = "tara", bool useSpecialTokens = true)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
@@ -172,8 +174,11 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <param name="options">Generation options (null for defaults)</param>
     /// <returns>Array containing generated tokens</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] GenerateTokens(string text, GenerationOptions? options = null) =>
-        GenerateTokens(text, options, CancellationToken.None);
+    public long[] GenerateTokens(string text, GenerationOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GenerateTokens(text, options, CancellationToken.None);
+    }
 
     private long[] GenerateTokens(string text, GenerationOptions? options, CancellationToken cancellationToken)
     {
@@ -239,6 +244,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         GenerationOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= GenerationOptions.Default;
 
         string prompt = FormatPrompt(text, options.Voice, true);
@@ -298,6 +304,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var result = new List<long>(allTokens.Length);
         foreach (var token in allTokens)
         {
@@ -315,6 +322,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(long[] allTokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return ExtractAudioTokens(allTokens.AsSpan());
     }
 
@@ -330,8 +338,11 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <param name="options">Generation options (null for defaults)</param>
     /// <returns>Audio samples as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, GenerationOptions? options = null) =>
-        GenerateSpeech(text, options, CancellationToken.None);
+    public float[] GenerateSpeech(string text, GenerationOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return GenerateSpeech(text, options, CancellationToken.None);
+    }
 
     private float[] GenerateSpeech(string text, GenerationOptions? options, CancellationToken cancellationToken)
     {
@@ -374,6 +385,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         int chunkSize = 0,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (chunkSize <= 0)
         {
             var audio = await Task.Run(() => GenerateSpeech(text, options, cancellationToken), cancellationToken).ConfigureAwait(false);
@@ -419,8 +431,11 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>Synthesizes speech. The voice is <see cref="GenerationOptions.Voice"/>.</summary>
-    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
-        new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+    }
 
     /// <summary>
     /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC frames,
@@ -429,6 +444,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
         string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         await foreach (var chunk in GenerateSpeechAsync(text, options, StreamChunkTokens, cancellationToken).ConfigureAwait(false))
         {
             if (chunk.Length > 0)
@@ -448,6 +464,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         using var tokenizerStream = _tokenizer.CreateStream();
         var sb = new StringBuilder();
 
@@ -482,6 +499,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return
             serviceKey is not null ? null :
             serviceType == typeof(Model) ? _model :

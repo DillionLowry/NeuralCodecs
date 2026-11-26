@@ -83,27 +83,28 @@ public class ParakeetConfig : IModelConfig
         public float Preemphasis { get; set; } = 0.97f;
 
         /// <summary>
-        /// Padding side for feature sequences. Default: "right".
+        /// Side on which shorter feature sequences are padded when several files share a batch
+        /// (<see cref="InferenceOptions.BatchSize"/> above 1): "right" or "left". Default: "right".
         /// </summary>
         public string PaddingSide { get; set; } = "right";
 
         /// <summary>
-        /// Padding value for sequences. Default: 0.0.
+        /// Feature value written into padded frames of a batch. The attention mask excludes them from the
+        /// encoder. Default: 0.0.
         /// </summary>
         public float PaddingValue { get; set; } = 0.0f;
 
         /// <summary>
-        /// Whether to return attention mask. Default: true.
+        /// Longest audio, in seconds, that runs through the model in one pass. Longer audio is split into
+        /// consecutive windows of this length, transcribed separately and joined, with timestamps offset to the
+        /// window start. A word that crosses a window boundary can be split or misrecognized. Null or zero runs the
+        /// whole audio in one pass. Default: null.
         /// </summary>
-        public bool ReturnAttentionMask { get; set; } = true;
+        public float? MaxDuration { get; set; }
 
         /// <summary>
-        /// Maximum audio duration in seconds for processing. Default: 30.0.
-        /// </summary>
-        public float MaxDuration { get; set; } = 30.0f;
-
-        /// <summary>
-        /// Minimum audio duration in seconds for processing. Default: 0.1.
+        /// Shortest audio, in seconds, that can be transcribed. Shorter non-empty audio throws
+        /// <see cref="ArgumentException"/>. Default: 0.1.
         /// </summary>
         public float MinDuration { get; set; } = 0.1f;
     }
@@ -119,43 +120,31 @@ public class ParakeetConfig : IModelConfig
         public string Strategy { get; set; } = "greedy";
 
         /// <summary>
-        /// Number of beams for beam search decoding. Default: 1 (greedy).
+        /// Number of prefixes kept per frame by beam search. Ignored by greedy decoding. Default: 1.
         /// </summary>
         public int BeamWidth { get; set; } = 1;
 
         /// <summary>
-        /// Length penalty for beam search. Default: 1.0.
+        /// Length normalization exponent for beam search. Each final hypothesis score is the CTC log probability
+        /// divided by <c>max(1, tokens)^LengthPenalty</c>. Zero ranks by raw log probability, which is the standard
+        /// for CTC. Default: 0.0.
         /// </summary>
-        public float LengthPenalty { get; set; } = 1.0f;
+        public float LengthPenalty { get; set; } = 0.0f;
 
         /// <summary>
-        /// Coverage penalty for beam search. Default: 0.0.
-        /// </summary>
-        public float CoveragePenalty { get; set; } = 0.0f;
-
-        /// <summary>
-        /// Whether to preserve word-level alignments. Default: false.
+        /// Whether the detailed result includes the frame-level CTC alignment of the best hypothesis. Default: false.
         /// </summary>
         public bool PreserveAlignments { get; set; } = false;
 
         /// <summary>
-        /// Whether to cleanup tokenization artifacts (spaces before punctuation, contractions).
-        /// Default: true.
-        /// </summary>
-        public bool CleanupEnabled { get; set; } = true;
-
-        /// <summary>
-        /// Whether to compute confidence scores. Default: false.
-        /// </summary>
-        public bool ComputeConfidenceScores { get; set; } = false;
-
-        /// <summary>
-        /// Threshold for confidence-based filtering. Default: 0.0.
+        /// Words whose mean token confidence is below this value are removed from the transcription.
+        /// Zero keeps every word. Default: 0.0.
         /// </summary>
         public float ConfidenceThreshold { get; set; } = 0.0f;
 
         /// <summary>
-        /// Maximum number of alternative hypotheses to return. Default: 1.
+        /// Maximum number of hypotheses in the detailed result's <c>Alternatives</c>, best first. Beam search
+        /// returns up to <see cref="BeamWidth"/>; greedy decoding returns one. Default: 1.
         /// </summary>
         public int MaxAlternatives { get; set; } = 1;
     }
@@ -166,7 +155,9 @@ public class ParakeetConfig : IModelConfig
     public class InferenceOptions
     {
         /// <summary>
-        /// Batch size for processing multiple audio files. Default: 1.
+        /// Number of audio files, or windows of long audio, run through the model together by
+        /// <c>TranscribeFiles</c> and <c>TranscribeDetailed</c>. Shorter items are padded to the longest.
+        /// Default: 1.
         /// </summary>
         public int BatchSize { get; set; } = 1;
 
@@ -181,12 +172,14 @@ public class ParakeetConfig : IModelConfig
         public DecodingConfig Decoding { get; set; } = new DecodingConfig();
 
         /// <summary>
-        /// Whether to return word-level timestamps. Default: false.
+        /// Whether the detailed result includes words and tokens with start and end times. Default: false.
         /// </summary>
         public bool ReturnTimestamps { get; set; } = false;
 
         /// <summary>
-        /// Whether to return confidence scores. Default: false.
+        /// Whether the detailed result includes confidence scores: one for the transcription and, with
+        /// <see cref="ReturnTimestamps"/>, one per word and token. A token's confidence is its mean frame
+        /// probability. Default: false.
         /// </summary>
         public bool ReturnConfidenceScores { get; set; } = false;
 
@@ -222,8 +215,7 @@ public class ParakeetConfig : IModelConfig
             {
                 Strategy = "beam_search",
                 BeamWidth = 5,
-                LengthPenalty = 1.2f,
-                ComputeConfidenceScores = true
+                MaxAlternatives = 5
             },
             ReturnConfidenceScores = true,
             ReturnTimestamps = true
