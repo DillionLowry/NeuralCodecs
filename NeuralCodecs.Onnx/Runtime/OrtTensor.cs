@@ -157,7 +157,7 @@ namespace NeuralCodecs.Onnx.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Span<long> MutableLongSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<long>();
 
-        // Managed-array copies — only use when a float[]/long[] is truly needed
+        // Managed-array copies - only use when a float[]/long[] is truly needed
 
         public static float[] CopyFloatData(OrtValue v)
         {
@@ -179,7 +179,7 @@ namespace NeuralCodecs.Onnx.Runtime
 
         /// <summary>
         /// Allocates a new ORT-owned buffer of the same shape and copies src into it.
-        /// Reads shape once, copies via mutable span — no managed array.
+        /// Reads shape once, copies via mutable span - no managed array.
         /// </summary>
         public static OrtValue CloneFloat(OrtValue src)
         {

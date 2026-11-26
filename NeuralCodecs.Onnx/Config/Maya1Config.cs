@@ -152,12 +152,12 @@ public class Maya1Config : IModelConfig
         public bool DetectRepetitionLoops { get; set; } = false;
 
         /// <summary>
-        /// Default options optimized for balanced quality and speed.
+        /// Uses the default sampling and length settings.
         /// </summary>
         public static GenerationOptions Default => new();
 
         /// <summary>
-        /// Options for high-quality, deterministic speech.
+        /// Uses lower temperature and a longer maximum length.
         /// </summary>
         public static GenerationOptions HighQuality => new()
         {
@@ -168,7 +168,7 @@ public class Maya1Config : IModelConfig
         };
 
         /// <summary>
-        /// Options for fast, expressive speech.
+        /// Uses a shorter maximum length and faster sampling settings.
         /// </summary>
         public static GenerationOptions Fast => new()
         {

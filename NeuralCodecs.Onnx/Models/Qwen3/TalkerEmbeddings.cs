@@ -17,7 +17,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly OrtSession _codePredictorEmbed;
         private readonly RunOptions _runOpts = new RunOptions();
 
-        // Reusable single-entry dict per session — avoids allocating a new
+        // Reusable single-entry dict per session - avoids allocating a new
         // Dictionary<string,OrtValue> on every embed call.
         private readonly Dictionary<string, OrtValue> _textDict = new(1);
 
@@ -29,7 +29,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         private readonly string[] _cpEmbedInNames, _cpEmbedOutNames;
 
-        // Hot-loop state — created by InitHotLoop, released by CleanupHotLoop/Dispose. Avoids
+        // Hot-loop state - created by InitHotLoop, released by CleanupHotLoop/Dispose. Avoids
         // per-call alloc+clone in CodecEmbed/CodePredictorEmbed during the decode loop.
         private HotLoopState? _hot;
 
@@ -226,7 +226,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <summary>
         /// Hot-loop codec embed: reads the [B,1] int64 input buffer (set via <see
         /// cref="InitHotLoop"/>, mutated in-place by the caller) → writes into pre-allocated
-        /// [B,1,D]. Returns the shared output buffer — caller must NOT dispose it.
+        /// [B,1,D]. Returns the shared output buffer - caller must NOT dispose it.
         /// </summary>
         public OrtValue CodecEmbedHot()
         {
@@ -248,7 +248,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         /// <summary>
         /// Hot-loop code predictor embed: reads the [B,1] int64 input buffer + step → writes into
-        /// pre-allocated [B,1,D]. Returns the shared output buffer — caller must NOT dispose it.
+        /// pre-allocated [B,1,D]. Returns the shared output buffer - caller must NOT dispose it.
         /// </summary>
         public OrtValue CodePredictorEmbedHot(int generationStep)
         {

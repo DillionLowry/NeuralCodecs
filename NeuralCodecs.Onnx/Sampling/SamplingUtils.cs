@@ -28,7 +28,7 @@ namespace NeuralCodecs.Onnx.Sampling
                 float sum = 0f;
                 for (int i = 0; i < V; i++) { row[i] = MathF.Exp(row[i] - max); sum += row[i]; }
 
-                // Vectorised scale pass — avoids scalar multiply loop over full vocab
+                // Vectorised scale pass - avoids scalar multiply loop over full vocab
                 float inv = 1f / sum;
                 var vInv = new Vector<float>(inv);
                 int vi = 0;
@@ -131,7 +131,7 @@ namespace NeuralCodecs.Onnx.Sampling
                     row.CopyTo(rowCopy);
                     var rowArr = scratch.RowCopy;
 
-                    // Static comparer — avoids Comparer<int>.Create lambda alloc each call
+                    // Static comparer - avoids Comparer<int>.Create lambda alloc each call
                     Array.Sort(indices, 0, V, scratch.DescendingByRowCopy);
 
                     float max = rowArr[indices[0]];
@@ -222,7 +222,7 @@ namespace NeuralCodecs.Onnx.Sampling
                 ApplyRepetitionPenalty(scaled, B, V,
                     histOrt.GetTensorDataAsSpan<long>(), T, repetitionPenalty);
 
-            // Write into pre-allocated result buffer — no new long[B] per call
+            // Write into pre-allocated result buffer - no new long[B] per call
             var result = scratch.EnsureTokenResult(B);
 
             if (!doSample)

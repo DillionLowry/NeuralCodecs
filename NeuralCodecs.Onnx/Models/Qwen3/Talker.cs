@@ -35,7 +35,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         public CodeChunk[] Chunks { get; set; } = [];
 
         /// <summary>
-        /// Non-null only on the final yield — the complete generation result (equivalent to
+        /// Non-null only on the final yield - the complete generation result (equivalent to
         /// non-streaming <see cref="GenerationResult"/>).
         /// </summary>
         public GenerationResult? Result { get; set; }
@@ -67,7 +67,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private OrtMemoryInfo? _gpuMem;
         private OrtMemoryInfo? _cpuMem;
 
-        // Reusable input dicts — values overwritten per call, never re-allocated
+        // Reusable input dicts - values overwritten per call, never re-allocated
         private readonly Dictionary<string, OrtValue> _decodeInputs;
 
         private readonly Dictionary<string, OrtValue> _prefillInputs = new(2);
@@ -76,17 +76,17 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         // Per-generation scratch promoted from hot-loop locals
         private EmbedSeqScratch? _embedSeqScratch;
 
-        private OrtValue? _genStepOrt;       // [batch] int64 — reused each group
-        private long[]? _subcodeIds;         // [batch * (numGroups-1)] — reused each step
+        private OrtValue? _genStepOrt;       // [batch] int64 - reused each group
+        private long[]? _subcodeIds;         // [batch * (numGroups-1)] - reused each step
 
-        // Pre-allocated decode-step output buffers, created by EnsureDecodeBuffers — eliminates
+        // Pre-allocated decode-step output buffers, created by EnsureDecodeBuffers - eliminates
         // alloc+dealloc per step
-        private OrtValue? _preLogits;        // [batch, 1, V] — reused decode logits
+        private OrtValue? _preLogits;        // [batch, 1, V] - reused decode logits
 
-        private OrtValue? _preHidden;        // [batch, 1, D] — reused decode hidden
-        private OrtValue? _lastHidOrt;       // [batch, 1, D] — reused for WriteSlot(0)
-        private OrtValue? _nextIds2D;        // [batch, 1] long — reused for codec embed input
-        private OrtValue? _subNextIds2D;     // [batch, 1] long — reused for code predictor embed input
+        private OrtValue? _preHidden;        // [batch, 1, D] - reused decode hidden
+        private OrtValue? _lastHidOrt;       // [batch, 1, D] - reused for WriteSlot(0)
+        private OrtValue? _nextIds2D;        // [batch, 1] long - reused for codec embed input
+        private OrtValue? _subNextIds2D;     // [batch, 1] long - reused for code predictor embed input
         private readonly string[] _cpOutputNames; // cached output names for code predictor
 
         /// <summary>
@@ -333,7 +333,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
                     // Item 5: reuse pre-allocated [batch, 1] long tensor instead of allocating per step
                     nextIds.AsSpan(0, batch).CopyTo(_nextIds2D.GetTensorMutableDataAsSpan<long>());
-                    // Item 6: hot-path embed — writes into pre-allocated buffer (IO binding on GPU,
+                    // Item 6: hot-path embed - writes into pre-allocated buffer (IO binding on GPU,
                     // pre-alloc Run on CPU)
                     var firstEmb = _embeddings.CodecEmbedHot();
 
@@ -357,7 +357,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     {
                         _genStepOrt.GetTensorMutableDataAsSpan<long>().Fill(g);
 
-                        // ViewUpTo: one O(prefix) copy vs O(groups²) chain — see EmbedSeqScratch
+                        // ViewUpTo: one O(prefix) copy vs O(groups²) chain - see EmbedSeqScratch
                         using var embedView = _embedSeqScratch.ViewUpTo(g + 2);
 
                         _cpInputs[_codePredictor.InputNames[0]] = embedView;
@@ -509,7 +509,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private (OrtValue logitsOrt, OrtValue hiddenOrt, OrtValue[] pastKvs)
             RunPrefill(OrtValue embeds, OrtValue mask)
         {
-            // Reuse cached dict — no allocation per call
+            // Reuse cached dict - no allocation per call
             _prefillInputs[_prefill.InputNames[0]] = embeds;
             _prefillInputs[_prefill.InputNames[1]] = mask;
             using var res = _prefill.Run(_runOpts, _prefillInputs);
@@ -527,7 +527,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         private static OrtValue[] ExtractKvOutputs(IDisposableReadOnlyCollection<OrtValue> res, int start)
         {
-            // Cast to IReadOnlyCollection<T> to get O(1) Count — avoids full enumeration
+            // Cast to IReadOnlyCollection<T> to get O(1) Count - avoids full enumeration
             int total = ((IReadOnlyCollection<OrtValue>)res).Count;
             int count = Math.Max(0, total - start);
             var kvs = new OrtValue[count];
@@ -655,7 +655,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                    .CopyTo(dest.AsSpan(destOffset + b * D, D));
         }
 
-        // Allocation-free finished check — replaces finished.All(f => f) LINQ delegate
+        // Allocation-free finished check - replaces finished.All(f => f) LINQ delegate
         [System.Runtime.CompilerServices.MethodImpl(
             System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private static bool AllFinished(bool[] arr)

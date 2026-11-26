@@ -20,7 +20,7 @@ namespace NeuralCodecs.Onnx.Sampling
         /// <summary>Workspace for storing sorted indices during filtering.</summary>
         public int[] Indices;
 
-        // Pre-allocated token result buffer — eliminates new long[B] per SampleNextToken call.
+        // Pre-allocated token result buffer - eliminates new long[B] per SampleNextToken call.
         private long[] _tokenResult;
 
         private int _tokenResultCapacity;

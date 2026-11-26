@@ -21,7 +21,6 @@ public class ChatterboxConfig : IModelConfig
         ModelPath = "onnx-community/chatterbox-ONNX",
         Architecture = "Chatterbox",
 
-        // Text model config (Llama)
         TextModelType = "llama",
         VocabSize = 8194,
         NumHiddenLayers = 30,
@@ -38,21 +37,18 @@ public class ChatterboxConfig : IModelConfig
         AttentionDropout = 0.0f,
         MlpBias = false,
 
-        // Token IDs
         BosTokenId = 1,
         EosTokenId = 2,
         StartSpeechToken = 6561,
         StopSpeechToken = 6562,
         SilenceToken = 4299,
 
-        // RoPE scaling
         RopeScalingFactor = 8.0f,
         RopeHighFreqFactor = 4.0f,
         RopeLowFreqFactor = 1.0f,
         RopeOriginalMaxPositionEmbeddings = 8192,
         RopeType = "llama3",
 
-        // Model behavior
         UseMeanflow = false,
         TieWordEmbeddings = false,
         UseCache = true,
@@ -70,7 +66,6 @@ public class ChatterboxConfig : IModelConfig
         ModelPath = "onnx-community/chatterbox-turbo-ONNX",
         Architecture = "Chatterbox-Turbo",
 
-        // Text model config (GPT2)
         TextModelType = "gpt2",
         VocabSize = 6563,
         NumHiddenLayers = 24,
@@ -86,14 +81,12 @@ public class ChatterboxConfig : IModelConfig
         EmbeddingDropout = 0.1f, // embd_pdrop
         ResidualDropout = 0.1f,  // resid_pdrop
 
-        // Token IDs (GPT2-style)
         BosTokenId = 50256,
         EosTokenId = 50256,
         StartSpeechToken = 6561,
         StopSpeechToken = 6562,
         SilenceToken = 4299,
 
-        // Model behavior
         UseMeanflow = true,
         ScaleAttnWeights = true,
         ScaleAttnByInverseLayerIdx = false,
@@ -347,7 +340,6 @@ public class ChatterboxConfig : IModelConfig
 
         if (!File.Exists(configPath))
         {
-            // Return standard config if no config file found
             return Standard.Clone();
         }
 
@@ -357,12 +349,10 @@ public class ChatterboxConfig : IModelConfig
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
-            // Start with the appropriate base config based on detection
             ChatterboxConfig config;
 
             if (root.TryGetProperty("text_config", out var textConfig))
             {
-                // Detect model type from text_config
                 var modelType = textConfig.TryGetProperty("model_type", out var mt)
                     ? mt.GetString()
                     : null;
@@ -371,8 +361,6 @@ public class ChatterboxConfig : IModelConfig
                     ? vs.GetInt32()
                     : 8194;
 
-                // GPT2-based = Turbo, Llama-based = Standard Also detect by vocab size: 6563 =
-                // Turbo, 8194 = Standard
                 if (modelType == "gpt2" || vocabSize == 6563)
                 {
                     config = Turbo.Clone();
@@ -393,7 +381,7 @@ public class ChatterboxConfig : IModelConfig
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or IOException)
         {
-            // Falling back to the standard config would run a Turbo export with the wrong settings.
+            // Throw instead of substituting settings that would be wrong for the model.
             throw new ConfigurationException($"Could not parse Chatterbox config.json at {configPath}: {ex.Message}", ex);
         }
     }
@@ -451,7 +439,7 @@ public class ChatterboxConfig : IModelConfig
         if (textConfig.TryGetProperty("n_head", out var nh))
         {
             config.NumAttentionHeads = nh.GetInt32();
-            config.NumKeyValueHeads = nh.GetInt32(); // GPT2 uses same for both
+            config.NumKeyValueHeads = nh.GetInt32();
         }
         if (textConfig.TryGetProperty("n_embd", out var ne))
             config.HiddenSize = ne.GetInt32();
@@ -478,11 +466,9 @@ public class ChatterboxConfig : IModelConfig
         if (textConfig.TryGetProperty("reorder_and_upcast_attn", out var raua))
             config.ReorderAndUpcastAttn = raua.GetBoolean();
 
-        // Calculate head dim from hidden size and num heads
         if (config.NumAttentionHeads > 0)
             config.HeadDim = config.HiddenSize / config.NumAttentionHeads;
 
-        // Set intermediate size (n_inner, defaults to 4 * n_embd if null)
         if (textConfig.TryGetProperty("n_inner", out var ni) && ni.ValueKind != JsonValueKind.Null)
             config.IntermediateSize = ni.GetInt32();
         else
@@ -574,7 +560,7 @@ public class ChatterboxConfig : IModelConfig
 
         /// <summary>
         /// Exaggeration factor for voice cloning (0.0 to 1.0). Default: 0.5. Higher values make the
-        /// cloned voice more expressive but potentially less stable.
+        /// cloned voice more expressive but less stable.
         /// </summary>
         public float Exaggeration { get; set; } = 0.5f;
 
@@ -586,8 +572,8 @@ public class ChatterboxConfig : IModelConfig
 
         /// <summary>
         /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
-        /// dropped after temperature, top-k and top-p. Applies to Turbo, which samples; Standard
-        /// decodes greedily. Zero turns it off. Default: 0.0.
+        /// dropped after temperature, top-k and top-p. Applies to Turbo, which samples.
+        /// Standard decodes greedily. Zero turns it off. Default: 0.0.
         /// </summary>
         public float MinP { get; set; } = 0.0f;
 
@@ -651,7 +637,7 @@ public class ChatterboxConfig : IModelConfig
         }
 
         /// <summary>
-        /// Default options optimized for balanced quality and speed.
+        /// Uses the default sampling and voice-cloning settings.
         /// </summary>
         public static GenerationOptions Default => new();
 
@@ -665,7 +651,7 @@ public class ChatterboxConfig : IModelConfig
         };
 
         /// <summary>
-        /// Options for high-quality, expressive speech.
+        /// Uses lower temperature, higher top-p, and greater exaggeration.
         /// </summary>
         public static GenerationOptions HighQuality => new()
         {

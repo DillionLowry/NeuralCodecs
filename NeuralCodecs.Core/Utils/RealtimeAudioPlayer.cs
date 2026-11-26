@@ -76,7 +76,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
     /// <param name="prefillBufferDuration">
     /// Minimum amount of buffered audio required before playback will start.
     /// For example, <c>TimeSpan.FromMilliseconds(500)</c> waits until 500 ms of audio is buffered.
-    /// Null (default) means no buffer threshold — playback starts immediately.
+    /// Null (default) means no buffer threshold - playback starts immediately.
     /// </param>
     /// <param name="outputType">
     /// The audio output backend. Defaults to <see cref="AudioOutputType.WasapiShared"/> for lower latency.
@@ -271,7 +271,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         ThrowIfDisposed();
         _finished = true;
 
-        // Bypass prefill — the producer is done, play whatever we have
+        // Bypass prefill - the producer is done, play whatever we have
         _prefillSatisfied = true;
 
         // If nothing buffered and not playing, we're already done

@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Runtime
     /// Reusable scratch for the sub-group embed sequence built each decode step.
     /// Uses a managed <c>float[]</c> backing store for allocation-free views:
     /// <list type="bullet">
-    /// <item>B=1: zero-copy — <see cref="ViewUpTo"/> wraps the managed array directly via
+    /// <item>B=1: zero-copy - <see cref="ViewUpTo"/> wraps the managed array directly via
     /// <c>CreateTensorValueFromMemory</c> (pins, no data copy).</item>
     /// <item>B&gt;1: copies strided data into a pre-allocated compaction buffer, then wraps it
     /// (one copy, but no ORT-level allocation per call).</item>
@@ -43,7 +43,7 @@ namespace NeuralCodecs.Onnx.Runtime
 
         /// <summary>
         /// Returns an OrtValue view of shape [B, slotCount, D] covering slots [0, slotCount).
-        /// <para>B=1: zero-copy — pins the managed backing array. O(1).</para>
+        /// <para>B=1: zero-copy - pins the managed backing array. O(1).</para>
         /// <para>B&gt;1: compacts strided data into pre-allocated buffer. O(B*slotCount*D). No ORT allocation.</para>
         /// Caller must dispose the returned value before the next <see cref="WriteSlot"/>
         /// on the same slot range or <see cref="ViewUpTo"/> call (to release the pin).
@@ -53,7 +53,7 @@ namespace NeuralCodecs.Onnx.Runtime
             int rowLen = slotCount * _D;
             if (_B == 1)
             {
-                // Zero-copy: wrap the managed array directly — pins it for the OrtValue's lifetime
+                // Zero-copy: wrap the managed array directly - pins it for the OrtValue's lifetime
                 return OrtValue.CreateTensorValueFromMemory<float>(
                     OrtMemoryInfo.DefaultInstance,
                     _buf.AsMemory(0, rowLen),

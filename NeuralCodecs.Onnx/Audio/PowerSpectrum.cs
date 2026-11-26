@@ -13,7 +13,7 @@ public static class PowerSpectrum
 
     /// <summary>
     /// Returns the squared magnitude of DFT bins 0 through <c>frame.Length / 2</c>. Power-of-two
-    /// lengths use a radix-2 FFT; other lengths use a direct DFT.
+    /// lengths use a radix-2 FFT. Other lengths use a direct DFT.
     /// </summary>
     public static float[] Compute(ReadOnlySpan<double> frame)
     {

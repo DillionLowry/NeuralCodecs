@@ -37,7 +37,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     private readonly RunOptions _runOpts = new RunOptions();
     private bool _disposed;
 
-    // Cached suppress-token array — depends only on vocabSize and eosId (both fixed from config)
+    // Cached suppress-token array - depends only on vocabSize and eosId (both fixed from config)
     private readonly int[] _suppressTokens;
 
     // Speaker encoder embedding dimension (from config)
@@ -45,7 +45,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
     // Speaker encoder pre-allocated output and IOBinding state Set only for the original export,
     // which runs the speaker encoder on a precomputed mel spectrogram.
-    private OrtValue? _preSpeakerOutput;          // [1, D] — reused across calls
+    private OrtValue? _preSpeakerOutput;          // [1, D] - reused across calls
 
     private OrtIoBinding? _speakerIoBinding;
     private OrtMemoryInfo? _speakerCpuMem;
@@ -142,7 +142,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             TokenizerConfigPath = Path.Combine(modelDir, "tokenizer_config.json")
         });
 
-        // Cache suppress tokens — depends only on config, never changes
+        // Cache suppress tokens - depends only on config, never changes
         _suppressTokens = BuildSuppressTokens(cfg.Talker.VocabSize, cfg.Talker.CodecEosTokenId);
 
         // Speaker encoder dimensions and pre-allocated output
@@ -327,7 +327,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
             opts.Seed, cancellationToken);
 
-        // Dispose voiceClone — OrtValues inside are no longer needed after GenerateCodes
+        // Dispose voiceClone - OrtValues inside are no longer needed after GenerateCodes
         voiceClone.Dispose();
 
         // Decode codes -> audio
@@ -638,7 +638,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                     }
 
                     // Emit from start (crossfaded overlap is now blended in) but trim the overlap
-                    // prefix that was only there for context — actually we keep it because we
+                    // prefix that was only there for context - actually we keep it because we
                     // withheld it from the previous chunk.
                 }
                 else if (overlapFrames > 0 && prevOverlapCodes.Frames > 0 && rawAudio.Length > overlapSamples)
@@ -662,7 +662,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                     if (rawAudio.Length >= tailSamples)
                     {
                         prevOverlapAudio = rawAudio.AsSpan(rawAudio.Length - tailSamples).ToArray();
-                        // Trim the overlap tail — it will be emitted (crossfaded) with the next chunk
+                        // Trim the overlap tail - it will be emitted (crossfaded) with the next chunk
                         rawAudio = rawAudio.AsSpan(0, rawAudio.Length - tailSamples).ToArray();
                     }
                     else
@@ -1014,7 +1014,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     private void InitSpeakerHotPath(OrtSession speakerSession)
     {
-        // Pre-allocated output buffer — speaker encoder output is [1, D], we reshape to [1, 1, D]
+        // Pre-allocated output buffer - speaker encoder output is [1, D], we reshape to [1, 1, D]
         // The mel input has dynamic T dimension, so we can't pre-allocate it, but the output is fixed.
         _preSpeakerOutput = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
         _speakerOutputArr = [_preSpeakerOutput];
