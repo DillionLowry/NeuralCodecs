@@ -209,6 +209,11 @@ internal static class ParakeetCtcDecoder
     /// <summary>
     /// CTC prefix beam search without a language model. Hypotheses are returned best first.
     /// </summary>
+    /// <param name="logProbs">Log probabilities, [frames, vocabSize] row-major.</param>
+    /// <param name="frames">Number of frames to search.</param>
+    /// <param name="vocabSize">Vocabulary size, including the blank.</param>
+    /// <param name="blankId">Index of the CTC blank token.</param>
+    /// <param name="beamWidth">Number of prefixes kept after each frame.</param>
     /// <param name="lengthPenalty">Exponent of the length normalization of the final scores: each score is
     /// divided by <c>max(1, tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability.</param>
     internal static List<Hypothesis> PrefixBeamSearch(

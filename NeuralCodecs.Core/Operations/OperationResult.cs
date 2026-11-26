@@ -14,17 +14,17 @@
         /// <summary>
         /// Gets the result data of the operation.
         /// </summary>
-        public T Value { get; init; }
+        public T? Value { get; init; }
 
         /// <summary>
         /// Gets any error that occurred during the operation.
         /// </summary>
-        public Exception Error { get; init; }
+        public Exception? Error { get; init; }
 
         /// <summary>
         /// Gets a message describing the operation outcome.
         /// </summary>
-        public string Message { get; init; }
+        public string Message { get; init; } = "";
 
         /// <summary>
         /// Creates a successful operation result with the specified data.

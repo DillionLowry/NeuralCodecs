@@ -43,14 +43,17 @@ namespace NeuralCodecs.Core.Loading
         /// <summary>
         /// Gets or sets the filename of the model.
         /// </summary>
-        public string FileName { get; set; }
+        public string FileName { get; set; } = "";
 
         /// <summary>
         /// Gets or sets the filename of the model's configuration file.
         /// </summary>
-        public string ConfigFileName { get; set; }
+        public string ConfigFileName { get; set; } = "";
 
-        public string Description { get; set; }
+        /// <summary>
+        /// Gets or sets a description of the model.
+        /// </summary>
+        public string Description { get; set; } = "";
     }
 
     public enum BackendType

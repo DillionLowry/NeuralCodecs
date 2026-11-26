@@ -52,10 +52,6 @@ namespace NeuralCodecs.Core.Loading
         /// Loads a model asynchronously by detecting its type from the file structure. No
         /// configuration is required as the model will use its built-in defaults.
         /// </summary>
-        /// <param name="path">The path or identifier of the model to load.</param>
-        /// <param name="options">Optional loading options.</param>
-        /// <returns>The loaded neural codec model instance.</returns>
-        //Task<INeuralCodec> LoadModelWithoutConfigAsync(string path, ModelLoadOptions? options = null);
         /// <summary>
         /// Checks if a source string represents a local file path
         /// </summary>
@@ -70,6 +66,7 @@ namespace NeuralCodecs.Core.Loading
         /// <typeparam name="TConfig">Type of config to load</typeparam>
         /// <param name="path">Path to model file</param>
         /// <param name="config">Optional model configuration</param>
+        /// <param name="options">Optional loading options</param>
         /// <returns>Loaded model instance</returns>
         Task<TModel> LoadModelAsync<TModel, TConfig>(string path, TConfig? config = default, ModelLoadOptions? options = null)
             where TModel : class, INeuralCodec
@@ -83,6 +80,7 @@ namespace NeuralCodecs.Core.Loading
         /// <param name="path">Path to model file</param>
         /// <param name="modelFactory">Factory function to create the model instance</param>
         /// <param name="config">Model configuration</param>
+        /// <param name="options">Optional loading options</param>
         /// <returns>Loaded model instance</returns>
         Task<TModel> LoadModelAsync<TModel, TConfig>(
             string path,
@@ -92,10 +90,13 @@ namespace NeuralCodecs.Core.Loading
             where TModel : class, INeuralCodec
             where TConfig : class, IModelConfig;
 
-        /// <summary> Loads a model asynchronously without requiring a configuration. The model will
-        /// be created with its built-in class defaults. </summary> <typeparam name="TModel">The
-        /// type of model to load.</typeparam> <param name="path">The path or identifier of the
-        /// model to load.</typeparam> <param name="options">Optional loading options.</param>
+        /// <summary>
+        /// Loads a model asynchronously without requiring a configuration. The model will
+        /// be created with its built-in class defaults.
+        /// </summary>
+        /// <typeparam name="TModel">The type of model to load.</typeparam>
+        /// <param name="path">The path or identifier of the model to load.</param>
+        /// <param name="options">Optional loading options.</param>
         /// <returns>The loaded model instance.</returns>
         Task<TModel> LoadModelAsync<TModel>(string path, ModelLoadOptions? options = null)
             where TModel : class, INeuralCodec;

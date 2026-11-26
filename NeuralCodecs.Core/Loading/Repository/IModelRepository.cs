@@ -17,6 +17,7 @@
         /// Retrieves metadata information about a model.
         /// </summary>
         /// <param name="modelId">The identifier of the model.</param>
+        /// <param name="revision">The revision (branch, tag or commit) to read.</param>
         /// <returns>The model's metadata.</returns>
         Task<ModelMetadata> GetModelInfo(string modelId, string revision);
 
@@ -26,6 +27,7 @@
         /// <param name="modelId">The identifier of the model to download.</param>
         /// <param name="targetPath">The local path where the model should be saved.</param>
         /// <param name="progress">A progress reporter for download status.</param>
+        /// <param name="options">Loading options for the download.</param>
         Task DownloadModel(string modelId, string targetPath, IProgress<double> progress, ModelLoadOptions options);
     }
 }

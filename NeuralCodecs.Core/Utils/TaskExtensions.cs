@@ -58,7 +58,7 @@ namespace NeuralCodecs.Core.Utils
             CancellationToken ct = default)
         {
             delay ??= TimeSpan.FromSeconds(1);
-            Exception lastException = null;
+            Exception? lastException = null;
 
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
@@ -74,7 +74,8 @@ namespace NeuralCodecs.Core.Utils
                 }
             }
 
-            throw new AggregateException($"Operation failed after {maxAttempts} attempts", lastException);
+            throw new AggregateException($"Operation failed after {maxAttempts} attempts",
+                lastException ?? new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "At least one attempt is required."));
         }
 
         /// <summary>
@@ -83,14 +84,14 @@ namespace NeuralCodecs.Core.Utils
         public static async Task<T> WithRetry<T>(
             this Func<CancellationToken, Task<T>> operation,
             int maxAttempts = 3,
-            Func<int, Exception, TimeSpan> retryDelay = null,
-            ILogger logger = null,
+            Func<int, Exception, TimeSpan>? retryDelay = null,
+            ILogger? logger = null,
             CancellationToken cancellationToken = default,
-            [CallerMemberName] string callerName = null)
+            [CallerMemberName] string callerName = "")
         {
             retryDelay ??= (attempt, ex) => TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)); // Exponential backoff
 
-            Exception lastException = null;
+            Exception? lastException = null;
 
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
@@ -122,7 +123,8 @@ namespace NeuralCodecs.Core.Utils
             logger?.LogError(lastException, "Operation {Operation} failed after {MaxAttempts} attempts",
                 callerName, maxAttempts);
 
-            throw new AggregateException($"Operation failed after {maxAttempts} attempts", lastException);
+            throw new AggregateException($"Operation failed after {maxAttempts} attempts",
+                lastException ?? new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "At least one attempt is required."));
         }
 
         /// <summary>
@@ -131,14 +133,14 @@ namespace NeuralCodecs.Core.Utils
         public static async ValueTask<T> WithRetry<T>(
             this Func<CancellationToken, ValueTask<T>> operation,
             int maxAttempts = 3,
-            Func<int, Exception, TimeSpan> retryDelay = null,
-            ILogger logger = null,
+            Func<int, Exception, TimeSpan>? retryDelay = null,
+            ILogger? logger = null,
             CancellationToken cancellationToken = default,
-            [CallerMemberName] string callerName = null)
+            [CallerMemberName] string callerName = "")
         {
             retryDelay ??= (attempt, ex) => TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)); // Exponential backoff
 
-            Exception lastException = null;
+            Exception? lastException = null;
 
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
@@ -170,7 +172,8 @@ namespace NeuralCodecs.Core.Utils
             logger?.LogError(lastException, "Operation {Operation} failed after {MaxAttempts} attempts",
                 callerName, maxAttempts);
 
-            throw new AggregateException($"Operation failed after {maxAttempts} attempts", lastException);
+            throw new AggregateException($"Operation failed after {maxAttempts} attempts",
+                lastException ?? new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "At least one attempt is required."));
         }
 
         /// <summary>
@@ -180,7 +183,7 @@ namespace NeuralCodecs.Core.Utils
         /// <param name="task">The task to apply timeout to.</param>
         /// <param name="timeout">The maximum time allowed for the operation.</param>
         /// <param name="operationName">Name of the operation for error reporting.</param>
-        /// <param name="ct">Optional cancellation token.</param>
+        /// <param name="cancellationToken">Optional cancellation token.</param>
         /// <returns>The result of the task if completed within the timeout period.</returns>
         /// <exception cref="TimeoutException">Thrown when the operation exceeds the specified timeout.</exception>
         public static async ValueTask<T> WithTimeout<T>(
@@ -239,7 +242,7 @@ namespace NeuralCodecs.Core.Utils
         /// </summary>
         public static async Task<(T Result, TimeSpan Elapsed)> WithTiming<T>(
             this Task<T> task,
-            ILogger logger = null,
+            ILogger? logger = null,
             string operationName = "operation")
         {
             var sw = Stopwatch.StartNew();

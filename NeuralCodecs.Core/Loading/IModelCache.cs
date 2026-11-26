@@ -34,7 +34,7 @@
         /// Clears the cache for a specific model or all models if no modelId is provided.
         /// </summary>
         /// <param name="modelId">Optional model ID to clear specific model cache. If null, clears all cached models.</param>
-        void ClearCache(string modelId = null);
+        void ClearCache(string? modelId = null);
 
         /// <summary>
         /// Gets the default directory path used for caching.

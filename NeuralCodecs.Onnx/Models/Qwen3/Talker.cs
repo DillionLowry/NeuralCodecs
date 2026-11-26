@@ -433,8 +433,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     if (growEmbeds == null)
                     {
                         // curEmbeds is released only here, after growEmbeds takes over the sequence.
-                        growEmbeds = new GrowableEmbeds(curEmbeds!, maxNewTokens);
-                        curEmbeds.Dispose();
+                        var initialEmbeds = curEmbeds
+                            ?? throw new InvalidOperationException("The prefill embeddings were already released.");
+                        growEmbeds = new GrowableEmbeds(initialEmbeds, maxNewTokens);
+                        initialEmbeds.Dispose();
                         curEmbeds = null;
                     }
                     growEmbeds.AppendFrame(codecSumOrt.GetTensorDataAsSpan<float>());

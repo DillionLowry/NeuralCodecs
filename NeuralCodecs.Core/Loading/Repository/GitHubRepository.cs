@@ -269,6 +269,7 @@ namespace NeuralCodecs.Core.Loading.Repository
         /// <param name="repo">The GitHub repository identifier (owner/repo) or full url ("https://github.com/owner/repo/")</param>
         /// <param name="targetPath">The local directory path where the model should be downloaded.</param>
         /// <param name="progress">An IProgress object to report download progress.</param>
+        /// <param name="options">Loading options for the download.</param>
         public async Task DownloadModel(string repo, string targetPath, IProgress<double> progress, ModelLoadOptions options)
         {
             try
@@ -488,11 +489,12 @@ namespace NeuralCodecs.Core.Loading.Repository
             var lfsData = await lfsResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
             var lfsResult = JsonSerializer.Deserialize<GitHubLfsResponse>(lfsData);
 
-            if (lfsResult?.Objects?[0].Actions?.Download?.Href == null)
+            var href = lfsResult?.Objects is { Count: > 0 } objects ? objects[0].Actions?.Download?.Href : null;
+            if (href == null)
                 throw new LoadException("Failed to get LFS download URL");
 
             await DownloadFileFromUrl(
-                lfsResult.Objects[0].Actions.Download.Href,
+                href,
                 destPath,
                 progress,
                 cancellationToken).ConfigureAwait(false);
