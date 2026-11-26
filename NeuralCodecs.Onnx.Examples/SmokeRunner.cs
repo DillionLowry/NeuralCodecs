@@ -64,7 +64,36 @@ public static class SmokeRunner
             ["nemotron"] = LoadNemotron,
             ["piper"] = LoadPiper,
             ["kitten"] = LoadKitten,
+            ["pockettts"] = LoadPocketTts,
+            ["omnivoice"] = LoadOmniVoice,
         };
+
+    /// <summary>Names of the models the smoke runner can load, in menu order.</summary>
+    public static IReadOnlyCollection<string> ModelNames => [.. Cases.Keys];
+
+    /// <summary>
+    /// Runs one model once, writes its audio to <paramref name="outputDir"/>, and returns a one-line summary.
+    /// Used by the interactive menu.
+    /// </summary>
+    /// <param name="name">A name from <see cref="ModelNames"/>.</param>
+    /// <param name="gpu">Whether to run on CUDA.</param>
+    /// <param name="outputDir">Directory for the output WAV.</param>
+    /// <exception cref="InvalidOperationException">The model failed to load or produced invalid output.</exception>
+    public static async Task<string> RunSingleAsync(string name, bool gpu, string outputDir = "smoke_output")
+    {
+        if (!Cases.ContainsKey(name))
+            throw new ArgumentException($"Unknown model '{name}'. Known models: {string.Join(", ", Cases.Keys)}.", nameof(name));
+
+        var directory = Path.GetFullPath(outputDir);
+        Directory.CreateDirectory(directory);
+        var result = await RunCaseAsync(name, gpu ? "cuda" : "cpu", 1, directory);
+        if (!result.Passed)
+            throw new InvalidOperationException(result.Error);
+
+        return result.Text is null
+            ? $"{name}: {result.AudioSeconds:F2}s of audio in {result.RunSeconds![0]:F2}s (RTF {result.Rtf:F3}), saved to {result.OutputPath}"
+            : $"{name}: \"{result.Text}\" ({result.AudioSeconds:F2}s of input in {result.RunSeconds![0]:F2}s)";
+    }
 
     public static bool IsSmokeCommand(string[] args) => args.Contains("--smoke") || args.Contains("--list");
 
@@ -368,6 +397,30 @@ public static class SmokeRunner
         return new SmokeCase(model, () =>
         {
             var result = model.Synthesize(SpeechText, new global::NeuralCodecs.Onnx.Models.Kokoro.KokoroOptions { Voice = settings.Voice });
+            return Task.FromResult(new SmokeOutput(result.ToArray(), result.SampleRate));
+        });
+    }
+
+    private static SmokeCase LoadPocketTts(bool gpu, string _)
+    {
+        var settings = ExampleSettings.Current.PocketTts;
+        var model = new global::NeuralCodecs.Onnx.Models.PocketTTS.PocketTts(settings.ModelsDirectory, runtimeOptions: Runtime(gpu));
+        // The predefined voices are gated downloads, so clone the reference clip.
+        var options = new global::NeuralCodecs.Onnx.Models.PocketTTS.PocketTtsGenerationOptions { Voice = settings.ReferenceAudioPath };
+        return new SmokeCase(model, () =>
+        {
+            var result = model.Synthesize(SpeechText, options);
+            return Task.FromResult(new SmokeOutput(result.ToArray(), result.SampleRate));
+        });
+    }
+
+    private static SmokeCase LoadOmniVoice(bool gpu, string _)
+    {
+        var settings = ExampleSettings.Current.OmniVoice;
+        var model = new global::NeuralCodecs.Onnx.Models.OmniVoice.OmniVoiceTts(settings.ModelDirectory, runtimeOptions: Runtime(gpu));
+        return new SmokeCase(model, () =>
+        {
+            var result = model.Synthesize(SpeechText);
             return Task.FromResult(new SmokeOutput(result.ToArray(), result.SampleRate));
         });
     }

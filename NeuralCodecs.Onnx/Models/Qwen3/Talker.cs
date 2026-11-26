@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Runtime;
@@ -11,10 +12,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     public class GenerationResult
     {
         /// <summary>Codec codes for each batch element: (codes array, frame count, group count).</summary>
-        public List<(long[] Codes, int Frames, int Groups)> Codes { get; set; }
-        
-        /// <summary>Hidden states for each batch element: (hidden array, frame count, hidden dimension). May be null.</summary>
-        public List<(float[] Hidden, int Frames, int HidDim)> Hidden { get; set; }
+        public List<(long[] Codes, int Frames, int Groups)> Codes { get; set; } = [];
+
+        /// <summary>Hidden states for each batch element: (hidden array, frame count, hidden dimension).</summary>
+        public List<(float[] Hidden, int Frames, int HidDim)> Hidden { get; set; } = [];
     }
 
     /// <summary>
@@ -26,13 +27,13 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// Per-batch-element code chunks for frames generated since last yield.
         /// Index corresponds to batch element index.
         /// </summary>
-        public CodeChunk[] Chunks { get; set; }
+        public CodeChunk[] Chunks { get; set; } = [];
 
         /// <summary>
         /// Non-null only on the final yield — the complete generation result
         /// (equivalent to non-streaming <see cref="GenerationResult"/>).
         /// </summary>
-        public GenerationResult Result { get; set; }
+        public GenerationResult? Result { get; set; }
     }
 
     /// <summary>
@@ -55,11 +56,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly bool _gpuAvailable;
 
         // IO binding state
-        private OrtIoBinding _ioBinding;
+        private OrtIoBinding? _ioBinding;
 
-        private OrtValue[] _kvCache;
-        private OrtMemoryInfo _gpuMem;
-        private OrtMemoryInfo _cpuMem;
+        private OrtValue[]? _kvCache;
+        private OrtMemoryInfo? _gpuMem;
+        private OrtMemoryInfo? _cpuMem;
 
         // Reusable input dicts — values overwritten per call, never re-allocated
         private readonly Dictionary<string, OrtValue> _decodeInputs;
@@ -68,17 +69,17 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly Dictionary<string, OrtValue> _cpInputs = new(2);
 
         // Per-generation scratch promoted from hot-loop locals
-        private EmbedSeqScratch _embedSeqScratch;
+        private EmbedSeqScratch? _embedSeqScratch;
 
-        private OrtValue _genStepOrt;       // [batch] int64 — reused each group
-        private long[] _subcodeIds;         // [batch * (numGroups-1)] — reused each step
+        private OrtValue? _genStepOrt;       // [batch] int64 — reused each group
+        private long[]? _subcodeIds;         // [batch * (numGroups-1)] — reused each step
 
-        // Pre-allocated decode-step output buffers — eliminates alloc+dealloc per step
-        private OrtValue _preLogits;        // [batch, 1, V] — reused decode logits
-        private OrtValue _preHidden;        // [batch, 1, D] — reused decode hidden
-        private OrtValue _lastHidOrt;       // [batch, 1, D] — reused for WriteSlot(0)
-        private OrtValue _nextIds2D;        // [batch, 1] long — reused for codec embed input
-        private OrtValue _subNextIds2D;     // [batch, 1] long — reused for code predictor embed input
+        // Pre-allocated decode-step output buffers, created by EnsureDecodeBuffers — eliminates alloc+dealloc per step
+        private OrtValue? _preLogits;        // [batch, 1, V] — reused decode logits
+        private OrtValue? _preHidden;        // [batch, 1, D] — reused decode hidden
+        private OrtValue? _lastHidOrt;       // [batch, 1, D] — reused for WriteSlot(0)
+        private OrtValue? _nextIds2D;        // [batch, 1] long — reused for codec embed input
+        private OrtValue? _subNextIds2D;     // [batch, 1] long — reused for code predictor embed input
         private readonly string[] _cpOutputNames; // cached output names for code predictor
 
         /// <summary>Gets the embeddings instance for text/codec projection.</summary>
@@ -133,7 +134,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             CancellationToken cancellationToken = default)
         {
             // Collect all chunks from the streaming core with maximal chunk size (no intermediate yields)
-            GenerationResult result = null;
+            GenerationResult? result = null;
             foreach (var chunk in GenerateCodesCore(
                 inputsEmbeds, attentionMask, trailingTextHidden, ttsPadEmbed,
                 maxNewTokens, doSample, topK, topP, temperature,
@@ -207,15 +208,15 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             var trailInfo = trailingTextHidden.GetTensorTypeAndShape();
             int trailLen = (int)trailInfo.Shape[1];
 
-            var curEmbeds = OrtTensor.CloneFloat(inputsEmbeds);
+            OrtValue? curEmbeds = OrtTensor.CloneFloat(inputsEmbeds);
             var mask = new GrowableMask(attentionMask, maxNewTokens);
-            GrowableEmbeds growEmbeds = null; // lazily initialized for no-KV path
+            GrowableEmbeds? growEmbeds = null; // lazily initialized for no-KV path
 
             int talkerV = _config.VocabSize;
             var mainScratch = new SamplingScratch(talkerV, batch);
             var codecSumOrt = OrtTensor.AllocFloat([batch, 1, hidDim]);
 
-            OrtValue histOrt = null;
+            OrtValue? histOrt = null;
             int histCapT = 0, histCurrentT = 0;
 
             var allCodesFlat = new long[batch * maxNewTokens * numGroups];
@@ -238,9 +239,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             if (_subcodeIds == null || _subcodeIds.Length < subIdLen)
                 _subcodeIds = new long[subIdLen];
 
-            OrtValue logitsOrt = null, hiddenOrt = null;
-            OrtValue[] pastKvs = null;
-            SamplingScratch subScratch = null;
+            OrtValue? logitsOrt = null, hiddenOrt = null;
+            OrtValue[]? pastKvs = null;
+            SamplingScratch? subScratch = null;
             bool useIoBinding = false;
 
             try
@@ -283,7 +284,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
                 if (repetitionPenalty != 1f)
                 {
-                    if (histCapT == 0)
+                    if (histOrt == null)
                     {
                         int initCap = Math.Min(32, maxNewTokens);
                         histOrt = OrtTensor.AllocLong([batch, initCap]);
@@ -431,7 +432,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 {
                     if (growEmbeds == null)
                     {
-                        growEmbeds = new GrowableEmbeds(curEmbeds, maxNewTokens);
+                        // curEmbeds is released only here, after growEmbeds takes over the sequence.
+                        growEmbeds = new GrowableEmbeds(curEmbeds!, maxNewTokens);
                         curEmbeds.Dispose();
                         curEmbeds = null;
                     }
@@ -525,6 +527,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         // IO Binding
 
+        [MemberNotNull(nameof(_ioBinding), nameof(_gpuMem), nameof(_cpuMem))]
         private void InitIoBinding()
         {
             CleanupIoBinding();
@@ -535,9 +538,14 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         private void RunDecodeStepBound(
             OrtValue codecOrt, OrtValue maskOrt,
-            OrtValue[] initialPast,
+            OrtValue[]? initialPast,
             out OrtValue logitsOrt, out OrtValue hiddenOrt)
         {
+            if (_ioBinding == null || _cpuMem == null || _gpuMem == null)
+                throw new InvalidOperationException("IO binding is not initialized.");
+            if (_preLogits == null || _preHidden == null)
+                throw new InvalidOperationException("Decode buffers are not allocated.");
+
             _ioBinding.ClearBoundInputs();
             _ioBinding.ClearBoundOutputs();
 
@@ -570,9 +578,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             DisposeKvCache();
             int kvCount = Math.Min(_decodePastNames.Length, _decodeKvOutNames.Length);
-            _kvCache = new OrtValue[kvCount];
+            var kvCache = new OrtValue[kvCount];
             for (int i = 0; i < kvCount; i++)
-                _kvCache[i] = results[i + 2];
+                kvCache[i] = results[i + 2];
+            _kvCache = kvCache;
         }
 
         private void DisposeKvCache()
@@ -590,7 +599,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _cpuMem?.Dispose(); _cpuMem = null;
         }
 
-        private static void DisposeKvs(OrtValue[] kvs)
+        private static void DisposeKvs(OrtValue[]? kvs)
         {
             if (kvs == null) return;
             foreach (var v in kvs) v?.Dispose();
@@ -705,12 +714,14 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// Called once per GenerateCodes invocation after vocab size is known from prefill.
         /// Reuses existing buffers if shapes already match.
         /// </summary>
+        [MemberNotNull(nameof(_preLogits), nameof(_preHidden), nameof(_nextIds2D), nameof(_lastHidOrt), nameof(_subNextIds2D))]
         private void EnsureDecodeBuffers(int batch, int vocabSize, int hidDim)
         {
-            if (_preLogits != null)
+            if (_preLogits != null && _preHidden != null && _nextIds2D != null && _lastHidOrt != null && _subNextIds2D != null)
             {
                 var s = _preLogits.GetTensorTypeAndShape().Shape;
-                if (s[0] == batch && s[2] == vocabSize)
+                var h = _preHidden.GetTensorTypeAndShape().Shape;
+                if (s[0] == batch && s[2] == vocabSize && h[2] == hidDim)
                     return; // shapes match, reuse
             }
             _preLogits?.Dispose();

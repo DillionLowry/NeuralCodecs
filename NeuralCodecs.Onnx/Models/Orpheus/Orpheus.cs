@@ -184,7 +184,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         options ??= GenerationOptions.Default;
 
-        string prompt = FormatPrompt(text, options.Voice, true);
+        string prompt = FormatPrompt(text, options.Voice, options.UseSpecialTokens);
         using var sequences = _tokenizer.Encode(prompt);
 
         using var generatorParams = new GeneratorParams(_model);
@@ -247,7 +247,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= GenerationOptions.Default;
 
-        string prompt = FormatPrompt(text, options.Voice, true);
+        string prompt = FormatPrompt(text, options.Voice, options.UseSpecialTokens);
         using var sequences = _tokenizer.Encode(prompt);
 
         using var generatorParams = new GeneratorParams(_model);

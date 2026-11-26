@@ -494,7 +494,6 @@ public static class Maya1Example
     //{
     //    Console.WriteLine("=== Maya1 Token Debug Example ===\n");
 
-    // string modelPath = @"models\maya1\genai_export"; string snacDecoderPath = @"models\SNAC\snac_24khz-ONNX\onnx\decoder_model.onnx";
 
     // using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 

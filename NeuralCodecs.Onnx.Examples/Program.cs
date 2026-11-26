@@ -47,6 +47,7 @@ internal class Program
                             "DAC (Audio Codec)",
                             "Mimi (Audio Codec)",
                             "NeMo Nano (Audio Codec)",
+                            "Other models (smoke run)",
                             "Run All Tests",
                             "Exit"
                         }));
@@ -57,6 +58,15 @@ internal class Program
                 if (model == "Run All Tests")
                 {
                     await RunAllTests();
+                    continue;
+                }
+
+                if (model == "Other models (smoke run)")
+                {
+                    await RunSmokeModel();
+                    AnsiConsole.WriteLine();
+                    if (!AnsiConsole.Confirm("Would you like to test another model?"))
+                        break;
                     continue;
                 }
 
@@ -284,6 +294,53 @@ internal class Program
 
             default:
                 throw new InvalidOperationException($"Unknown model: {model}");
+        }
+    }
+
+    /// <summary>Models that only have a smoke run, with the smoke runner name for each.</summary>
+    private static readonly (string Label, string Name)[] SmokeModels =
+    [
+        ("SNAC (Audio Codec)", "snac"),
+        ("Orpheus TTS", "orpheus"),
+        ("Qwen3 TTS", "qwen3"),
+        ("Kokoro TTS", "kokoro"),
+        ("KittenTTS", "kitten"),
+        ("Piper TTS", "piper"),
+        ("PocketTTS", "pockettts"),
+        ("OmniVoice TTS", "omnivoice"),
+        ("Nemotron (Streaming ASR)", "nemotron"),
+    ];
+
+    /// <summary>
+    /// Runs one of the models without a dedicated example: it loads the model with the paths in appsettings,
+    /// synthesizes or transcribes a short sample, and saves the audio under smoke_output.
+    /// </summary>
+    private static async Task RunSmokeModel()
+    {
+        var label = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title("Choose a [green]model[/]:")
+                .PageSize(12)
+                .AddChoices(SmokeModels.Select(m => m.Label)));
+        var name = SmokeModels.First(m => m.Label == label).Name;
+        var device = AnsiConsole.Prompt(
+            new SelectionPrompt<string>()
+                .Title("Choose a [green]device[/]:")
+                .AddChoices("CUDA", "CPU"));
+
+        try
+        {
+            string summary = "";
+            await AnsiConsole.Status().StartAsync($"Running {label}...", async ctx =>
+            {
+                ctx.Spinner(Spinner.Known.Dots);
+                summary = await SmokeRunner.RunSingleAsync(name, device == "CUDA");
+            });
+            AnsiConsole.MarkupLine($"[green]✓ {Markup.Escape(summary)}[/]");
+        }
+        catch (Exception ex)
+        {
+            AnsiConsole.MarkupLine($"[red]✗ Error: {Markup.Escape(ex.Message)}[/]");
         }
     }
 

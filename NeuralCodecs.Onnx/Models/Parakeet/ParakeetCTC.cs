@@ -295,39 +295,42 @@ public class ParakeetCTC : INeuralCodec
 
         var windowResults = new ParakeetTranscription?[windowAudio.Count];
         var batchSize = Math.Max(1, _options.BatchSize);
-        for (int start = 0; start < windowAudio.Count; start += batchSize)
+
+        // Batch windows of similar length together, so each batch needs as little padding as possible.
+        var order = Enumerable.Range(0, windowAudio.Count).OrderByDescending(w => windowAudio[w].Length).ToArray();
+        for (int start = 0; start < order.Length; start += batchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var count = Math.Min(batchSize, windowAudio.Count - start);
-            var batch = windowAudio.GetRange(start, count);
+            var members = order.AsSpan(start, Math.Min(batchSize, order.Length - start)).ToArray();
+            var batch = members.Select(w => windowAudio[w]).ToList();
             try
             {
                 var decoded = RunModel(batch, sampleRate, cancellationToken);
-                for (int j = 0; j < count; j++)
-                    windowResults[start + j] = decoded[j];
+                for (int j = 0; j < members.Length; j++)
+                    windowResults[members[j]] = decoded[j];
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
-            catch (Exception) when (count > 1)
+            catch (Exception) when (members.Length > 1)
             {
                 // Run the windows one at a time so each failure is reported against its own file.
-                for (int j = 0; j < count; j++)
+                foreach (var w in members)
                 {
                     try
                     {
-                        windowResults[start + j] = RunModel([batch[j]], sampleRate, cancellationToken)[0];
+                        windowResults[w] = RunModel([windowAudio[w]], sampleRate, cancellationToken)[0];
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        errors[owners[start + j]] ??= ex;
+                        errors[owners[w]] ??= ex;
                     }
                 }
             }
             catch (Exception ex)
             {
-                errors[owners[start]] ??= ex;
+                errors[owners[members[0]]] ??= ex;
             }
         }
 
@@ -373,8 +376,13 @@ public class ParakeetCTC : INeuralCodec
 
     /// <summary>
     /// Runs one batch of audio through the model and decodes each item. Mel features of different lengths are
-    /// padded to the longest, and the attention mask marks the valid frames.
+    /// padded to the longest with <see cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/>, and only the
+    /// valid output frames of each item are decoded.
     /// </summary>
+    /// <remarks>
+    /// The attention mask is all ones. The Parakeet CTC ONNX export returns NaN logits for every frame of an item
+    /// whose padded frames are masked out, so padded frames are attended to as ordinary feature frames instead.
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private List<ParakeetTranscription> RunModel(List<float[]> batch, int sampleRate, CancellationToken cancellationToken)
     {
@@ -397,6 +405,7 @@ public class ParakeetCTC : INeuralCodec
 
             var input = new float[batchCount * maxFrames * features];
             var mask = new long[batchCount * maxFrames];
+            mask.AsSpan().Fill(1L);
             for (int b = 0; b < batchCount; b++)
             {
                 var length = lengths[b];
@@ -405,7 +414,6 @@ public class ParakeetCTC : INeuralCodec
                 var itemInput = input.AsSpan(b * maxFrames * features, maxFrames * features);
                 itemInput.Fill(preprocessing.PaddingValue);
                 mels[b].Buffer.Span.CopyTo(itemInput.Slice(first * features, length * features));
-                mask.AsSpan(b * maxFrames + first, length).Fill(1L);
             }
 
             using var melValue = OrtValue.CreateTensorValueFromMemory(input, [batchCount, maxFrames, features]);
@@ -539,7 +547,7 @@ public class ParakeetCTC : INeuralCodec
 
     #region Audio Processing
 
-    private Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> AudioToMelSpectrogram(float[] audioData, int sampleRate)
+    private Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float> AudioToMelSpectrogram(float[] audioData, int sampleRate)
     {
         var config = _options.AudioPreprocessing;
 

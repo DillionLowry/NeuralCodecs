@@ -49,7 +49,7 @@ namespace NeuralCodecs.Onnx.Sampling
         /// <param name="B">Batch size.</param>
         /// <param name="V">Vocabulary size.</param>
         /// <param name="suppressTokens">Token IDs to suppress.</param>
-        public static void ApplySuppressTokens(Span<float> logits, int B, int V, int[] suppressTokens)
+        public static void ApplySuppressTokens(Span<float> logits, int B, int V, int[]? suppressTokens)
         {
             if (suppressTokens == null || suppressTokens.Length == 0) return;
             foreach (var tok in suppressTokens)
@@ -194,10 +194,10 @@ namespace NeuralCodecs.Onnx.Sampling
         public static long[] SampleNextToken(
             OrtValue logitsOrt,
             int B, int S, int V,
-            OrtValue histOrt,
+            OrtValue? histOrt,
             int T,
             float repetitionPenalty,
-            int[] suppressTokens,
+            int[]? suppressTokens,
             bool doSample, int topK, float topP, float temperature,
             SamplingScratch scratch,
             Random rng)
