@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
 /// Configuration class for the Supertonic TTS model. Supertonic is a latent diffusion-based
-/// text-to-speech model that uses iterative denoising and a vocoder for high-quality speech synthesis.
+/// text-to-speech model that uses iterative denoising and a vocoder for speech synthesis.
 /// </summary>
 public class SupertonicConfig : IModelConfig
 {
@@ -115,12 +115,12 @@ public class SupertonicConfig : IModelConfig
         public int? Seed { get; set; }
 
         /// <summary>
-        /// Default options optimized for balanced quality and speed.
+        /// Uses the default generation settings.
         /// </summary>
         public static GenerationOptions Default => new();
 
         /// <summary>
-        /// Options for high-quality speech synthesis.
+        /// Uses 10 denoising steps.
         /// </summary>
         public static GenerationOptions HighQuality => new()
         {

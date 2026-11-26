@@ -3,7 +3,7 @@ namespace NeuralCodecs.Onnx.Models.Piper;
 /// <summary>
 /// A chunk of synthesized audio. Backed by the owning <see cref="PiperSynthesizer"/>'s internal
 /// buffers, which are overwritten on the next call to <see cref="PiperSynthesizer.SynthesizeNext"/>
-/// — do not retain spans past that call.
+/// - do not retain spans past that call.
 /// </summary>
 public readonly ref struct PiperAudioChunk
 {

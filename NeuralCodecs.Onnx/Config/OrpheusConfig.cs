@@ -89,8 +89,7 @@ public class OrpheusConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
-        // Keep RepetitionPenalty at 1.1 or higher for stable generation. Higher Temperature and
-        // RepetitionPenalty values make the model speak faster.
+        // Use a repetition penalty of 1.1 or higher.
         public GenerationOptions() : base(temperature: 0.6f, topK: 50, topP: 0.9f, repetitionPenalty: 1.15f)
         {
         }
@@ -132,7 +131,7 @@ public class OrpheusConfig : IModelConfig
         public bool? PastPresentShareBuffer { get; set; }
 
         /// <summary>
-        /// Default options optimized for balanced quality and speed.
+        /// Uses the default sampling and length settings.
         /// </summary>
         public static GenerationOptions Default => new();
 
@@ -147,7 +146,7 @@ public class OrpheusConfig : IModelConfig
         };
 
         /// <summary>
-        /// Options for high-quality, expressive speech.
+        /// Uses a 4096-token maximum length and repetition penalty 1.1.
         /// </summary>
         public static GenerationOptions HighQuality => new()
         {

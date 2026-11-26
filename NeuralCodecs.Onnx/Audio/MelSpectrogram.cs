@@ -110,9 +110,9 @@ namespace NeuralCodecs.Onnx.Audio
             int frameCount = paddedLen < nFft ? 0 : 1 + (paddedLen - nFft) / hopLen;
             if (frameCount == 0) return 0;
 
-            // Rent buffers from ArrayPool — zero GC pressure for steady-state calls.
-            // fftBuf:  complex scratch [nFft] — one rent shared across all frames
-            // specBuf: magnitude [freqBins * frameCount] — replaces double[,] spectrogram
+            // Rent buffers from ArrayPool - zero GC pressure for steady-state calls.
+            // fftBuf:  complex scratch [nFft] - one rent shared across all frames
+            // specBuf: magnitude [freqBins * frameCount] - replaces double[,] spectrogram
             float[] fftRe = ArrayPool<float>.Shared.Rent(nFft);
             float[] fftIm = ArrayPool<float>.Shared.Rent(nFft);
             float[] specBuf = ArrayPool<float>.Shared.Rent(freqBins * frameCount);
@@ -221,7 +221,7 @@ namespace NeuralCodecs.Onnx.Audio
             return paddedLen < config.NFft ? 0 : 1 + (paddedLen - config.NFft) / config.HopLength;
         }
 
-        // Cached state construction ─
+        // Cached state construction
 
         private static CachedFilterState GetOrCreateState(Config cfg)
             => _cache.GetOrAdd(
@@ -300,7 +300,7 @@ namespace NeuralCodecs.Onnx.Audio
             return twiddles;
         }
 
-        // In-place FFT using separate real/imag float[] ─ Eliminates Complex[] struct array —
+        // In-place FFT using separate real/imag float[] - Eliminates Complex[] struct array -
         // float[] is cache-friendlier and amenable to SIMD. Twiddles are read from the precomputed cache.
         private static void FFT(float[] re, float[] im, int n, (float cos, float sin)[][] twiddles)
         {
@@ -367,7 +367,7 @@ namespace NeuralCodecs.Onnx.Audio
             for (int i = 0; i < nFreqs; i++)
                 fftFreqs[i] = i * config.SampleRate / (float)config.NFft;
 
-            // Flat [numMels * nFreqs] instead of float[,] — avoids 2D indexing overhead
+            // Flat [numMels * nFreqs] instead of float[,] - avoids 2D indexing overhead
             var fb = new float[config.NumMels * nFreqs];
             for (int m = 0; m < config.NumMels; m++)
             {

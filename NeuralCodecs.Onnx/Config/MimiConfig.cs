@@ -4,9 +4,8 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the Mimi (Kyutai) neural audio codec model. Mimi is a state-of-the-art
-/// audio codec that combines semantic and acoustic information into audio tokens running at 12.5Hz
-/// with a bitrate of 1.1kbps.
+/// Configuration for the Mimi (Kyutai) neural audio codec. Mimi combines semantic and acoustic
+/// information into audio tokens running at 12.5 Hz with a bitrate of 1.1 kbps.
 /// </summary>
 [method: JsonConstructor]
 public class MimiConfig() : IModelConfig

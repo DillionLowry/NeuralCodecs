@@ -103,7 +103,6 @@ public class OuteTTSConfig : IModelConfig
     /// </summary>
     public static class Languages
     {
-        // High training data languages
         public const string English = "en";
 
         public const string Arabic = "ar";
@@ -118,7 +117,6 @@ public class OuteTTSConfig : IModelConfig
         public const string Russian = "ru";
         public const string Spanish = "es";
 
-        // Moderate training data languages
         public const string Portuguese = "pt";
 
         public const string Belarusian = "be";
@@ -174,8 +172,7 @@ public class OuteTTSConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
-        // Defaults follow the OuteTTS documentation. The repetition penalty applies to the recent
-        // RepetitionPenaltyRange tokens.
+        // The repetition penalty applies to the recent RepetitionPenaltyRange tokens.
         public GenerationOptions() : base(temperature: 0.4f, topK: 40, topP: 0.9f, repetitionPenalty: 1.1f)
         {
         }
@@ -273,12 +270,12 @@ public class OuteTTSConfig : IModelConfig
         public GenerationOptions Clone() => (GenerationOptions)MemberwiseClone();
 
         /// <summary>
-        /// Default options optimized for quality (based on OuteTTS documentation).
+        /// Uses the recommended default sampling and length settings.
         /// </summary>
         public static GenerationOptions Default => new();
 
         /// <summary>
-        /// Options for fast speech generation with slightly lower quality.
+        /// Uses temperature 0.6 and a 4000-token maximum length.
         /// </summary>
         public static GenerationOptions Fast => new()
         {
@@ -288,7 +285,7 @@ public class OuteTTSConfig : IModelConfig
         };
 
         /// <summary>
-        /// Options for high-quality, expressive speech with longer context.
+        /// Uses temperature 0.3, repetition penalty 1.05, top-p 0.95, and a 6000-token maximum length.
         /// </summary>
         public static GenerationOptions HighQuality => new()
         {

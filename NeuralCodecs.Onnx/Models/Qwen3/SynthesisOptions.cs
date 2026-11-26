@@ -128,7 +128,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// crossfaded to eliminate boundary artifacts caused by the codec decoder's
         /// convolutional receptive field.
         /// <para>
-        /// Set to 0 to disable overlap (original behavior — may produce audible clicks
+        /// Set to 0 to disable overlap (original behavior - may produce audible clicks
         /// at chunk boundaries). Values of 2–3 typically eliminate artifacts without
         /// significant latency cost. Must be less than <see cref="ChunkSizeFrames"/>.
         /// </para>

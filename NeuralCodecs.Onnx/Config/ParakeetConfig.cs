@@ -195,12 +195,12 @@ public class ParakeetConfig : IModelConfig
         public string Language { get; set; } = Languages.English;
 
         /// <summary>
-        /// Default inference options optimized for accuracy.
+        /// Uses the default decoding and batch settings.
         /// </summary>
         public static InferenceOptions Default => new InferenceOptions();
 
         /// <summary>
-        /// Options optimized for speed (greedy decoding, smaller batch sizes).
+        /// Uses greedy decoding and a batch size of one.
         /// </summary>
         public static InferenceOptions Fast => new InferenceOptions
         {
@@ -213,7 +213,7 @@ public class ParakeetConfig : IModelConfig
         };
 
         /// <summary>
-        /// Options optimized for accuracy (beam search, confidence scores).
+        /// Uses beam search and returns confidence scores.
         /// </summary>
         public static InferenceOptions HighAccuracy => new InferenceOptions
         {

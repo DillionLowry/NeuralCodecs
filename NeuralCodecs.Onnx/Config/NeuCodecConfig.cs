@@ -56,7 +56,7 @@ public class NeuCodecConfig() : IModelConfig
     /// Gets or sets the frame rate in Hz.
     /// </summary>
     [JsonIgnore]
-    public float FrameRate => SampleRate / (float)HopLength; // 50Hz
+    public float FrameRate => SampleRate / (float)HopLength;
 
     /// <summary>
     /// Gets or sets the FSQ codebook levels. NeuCodec uses 8 levels per dimension: [4,4,4,4,4,4,4,4].
