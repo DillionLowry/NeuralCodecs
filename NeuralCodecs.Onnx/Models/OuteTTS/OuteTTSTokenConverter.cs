@@ -312,7 +312,7 @@ public static class OuteTTSTokenConverter
         int tokensToUse = numTimeSteps * NUM_CODEBOOKS;
         if (tokensToUse < audioTokens.Length)
         {
-            audioTokens = audioTokens.Slice(0, tokensToUse);
+            audioTokens = audioTokens[..tokensToUse];
         }
 
         // Create a 3D tensor with shape [batch_size, num_codebooks, num_frames]

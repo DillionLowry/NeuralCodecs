@@ -33,7 +33,7 @@ internal sealed class CommunityTalker : IQwen3Talker
         _talker = manifest.Open("talker_cache", runtimeOptions);
         _predictor = manifest.Open("code_predictor", runtimeOptions);
         _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
-        _pastNames = _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput)).ToArray();
+        _pastNames = [.. _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput))];
         _outputNames = _talker.OutputNames;
         // The session may have fallen back to CPU, so this checks where it actually runs.
         _useGpu = OnnxSessionFactory.RunsOnCuda(_talker.Session);

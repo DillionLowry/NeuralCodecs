@@ -132,15 +132,15 @@ public class OuteTTSConfig : IModelConfig
         public const string Tamil = "ta";
         public const string Ukrainian = "uk";
 
-        public static readonly string[] HighQuality = {
+        public static readonly string[] HighQuality = [
             English, Arabic, Chinese, Dutch, French, German, Italian,
             Japanese, Korean, Lithuanian, Russian, Spanish
-        };
+        ];
 
-        public static readonly string[] Moderate = {
+        public static readonly string[] Moderate = [
             Portuguese, Belarusian, Bengali, Georgian, Hungarian,
             Latvian, Persian, Polish, Swahili, Tamil, Ukrainian
-        };
+        ];
 
         public static readonly string[] All = [.. HighQuality, .. Moderate];
     }

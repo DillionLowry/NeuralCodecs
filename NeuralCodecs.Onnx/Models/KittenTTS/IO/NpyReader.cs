@@ -32,10 +32,10 @@ public static class NpyReader
         string header = Encoding.ASCII.GetString(reader.ReadBytes(headerLen));
 
         var shapeMatch = System.Text.RegularExpressions.Regex.Match(header, @"'shape':\s*\(([^)]*)\)");
-        int[] shape = shapeMatch.Groups[1].Value
+        int[] shape = [.. shapeMatch.Groups[1].Value
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(int.Parse).ToArray();
-        if (shape.Length == 0) shape = new[] { 1 };
+            .Select(int.Parse)];
+        if (shape.Length == 0) shape = [1];
 
         var descrMatch = System.Text.RegularExpressions.Regex.Match(header, @"'descr':\s*'([^']*)'");
         string descr = descrMatch.Groups[1].Value;

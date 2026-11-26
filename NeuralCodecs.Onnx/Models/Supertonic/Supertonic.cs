@@ -231,11 +231,11 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
                 {
                     rowData.Add(val.GetSingle());
                 }
-                batch2D.Add(rowData.ToArray());
+                batch2D.Add([.. rowData]);
             }
-            result.Add(batch2D.ToArray());
+            result.Add([.. batch2D]);
         }
-        return result.ToArray();
+        return [.. result];
     }
 
     private static long[] ParseInt64Array(JsonElement element)
@@ -245,7 +245,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         {
             result.Add(val.GetInt64());
         }
-        return result.ToArray();
+        return [.. result];
     }
 
     #endregion

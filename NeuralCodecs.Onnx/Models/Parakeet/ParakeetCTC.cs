@@ -132,7 +132,7 @@ public class ParakeetCTC : INeuralCodec
         ValidateDuration(audioData.Length, sampleRate);
 
         var windows = SplitWindows(audioData, sampleRate);
-        var parts = RunBatches(windows.Select(w => w.Samples).ToList(), sampleRate, cancellationToken);
+        var parts = RunBatches([.. windows.Select(w => w.Samples)], sampleRate, cancellationToken);
         return ParakeetCtcDecoder.Merge(parts, windows.Select(w => w.Offset).ToList());
     }
 
@@ -176,7 +176,7 @@ public class ParakeetCTC : INeuralCodec
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
-            return Array.Empty<string>();
+            return [];
 
         var detailed = TranscribeFilesCore(audioFilePaths, CancellationToken.None, out var failures);
         var results = detailed.Select(d => d?.Text).ToArray();
@@ -198,7 +198,7 @@ public class ParakeetCTC : INeuralCodec
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
-            return Array.Empty<ParakeetTranscription>();
+            return [];
 
         var detailed = TranscribeFilesCore(audioFilePaths, cancellationToken, out var failures);
 
@@ -559,7 +559,7 @@ public class ParakeetCTC : INeuralCodec
         numFrames = Math.Max(1, numFrames);
 
         var melFilters = GetMelFilterbank(config);
-        var melSpec = new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>(new[] { 1, numFrames, config.NumMelBins });
+        var melSpec = new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>([1, numFrames, config.NumMelBins]);
 
         for (int frameIdx = 0; frameIdx < numFrames; frameIdx++)
         {

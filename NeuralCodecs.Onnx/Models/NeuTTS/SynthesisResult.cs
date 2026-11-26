@@ -10,10 +10,10 @@ public sealed partial class NeuTTS
     public sealed class SynthesisResult
     {
         /// <summary>Generated audio at <see cref="NeuCodecDecoder.SampleRate"/>.</summary>
-        public float[] Audio { get; init; } = Array.Empty<float>();
+        public float[] Audio { get; init; } = [];
 
         /// <summary>Generated NeuCodec speech codes.</summary>
-        public long[] SpeechCodes { get; init; } = Array.Empty<long>();
+        public long[] SpeechCodes { get; init; } = [];
 
         /// <summary>Input text that was synthesized.</summary>
         public string InputText { get; init; } = "";

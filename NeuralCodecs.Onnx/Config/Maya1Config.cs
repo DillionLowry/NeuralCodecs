@@ -193,13 +193,13 @@ public class Maya1Config : IModelConfig
         public const string ProfessionalMale = "Professional male voice with clear pronunciation";
 
         public static readonly string[] All = 
-        {
+        [
             FriendlyFemale,
             BritishMale,
             NeutralFemale,
             EnergeticMale,
             WarmFemale,
             ProfessionalMale
-        };
+        ];
     }
 }

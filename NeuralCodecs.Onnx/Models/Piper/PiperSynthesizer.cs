@@ -210,12 +210,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         {
             chunk = new PiperAudioChunk
             {
-                Samples = ReadOnlySpan<float>.Empty,
+                Samples = [],
                 SampleRate = SampleRate,
                 IsLast = true,
-                Phonemes = ReadOnlySpan<int>.Empty,
-                PhonemeIds = ReadOnlySpan<int>.Empty,
-                Alignments = ReadOnlySpan<int>.Empty,
+                Phonemes = [],
+                PhonemeIds = [],
+                Alignments = [],
             };
             return PiperSynthesisStatus.Done;
         }

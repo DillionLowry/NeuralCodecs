@@ -145,7 +145,7 @@ public sealed class VoiceDesignResolver
             useChinese = false;
 
         var map = useChinese ? _englishToChinese : _chineseToEnglish;
-        normalized = normalized.Select(item => map.GetValueOrDefault(item, item)).ToList();
+        normalized = [.. normalized.Select(item => map.GetValueOrDefault(item, item))];
 
         var conflicts = _exclusiveCategories
             .Select(category => normalized.Where(category.Contains).ToList())

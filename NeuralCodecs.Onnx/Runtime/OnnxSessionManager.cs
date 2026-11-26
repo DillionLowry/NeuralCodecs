@@ -114,7 +114,7 @@ public sealed class OnnxSessionManager : IDisposable
     /// </summary>
     public static string[] GetAvailableProviders()
     {
-        return OrtEnv.Instance().GetAvailableProviders().ToArray();
+        return [.. OrtEnv.Instance().GetAvailableProviders()];
     }
 
     /// <summary>
@@ -136,8 +136,8 @@ public sealed class OnnxSessionManager : IDisposable
             ProducerName = metadata.ProducerName ?? "Unknown",
             Version = metadata.Version,
             Description = metadata.Description ?? "No description",
-            InputNames = session.InputMetadata.Keys.ToArray(),
-            OutputNames = session.OutputMetadata.Keys.ToArray(),
+            InputNames = [.. session.InputMetadata.Keys],
+            OutputNames = [.. session.OutputMetadata.Keys],
             CustomMetadata = metadata.CustomMetadataMap
         };
     }
@@ -150,8 +150,8 @@ public sealed class OnnxSessionManager : IDisposable
         public string ProducerName { get; init; } = string.Empty;
         public long Version { get; init; }
         public string Description { get; init; } = string.Empty;
-        public string[] InputNames { get; init; } = Array.Empty<string>();
-        public string[] OutputNames { get; init; } = Array.Empty<string>();
+        public string[] InputNames { get; init; } = [];
+        public string[] OutputNames { get; init; } = [];
         public IDictionary<string, string> CustomMetadata { get; init; } = new Dictionary<string, string>();
     }
 

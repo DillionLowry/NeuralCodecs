@@ -92,8 +92,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 if (wavs[i].Length > maxL) maxL = wavs[i].Length;
             }
 
-            var inputOrt = OrtTensor.AllocFloat(new long[] { B, maxL });
-            var maskOrt = OrtTensor.AllocLong(new long[] { B, maxL });
+            var inputOrt = OrtTensor.AllocFloat([B, maxL]);
+            var maskOrt = OrtTensor.AllocLong([B, maxL]);
 
             var inputSpan = inputOrt.GetTensorMutableDataAsSpan<float>();
             var maskSpan = maskOrt.GetTensorMutableDataAsSpan<long>();
@@ -159,7 +159,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             int Q = audioCodesList[0].Groups;
 
-            using var codesOrt = OrtTensor.AllocLong(new long[] { B, maxLen, Q });
+            using var codesOrt = OrtTensor.AllocLong([B, maxLen, Q]);
             var codesSpan = codesOrt.GetTensorMutableDataAsSpan<long>();
 
             for (int i = 0; i < B; i++)

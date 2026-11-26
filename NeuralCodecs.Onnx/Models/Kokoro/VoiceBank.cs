@@ -142,8 +142,6 @@ public sealed class NpyArray
         var parenStart = header.IndexOf('(', idx);
         var parenEnd = header.IndexOf(')', parenStart);
         var content = header[(parenStart + 1)..parenEnd];
-        return content.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(int.Parse)
-            .ToArray();
+        return [.. content.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse)];
     }
 }

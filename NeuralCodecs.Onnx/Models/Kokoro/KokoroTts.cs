@@ -93,15 +93,15 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
     {
         var type = session.InputMetadata["speed"].ElementType;
         if (type == typeof(float))
-            return OrtValue.CreateTensorValueFromMemory(new[] { speed }, new long[] { 1 });
+            return OrtValue.CreateTensorValueFromMemory([speed], [1]);
 
         if (speed != MathF.Round(speed))
             throw new ArgumentException($"This export takes an integer speed, so {speed} is not supported.", nameof(speed));
 
         if (type == typeof(int))
-            return OrtValue.CreateTensorValueFromMemory(new[] { (int)speed }, new long[] { 1 });
+            return OrtValue.CreateTensorValueFromMemory([(int)speed], [1]);
         if (type == typeof(long))
-            return OrtValue.CreateTensorValueFromMemory(new[] { (long)speed }, new long[] { 1 });
+            return OrtValue.CreateTensorValueFromMemory([(long)speed], [1]);
 
         throw new NotSupportedException($"Unsupported speed input type: {type}");
     }
@@ -139,8 +139,8 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
             var dummyTokens = new long[] { 0, 1, 0 };
             var dummyStyle = new float[256]; // Typical style dimension
 
-            using var tokensValue = OrtValue.CreateTensorValueFromMemory(dummyTokens, new long[] { 1, dummyTokens.Length });
-            using var styleValue = OrtValue.CreateTensorValueFromMemory(dummyStyle, new long[] { 1, dummyStyle.Length });
+            using var tokensValue = OrtValue.CreateTensorValueFromMemory(dummyTokens, [1, dummyTokens.Length]);
+            using var styleValue = OrtValue.CreateTensorValueFromMemory(dummyStyle, [1, dummyStyle.Length]);
             using var speedValue = CreateSpeedValue(session, 1.0f);
 
             var tokensName = session.InputMetadata.ContainsKey("input_ids") ? "input_ids" : "tokens";

@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx.Text;
 /// Utilities for chunking text for batch TTS processing.
 /// Based on the Python OuteTTS chunking implementation.
 /// </summary>
-public static class TextChunker
+public static partial class TextChunker
 {
     /// <summary>
     /// Maximum chunk size in characters (approximate).
@@ -27,13 +27,13 @@ public static class TextChunker
     /// <summary>
     /// Sentence-ending punctuation markers for multiple languages.
     /// </summary>
-    private static readonly char[] SentenceEnders = new[]
-    {
+    private static readonly char[] SentenceEnders =
+    [
         '.', '!', '?',      // English
         '。', '！', '？',   // Chinese/Japanese
         '।',                // Hindi/Sanskrit
         '؟', '۔'           // Arabic/Urdu
-    };
+    ];
 
     /// <summary>
     /// Splits text into manageable chunks for TTS processing.
@@ -45,13 +45,13 @@ public static class TextChunker
     public static string[] ChunkText(string text, int maxChunkSize = MaxChunkSize)
     {
         if (string.IsNullOrWhiteSpace(text))
-            return Array.Empty<string>();
+            return [];
 
         // Normalize whitespace
         text = NormalizeWhitespace(text);
 
         if (text.Length <= maxChunkSize)
-            return new[] { text };
+            return [text];
 
         var chunks = new List<string>();
         
@@ -102,7 +102,7 @@ public static class TextChunker
             chunks.Add(currentChunk.ToString().Trim());
         }
 
-        return chunks.Where(c => !string.IsNullOrWhiteSpace(c)).ToArray();
+        return [.. chunks.Where(c => !string.IsNullOrWhiteSpace(c))];
     }
 
     /// <summary>
@@ -122,7 +122,7 @@ public static class TextChunker
         foreach (Match match in regex.Matches(text))
         {
             var sentenceEnd = match.Index + match.Length;
-            var sentence = text.Substring(lastIndex, sentenceEnd - lastIndex);
+            var sentence = text[lastIndex..sentenceEnd];
             sentences.Add(sentence);
             lastIndex = sentenceEnd;
         }
@@ -130,10 +130,10 @@ public static class TextChunker
         // Add remaining text
         if (lastIndex < text.Length)
         {
-            sentences.Add(text.Substring(lastIndex));
+            sentences.Add(text[lastIndex..]);
         }
 
-        return sentences.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
+        return [.. sentences.Where(s => !string.IsNullOrWhiteSpace(s))];
     }
 
     /// <summary>
@@ -155,7 +155,7 @@ public static class TextChunker
             {
                 if (part.Length > maxChunkSize)
                 {
-                    newParts.AddRange(part.Split(new[] { delimiter }, StringSplitOptions.None));
+                    newParts.AddRange(part.Split([delimiter], StringSplitOptions.None));
                 }
                 else
                 {
@@ -184,7 +184,7 @@ public static class TextChunker
             chunks.Add(currentChunk.ToString().Trim());
         }
 
-        return chunks.Where(c => !string.IsNullOrWhiteSpace(c)).ToArray();
+        return [.. chunks.Where(c => !string.IsNullOrWhiteSpace(c))];
     }
 
     /// <summary>
@@ -193,7 +193,7 @@ public static class TextChunker
     private static string NormalizeWhitespace(string text)
     {
         // Replace multiple whitespace with single space
-        text = Regex.Replace(text, @"\s+", " ");
+        text = Whitespace().Replace(text, " ");
         
         // Trim
         return text.Trim();
@@ -205,10 +205,10 @@ public static class TextChunker
     public static string[] GetWords(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
-            return Array.Empty<string>();
+            return [];
 
         // Split on whitespace and punctuation, keeping the words
-        var words = Regex.Split(text, @"(\s+|\p{P}+)")
+        var words = WhitespaceOrPunctuation().Split(text)
             .Where(w => !string.IsNullOrWhiteSpace(w) && !Regex.IsMatch(w, @"^\s+$"))
             .ToArray();
 
@@ -226,4 +226,9 @@ public static class TextChunker
 
         return text.Length / 4;
     }
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
+    [GeneratedRegex(@"(\s+|\p{P}+)")]
+    private static partial Regex WhitespaceOrPunctuation();
 }

@@ -286,7 +286,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
                 }
             }
 
-            return tokenList.ToArray();
+            return [.. tokenList];
         }
         finally
         {
@@ -463,7 +463,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
             if (audioTokens.Length == 0)
             {
                 Trace.TraceWarning("Maya1 generated no audio tokens.");
-                return Array.Empty<float>();
+                return [];
             }
 
             var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd);

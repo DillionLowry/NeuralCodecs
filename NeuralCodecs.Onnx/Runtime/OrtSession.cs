@@ -31,8 +31,8 @@ namespace NeuralCodecs.Onnx.Runtime
         public OrtSession(string path, OnnxRuntimeOptions runtimeOptions)
         {
             _session = OnnxSessionFactory.Create(path, runtimeOptions);
-            InputNames = _session.InputMetadata.Keys.ToArray();
-            OutputNames = _session.OutputMetadata.Keys.ToArray();
+            InputNames = [.. _session.InputMetadata.Keys];
+            OutputNames = [.. _session.OutputMetadata.Keys];
         }
 
         /// <summary>

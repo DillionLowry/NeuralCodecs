@@ -97,7 +97,7 @@ public static class AudioResampler
             double frac = srcPos - srcIdx;
 
             output[i] = srcIdx >= input.Length - 1
-                ? input[input.Length - 1]
+                ? input[^1]
                 : (float)(input[srcIdx] * (1.0 - frac) + input[srcIdx + 1] * frac);
         }
 

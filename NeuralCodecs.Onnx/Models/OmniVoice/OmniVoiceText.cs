@@ -133,7 +133,7 @@ public static class OmniVoiceText
             }
         }
 
-        return final.Select(pieces => string.Concat(pieces).Trim()).Where(value => value.Length > 0).ToList();
+        return [.. final.Select(pieces => string.Concat(pieces).Trim()).Where(value => value.Length > 0)];
     }
 
     /// <summary>Tokenizes text while encoding each non-verbal tag independently of its context.</summary>

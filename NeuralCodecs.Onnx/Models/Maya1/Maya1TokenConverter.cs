@@ -235,7 +235,7 @@ public static class Maya1TokenConverter
     {
         int count = CountAndFindStop(allTokens, stopTokenId, out int stopIndex);
         if (count == 0)
-            return Array.Empty<long>();
+            return [];
 
         long[] result = new long[count];
         ref long tokenRef = ref MemoryMarshal.GetReference(allTokens);

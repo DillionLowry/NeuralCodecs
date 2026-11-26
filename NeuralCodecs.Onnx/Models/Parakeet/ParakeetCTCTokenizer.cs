@@ -167,7 +167,7 @@ public class ParakeetCTCTokenizer : IDisposable
             }
         }
         
-        return mergesList.ToArray();
+        return [.. mergesList];
     }
 
     /// <summary>
@@ -294,7 +294,7 @@ public class ParakeetCTCTokenizer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
-            return Array.Empty<int>();
+            return [];
 
         // Normalize text
         text = NormalizeText(text);
@@ -317,7 +317,7 @@ public class ParakeetCTCTokenizer : IDisposable
             EncodeWord(prefixedWord, tokenIds);
         }
 
-        return tokenIds.ToArray();
+        return [.. tokenIds];
     }
 
     /// <summary>
@@ -826,7 +826,7 @@ public class ParakeetCTCTokenizer : IDisposable
             [UnkToken] = UnkTokenId,
             [PadToken] = PadTokenId
         };
-        _merges = Array.Empty<(string, string)>();
+        _merges = [];
         _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
         _intArrayPool = ArrayPool<int>.Shared;

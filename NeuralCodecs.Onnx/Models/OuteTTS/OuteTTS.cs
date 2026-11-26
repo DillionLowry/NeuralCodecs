@@ -454,7 +454,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             allAudioChunks.Add(audioChunkOwner.Memory.ToArray());
         }
 
-        var concatenated = ConcatenateAudio(allAudioChunks.ToArray());
+        var concatenated = ConcatenateAudio([.. allAudioChunks]);
         var buffer = ArrayPool<float>.Shared.Rent(concatenated.Length);
         concatenated.CopyTo(buffer, 0);
 
@@ -939,7 +939,7 @@ internal ref struct ValueStringBuilder
             Grow(value.Length);
         }
 
-        value.CopyTo(_chars.Slice(_pos));
+        value.CopyTo(_chars[_pos..]);
         _pos = newPos;
     }
 
@@ -953,7 +953,7 @@ internal ref struct ValueStringBuilder
             newCapacity = Math.Max(_chars.Length + additionalCapacityRequired, ArrayMaxLength);
 
         char[] poolArray = ArrayPool<char>.Shared.Rent(newCapacity);
-        _chars.Slice(0, _pos).CopyTo(poolArray);
+        _chars[.._pos].CopyTo(poolArray);
 
         char[]? toReturn = _arrayToReturnToPool;
         _chars = _arrayToReturnToPool = poolArray;
@@ -966,7 +966,7 @@ internal ref struct ValueStringBuilder
 
     public override string ToString()
     {
-        return _chars.Slice(0, _pos).ToString();
+        return _chars[.._pos].ToString();
     }
 
     public void Dispose()

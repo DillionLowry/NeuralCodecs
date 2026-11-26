@@ -111,5 +111,5 @@ internal sealed class GenerationTask
     };
 
     private static List<T> Map<T>(List<T> source, IReadOnlyList<int> indices) =>
-        indices.Select(index => source[index]).ToList();
+        [.. indices.Select(index => source[index])];
 }
