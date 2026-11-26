@@ -110,7 +110,10 @@ public sealed partial class NemotronAsrStream : IDisposable
     {
         _tokenizerStream = tokenizer.CreateStream();
         _processor = new StreamingProcessor(model);
-        // Disabling VAD prevents this export from terminating GenAI 0.19 during processing.
+        // The export's genai_config enables Silero VAD by default. On CUDA, GenAI (confirmed through
+        // 0.20.0) crashes the process on the first chunk. SileroVadState wraps its host buffers with
+        // the model's device memory info and reads the outputs as host memory. VAD works on CPU, but
+        // it stays off on every device so a transcript does not depend on the execution provider.
         _processor.SetOption("use_vad", "false");
         _generatorParams = new GeneratorParams(model);
         _generator = new Generator(model, _generatorParams);

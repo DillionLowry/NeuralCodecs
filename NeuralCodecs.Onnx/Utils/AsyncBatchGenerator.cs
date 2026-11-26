@@ -31,24 +31,30 @@ public class BatchGenerationResult<TOutput>
 public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
 {
     private readonly SemaphoreSlim _semaphore;
-    private readonly int _maxBatchSize;
     private bool _disposed = false;
 
     /// <summary>
-    /// Receives the completed item count, total item count, and current RTF.
+    /// Maximum number of items generated at the same time. Further items wait for a free slot.
     /// </summary>
-    public Action<int, int, double>? ProgressCallback { get; set; }
+    public int MaxBatchSize { get; }
+
+    /// <summary>
+    /// Called after each item finishes with the completed item count, the total item count, and
+    /// the time elapsed since the batch started. Calls can come from several threads at once and
+    /// may arrive out of order, but each call reports a distinct completed count.
+    /// </summary>
+    public Action<int, int, TimeSpan>? ProgressCallback { get; set; }
 
     /// <summary>
     /// Initializes a new async batch generator.
     /// </summary>
-    /// <param name="maxBatchSize">Maximum number of parallel tasks.</param>
+    /// <param name="maxBatchSize">Maximum number of items generated at the same time.</param>
     protected AsyncBatchGenerator(int maxBatchSize = 16)
     {
         if (maxBatchSize <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxBatchSize), "Must be greater than 0");
 
-        _maxBatchSize = maxBatchSize;
+        MaxBatchSize = maxBatchSize;
         _semaphore = new SemaphoreSlim(maxBatchSize, maxBatchSize);
     }
 
@@ -64,20 +70,23 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     {
         if (inputs == null || inputs.Length == 0)
             throw new ArgumentException("Inputs cannot be null or empty", nameof(inputs));
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var stopwatch = Stopwatch.StartNew();
-        int completedCount = 0;
-        var lockObject = new object();
+        var progress = new BatchProgress(inputs.Length);
 
         var tasks = inputs.Select((input, index) =>
-            GenerateWithTrackingAsync(input, index, completedCount, inputs.Length, lockObject, cancellationToken)
+            GenerateWithTrackingAsync(input, index, progress, cancellationToken)
         ).ToArray();
 
-        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
 
-        stopwatch.Stop();
-
-        return results;
+    // Shared by every item of one GenerateBatchAsync call.
+    private sealed class BatchProgress(int total)
+    {
+        public readonly int Total = total;
+        public readonly Stopwatch Elapsed = Stopwatch.StartNew();
+        public int Completed;
     }
 
     /// <summary>
@@ -86,9 +95,7 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     private async Task<BatchGenerationResult<TOutput>> GenerateWithTrackingAsync(
         TInput input,
         int id,
-        int completedCount,
-        int totalItems,
-        object lockObject,
+        BatchProgress progress,
         CancellationToken cancellationToken)
     {
         await _semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -100,18 +107,8 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
 
             itemStopwatch.Stop();
 
-            int currentCompleted;
-            lock (lockObject)
-            {
-                currentCompleted = Interlocked.Increment(ref completedCount);
-            }
-
-            // Estimate RTF using an assumed audio rate of 150 tokens per second.
-            double rtf = itemStopwatch.ElapsedMilliseconds > 0
-                ? 1.0 / (itemStopwatch.ElapsedMilliseconds / 1000.0 * 150.0)
-                : 0.0;
-
-            ProgressCallback?.Invoke(currentCompleted, totalItems, rtf);
+            int completed = Interlocked.Increment(ref progress.Completed);
+            ProgressCallback?.Invoke(completed, progress.Total, progress.Elapsed.Elapsed);
 
             return new BatchGenerationResult<TOutput>
             {

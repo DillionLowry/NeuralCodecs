@@ -685,7 +685,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         {
             return await Task.Run(() =>
             {
-                var tokens = _parent.GenerateTokens(textChunk, _options, _speaker);
+                var tokens = _parent.GenerateTokens(textChunk, _options, _speaker, cancellationToken);
                 var audioTokens = _parent.ExtractAudioTokens(tokens);
 
                 if (audioTokens.Length == 0)

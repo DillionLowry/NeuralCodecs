@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using System.Buffers;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
@@ -68,29 +69,47 @@ namespace NeuralCodecs.Onnx.Sampling
         /// <param name="V">Vocabulary size.</param>
         /// <param name="tokenHist">Flat token history [B*T].</param>
         /// <param name="T">History length per batch.</param>
-        /// <param name="penalty">Repetition penalty (>1 reduces repeats).</param>
+        /// <param name="penalty">Repetition penalty (>1 reduces repeats). Exactly 1 is a no-op.</param>
+        /// <remarks>
+        /// Each distinct token in a row's history is penalized once, however often it repeats.
+        /// Tokens outside [0, V) are ignored.
+        /// </remarks>
         public static void ApplyRepetitionPenalty(
             Span<float> logits, int B, int V,
             ReadOnlySpan<long> tokenHist, int T,
             float penalty)
         {
-            if (T == 0 || Math.Abs(penalty - 1f) < 1e-6f) return;
+            if (T == 0 || penalty == 1f) return;
 
-            var seen = new HashSet<long>(T);
-            for (int b = 0; b < B; b++)
+            // One bit per vocabulary entry marks tokens already penalized in the current row.
+            int words = (V + 63) >> 6;
+            ulong[] rented = ArrayPool<ulong>.Shared.Rent(words);
+            try
             {
-                seen.Clear();
-                var hist = tokenHist.Slice(b * T, T);
-                foreach (var tok in hist) seen.Add(tok);
-
-                int off = b * V;
-                foreach (var tok in seen)
+                var seen = rented.AsSpan(0, words);
+                for (int b = 0; b < B; b++)
                 {
-                    if ((ulong)tok >= (ulong)V) continue;
-                    int i = off + (int)tok;
-                    float s = logits[i];
-                    logits[i] = s >= 0f ? s / penalty : s * penalty;
+                    seen.Clear();
+                    var hist = tokenHist.Slice(b * T, T);
+                    int off = b * V;
+                    foreach (var tok in hist)
+                    {
+                        if ((ulong)tok >= (ulong)V) continue;
+                        int t = (int)tok;
+                        ulong mask = 1UL << (t & 63);
+                        ref ulong word = ref seen[t >> 6];
+                        if ((word & mask) != 0) continue;
+                        word |= mask;
+
+                        int i = off + t;
+                        float s = logits[i];
+                        logits[i] = s >= 0f ? s / penalty : s * penalty;
+                    }
                 }
+            }
+            finally
+            {
+                ArrayPool<ulong>.Shared.Return(rented);
             }
         }
 
@@ -216,7 +235,7 @@ namespace NeuralCodecs.Onnx.Sampling
 
             ApplySuppressTokens(scaled, B, V, suppressTokens);
 
-            if (histOrt != null && T > 0 && Math.Abs(repetitionPenalty - 1f) > 1e-6f)
+            if (histOrt != null && T > 0 && repetitionPenalty != 1f)
                 ApplyRepetitionPenalty(scaled, B, V,
                     histOrt.GetTensorDataAsSpan<long>(), T, repetitionPenalty);
 

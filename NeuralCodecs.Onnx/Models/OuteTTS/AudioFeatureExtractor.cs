@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Audio;
 using System.Numerics;
 
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
@@ -84,31 +85,25 @@ public class AudioFeatureExtractor
         if (audio.Length == 0)
             return 0f;
 
-        // Perform FFT
-        var fftSize = GetNextPowerOfTwo(audio.Length);
-        var complex = new Complex[fftSize];
-
+        // Zero-pad to a power of two so PowerSpectrum takes its radix-2 FFT path.
+        var fftSize = (int)BitOperations.RoundUpToPowerOf2((uint)audio.Length);
+        var padded = new double[fftSize];
         for (int i = 0; i < audio.Length; i++)
-        {
-            complex[i] = new Complex(audio[i], 0);
-        }
+            padded[i] = audio[i];
 
-        // Simple DFT for small sizes (FFT would be more efficient but adds complexity)
-        var spectrum = ComputeDFT(complex);
+        // Power spectrum bins 0..N/2. The centroid uses bins 0..N/2-1 (Nyquist excluded).
+        var power = PowerSpectrum.Compute(padded);
 
-        // Calculate magnitude spectrum
-        var magnitudes = spectrum.Take(fftSize / 2).Select(c => (float)c.Magnitude).ToArray();
-
-        // Calculate centroid
         var freqResolution = sampleRate / (float)fftSize;
         float weightedSum = 0;
         float totalMagnitude = 0;
 
-        for (int i = 0; i < magnitudes.Length; i++)
+        for (int i = 0; i < fftSize / 2; i++)
         {
+            var magnitude = MathF.Sqrt(power[i]);
             var freq = i * freqResolution;
-            weightedSum += freq * magnitudes[i];
-            totalMagnitude += magnitudes[i];
+            weightedSum += freq * magnitude;
+            totalMagnitude += magnitude;
         }
 
         if (totalMagnitude < EPS)
@@ -166,41 +161,5 @@ public class AudioFeatureExtractor
         // Normalize to [0, 1] range
         var normalized = (estimatedFreq - minFreq) / (maxFreq - minFreq);
         return Math.Clamp(normalized, 0f, 1f);
-    }
-
-    /// <summary>
-    /// Simple DFT implementation (Discrete Fourier Transform)
-    /// </summary>
-    private static Complex[] ComputeDFT(Complex[] input)
-    {
-        int N = input.Length;
-        var output = new Complex[N];
-
-        for (int k = 0; k < N; k++)
-        {
-            Complex sum = Complex.Zero;
-            for (int n = 0; n < N; n++)
-            {
-                double angle = -2.0 * Math.PI * k * n / N;
-                var w = new Complex(Math.Cos(angle), Math.Sin(angle));
-                sum += input[n] * w;
-            }
-            output[k] = sum;
-        }
-
-        return output;
-    }
-
-    /// <summary>
-    /// Gets the next power of two for FFT.
-    /// </summary>
-    private static int GetNextPowerOfTwo(int n)
-    {
-        int power = 1;
-        while (power < n)
-        {
-            power *= 2;
-        }
-        return power;
     }
 }

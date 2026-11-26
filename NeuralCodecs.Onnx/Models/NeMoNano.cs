@@ -66,8 +66,14 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     /// <param name="encoderPath">Path to the NeMo Nano encoder ONNX model</param>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
-    /// <param name="config">Configuration for the specific variant (default: 0.6kbps)</param>
+    /// <param name="config">
+    /// Configuration for the specific variant. Null selects the variant that matches the model's
+    /// codebook count.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="LoadException">
+    /// A model file is missing, or <paramref name="config"/> has a different codebook count than the model.
+    /// </exception>
     public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
@@ -79,23 +85,36 @@ public class NeMoNano : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "NeMoNano-Decoder", _decoderPath);
 
-        _config = config ?? NeMoNanoConfig.NeMoNano0_6Kbps;
-        _samplesPerFrame = _config.SamplesPerFrame;
-        _numCodebooks = _config.NumCodebooks;
-
         _sessionManager = new OnnxSessionManager(runtimeOptions);
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
         InitializeSessions();
+        try
+        {
+            _config = ResolveConfig(config);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+        _samplesPerFrame = _config.SamplesPerFrame;
+        _numCodebooks = _config.NumCodebooks;
     }
 
     /// <summary>
     /// Initializes a new instance of the NeMoNano codec with decoder only (for playback/decoding scenarios).
     /// </summary>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
-    /// <param name="config">Configuration for the specific variant (default: 0.6kbps)</param>
+    /// <param name="config">
+    /// Configuration for the specific variant. Null selects the variant that matches the model's
+    /// codebook count.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="LoadException">
+    /// The decoder file is missing, or <paramref name="config"/> has a different codebook count than the model.
+    /// </exception>
     public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
@@ -103,15 +122,73 @@ public class NeMoNano : INeuralCodec
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "NeMoNano-Decoder", _decoderPath);
 
-        _config = config ?? NeMoNanoConfig.NeMoNano0_6Kbps;
-        _samplesPerFrame = _config.SamplesPerFrame;
-        _numCodebooks = _config.NumCodebooks;
-
         _sessionManager = new OnnxSessionManager(runtimeOptions);
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
-        _decoderSession = _sessionManager.CreateSession(_decoderPath);
+        InitializeSessions();
+        try
+        {
+            _config = ResolveConfig(config);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+        _samplesPerFrame = _config.SamplesPerFrame;
+        _numCodebooks = _config.NumCodebooks;
+    }
+
+    /// <summary>
+    /// Returns the configuration to use for the loaded sessions. Each variant has a different
+    /// codebook count (4, 13 or 8), which the exports declare as a fixed dimension of the token
+    /// tensor. A null <paramref name="config"/> selects the matching variant. An explicit config
+    /// must agree with the model, because a mismatch also means the wrong frame size for padding.
+    /// </summary>
+    private NeMoNanoConfig ResolveConfig(NeMoNanoConfig? config)
+    {
+        int? decoderCodebooks = ReadCodebookCount(_decoderSession?.InputMetadata, DECODER_INPUT_TOKENS);
+        int? encoderCodebooks = ReadCodebookCount(_encoderSession?.OutputMetadata, ENCODER_OUTPUT_TOKENS);
+
+        if (decoderCodebooks is int d && encoderCodebooks is int e && d != e)
+            throw new LoadException(
+                $"The encoder produces {e} codebooks but the decoder expects {d}. Use an encoder and decoder from the same variant.",
+                "NeMoNano", _encoderPath ?? _decoderPath);
+
+        int? modelCodebooks = decoderCodebooks ?? encoderCodebooks;
+
+        if (config is null)
+        {
+            return modelCodebooks switch
+            {
+                null => NeMoNanoConfig.NeMoNano0_6Kbps,
+                4 => NeMoNanoConfig.NeMoNano0_6Kbps,
+                13 => NeMoNanoConfig.NeMoNano1_78Kbps,
+                8 => NeMoNanoConfig.NeMoNano1_89Kbps,
+                int n => throw new LoadException(
+                    $"The model uses {n} codebooks, which matches no known NeMo Nano variant (4, 13 or 8). Pass a NeMoNanoConfig for it.",
+                    "NeMoNano", _decoderPath)
+            };
+        }
+
+        if (modelCodebooks is int m && m != config.NumCodebooks)
+            throw new LoadException(
+                $"The config has {config.NumCodebooks} codebooks but the model uses {m}. " +
+                "Pass the config for this variant, or pass null to select it from the model.",
+                "NeMoNano", _decoderPath);
+
+        return config;
+    }
+
+    // Codebook count is dimension 1 of [batch, codebooks, frames]. Returns null when the tensor is
+    // absent or that dimension is dynamic.
+    private static int? ReadCodebookCount(IReadOnlyDictionary<string, NodeMetadata>? metadata, string name)
+    {
+        if (metadata is null || !metadata.TryGetValue(name, out var node))
+            return null;
+        var dims = node.Dimensions;
+        return dims.Length == 3 && dims[1] > 0 ? dims[1] : null;
     }
 
     /// <summary>
@@ -121,7 +198,7 @@ public class NeMoNano : INeuralCodec
     {
         try
         {
-            if (_encoderPath != null)
+            if (_encoderPath is not null)
             {
                 _encoderSession = _sessionManager.CreateSession(_encoderPath);
             }
@@ -220,7 +297,7 @@ public class NeMoNano : INeuralCodec
             OrtMemoryInfo.DefaultInstance, paddedAudio.AsMemory(), [1, paddedAudio.Length]);
         using var audioLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { paddedAudio.Length }, [1]);
 
-        // tokens: [batch, codebooks=4, frames] int32, tokens_len: [batch] int64
+        // tokens: [batch, codebooks, frames] int32, tokens_len: [batch] int64
         using var outputs = IoBindingUtils.Run(
             _encoderSession,
             [new(ENCODER_INPUT_AUDIO, audioValue), new(ENCODER_INPUT_AUDIO_LEN, audioLenValue)],
@@ -254,6 +331,10 @@ public class NeMoNano : INeuralCodec
                 CodecOperation.Decoding);
 
         ArgumentNullException.ThrowIfNull(tokens);
+        if (tokens.Dimensions.Length != 3 || tokens.Dimensions[1] != _numCodebooks)
+            throw new ArgumentException(
+                $"Expected tokens shaped [batch, {_numCodebooks}, frames] but got [{string.Join(", ", tokens.Dimensions.ToArray())}].",
+                nameof(tokens));
 
         // tokens: [batch, codebooks, frames], tokens_len: [batch=1]
         using var tokensValue = OrtValueUtils.CreateFromTensor(tokens);
