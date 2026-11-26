@@ -1,4 +1,4 @@
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Text;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 

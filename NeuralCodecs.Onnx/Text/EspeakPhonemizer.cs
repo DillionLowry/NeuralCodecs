@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Text;
 
 /// <summary>
 /// Locations of the espeak-ng library and its data.

@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Audio;
 
 /// <summary>
 /// Sample-rate conversion for mono audio.

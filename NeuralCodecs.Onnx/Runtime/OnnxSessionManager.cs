@@ -6,7 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
 /// Manages ONNX Runtime inference sessions with standardized configuration.

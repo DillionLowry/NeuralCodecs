@@ -8,7 +8,8 @@ using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Runtime;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 

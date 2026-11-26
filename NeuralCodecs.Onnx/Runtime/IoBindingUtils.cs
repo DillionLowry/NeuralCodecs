@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
 /// High-performance utilities for OrtIoBinding to enable zero-copy inference,

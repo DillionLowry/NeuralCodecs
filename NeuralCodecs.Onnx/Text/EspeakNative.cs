@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Text;
 
 /// <summary>
 /// Binds espeak-ng through explicit exports. An assembly can register only one DllImport resolver,

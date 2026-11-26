@@ -5,7 +5,7 @@ using NeuralCodecs.Onnx.Config;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
-namespace NeuralCodecs.Onnx.Utils;
+namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
 /// Creates inference sessions from <see cref="OnnxRuntimeOptions"/>, falling back to CPU when CUDA cannot be used.

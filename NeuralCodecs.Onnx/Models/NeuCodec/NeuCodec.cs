@@ -4,7 +4,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Runtime;
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;

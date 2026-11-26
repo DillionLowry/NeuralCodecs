@@ -3,7 +3,9 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
 using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3;

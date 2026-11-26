@@ -2,7 +2,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NAudio.Wave;
-using NeuralCodecs.Onnx.Utils;
+using NeuralCodecs.Onnx.Runtime;
 using System.Text;
 using System.Text.RegularExpressions;
 using GenAiModel = Microsoft.ML.OnnxRuntimeGenAI.Model;

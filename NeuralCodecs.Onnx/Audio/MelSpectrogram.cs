@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 
-namespace NeuralCodecs.Onnx.Utils
+namespace NeuralCodecs.Onnx.Audio
 {
     /// <summary>
     /// Mel spectrogram computation using Short-Time Fourier Transform and mel-scale filterbank.
