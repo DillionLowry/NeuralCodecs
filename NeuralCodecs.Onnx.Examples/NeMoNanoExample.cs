@@ -41,8 +41,6 @@ public class NeMoNanoExample
         Console.WriteLine("========================================\n");
 
         // Paths to the ONNX models (update these to your actual paths)
-        //var encoderPath = @"models\nemo-nano-ONNX\nano_codec_encoder.onnx";
-        //var decoderPath = @"models\nemo-nano-ONNX\nano_codec_decoder.onnx";
 
         // Check if models exist
         if (!File.Exists(encoderPath))
@@ -67,7 +65,6 @@ public class NeMoNanoExample
             Console.WriteLine("Example 1: Process Audio File");
             Console.WriteLine("========================================\n");
 
-            //var inputAudioPath = @"F:\Audio\test_input.wav";
             var outputAudioPath = @"nemo_nano_test_reconstructed.wav";
 
             if (File.Exists(inputAudioPath))

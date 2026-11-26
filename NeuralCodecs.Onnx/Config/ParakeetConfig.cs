@@ -89,8 +89,9 @@ public class ParakeetConfig : IModelConfig
         public string PaddingSide { get; set; } = "right";
 
         /// <summary>
-        /// Feature value written into padded frames of a batch. The attention mask excludes them from the
-        /// encoder. Default: 0.0.
+        /// Feature value written into padded frames of a batch. The features are normalized per utterance, so 0
+        /// is the mean. The ONNX export returns NaN when padded frames are masked out, so they stay visible to the
+        /// encoder, and a batched transcription can differ slightly from an unbatched one. Default: 0.0.
         /// </summary>
         public float PaddingValue { get; set; } = 0.0f;
 
@@ -156,8 +157,10 @@ public class ParakeetConfig : IModelConfig
     {
         /// <summary>
         /// Number of audio files, or windows of long audio, run through the model together by
-        /// <c>TranscribeFiles</c> and <c>TranscribeDetailed</c>. Shorter items are padded to the longest.
-        /// Default: 1.
+        /// <c>TranscribeFiles</c> and <c>TranscribeDetailed</c>. <c>TranscribeFiles</c> groups items of similar length,
+        /// and shorter items are padded to the longest in their batch. Padding is visible to the encoder (see
+        /// <see cref="AudioPreprocessConfig.PaddingValue"/>), so batching trades a little accuracy on the shorter
+        /// items for throughput. Default: 1.
         /// </summary>
         public int BatchSize { get; set; } = 1;
 

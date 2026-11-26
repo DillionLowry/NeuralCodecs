@@ -32,11 +32,6 @@ public partial class NeuTTS
         /// </summary>
         public int MinNewTokens { get; set; } = 50;
 
-        /// <summary>
-        /// Whether to use cache during generation. Default: true.
-        /// </summary>
-        public bool UseCache { get; set; } = true;
-
         public int MinLength { get; set; } = 0;
         public bool Fp16Mode { get; set; } = false;
 

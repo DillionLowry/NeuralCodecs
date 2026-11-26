@@ -24,22 +24,46 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly Dictionary<string, OrtValue> _codecDict = new(1);
         private readonly Dictionary<string, OrtValue> _cpDict = new(2);
 
-        // Hot-loop state — initialized via InitHotLoop, cleaned up in CleanupHotLoop/Dispose.
-        // Avoids per-call alloc+clone in CodecEmbed/CodePredictorEmbed during the decode loop.
-        private bool _hotUseIoBinding;
-        private OrtValue _hotCodecOutput;        // [B, 1, D] pre-allocated codec embed output
-        private OrtValue _hotCpOutput;           // [B, 1, D] pre-allocated code predictor embed output
-        private OrtValue _hotCpStep;             // [1] long scalar for generation_step
-        private OrtValue _hotCodecInput;         // [B, 1] caller-owned codec IDs, mutated in place
-        private OrtValue _hotCpInput;            // [B, 1] caller-owned sub-code IDs, mutated in place
-        private OrtIoBinding _codecIoBinding;
-        private OrtIoBinding _cpIoBinding;
         // Cached name arrays for pre-allocated-output Run overload (CPU path)
-        private string[] _codecInNames, _codecOutNames;
-        private string[] _cpEmbedInNames, _cpEmbedOutNames;
-        // Cached value arrays — avoid per-call array allocation
-        private OrtValue[] _codecInputArr, _codecOutputArr;
-        private OrtValue[] _cpInputArr, _cpOutputArr;
+        private readonly string[] _codecInNames, _codecOutNames;
+        private readonly string[] _cpEmbedInNames, _cpEmbedOutNames;
+
+        // Hot-loop state — created by InitHotLoop, released by CleanupHotLoop/Dispose.
+        // Avoids per-call alloc+clone in CodecEmbed/CodePredictorEmbed during the decode loop.
+        private HotLoopState? _hot;
+
+        /// <summary>Buffers and bindings for one generation's hot loop.</summary>
+        private sealed class HotLoopState : IDisposable
+        {
+            public required OrtValue CodecOutput { get; init; }   // [B, 1, D] pre-allocated codec embed output
+            public required OrtValue CpOutput { get; init; }      // [B, 1, D] pre-allocated code predictor embed output
+            public required OrtValue CpStep { get; init; }        // [1] long scalar for generation_step
+            public required OrtValue CodecInput { get; init; }    // [B, 1] caller-owned codec IDs, mutated in place
+            public required OrtValue CpInput { get; init; }       // [B, 1] caller-owned sub-code IDs, mutated in place
+            // Cached value arrays — avoid per-call array allocation
+            public required OrtValue[] CodecInputArr { get; init; }
+            public required OrtValue[] CodecOutputArr { get; init; }
+            public required OrtValue[] CpInputArr { get; init; }
+            public required OrtValue[] CpOutputArr { get; init; }
+            // Set only when IO binding is used (GPU path)
+            public OrtIoBinding? CodecBinding { get; set; }
+            public OrtIoBinding? CpBinding { get; set; }
+
+            public void DisposeBindings()
+            {
+                CodecBinding?.Dispose(); CodecBinding = null;
+                CpBinding?.Dispose(); CpBinding = null;
+            }
+
+            public void Dispose()
+            {
+                DisposeBindings();
+                CodecOutput.Dispose();
+                CpOutput.Dispose();
+                CpStep.Dispose();
+                // CodecInput and CpInput are caller-owned; do not dispose.
+            }
+        }
 
         /// <summary>
         /// Initializes embedding sessions from ONNX model files, falling back to CPU
@@ -53,6 +77,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _textProject = new OrtSession($"{onnxDir}/text_project.onnx", resolved);
             _codecEmbed = new OrtSession($"{onnxDir}/codec_embed.onnx", resolved);
             _codePredictorEmbed = new OrtSession($"{onnxDir}/code_predictor_embed.onnx", resolved);
+
+            _codecInNames = _codecEmbed.InputNames;
+            _codecOutNames = _codecEmbed.OutputNames;
+            _cpEmbedInNames = _codePredictorEmbed.InputNames;
+            _cpEmbedOutNames = _codePredictorEmbed.OutputNames;
         }
 
         // Public embedding calls
@@ -146,46 +175,47 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             CleanupHotLoop();
 
-            _hotCodecOutput = OrtTensor.AllocFloat([batch, 1, hidDim]);
-            _hotCpOutput = OrtTensor.AllocFloat([batch, 1, hidDim]);
-            _hotCpStep = OrtTensor.AllocLong([1]);
-            _hotCodecInput = codecInput;
-            _hotCpInput = cpInput;
-
-            _codecInNames ??= _codecEmbed.InputNames;
-            _codecOutNames ??= _codecEmbed.OutputNames;
-            _cpEmbedInNames ??= _codePredictorEmbed.InputNames;
-            _cpEmbedOutNames ??= _codePredictorEmbed.OutputNames;
-
-            _codecInputArr = [codecInput];
-            _codecOutputArr = [_hotCodecOutput];
-            _cpInputArr = _cpEmbedInNames.Length > 1 ? [cpInput, _hotCpStep] : [cpInput];
-            _cpOutputArr = [_hotCpOutput];
+            var codecOutput = OrtTensor.AllocFloat([batch, 1, hidDim]);
+            var cpOutput = OrtTensor.AllocFloat([batch, 1, hidDim]);
+            var cpStep = OrtTensor.AllocLong([1]);
+            var hot = new HotLoopState
+            {
+                CodecOutput = codecOutput,
+                CpOutput = cpOutput,
+                CpStep = cpStep,
+                CodecInput = codecInput,
+                CpInput = cpInput,
+                CodecInputArr = [codecInput],
+                CodecOutputArr = [codecOutput],
+                CpInputArr = _cpEmbedInNames.Length > 1 ? [cpInput, cpStep] : [cpInput],
+                CpOutputArr = [cpOutput],
+            };
+            _hot = hot;
 
             if (useIoBinding)
             {
                 try
                 {
-                    _codecIoBinding = _codecEmbed.CreateIoBinding();
-                    _codecIoBinding.BindInput(_codecInNames[0], codecInput);
-                    _codecIoBinding.BindOutput(_codecOutNames[0], _hotCodecOutput);
+                    hot.CodecBinding = _codecEmbed.CreateIoBinding();
+                    hot.CodecBinding.BindInput(_codecInNames[0], codecInput);
+                    hot.CodecBinding.BindOutput(_codecOutNames[0], codecOutput);
 
-                    _cpIoBinding = _codePredictorEmbed.CreateIoBinding();
-                    _cpIoBinding.BindInput(_cpEmbedInNames[0], cpInput);
+                    hot.CpBinding = _codePredictorEmbed.CreateIoBinding();
+                    hot.CpBinding.BindInput(_cpEmbedInNames[0], cpInput);
                     if (_cpEmbedInNames.Length > 1)
-                        _cpIoBinding.BindInput(_cpEmbedInNames[1], _hotCpStep);
-                    _cpIoBinding.BindOutput(_cpEmbedOutNames[0], _hotCpOutput);
-
-                    _hotUseIoBinding = true;
+                        hot.CpBinding.BindInput(_cpEmbedInNames[1], cpStep);
+                    hot.CpBinding.BindOutput(_cpEmbedOutNames[0], cpOutput);
                 }
                 catch
                 {
-                    _codecIoBinding?.Dispose(); _codecIoBinding = null;
-                    _cpIoBinding?.Dispose(); _cpIoBinding = null;
-                    _hotUseIoBinding = false;
+                    // Fall back to the pre-allocated-output Run path.
+                    hot.DisposeBindings();
                 }
             }
         }
+
+        private HotLoopState Hot =>
+            _hot ?? throw new InvalidOperationException($"Call {nameof(InitHotLoop)} before using the hot-loop embed methods.");
 
         /// <summary>
         /// Hot-loop codec embed: reads the [B,1] int64 input buffer (set via
@@ -194,19 +224,20 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// </summary>
         public OrtValue CodecEmbedHot()
         {
-            if (_hotUseIoBinding)
+            var hot = Hot;
+            if (hot.CodecBinding is { } binding)
             {
-                _codecIoBinding.BindInput(_codecInNames[0], _hotCodecInput);
-                _codecIoBinding.SynchronizeBoundInputs();
-                _codecEmbed.RunWithBinding(_runOpts, _codecIoBinding);
-                _codecIoBinding.SynchronizeBoundOutputs();
+                binding.BindInput(_codecInNames[0], hot.CodecInput);
+                binding.SynchronizeBoundInputs();
+                _codecEmbed.RunWithBinding(_runOpts, binding);
+                binding.SynchronizeBoundOutputs();
             }
             else
             {
                 _codecEmbed.RunPreAllocated(_runOpts,
-                    _codecInNames, _codecInputArr, _codecOutNames, _codecOutputArr);
+                    _codecInNames, hot.CodecInputArr, _codecOutNames, hot.CodecOutputArr);
             }
-            return _hotCodecOutput;
+            return hot.CodecOutput;
         }
 
         /// <summary>
@@ -216,37 +247,31 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// </summary>
         public OrtValue CodePredictorEmbedHot(int generationStep)
         {
-            _hotCpStep.GetTensorMutableDataAsSpan<long>()[0] = generationStep;
+            var hot = Hot;
+            hot.CpStep.GetTensorMutableDataAsSpan<long>()[0] = generationStep;
 
-            if (_hotUseIoBinding)
+            if (hot.CpBinding is { } binding)
             {
-                _cpIoBinding.BindInput(_cpEmbedInNames[0], _hotCpInput);
+                binding.BindInput(_cpEmbedInNames[0], hot.CpInput);
                 if (_cpEmbedInNames.Length > 1)
-                    _cpIoBinding.BindInput(_cpEmbedInNames[1], _hotCpStep);
-                _cpIoBinding.SynchronizeBoundInputs();
-                _codePredictorEmbed.RunWithBinding(_runOpts, _cpIoBinding);
-                _cpIoBinding.SynchronizeBoundOutputs();
+                    binding.BindInput(_cpEmbedInNames[1], hot.CpStep);
+                binding.SynchronizeBoundInputs();
+                _codePredictorEmbed.RunWithBinding(_runOpts, binding);
+                binding.SynchronizeBoundOutputs();
             }
             else
             {
                 _codePredictorEmbed.RunPreAllocated(_runOpts,
-                    _cpEmbedInNames, _cpInputArr, _cpEmbedOutNames, _cpOutputArr);
+                    _cpEmbedInNames, hot.CpInputArr, _cpEmbedOutNames, hot.CpOutputArr);
             }
-            return _hotCpOutput;
+            return hot.CpOutput;
         }
 
         /// <summary>Releases hot-loop IO bindings and pre-allocated buffers.</summary>
         public void CleanupHotLoop()
         {
-            _codecIoBinding?.Dispose(); _codecIoBinding = null;
-            _cpIoBinding?.Dispose(); _cpIoBinding = null;
-            _hotCodecOutput?.Dispose(); _hotCodecOutput = null;
-            _hotCpOutput?.Dispose(); _hotCpOutput = null;
-            _hotCpStep?.Dispose(); _hotCpStep = null;
-            _hotCodecInput = null; _hotCpInput = null; // caller-owned; do not dispose
-            _codecInputArr = null; _codecOutputArr = null;
-            _cpInputArr = null; _cpOutputArr = null;
-            _hotUseIoBinding = false;
+            _hot?.Dispose();
+            _hot = null;
         }
 
         #endregion Hot-loop embed
@@ -282,51 +307,46 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             const int StackThreshold = 16;
             int n = parts.Length;
 
-            int totalS = 0, B = 0, D = 0;
+            Span<int> seqLens = n <= StackThreshold ? stackalloc int[n] : new int[n];
+            var (B, totalS, D) = ReadConcatShapes(parts, seqLens);
+            var dst = OrtTensor.AllocFloat([B, totalS, D]);
+            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
+            int seqOff = 0;
+            for (int p = 0; p < n; p++)
+            {
+                CopyAlongSeq(parts[p].GetTensorDataAsSpan<float>(), dstSpan, B, seqLens[p], seqOff, totalS, D);
+                seqOff += seqLens[p];
+            }
+            return dst;
+        }
 
-            if (n <= StackThreshold)
+        /// <summary>
+        /// Reads the [B, S, D] shape of each part into <paramref name="seqLens"/> and checks that B and D agree.
+        /// </summary>
+        private static (int B, int TotalS, int D) ReadConcatShapes(ReadOnlySpan<OrtValue> parts, Span<int> seqLens)
+        {
+            int totalS = 0, B = 0, D = 0;
+            for (int p = 0; p < parts.Length; p++)
             {
-                Span<(int S, int len)> meta = stackalloc (int, int)[n];
-                for (int p = 0; p < n; p++)
-                {
-                    var shape = parts[p].Value.GetTensorTypeAndShape().Shape;
-                    B = (int)shape[0]; D = (int)shape[2];
-                    int S = (int)shape[1];
-                    meta[p] = (S, B * S * D);
-                    totalS += S;
-                }
-                var dst = OrtTensor.AllocFloat([B, totalS, D]);
-                var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-                int off = 0;
-                for (int p = 0; p < n; p++)
-                {
-                    parts[p].GetTensorDataAsSpan<float>()[..meta[p].len].CopyTo(dstSpan.Slice(off));
-                    off += meta[p].len;
-                }
-                return dst;
+                var shape = parts[p].GetTensorTypeAndShape().Shape;
+                if (shape.Length != 3)
+                    throw new ArgumentException($"Part {p} has rank {shape.Length}; expected [B, S, D].", nameof(parts));
+                if (p == 0) { B = (int)shape[0]; D = (int)shape[2]; }
+                else if (shape[0] != B || shape[2] != D)
+                    throw new ArgumentException(
+                        $"Part {p} has shape [{string.Join(", ", shape)}], which does not match batch {B} and width {D}.", nameof(parts));
+                seqLens[p] = (int)shape[1];
+                totalS += seqLens[p];
             }
-            else
-            {
-                // Heap path: rare, large concat
-                var lens = new int[n];
-                for (int p = 0; p < n; p++)
-                {
-                    var shape = parts[p].GetTensorTypeAndShape().Shape;
-                    B = (int)shape[0]; D = (int)shape[2];
-                    int S = (int)shape[1];
-                    lens[p] = B * S * D;
-                    totalS += S;
-                }
-                var dst = OrtTensor.AllocFloat([B, totalS, D]);
-                var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-                int off = 0;
-                for (int p = 0; p < n; p++)
-                {
-                    parts[p].GetTensorDataAsSpan<float>()[..lens[p]].CopyTo(dstSpan.Slice(off));
-                    off += lens[p];
-                }
-                return dst;
-            }
+            return (B, totalS, D);
+        }
+
+        /// <summary>Copies a [B, S, D] source into rows [seqOff, seqOff + S) of a [B, totalS, D] destination.</summary>
+        private static void CopyAlongSeq(ReadOnlySpan<float> src, Span<float> dst, int B, int S, int seqOff, int totalS, int D)
+        {
+            int rowLen = S * D;
+            for (int b = 0; b < B; b++)
+                src.Slice(b * rowLen, rowLen).CopyTo(dst.Slice((b * totalS + seqOff) * D, rowLen));
         }
 
         // IReadOnlyList overload kept for callers that build a List<OrtValue>
@@ -334,28 +354,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             if (parts.Count == 1) return OrtTensor.CloneFloat(parts[0]);
 
-            int totalS = 0, B = 0, D = 0;
-            // First pass: shapes only (cheap — just reads cached metadata)
-            var shapes = new (int B, int S, int D)[parts.Count];
-            for (int p = 0; p < parts.Count; p++)
-            {
-                var info = parts[p].GetTensorTypeAndShape();
-                var s = info.Shape;
-                shapes[p] = ((int)s[0], (int)s[1], (int)s[2]);
-                B = shapes[p].B; D = shapes[p].D;
-                totalS += shapes[p].S;
-            }
-
-            var dst = OrtTensor.AllocFloat([B, totalS, D]);
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-            int off = 0;
-            for (int p = 0; p < parts.Count; p++)
-            {
-                int len = shapes[p].B * shapes[p].S * shapes[p].D;
-                parts[p].GetTensorDataAsSpan<float>().Slice(0, len).CopyTo(dstSpan.Slice(off, len));
-                off += len;
-            }
-            return dst;
+            var array = parts as OrtValue[] ?? [.. parts];
+            return ConcatSeqOrt(new ReadOnlySpan<OrtValue>(array));
         }
 
         /// <summary>
@@ -404,10 +404,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             return dst;
         }
 
-        /// <summary>
-        /// Copies the first session output into a new ORT-allocated buffer.
-        /// Shape is read once; no managed float[] is created.
-        /// </summary>
+        /// <summary>Releases the embedding sessions and any hot-loop buffers.</summary>
         public void Dispose()
         {
             CleanupHotLoop();

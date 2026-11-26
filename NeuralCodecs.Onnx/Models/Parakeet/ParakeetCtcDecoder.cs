@@ -36,6 +36,10 @@ internal static class ParakeetCtcDecoder
         double duration)
     {
         var decoding = options.Decoding;
+        if (ContainsNaN(logits))
+            throw new Core.Exceptions.CodecException(
+                "The model returned NaN logits.", "ParakeetCTC", Core.Operations.CodecOperation.Decoding);
+
         var logProbs = LogSoftmax(logits, frames, vocabSize);
 
         int[] bestTokens;
@@ -415,10 +419,17 @@ internal static class ParakeetCtcDecoder
             yield return word;
     }
 
+    private static bool ContainsNaN(ReadOnlySpan<float> values)
+    {
+        foreach (var v in values)
+            if (float.IsNaN(v)) return true;
+        return false;
+    }
+
     private static double LogAdd(double a, double b)
     {
         if (double.IsNegativeInfinity(a)) return b;
         if (double.IsNegativeInfinity(b)) return a;
-        return a > b ? a + Math.Log1P(Math.Exp(b - a)) : b + Math.Log1P(Math.Exp(a - b));
+        return a > b ? a + double.LogP1(Math.Exp(b - a)) : b + double.LogP1(Math.Exp(a - b));
     }
 }

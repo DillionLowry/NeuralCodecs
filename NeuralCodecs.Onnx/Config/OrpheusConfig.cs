@@ -111,28 +111,11 @@ public class OrpheusConfig : IModelConfig
         public int? StopTokenId { get; set; } = 128258;
 
         /// <summary>
-        /// Whether to include special tokens in the prompt (advanced). Default: true.
+        /// Whether to wrap the prompt in the Orpheus start and end-of-human special tokens. The fine-tuned
+        /// checkpoints expect them. Default: true.
         /// </summary>
         public bool UseSpecialTokens { get; set; } = true;
 
-        /*
-                 "diversity_penalty": 0.0,
-    "do_sample": true,
-    "early_stopping": true,
-    "length_penalty": 1.0,
-    "max_length": 131072,
-    "min_length": 0,
-    "no_repeat_ngram_size": 0,
-    "num_beams": 1,
-    "num_return_sequences": 1,
-    "past_present_share_buffer": true,
-    "repetition_penalty": 1.0,
-    "temperature": 0.6,
-    "top_k": 1,
-    "top_p": 0.9
-        */
-
-        public float DiversityPenalty { get; set; } = 0.0f;
         public bool EarlyStopping { get; set; } = true;
         public float LengthPenalty { get; set; } = 1.0f;
         public int MinLength { get; set; } = 0;

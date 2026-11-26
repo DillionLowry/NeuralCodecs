@@ -38,6 +38,11 @@ public sealed class ExampleSettings
     public PiperSettings Piper { get; set; } = new();
     public KittenSettings Kitten { get; set; } = new();
     public PocketTtsSettings PocketTts { get; set; } = new();
+    public OmniVoiceSettings OmniVoice { get; set; } = new();
+    public EspeakSettings Espeak { get; set; } = new();
+
+    /// <summary>Directory of the golden baselines used by the Golden test tier.</summary>
+    public string GoldenRoot { get; set; } = "";
 
     public static ExampleSettings Load()
     {
@@ -131,6 +136,9 @@ public sealed class NeuTTSSettings
     /// <summary>Transcript text matching the reference codes.</summary>
     public string ReferenceTextPath { get; set; } = "";
 
+    /// <summary>NeuCodec encoder model, used by the encoder golden tests.</summary>
+    public string CodecEncoderPath { get; set; } = "";
+
     /// <summary>Alternative model directories for side-by-side comparison runs.</summary>
     public List<string> ComparisonModelDirectories { get; set; } = new();
 }
@@ -195,16 +203,16 @@ public sealed class OrpheusSettings
 
 public sealed class PiperSettings
 {
-    public string ModelPath { get; set; } = @"models\TTS\piper\glados_high\en_US-glados-high.onnx";
-    public string EspeakDataPath { get; set; } = @"C:\Program Files\eSpeak NG";
+    public string ModelPath { get; set; } = "";
+    public string EspeakDataPath { get; set; } = "";
 }
 
 public sealed class KittenSettings
 {
-    public string ModelRoot { get; set; } = @"models\KittenTTS";
+    public string ModelRoot { get; set; } = "";
     public string Variant { get; set; } = "Mini";
     public string Voice { get; set; } = "Jasper";
-    public string EspeakDataPath { get; set; } = @"C:\Program Files\eSpeak NG";
+    public string EspeakDataPath { get; set; } = "";
 
     public string ModelDirectory => Path.Combine(ModelRoot, $"KittenTTS-{Variant}-v0.8-ONNX");
 }
@@ -212,21 +220,37 @@ public sealed class KittenSettings
 public sealed class PocketTtsSettings
 {
     /// <summary>Directory containing one ONNX bundle folder per language.</summary>
-    public string ModelsDirectory { get; set; } = @"models\PocketTTS-ONNX\onnx";
+    public string ModelsDirectory { get; set; } = "";
 
     /// <summary>24 kHz reference clip used for voice conditioning.</summary>
-    public string ReferenceAudioPath { get; set; } = @"repos\NeuralCodecs_WIP\audio_samples\en_sample_24khz.wav";
+    public string ReferenceAudioPath { get; set; } = "";
+}
+
+public sealed class OmniVoiceSettings
+{
+    /// <summary>OmniVoice export directory. The bidirectional core is expected in a sibling folder named with a -Bidirectional suffix.</summary>
+    public string ModelDirectory { get; set; } = "";
+}
+
+public sealed class EspeakSettings
+{
+    /// <summary>espeak-ng install directory.</summary>
+    public string InstallDirectory { get; set; } = "";
+
+    /// <summary>The espeak-ng shared library in <see cref="InstallDirectory"/>.</summary>
+    public string LibraryPath => Path.Combine(InstallDirectory,
+        OperatingSystem.IsWindows() ? "libespeak-ng.dll" : OperatingSystem.IsMacOS() ? "libespeak-ng.dylib" : "libespeak-ng.so.1");
 }
 
 public sealed class NemotronSettings
 {
-    public string ModelDirectory { get; set; } = @"models\nemotron-3.5-asr-streaming-0.6b-onnx-int4";
+    public string ModelDirectory { get; set; } = "";
 }
 
 public sealed class KokoroSettings
 {
-    public string ModelPath { get; set; } = @"models\Kokoro\Kokoro-82M-v1.0-ONNX\onnx\model.onnx";
-    public string VoicesPath { get; set; } = @"models\Kokoro\Kokoro-82M-v1.0-ONNX\voices";
+    public string ModelPath { get; set; } = "";
+    public string VoicesPath { get; set; } = "";
     public string Voice { get; set; } = "af_heart";
 }
 
@@ -240,6 +264,15 @@ public sealed class Qwen3Settings
 
     public string ReferenceAudioPath { get; set; } = "";
     public string ReferenceTextPath { get; set; } = "";
+
+    /// <summary>Config directory of the export the seeded Qwen3 baseline hashes were recorded with.</summary>
+    public string BaselineModelDirectory { get; set; } = "";
+
+    /// <summary>ONNX directory of the export the seeded Qwen3 baseline hashes were recorded with.</summary>
+    public string BaselineOnnxDirectory { get; set; } = "";
+
+    /// <summary>Root holding the Qwen3-TTS config folders and the onnx-community exports.</summary>
+    public string CommunityRoot { get; set; } = "";
 
     /// <summary>Returns the configured ONNX directory, or the best downloaded export for the device.</summary>
     public string ResolveOnnxDirectory(bool gpu) => string.IsNullOrWhiteSpace(OnnxDirectory)

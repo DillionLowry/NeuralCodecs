@@ -504,39 +504,30 @@ public class ChatterboxConfig : IModelConfig
         public float Exaggeration { get; set; } = 0.5f;
 
         /// <summary>
-        /// Whether to enable early stopping. Default: true.
-        /// </summary>
-        public bool EarlyStopping { get; set; } = true;
-
-        /// <summary>
-        /// Length penalty for beam search. Default: 1.0.
-        /// </summary>
-        public float LengthPenalty { get; set; } = 1.0f;
-
-        /// <summary>
-        /// Minimum length of generation. Default: 0.
+        /// Minimum number of speech tokens to generate: the stop token is suppressed until this many tokens
+        /// exist. Default: 0.
         /// </summary>
         public int MinLength { get; set; } = 0;
 
         /// <summary>
-        /// Number of beams for beam search. Default: 1 (greedy).
-        /// </summary>
-        public int NumBeams { get; set; } = 1;
-
-        /// <summary>
-        /// Number of sequences to return. Default: 1.
-        /// </summary>
-        public int NumReturnSequences { get; set; } = 1;
-
-        /// <summary>
-        /// Minimum probability threshold for sampling. Default: 0.0.
+        /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are dropped after
+        /// temperature, top-k and top-p. Applies to Turbo, which samples; Standard decodes greedily. Zero turns it
+        /// off. Default: 0.0.
         /// </summary>
         public float MinP { get; set; } = 0.0f;
 
         /// <summary>
-        /// Whether to normalize loudness of output audio. Default: true.
+        /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding it, as the
+        /// Python Chatterbox Turbo pipeline does with pyloudnorm. Default: false, which feeds the reference audio
+        /// unchanged.
         /// </summary>
-        public bool NormalizeLoudness { get; set; } = true;
+        public bool NormalizeLoudness { get; set; } = false;
+
+        /// <summary>
+        /// Integrated loudness, in LUFS, that <see cref="NormalizeLoudness"/> scales the reference voice to.
+        /// Default: -27, the Python Chatterbox Turbo target.
+        /// </summary>
+        public double TargetLoudnessLufs { get; set; } = -27.0;
 
         /// <summary>
         /// Number of CFM timesteps. Standard: 10, Turbo: 2.
@@ -544,24 +535,9 @@ public class ChatterboxConfig : IModelConfig
         public int NumCfmTimesteps { get; set; } = 10;
 
         /// <summary>
-        /// Whether to share buffer for past/present key values. Default: true.
-        /// </summary>
-        public bool PastPresentShareBuffer { get; set; } = true;
-
-        /// <summary>
-        /// Whether to apply watermark to the generated audio. Default: false.
-        /// </summary>
-        public bool ApplyWatermark { get; set; } = false;
-
-        /// <summary>
         /// Path to target voice file for voice cloning. If null, uses default voice.
         /// </summary>
         public string? TargetVoicePath { get; set; }
-
-        /// <summary>
-        /// Output directory for temporary files. Default: "converted".
-        /// </summary>
-        public string OutputDirectory { get; set; } = "converted";
 
         /// <summary>
         /// Validates the generation options against model constraints.
@@ -590,6 +566,12 @@ public class ChatterboxConfig : IModelConfig
 
             if (RepetitionPenalty <= 0)
                 throw new ArgumentException($"RepetitionPenalty must be positive, but is {RepetitionPenalty}");
+
+            if (MinP < 0 || MinP > 1)
+                throw new ArgumentException($"MinP must be between 0 and 1, but is {MinP}");
+
+            if (MinLength < 0 || MinLength > MaxNewTokens)
+                throw new ArgumentException($"MinLength must be between 0 and MaxNewTokens ({MaxNewTokens}), but is {MinLength}");
         }
 
         /// <summary>

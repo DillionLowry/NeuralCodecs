@@ -28,7 +28,6 @@ namespace NeuralCodecs.Onnx.Examples
                 // fp32-olive-opt is the same as the official onnx hf mod el
 
                 // Configuration - Using real samples from neutts-source
-                //var ttsModelPath = @"models\NeuTTS\neutts-cuda-fp32-olive-opt";
                 var ttsModelPath = modelDirectory ?? ExampleSettings.Current.NeuTTS.ModelDirectory;
                 var codecModelPath = ExampleSettings.Current.NeuTTS.CodecModelPath;
 
@@ -85,7 +84,6 @@ namespace NeuralCodecs.Onnx.Examples
                     throw;
                 }
                 //return;
-                //await BasicTTSExample(@"models\NeuTTS\neutts-onnx-genai-fp16", codecModelPath, targetText, referenceCodes, referenceText);
 
                 //Example 2: Streaming synthesis
                 //Console.WriteLine("2. Streaming TTS Synthesis");

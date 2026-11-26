@@ -361,6 +361,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
         // Mono at the model rate, equivalent to librosa.load(path, sr=24000).
         var samples = AudioFile.Load(targetVoicePath, _config.SampleRate);
+        if (options.NormalizeLoudness)
+            Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs);
 
         // Shape [1, samples], equivalent to audio_values[np.newaxis, :].
         var audioValues = new float[1, samples.Length];
@@ -451,13 +453,18 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
             ApplyRepetitionPenalty(repetitionPenaltyProcessor, CollectionsMarshal.AsSpan(generatedTokens), logits);
 
+            // MinLength: the stop token cannot be chosen before enough tokens exist.
+            if (i < options.MinLength && (ulong)_config.StopSpeechToken < (ulong)logits.Length)
+                logits[(int)_config.StopSpeechToken] = float.NegativeInfinity;
+
             long nextToken;
             if (IsTurbo)
             {
-                // Turbo: apply temperature/top-k/top-p sampling
+                // Turbo: apply temperature/top-k/top-p/min-p sampling
                 ApplyTemperature(logits, options.Temperature);
                 ApplyTopK(logits, options.TopK, sampling);
                 ApplyTopP(logits, options.TopP, sampling);
+                ApplyMinP(logits, options.MinP);
                 nextToken = SampleMultinomial(logits, random, sampling);
             }
             else
@@ -951,6 +958,25 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         for (int i = 0; i < vocabSize; i++)
         {
             if (!allowed[i])
+                logits[i] = float.NegativeInfinity;
+        }
+    }
+
+    /// <summary>
+    /// Applies min-p filtering: tokens whose probability is below <paramref name="minP"/> times the largest
+    /// probability become negative infinity. In log space that is every logit below <c>max + ln(minP)</c>.
+    /// </summary>
+    /// <param name="logits">Last-position logits, modified in place.</param>
+    /// <param name="minP">Relative probability floor in (0, 1]. Zero or less applies no filtering.</param>
+    private static void ApplyMinP(Span<float> logits, float minP)
+    {
+        if (minP <= 0f)
+            return;
+
+        var threshold = TensorPrimitives.Max(logits) + MathF.Log(minP);
+        for (int i = 0; i < logits.Length; i++)
+        {
+            if (logits[i] < threshold)
                 logits[i] = float.NegativeInfinity;
         }
     }

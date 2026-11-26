@@ -14,11 +14,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         public static void Main(string[] args)
         {
             var options = ParseArgs(args);
-
-            if (OperatingSystem.IsLinux())
-            {
-                options = Options.DefaultLinux;
-            }
+            var useGpu = !string.Equals(options.Device, "cpu", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(options.OnnxDir))
+                options.OnnxDir = Qwen3TTS.ResolveOnnxDirectory(options.ModelDir, preferGpu: useGpu);
 
             var model = new Qwen3TTS(options.ModelDir, options.OnnxDir,
                 string.Equals(options.Device, "cpu", StringComparison.OrdinalIgnoreCase) ? OnnxRuntimeOptions.Cpu : null);
@@ -191,17 +189,19 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// </summary>
         public class Options
         {
-            /// <summary>Path to ONNX model directory.</summary>
-            public string OnnxDir { get; set; } = @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\onnx_kv_06b";
+            // Defaults come from the Qwen3 section of appsettings.json and appsettings.local.json.
+
+            /// <summary>Path to ONNX model directory. Empty selects the best downloaded export for the device.</summary>
+            public string OnnxDir { get; set; } = global::NeuralCodecs.Onnx.Examples.ExampleSettings.Current.Qwen3.OnnxDirectory;
 
             /// <summary>Path to model configuration directory.</summary>
-            public string ModelDir { get; set; } = @"models\Qwen3-TTS\Qwen3-TTS-ONNX-DLL\models\Qwen3-TTS-12Hz-0.6B-Base";
+            public string ModelDir { get; set; } = global::NeuralCodecs.Onnx.Examples.ExampleSettings.Current.Qwen3.ModelDirectory;
 
             /// <summary>Path to reference audio file for voice cloning.</summary>
-            public string RefAudio { get; set; } = @"repos\neutts-air\samples\dave.wav";
+            public string RefAudio { get; set; } = global::NeuralCodecs.Onnx.Examples.ExampleSettings.Current.Qwen3.ReferenceAudioPath;
 
             /// <summary>Path to reference text transcript.</summary>
-            public string RefText { get; set; } = @"repos\neutts-air\samples\dave.txt";
+            public string RefText { get; set; } = global::NeuralCodecs.Onnx.Examples.ExampleSettings.Current.Qwen3.ReferenceTextPath;
 
             /// <summary>Text to synthesize.</summary>
             public string Text { get; set; } = "Hello world, this is Qwen 3 speaking. We have a successful generation of output audio.";
@@ -223,24 +223,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             /// <summary>Random seed for reproducible generation (null for non-deterministic).</summary>
             public int? Seed { get; set; } = null;
-
-            /// <summary>
-            /// Linux configuration preset.
-            /// </summary>
-            public static Options DefaultLinux => new Options
-            {
-                OnnxDir = @"/mnt/e/Models/Qwen3-TTS/Qwen3-TTS-ONNX-DLL/onnx_kv_06b/",
-                ModelDir = @"/mnt/e/Models/Qwen3-TTS/Qwen3-TTS-ONNX-DLL/models/Qwen3-TTS-12Hz-0.6B-Base/",
-                RefAudio = @"/mnt/f/samples/dave.wav",
-                RefText = @"/mnt/f/samples/dave.txt",
-                Text = "Hello world, this is Qwen 3 speaking. We have a successful generation of output audio.",
-                Out = "qwen3_tts_csharp_output.wav",
-                Language = "auto",
-                XVecOnly = false,
-                Device = "gpu",
-                MaxNewTokens = 1024,
-                Seed = null
-            };
         }   
     }
 }
