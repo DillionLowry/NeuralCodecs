@@ -1,4 +1,4 @@
-using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NeuralCodecs.Core;
@@ -137,30 +137,14 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Loads the model weights from the specified file path.
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
+    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// <c>NeuralCodecs.CreateNeMoNanoAsync</c> factory, to load a different model file.
     /// </summary>
-    public virtual void LoadWeights(string path)
-    {
-        if (!File.Exists(path))
-            throw new LoadException($"ONNX model not found at {path}", "NeMoNano", path);
-
-        try
-        {
-            var fileType = FileUtils.DetectFileType(path);
-
-            if (fileType != ModelFileType.ONNX)
-            {
-                throw new LoadException(
-                    $"File at {path} is not a valid ONNX model. Detected type: {fileType}", "NeMoNano", path);
-            }
-
-            InitializeSessions();
-        }
-        catch (Exception ex) when (ex is not LoadException)
-        {
-            throw new LoadException($"Failed to load ONNX model from {path}: {ex.Message}", ex, "NeMoNano", path);
-        }
-    }
+    /// <exception cref="NotSupportedException">Always thrown.</exception>
+    void INeuralCodec.LoadWeights(string path) =>
+        throw new NotSupportedException(
+            "NeMoNano loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
     /// <summary>
     /// Creates a NeMo Nano codec instance for a specific variant.

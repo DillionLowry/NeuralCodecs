@@ -1,9 +1,10 @@
-using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Tts;
+using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models.Chatterbox;
 using NeuralCodecs.Onnx.Runtime;
@@ -179,22 +180,23 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Initializes the tokenizer from the model directory if available.
     /// </summary>
     /// <param name="modelDirectory">The model directory to search for tokenizer.json.</param>
-    /// <returns>The initialized tokenizer, or null if tokenizer.json is not found or initialization fails.</returns>
-    private ChatterboxTokenizer? InitializeTokenizer(string modelDirectory)
+    /// <returns>The initialized tokenizer, or null if tokenizer.json is not in the directory.</returns>
+    /// <exception cref="LoadException">tokenizer.json exists but could not be loaded.</exception>
+    private static ChatterboxTokenizer? InitializeTokenizer(string modelDirectory)
     {
         var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
-        if (File.Exists(tokenizerPath))
+        if (!File.Exists(tokenizerPath))
+            return null;
+
+        try
         {
-            try
-            {
-                return new ChatterboxTokenizer(tokenizerPath);
-            }
-            catch
-            {
-                return null;
-            }
+            return new ChatterboxTokenizer(tokenizerPath);
         }
-        return null;
+        catch (Exception ex)
+        {
+            throw new LoadException($"Failed to load Chatterbox tokenizer from {tokenizerPath}: {ex.Message}", ex,
+                "Chatterbox-Tokenizer", tokenizerPath);
+        }
     }
 
     #region Speech Generation
@@ -350,43 +352,12 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}");
         }
 
-        // Load audio using NAudio (similar to librosa.load in Python)
-        using var audioFile = new NAudio.Wave.AudioFileReader(targetVoicePath);
+        // Mono at the model rate, equivalent to librosa.load(path, sr=24000).
+        var samples = AudioFile.Load(targetVoicePath, _config.SampleRate);
 
-        // Resample to target sample rate if needed (librosa.load(path, sr=24000))
-        NAudio.Wave.ISampleProvider sampleProvider = audioFile;
-
-        if (audioFile.WaveFormat.SampleRate != _config.SampleRate)
-        {
-            var resampler = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(
-                audioFile, _config.SampleRate);
-            sampleProvider = resampler;
-        }
-
-        // Convert to mono if stereo (librosa loads as mono by default)
-        if (sampleProvider.WaveFormat.Channels > 1)
-        {
-            sampleProvider = new NAudio.Wave.SampleProviders.StereoToMonoSampleProvider(sampleProvider);
-        }
-
-        // Read all samples
-        var samples = new List<float>();
-        var buffer = new float[4096];
-        int samplesRead;
-
-        while ((samplesRead = sampleProvider.Read(buffer.AsSpan())) > 0)
-        {
-            for (int i = 0; i < samplesRead; i++)
-            {
-                samples.Add(buffer[i]);
-            }
-        }
-        // Convert to 2D array with shape [1, samples] (equivalent to audio_values[np.newaxis, :])
-        var audioValues = new float[1, samples.Count];
-        for (int i = 0; i < samples.Count; i++)
-        {
-            audioValues[0, i] = samples[i];
-        }
+        // Shape [1, samples], equivalent to audio_values[np.newaxis, :].
+        var audioValues = new float[1, samples.Length];
+        Buffer.BlockCopy(samples, 0, audioValues, 0, samples.Length * sizeof(float));
         if (audioValues.GetLength(1) == 0)
         {
             throw new CodecException("Loaded audio file is empty", "Chatterbox", CodecOperation.Encoding);
@@ -402,7 +373,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             CancellationToken cancellationToken)
     {
         if (_tokenizer == null)
-            throw new InvalidOperationException("Tokenizer not initialized");
+            throw new InvalidOperationException(
+                "Chatterbox has no tokenizer: tokenizer.json was not in the model directory and none was passed to the constructor.");
 
         // Prepare text input
         var inputIds = _tokenizer.EncodeForGenerationToTensor(text);

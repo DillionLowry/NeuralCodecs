@@ -1,4 +1,4 @@
-using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
@@ -46,6 +46,9 @@ internal static class GenAiModelLoader
 
         if (device.Type == DeviceType.CUDA)
         {
+            if (options?.Device is not null)
+                OnnxSessionFactory.ValidateCudaDeviceId(options.ProviderOptions, device.Index);
+
             try
             {
                 using var cudaConfig = CreateConfig(modelPath, overlay);

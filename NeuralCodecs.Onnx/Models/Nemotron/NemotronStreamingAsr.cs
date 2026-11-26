@@ -1,7 +1,7 @@
-using NeuralCodecs.Onnx.Config;
+﻿using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntimeGenAI;
-using NAudio.Wave;
+using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Runtime;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -55,25 +55,13 @@ public sealed partial class NemotronStreamingAsr : IDisposable
         return WhitespaceRegex().Replace(text.ToString(), " ").Trim();
     }
 
-    /// <summary>Reads, downmixes, and resamples an audio file, then transcribes it.</summary>
+    /// <summary>Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>, then transcribes it.</summary>
     public string TranscribeFile(string audioFilePath)
     {
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
 
-        using var reader = new AudioFileReader(audioFilePath);
-        using var resampler = reader.WaveFormat.SampleRate != SampleRate || reader.WaveFormat.Channels != 1
-            ? new MediaFoundationResampler(reader, WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, 1))
-            : null;
-        ISampleProvider source = resampler is null ? reader : resampler.ToSampleProvider();
-
-        var samples = new List<float>();
-        var buffer = new float[4096];
-        int read;
-        while ((read = source.Read(buffer.AsSpan())) > 0)
-            samples.AddRange(buffer.AsSpan(0, read));
-
-        return Transcribe(samples.ToArray());
+        return Transcribe(AudioFile.Load(audioFilePath, SampleRate));
     }
 
     public void Dispose()

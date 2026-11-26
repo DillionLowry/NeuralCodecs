@@ -1,12 +1,18 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\NeuralCodecs.Onnx.Package.props" />
 
   <PropertyGroup>
     <TargetFrameworks>net10.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-	  <IsPackable>false</IsPackable>
-	  <AssemblyName>NeuralCodecs.Core</AssemblyName>
-	  <Platforms>AnyCPU;x64</Platforms>
+    <AssemblyName>NeuralCodecs.Core</AssemblyName>
+    <Platforms>AnyCPU;x64</Platforms>
+
+    <PackageId>NeuralCodecs.Core</PackageId>
+    <Title>NeuralCodecs.Core</Title>
+    <Description>Shared abstractions for NeuralCodecs: codec and text-to-speech interfaces, audio results, configuration, validation and audio utilities. Referenced by NeuralCodecs.Onnx.</Description>
+    <PackageTags>audio;codec;tts;text-to-speech;neural-network</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

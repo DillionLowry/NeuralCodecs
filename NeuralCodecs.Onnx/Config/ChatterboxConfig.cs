@@ -1,5 +1,5 @@
-using System.Diagnostics;
-using NeuralCodecs.Core.Configuration;
+﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Config;
@@ -262,8 +262,10 @@ public class ChatterboxConfig : IModelConfig
     #region Factory Methods
 
     /// <summary>
-    /// Loads configuration from a model directory, auto-detecting Standard vs Turbo.
+    /// Loads configuration from a model directory, auto-detecting Standard vs Turbo. A directory without
+    /// config.json uses the Standard config.
     /// </summary>
+    /// <exception cref="ConfigurationException">config.json exists but could not be parsed.</exception>
     public static ChatterboxConfig LoadFromDirectory(string modelDirectory)
     {
         var configPath = Path.Combine(modelDirectory, "config.json");
@@ -314,10 +316,10 @@ public class ChatterboxConfig : IModelConfig
 
             return config;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or IOException)
         {
-            Trace.TraceWarning($"Could not parse Chatterbox config.json, using the standard config: {ex.Message}");
-            return Standard.Clone();
+            // Falling back to the standard config would run a Turbo export with the wrong settings.
+            throw new ConfigurationException($"Could not parse Chatterbox config.json at {configPath}: {ex.Message}", ex);
         }
     }
 

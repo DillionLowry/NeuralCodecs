@@ -1,5 +1,4 @@
-using Microsoft.ML.OnnxRuntime;
-using NAudio.Wave;
+﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
@@ -181,46 +180,26 @@ public class ParakeetCTC : INeuralCodec
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
 
-        using var audioFileReader = new AudioFileReader(audioFilePath);
+        var audioSamples = AudioFile.Load(audioFilePath, _config.SampleRate);
 
-        ISampleProvider sourceProvider;
-        MediaFoundationResampler? resampler = null;
-
-        if (audioFileReader.WaveFormat.SampleRate != _config.SampleRate || audioFileReader.WaveFormat.Channels != 1)
-        {
-            resampler = new MediaFoundationResampler(audioFileReader, new WaveFormat(_config.SampleRate, 1));
-            sourceProvider = resampler.ToSampleProvider();
-        }
-        else
-        {
-            sourceProvider = audioFileReader.ToSampleProvider();
-        }
-
-        var audioSamples = new List<float>();
-        var buffer = new float[4096];
-        int samplesRead;
-        while ((samplesRead = sourceProvider.Read(buffer.AsSpan())) > 0)
-        {
-            audioSamples.AddRange(buffer.Take(samplesRead));
-        }
-
-        resampler?.Dispose();
-
-        return Transcribe(audioSamples.ToArray(), _config.SampleRate);
+        return Transcribe(audioSamples, _config.SampleRate);
     }
 
     /// <summary>
-    /// Transcribes multiple audio files in batch (synchronous).
+    /// Transcribes multiple audio files in batch (synchronous). Every file is attempted, even after one fails.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
-    /// <returns>Array of transcriptions</returns>
+    /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
+    /// <exception cref="TranscriptionBatchException">One or more files failed. The exception holds the
+    /// transcriptions that succeeded and the error for each file that failed.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string[] TranscribeFiles(string[] audioFilePaths)
     {
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return Array.Empty<string>();
 
-        var results = new string[audioFilePaths.Length];
+        var results = new string?[audioFilePaths.Length];
+        List<TranscriptionFailure>? failures = null;
 
         for (int i = 0; i < audioFilePaths.Length; i++)
         {
@@ -228,13 +207,16 @@ public class ParakeetCTC : INeuralCodec
             {
                 results[i] = TranscribeFile(audioFilePaths[i]);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                results[i] = string.Empty;
+                (failures ??= []).Add(new TranscriptionFailure(i, audioFilePaths[i], ex));
             }
         }
 
-        return results;
+        if (failures is not null)
+            throw new TranscriptionBatchException(results, failures);
+
+        return results!;
     }
 
     #endregion
@@ -272,22 +254,21 @@ public class ParakeetCTC : INeuralCodec
     }
 
     /// <summary>
-    /// Transcribes multiple audio files in batch (asynchronous).
+    /// Transcribes multiple audio files in batch on the thread pool. The files run one after another, as in
+    /// <see cref="TranscribeFiles"/>, because the model is not safe for concurrent calls.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Array of transcriptions</returns>
-    public async Task<string[]> TranscribeFilesAsync(
+    /// <param name="cancellationToken">Cancels the batch before it starts.</param>
+    /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
+    /// <exception cref="TranscriptionBatchException">One or more files failed.</exception>
+    public Task<string[]> TranscribeFilesAsync(
         string[] audioFilePaths,
         CancellationToken cancellationToken = default)
     {
         if (audioFilePaths == null || audioFilePaths.Length == 0)
-            return Array.Empty<string>();
+            return Task.FromResult(Array.Empty<string>());
 
-        var tasks = audioFilePaths.Select(path =>
-            TranscribeFileAsync(path, cancellationToken)).ToArray();
-
-        return await Task.WhenAll(tasks).ConfigureAwait(false);
+        return Task.Run(() => TranscribeFiles(audioFilePaths), cancellationToken);
     }
 
     #endregion
@@ -693,6 +674,16 @@ public class ParakeetCTC : INeuralCodec
     #endregion
 
     #region IDisposable
+
+    /// <summary>
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
+    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// <c>NeuralCodecs.CreateParakeetCTCAsync</c> factory, to load a different model file.
+    /// </summary>
+    /// <exception cref="NotSupportedException">Always thrown.</exception>
+    void INeuralCodec.LoadWeights(string path) =>
+        throw new NotSupportedException(
+            "ParakeetCTC loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
     protected virtual void Dispose(bool disposing)
     {

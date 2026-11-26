@@ -534,6 +534,16 @@ public class NeuCodecDecoder : INeuralCodec
         };
     }
 
+    /// <summary>
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
+    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// <c>NeuralCodecs.CreateNeuCodecDecoderAsync</c> factory, to load a different model file.
+    /// </summary>
+    /// <exception cref="NotSupportedException">Always thrown.</exception>
+    void INeuralCodec.LoadWeights(string path) =>
+        throw new NotSupportedException(
+            "NeuCodecDecoder loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
+
     public void Dispose()
     {
         Dispose(true);
