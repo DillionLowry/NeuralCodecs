@@ -3,7 +3,7 @@ using System.Text;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Special tokens used by OuteTTS for prompt formatting. Based on the OuteTTS v3 token structure.
+/// Special tokens used by OuteTTS prompt formatting.
 /// </summary>
 public static class SpecialTokens
 {
@@ -20,7 +20,6 @@ public static class SpecialTokens
     public const string GlobalFeaturesStart = "<|global_features_start|>";
     public const string GlobalFeaturesEnd = "<|global_features_end|>";
 
-    // Template tokens
     public const string C1Template = "<|c1_{0}|>";
 
     public const string C2Template = "<|c2_{0}|>";
@@ -36,24 +35,12 @@ public static class SpecialTokens
     private static readonly CompositeFormat SpectralCentroidCompositeFormat = CompositeFormat.Parse(SpectralCentroidTemplate);
     private static readonly CompositeFormat PitchCompositeFormat = CompositeFormat.Parse(PitchTemplate);
 
-    /// <summary>
-    /// Formats a c1 codebook token.
-    /// </summary>
-    public static string FormatC1(int code) => string.Format(null, C1CompositeFormat, code);
+    public static string FormatC1Token(int code) => string.Format(null, C1CompositeFormat, code);
 
-    /// <summary>
-    /// Formats a c2 codebook token.
-    /// </summary>
-    public static string FormatC2(int code) => string.Format(null, C2CompositeFormat, code);
+    public static string FormatC2Token(int code) => string.Format(null, C2CompositeFormat, code);
 
-    /// <summary>
-    /// Formats a time token.
-    /// </summary>
-    public static string FormatTime(double duration) => string.Format(null, TimeCompositeFormat, duration);
+    public static string FormatTimeToken(double duration) => string.Format(null, TimeCompositeFormat, duration);
 
-    /// <summary>
-    /// Formats feature tokens.
-    /// </summary>
     public static string FormatFeatures(AudioFeatures features)
     {
         return string.Format(null, EnergyCompositeFormat, features.Energy) +
@@ -63,10 +50,9 @@ public static class SpecialTokens
 }
 
 /// <summary>
-/// Formats prompts for OuteTTS model generation. Handles text normalization and speaker code
-/// injection for voice cloning. Based on the Python prompt_processor.py v3 implementation.
+/// Formats prompts for OuteTTS model generation.
 /// </summary>
-public class PromptFormatter
+public partial class PromptFormatter
 {
     /// <summary>
     /// Creates a basic prompt for text-only generation (no speaker).
@@ -93,17 +79,14 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Creates a prompt with speaker codes for voice cloning. Updated to match Python v3
-    /// implementation exactly.
+    /// Creates a prompt with speaker codes for voice cloning.
     /// </summary>
     public static string CreatePromptWithSpeaker(string text, SpeakerProfile speaker)
     {
         var normalized = NormalizeText(text);
 
-        // Merge speaker text with input text
         var (mergedText, separator) = MergeSpeakerText(normalized, speaker.Text);
 
-        // Build prompt
         var sb = new StringBuilder();
         sb.AppendLine(SpecialTokens.BOS);
         sb.Append(SpecialTokens.TextStart);
@@ -111,19 +94,13 @@ public class PromptFormatter
         sb.AppendLine(SpecialTokens.TextEnd);
         sb.AppendLine(SpecialTokens.AudioStart);
 
-        // NOTE: Python v3 does NOT include global features in completion prompts Only in training
-        // prompts. Keeping this consistent with Python.
-
-        // Add speaker codes (words)
-        // Important: Don't mutate the original speaker profile
+        // Global features appear only in training prompts
         for (int i = 0; i < speaker.Words.Count; i++)
         {
             var word = speaker.Words[i];
 
-            // Add separator to last word if needed
             if (i == speaker.Words.Count - 1 && !string.IsNullOrEmpty(separator))
             {
-                // Create a modified version for the last word
                 sb.Append(FormatWordWithSuffix(word, separator));
             }
             else
@@ -133,15 +110,14 @@ public class PromptFormatter
             sb.AppendLine();
         }
 
-        // Start generation
         sb.Append(SpecialTokens.WordStart);
 
         return sb.ToString();
     }
 
     /// <summary>
-    /// Gets the completion prompt for OuteTTS generation. Convenience method that dispatches to
-    /// CreateBasicPrompt or CreatePromptWithSpeaker.
+    /// Gets either a basic prompt or a prompt with speaker codes 
+    /// if a speaker profile is provided.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="speaker">Optional speaker profile</param>
@@ -158,10 +134,6 @@ public class PromptFormatter
         }
     }
 
-    /// <summary>
-    /// Creates a training prompt with global features (not typically used for inference). This
-    /// follows the Python implementation's training prompt format.
-    /// </summary>
     public static string GetTrainingPrompt(SpeakerProfile speaker)
     {
         string text = NormalizeText(speaker.Text);
@@ -173,12 +145,10 @@ public class PromptFormatter
         sb.AppendLine(SpecialTokens.TextEnd);
         sb.AppendLine(SpecialTokens.AudioStart);
 
-        // Add global features (training only)
         sb.Append(SpecialTokens.GlobalFeaturesStart);
         sb.Append(SpecialTokens.FormatFeatures(speaker.GlobalFeatures));
         sb.AppendLine(SpecialTokens.GlobalFeaturesEnd);
 
-        // Add speaker codes
         foreach (var word in speaker.Words)
         {
             sb.Append(FormatWord(word));
@@ -202,29 +172,26 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Formats a single word with its features and codes, with an optional suffix.
+    /// Formats a single word with its features and codes, appending a suffix if provided.
     /// </summary>
     private static string FormatWordWithSuffix(WordInfo word, string suffix)
     {
         var sb = new StringBuilder();
         sb.Append(SpecialTokens.WordStart);
 
-        // Word text with optional suffix
         sb.Append(word.Word);
         sb.Append(suffix);
 
-        // Features
         sb.Append(SpecialTokens.Features);
-        sb.Append(SpecialTokens.FormatTime(word.Duration));
+        sb.Append(SpecialTokens.FormatTimeToken(word.Duration));
         sb.Append(SpecialTokens.FormatFeatures(word.Features));
 
-        // Codes
         sb.Append(SpecialTokens.Code);
         int codeCount = Math.Min(word.C1.Count, word.C2.Count);
         for (int i = 0; i < codeCount; i++)
         {
-            sb.Append(SpecialTokens.FormatC1(word.C1[i]));
-            sb.Append(SpecialTokens.FormatC2(word.C2[i]));
+            sb.Append(SpecialTokens.FormatC1Token(word.C1[i]));
+            sb.Append(SpecialTokens.FormatC2Token(word.C2[i]));
         }
 
         sb.Append(SpecialTokens.WordEnd);
@@ -232,7 +199,7 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Merges speaker text with input text, adding appropriate separator.
+    /// Merges speaker text with input text, adding the appropriate separator.
     /// </summary>
     private static (string mergedText, string separator) MergeSpeakerText(string inputText, string speakerText)
     {
@@ -268,7 +235,6 @@ public class PromptFormatter
     /// </summary>
     private static string GetSeparator(string text)
     {
-        // Check for Japanese/Chinese characters
         bool hasHiragana = text.Any(c => c >= '\u3040' && c <= '\u309f');
         bool hasKatakana = text.Any(c => c >= '\u30a0' && c <= '\u30ff');
         bool hasHan = text.Any(c => c >= '\u4e00' && c <= '\u9fff');
@@ -283,52 +249,60 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Normalizes text for OuteTTS processing. Based on the Python implementation's
-    /// text_normalizations function.
+    /// Applies Unicode normalization, punctuation replacement, and whitespace cleanup.
     /// </summary>
     public static string NormalizeText(string text)
     {
         if (string.IsNullOrEmpty(text))
             return string.Empty;
 
-        // Unicode normalization
         text = text.Normalize(NormalizationForm.FormKC);
-
-        // Replace ellipsis and multiple dots
         text = text.Replace("…", "...");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"\.{2,}", "...");
-
-        // Normalize quotation marks
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"[""„‟«»]", "\"");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"[''‛‹›`´]", "'");
-
-        // Normalize dashes
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"[–—―−‐]", "-");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"-{2,}", "-");
-
-        // Remove control characters
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"[\x00-\x1F\x7F-\x9F\u00AD\u200B-\u200D\uFEFF]", "");
-
-        // Normalize whitespace
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
-
-        // Fix spacing around punctuation
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+([,.?!:;])", "$1");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"([,.?!:;])(?=[^\s,.?!:;])", "$1 ");
-
-        // Fix contractions
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s+'\s*(\w)", "$1'$2");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s+'\s*([,.?!:;\s]|$)", "$1'$2");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s*'\s*([tsdmreSNTDMRE])\b", "$1'$2",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
-        // Remove repeated punctuation
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"([?!])\1+", "$1");
-
-        // Final cleanup
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
+        text = MultiplePeriods().Replace(text, "...");
+        text = DoubleQuotes().Replace(text, "\"");
+        text = SingleQuotes().Replace(text, "'");
+        text = Dashes().Replace(text, "-");
+        text = MultipleDashes().Replace(text, "-");
+        text = ControlCharacters().Replace(text, "");
+        text = Whitespace().Replace(text, " ");
+        text = WhitespaceBeforePunctuation().Replace(text, "$1");
+        text = MissingWhitespaceAfterPunctuation().Replace(text, "$1 ");
+        text = WhitespaceAroundApostrophe().Replace(text, "$1'$2");
+        text = WhitespaceAroundDanglingApostrophe().Replace(text, "$1'$2");
+        text = WhitespaceInContractions().Replace(text, "$1'$2");
+        text = RepeatedPunctuation().Replace(text, "$1");
+        text = ExtraWhitespace().Replace(text, " ");
         text = text.Replace("\"", "").Trim();
 
         return text;
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\.{2,}")]
+    private static partial System.Text.RegularExpressions.Regex MultiplePeriods();
+    [System.Text.RegularExpressions.GeneratedRegex(@"[""„‟«»]")]
+    private static partial System.Text.RegularExpressions.Regex DoubleQuotes();
+    [System.Text.RegularExpressions.GeneratedRegex(@"[''‛‹›`´]")]
+    private static partial System.Text.RegularExpressions.Regex SingleQuotes();
+    [System.Text.RegularExpressions.GeneratedRegex(@"[–—―−‐]")]
+    private static partial System.Text.RegularExpressions.Regex Dashes();
+    [System.Text.RegularExpressions.GeneratedRegex(@"-{2,}")]
+    private static partial System.Text.RegularExpressions.Regex MultipleDashes();
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\x00-\x1F\x7F-\x9F\u00AD\u200B-\u200D\uFEFF]")]
+    private static partial System.Text.RegularExpressions.Regex ControlCharacters();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
+    private static partial System.Text.RegularExpressions.Regex Whitespace();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s+([,.?!:;])")]
+    private static partial System.Text.RegularExpressions.Regex WhitespaceBeforePunctuation();
+    [System.Text.RegularExpressions.GeneratedRegex(@"([,.?!:;])(?=[^\s,.?!:;])")]
+    private static partial System.Text.RegularExpressions.Regex MissingWhitespaceAfterPunctuation();
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\w)\s+'\s*(\w)")]
+    private static partial System.Text.RegularExpressions.Regex WhitespaceAroundApostrophe();
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\w)\s+'\s*([,.?!:;\s]|$)")]
+    private static partial System.Text.RegularExpressions.Regex WhitespaceAroundDanglingApostrophe();
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\w)\s*'\s*([tsdmreSNTDMRE])\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, "en-US")]
+    private static partial System.Text.RegularExpressions.Regex WhitespaceInContractions();
+    [System.Text.RegularExpressions.GeneratedRegex(@"([?!])\1+")]
+    private static partial System.Text.RegularExpressions.Regex RepeatedPunctuation();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
+    private static partial System.Text.RegularExpressions.Regex ExtraWhitespace();
 }

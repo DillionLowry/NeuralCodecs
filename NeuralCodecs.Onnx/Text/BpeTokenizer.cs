@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Text
 {
     /// <summary>
     /// BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs.
-    /// Supports UTF-8 character encoding and GPT-2 style byte-level processing.
+    /// Encodes UTF-8 text with GPT-2 style byte-level processing.
     /// </summary>
     public partial class BpeTokenizer
     {
@@ -44,18 +44,16 @@ namespace NeuralCodecs.Onnx.Text
             if (!File.Exists(config.MergesPath))
                 throw new FileNotFoundException($"Merges file not found: {config.MergesPath}", config.MergesPath);
 
-            // Load tokenizer config if provided
             TokenizerConfigFile? tokenizerConfigFile = null;
             if (!string.IsNullOrEmpty(config.TokenizerConfigPath) && File.Exists(config.TokenizerConfigPath))
             {
                 tokenizerConfigFile = LoadTokenizerConfig(config.TokenizerConfigPath);
             }
 
-            // Build special tokens dictionary from config
             Dictionary<string, int>? specialTokens = null;
             if (tokenizerConfigFile?.AddedTokensDecoder != null)
             {
-                specialTokens = new Dictionary<string, int>();
+                specialTokens = [];
                 foreach (var kvp in tokenizerConfigFile.AddedTokensDecoder)
                 {
                     if (int.TryParse(kvp.Key, out int id))
@@ -65,7 +63,6 @@ namespace NeuralCodecs.Onnx.Text
                 }
             }
 
-            // Create the pre-tokenizer with GPT-2 ByteLevel regex pattern
             var preTokenizer = new RegexPreTokenizer(Gpt2ByteLevelPattern(), specialTokens);
             BpeOptions bpeOptions = new BpeOptions(config.VocabPath, config.MergesPath)
             {
@@ -73,7 +70,6 @@ namespace NeuralCodecs.Onnx.Text
                 SpecialTokens = specialTokens,
                 PreTokenizer = preTokenizer,
             };
-            // Create the BPE tokenizer with RegexPreTokenizer for byte-level encoding (GPT-2 style)
             return Microsoft.ML.Tokenizers.BpeTokenizer.Create(bpeOptions);
         }
 

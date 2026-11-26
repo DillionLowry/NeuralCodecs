@@ -11,9 +11,8 @@ using static NeuralCodecs.Onnx.Config.OrpheusConfig;
 namespace NeuralCodecs.Onnx.Models.Orpheus;
 
 /// <summary>
-/// Orpheus Text-to-Speech model using ONNX Runtime GenAI. A high-quality TTS model that generates
-/// SNAC audio codec tokens from text. Supports multiple voices and emotive tags for expressive
-/// speech synthesis.
+/// Orpheus text-to-speech model using ONNX Runtime GenAI. It generates SNAC audio codec tokens
+/// from text and supports multiple voices and emotive tags.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -64,7 +63,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <summary>
     /// Initializes the Orpheus TTS model from an existing Model instance.
     /// </summary>
-    /// <param name="model">The model to employ</param>
+    /// <param name="model">The model to use</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
@@ -92,8 +91,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <summary>
     /// Initializes the Orpheus TTS model from an existing Model and SNAC decoder.
     /// </summary>
-    /// <param name="model">The model to employ</param>
-    /// <param name="decoder">The SNAC decoder to employ</param>
+    /// <param name="model">The model to use</param>
+    /// <param name="decoder">The SNAC decoder to use</param>
     /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
     /// <param name="ownsDecoder">Whether this instance owns the decoder and should dispose it</param>
     public Orpheus(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
@@ -169,7 +168,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     #region Synchronous Token Generation
 
     /// <summary>
-    /// Generates audio tokens from text using the Orpheus TTS model. Returns an array of generated tokens.
+    /// Generates audio tokens from text using the Orpheus TTS model.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -234,8 +233,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     #region Async Token Generation
 
     /// <summary>
-    /// Generates audio tokens asynchronously, yielding each token as it's produced. Enables
-    /// real-time processing and streaming scenarios.
+    /// Yields each audio token as the model produces it.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -332,7 +330,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     #region Speech Generation
 
     /// <summary>
-    /// Generates speech from text and returns audio samples. This is the primary speech generation method.
+    /// Generates speech from text and returns audio samples.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -427,9 +425,6 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 
     #region ITextToSpeech
 
-    /// <summary>
-    /// Sample rate of the generated audio.
-    /// </summary>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
@@ -466,7 +461,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     #region Utility Methods
 
     /// <summary>
-    /// Decodes tokens back to text (for debugging).
+    /// Decodes token IDs back to text.
     /// </summary>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
@@ -483,7 +478,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Validates the voice name.
+    /// Validates the voice by name.
     /// </summary>
     public static bool IsValidVoice(string voice)
     {
@@ -501,7 +496,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     public static string[] GetAvailableEmotiveTags() => EmotiveTags.All;
 
     /// <summary>
-    /// Gets a service from this instance.
+    /// Returns a requested runtime service, or null if the service is unsupported.
     /// </summary>
     public object? GetService(Type serviceType, object? serviceKey = null)
     {
@@ -528,7 +523,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
         catch (OnnxRuntimeGenAIException)
         {
-            // Ignore failure to set max_length
+            // Some runtimes don't accept max_length
         }
 
         generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);

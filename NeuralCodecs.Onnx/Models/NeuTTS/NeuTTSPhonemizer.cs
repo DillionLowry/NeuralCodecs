@@ -15,7 +15,6 @@ public class NeuTTSPhonemizer : IDisposable
     private readonly int _maxCacheSize;
     private bool _disposed = false;
 
-    // Special token IDs (from added_tokens.json)
     public const int SPEECH_REPLACE_TOKEN_ID = 151668;
 
     public const int SPEECH_GENERATION_START_TOKEN_ID = 151669;
@@ -27,7 +26,7 @@ public class NeuTTSPhonemizer : IDisposable
     public const int SPEECH_TOKEN_END = 217206;    // <|speech_65535|>
 
     /// <summary>
-    /// Initializes the NeuTTS phonemizer.
+    /// Initializes the NeuTTS phonemizer and cache.
     /// </summary>
     /// <param name="espeakConfig">
     /// espeak-ng library and data locations. Null searches the default install location (Program
@@ -60,7 +59,6 @@ public class NeuTTSPhonemizer : IDisposable
                 return cachedResult;
         }
 
-        // Python: phones = phones[0].split(); phones = " ".join(phones)
         var phones = _espeak.Phonemize(text, language);
         var result = string.Join(' ', phones.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
@@ -98,9 +96,6 @@ public class NeuTTSPhonemizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Gets the special token ID for a given token name.
-    /// </summary>
     public static int GetSpecialTokenId(string tokenName)
     {
         return tokenName switch
@@ -115,9 +110,6 @@ public class NeuTTSPhonemizer : IDisposable
         };
     }
 
-    /// <summary>
-    /// Gets cache statistics.
-    /// </summary>
     public (int currentSize, int maxSize) GetCacheStats()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

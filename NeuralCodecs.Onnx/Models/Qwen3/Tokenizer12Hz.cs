@@ -7,8 +7,8 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
     /// <summary>
-    /// Codec tokenizer for encoding/decoding audio at 12 Hz codec rate. Handles resampling,
-    /// padding, and zero-copy codec operations.
+    /// Codec tokenizer for encoding and decoding audio at 12 Hz. It handles resampling,
+    /// padding, and codec operations.
     /// </summary>
     public class Tokenizer12Hz : IQwen3Codec
     {
@@ -208,7 +208,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         /// <summary>
         /// Runs the decoder, retrying on CPU if the GPU cannot fit it. The exported graph always
-        /// synthesizes its full fixed-length buffer, so its memory use does not shrink with short text.
+        /// synthesizes its full fixed-length buffer, so GPU memory use does not shrink with short audio.
         /// </summary>
         private IDisposableReadOnlyCollection<OrtValue> RunDecode()
         {

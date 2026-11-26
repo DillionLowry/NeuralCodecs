@@ -47,7 +47,7 @@ public class WordInfo
 }
 
 /// <summary>
-/// Speaker profile for OuteTTS voice cloning. Matches the JSON format used by the Python implementation.
+/// Speaker profile for OuteTTS voice cloning.
 /// </summary>
 public class SpeakerProfile
 {

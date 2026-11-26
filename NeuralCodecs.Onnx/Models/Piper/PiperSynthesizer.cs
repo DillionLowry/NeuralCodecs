@@ -130,7 +130,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             IntraOpNumThreads = Environment.ProcessorCount,
             InterOpNumThreads = 1,
-            // A single CPU session, so spinning lowers wake-up latency without starving other sessions.
+            // Spinning reduces wake-up latency for this CPU session without starving other sessions.
             AllowSpinning = true,
         });
 
@@ -201,9 +201,6 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         }
     }
 
-    /// <summary>
-    /// Copies the next sentence out of the reused chunk buffers, or returns null when done.
-    /// </summary>
     private float[]? NextSentence() =>
         SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok ? chunk.Samples.ToArray() : null;
 

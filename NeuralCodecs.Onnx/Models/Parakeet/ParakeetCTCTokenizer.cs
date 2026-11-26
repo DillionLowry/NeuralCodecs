@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models.Parakeet;
 
 /// <summary>
-/// Token information result.
+/// Counts tokens and occurrences of special tokens in a sequence.
 /// </summary>
 public readonly struct TokenInfo
 {
@@ -17,39 +17,36 @@ public readonly struct TokenInfo
 }
 
 /// <summary>
-/// Parakeet CTC tokenizer implementation based on the actual tokenizer.json format. Handles
-/// SentencePiece BPE tokenization for the Parakeet CTC ASR model.
+/// Loads SentencePiece BPE rules and encodes text for the Parakeet CTC ASR model.
 /// </summary>
 public class ParakeetCTCTokenizer : IDisposable
 {
-    // Special tokens from tokenizer.json
     public const string UnkToken = "<unk>";
 
     public const string PadToken = "<pad>";
-    public const string SpacePrefix = "▁";  // SentencePiece space prefix
+    public const string SpacePrefix = "▁";
 
-    // Token IDs from tokenizer.json
     public const int UnkTokenId = 0;
 
-    public const int PadTokenId = 1024;  // CTC blank token
+    public const int PadTokenId = 1024;
 
     private readonly Dictionary<string, int> _vocab;
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
-    private readonly (string, string)[] _merges; // Array for better locality
+    private readonly (string, string)[] _merges;
     private readonly Regex _preTokenizeRegex;
     private readonly Regex _whitespaceRegex;
     private readonly ArrayPool<int> _intArrayPool;
     private readonly ArrayPool<char> _charArrayPool;
 
     public int VocabSize => _vocab.Count;
-    public int BlankTokenId => PadTokenId;  // CTC uses pad as blank
+    public int BlankTokenId => PadTokenId;
     public int UnknownTokenId => UnkTokenId;
 
     /// <summary>
-    /// Initializes the tokenizer from tokenizer.json file.
+    /// Initializes the tokenizer from a tokenizer.json file.
     /// </summary>
-    /// <param name="tokenizerJsonPath">Path to tokenizer.json file</param>
+    /// <param name="tokenizerJsonPath">Path to the tokenizer.json file.</param>
     public ParakeetCTCTokenizer(string tokenizerJsonPath)
     {
         if (!File.Exists(tokenizerJsonPath))
@@ -57,35 +54,26 @@ public class ParakeetCTCTokenizer : IDisposable
 
         var tokenizerData = LoadTokenizerJson(tokenizerJsonPath);
 
-        _vocab = new Dictionary<string, int>();
-        _reverseVocab = new Dictionary<int, string>();
-        _addedTokens = new Dictionary<string, int>();
+        _vocab = [];
+        _reverseVocab = [];
+        _addedTokens = [];
         _intArrayPool = ArrayPool<int>.Shared;
         _charArrayPool = ArrayPool<char>.Shared;
 
-        // Load vocabulary and components
         LoadVocabulary(tokenizerData);
         LoadAddedTokens(tokenizerData);
         _merges = LoadMergeRules(tokenizerData);
 
-        // Create pre-tokenization regex for SentencePiece This handles word boundaries and adds
-        // space prefixes
         _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
     }
 
-    /// <summary>
-    /// Loads tokenizer configuration from JSON file.
-    /// </summary>
     private JsonDocument LoadTokenizerJson(string path)
     {
         var json = File.ReadAllText(path);
         return JsonDocument.Parse(json);
     }
 
-    /// <summary>
-    /// Loads the vocabulary from tokenizer data.
-    /// </summary>
     private void LoadVocabulary(JsonDocument tokenizerData)
     {
         if (tokenizerData.RootElement.TryGetProperty("model", out var model) &&
@@ -105,9 +93,6 @@ public class ParakeetCTCTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads added tokens (special tokens) from tokenizer data.
-    /// </summary>
     private void LoadAddedTokens(JsonDocument tokenizerData)
     {
         if (tokenizerData.RootElement.TryGetProperty("added_tokens", out var addedTokensElement))
@@ -121,7 +106,6 @@ public class ParakeetCTCTokenizer : IDisposable
                     var id = idElement.GetInt32();
 
                     _addedTokens[content] = id;
-                    // Don't overwrite existing vocab entries
                     if (!_vocab.ContainsKey(content))
                     {
                         _vocab[content] = id;
@@ -132,9 +116,6 @@ public class ParakeetCTCTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads BPE merge rules from tokenizer data.
-    /// </summary>
     private (string, string)[] LoadMergeRules(JsonDocument tokenizerData)
     {
         var mergesList = new List<(string, string)>();
@@ -144,7 +125,7 @@ public class ParakeetCTCTokenizer : IDisposable
         {
             foreach (var merge in mergesElement.EnumerateArray())
             {
-                // Newer tokenizers exports store each merge as a [left, right] pair.
+                // Merge entries can be an array pair or a space-separated string.
                 if (merge.ValueKind == JsonValueKind.Array)
                 {
                     if (merge.GetArrayLength() == 2)
@@ -168,7 +149,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Normalizes text for ASR processing. Converts to lowercase and handles punctuation.
+    /// Converts text to lowercase and normalizes punctuation.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string NormalizeText(string text)
@@ -177,29 +158,22 @@ public class ParakeetCTCTokenizer : IDisposable
         if (string.IsNullOrEmpty(text))
             return string.Empty;
 
-        // Use span-based operations for efficiency
         return NormalizeTextSpan(text.AsSpan());
     }
 
-    /// <summary>
-    /// Normalizes text using span-based operations for efficiency.
-    /// </summary>
     private string NormalizeTextSpan(ReadOnlySpan<char> text)
     {
-        // Rent buffer from pool
-        var buffer = _charArrayPool.Rent(text.Length * 2); // Extra space for potential expansion
+        var buffer = _charArrayPool.Rent(text.Length * 2);
 
         try
         {
             int written = 0;
 
-            // Convert to lowercase inline
             for (int i = 0; i < text.Length; i++)
             {
                 char c = text[i];
                 char lower = char.ToLowerInvariant(c);
 
-                // Apply punctuation normalization inline
                 char normalized = NormalizePunctuationChar(lower);
 
                 if (normalized != '\0')
@@ -208,7 +182,6 @@ public class ParakeetCTCTokenizer : IDisposable
                 }
             }
 
-            // Apply Unicode NFKC normalization and collapse spaces
             var intermediate = new string(buffer, 0, written);
             intermediate = intermediate.Normalize(NormalizationForm.FormKC);
             intermediate = _whitespaceRegex.Replace(intermediate, " ").Trim();
@@ -250,15 +223,13 @@ public class ParakeetCTCTokenizer : IDisposable
         if (string.IsNullOrEmpty(text))
             return 0;
 
-        // Normalize text
         text = NormalizeText(text);
 
-        // Apply SentencePiece pre-tokenization (add space prefix to words)
-        Span<Range> wordRanges = stackalloc Range[128]; // Stack allocate for small inputs
+        Span<Range> wordRanges = stackalloc Range[128];
         int wordCount = text.AsSpan().Split(wordRanges, ' ', StringSplitOptions.RemoveEmptyEntries);
 
         int tokenCount = 0;
-        var tempList = new List<int>(wordCount * 4); // Temporary list for variable-length output
+        var tempList = new List<int>(wordCount * 4);
 
         for (int i = 0; i < wordCount; i++)
         {
@@ -266,12 +237,10 @@ public class ParakeetCTCTokenizer : IDisposable
             if (wordSpan.IsEmpty || wordSpan.IsWhiteSpace())
                 continue;
 
-            // Add space prefix and encode
             var prefixedWord = string.Concat(SpacePrefix, wordSpan);
             EncodeWord(prefixedWord, tempList);
         }
 
-        // Copy to output span
         tokenCount = Math.Min(tempList.Count, output.Length);
         for (int i = 0; i < tokenCount; i++)
         {
@@ -282,7 +251,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Encodes text to token IDs using SentencePiece BPE (allocating version).
+    /// Encodes text to token IDs and allocates the result array.
     /// </summary>
     /// <param name="text">Input text to encode</param>
     /// <returns>Array of token IDs</returns>
@@ -292,15 +261,12 @@ public class ParakeetCTCTokenizer : IDisposable
         if (string.IsNullOrEmpty(text))
             return [];
 
-        // Normalize text
         text = NormalizeText(text);
 
-        // Apply SentencePiece pre-tokenization (add space prefix to words)
-        Span<Range> wordRanges = stackalloc Range[128]; // Stack allocate for small inputs
+        Span<Range> wordRanges = stackalloc Range[128];
         int wordCount = text.AsSpan().Split(wordRanges, ' ', StringSplitOptions.RemoveEmptyEntries);
 
-        // Use list with initial capacity to avoid resizing
-        var tokenIds = new List<int>(wordCount * 4); // Rough estimate
+        var tokenIds = new List<int>(wordCount * 4);
 
         for (int i = 0; i < wordCount; i++)
         {
@@ -308,7 +274,6 @@ public class ParakeetCTCTokenizer : IDisposable
             if (wordSpan.IsEmpty || wordSpan.IsWhiteSpace())
                 continue;
 
-            // Add space prefix and encode
             var prefixedWord = string.Concat(SpacePrefix, wordSpan);
             EncodeWord(prefixedWord, tokenIds);
         }
@@ -331,10 +296,8 @@ public class ParakeetCTCTokenizer : IDisposable
         if (string.IsNullOrEmpty(text) || output.IsEmpty)
             return true;
 
-        // Normalize text
         text = NormalizeText(text);
 
-        // Apply SentencePiece pre-tokenization
         Span<Range> wordRanges = stackalloc Range[128];
         int wordCount = text.AsSpan().Split(wordRanges, ' ', StringSplitOptions.RemoveEmptyEntries);
 
@@ -349,12 +312,10 @@ public class ParakeetCTCTokenizer : IDisposable
             var prefixedWord = string.Concat(SpacePrefix, wordSpan);
             EncodeWord(prefixedWord, tempList);
 
-            // Check if we're exceeding the buffer
             if (tempList.Count > output.Length)
                 break;
         }
 
-        // Copy what fits
         tokensWritten = Math.Min(tempList.Count, output.Length);
         for (int i = 0; i < tokensWritten; i++)
         {
@@ -365,7 +326,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Encodes multiple texts in batch for better performance.
+    /// Encodes multiple texts.
     /// </summary>
     /// <param name="texts">Texts to encode</param>
     /// <returns>Array of token ID arrays</returns>
@@ -383,7 +344,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Encodes multiple texts in batch for better performance (list overload).
+    /// Encodes multiple texts from a list.
     /// </summary>
     public int[][] EncodeBatch(IReadOnlyList<string> texts)
     {
@@ -404,14 +365,12 @@ public class ParakeetCTCTokenizer : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void EncodeWord(string word, List<int> output)
     {
-        // Check if word exists in vocabulary as-is
         if (_vocab.TryGetValue(word, out var directTokenId))
         {
             output.Add(directTokenId);
             return;
         }
 
-        // Apply BPE
         var bpeTokens = ApplyBpe(word);
         foreach (var token in bpeTokens)
         {
@@ -432,27 +391,23 @@ public class ParakeetCTCTokenizer : IDisposable
     private List<string> ApplyBpe(string token)
     {
         if (token.Length <= 1)
-            return new List<string> { token };
+            return [token];
 
-        // Check if token exists in vocabulary as-is (common for space-prefixed words)
         if (_vocab.ContainsKey(token))
-            return new List<string> { token };
+            return [token];
 
-        // Start with character-level segmentation
         var word = new List<string>(token.Length);
         foreach (char c in token)
         {
-            word.Add(char.ToString(c)); // Use char.ToString for better performance
+            word.Add(char.ToString(c));
         }
 
-        // Apply BPE merges with optimized pair tracking
         while (word.Count > 1)
         {
             var bestMergeIndex = FindBestMergeIndexFast(word);
             if (bestMergeIndex < 0)
                 break;
 
-            // Apply the merge in-place
             var merge = _merges[bestMergeIndex];
             MergeTokensInPlace(word, merge);
         }
@@ -468,20 +423,19 @@ public class ParakeetCTCTokenizer : IDisposable
     {
         int bestIndex = int.MaxValue;
 
-        // For each adjacent pair in word, find its position in merges
         for (int i = 0; i < word.Count - 1; i++)
         {
             var first = word[i];
             var second = word[i + 1];
 
-            // Linear search through merges (still cache-friendly)
+            // Linear search through merges
             for (int mergeIdx = 0; mergeIdx < bestIndex && mergeIdx < _merges.Length; mergeIdx++)
             {
                 ref readonly var merge = ref _merges[mergeIdx];
                 if (merge.Item1 == first && merge.Item2 == second)
                 {
                     bestIndex = mergeIdx;
-                    break; // Found earliest merge for this pair
+                    break;
                 }
             }
         }
@@ -499,10 +453,9 @@ public class ParakeetCTCTokenizer : IDisposable
         {
             if (word[i] == merge.first && word[i + 1] == merge.second)
             {
-                // Merge and remove second element
                 word[i] = string.Concat(word[i], word[i + 1]);
                 word.RemoveAt(i + 1);
-                // Don't increment i, check same position again
+                // Recheck the merge at the current position after combining tokens.
             }
             else
             {
@@ -512,7 +465,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Decodes token IDs back to text using spans (primary optimized method).
+    /// Decodes token IDs from a span to text.
     /// </summary>
     public string Decode(ReadOnlySpan<int> tokenIds, bool skipSpecialTokens = true)
     {
@@ -539,7 +492,6 @@ public class ParakeetCTCTokenizer : IDisposable
         {
             if (_reverseVocab.TryGetValue(tokenId, out var token))
             {
-                // Skip special tokens if requested
                 if (skipSpecialTokens && _addedTokens.ContainsKey(token))
                     continue;
 
@@ -551,14 +503,13 @@ public class ParakeetCTCTokenizer : IDisposable
         var text = sb.ToString();
         text = text.Replace(SpacePrefix, " ");
 
-        // Clean up extra spaces
         text = _whitespaceRegex.Replace(text, " ").Trim();
 
         return text;
     }
 
     /// <summary>
-    /// Decodes token IDs back to text (array overload).
+    /// Decodes token IDs from an array to text.
     /// </summary>
     /// <param name="tokenIds">Array of token IDs</param>
     /// <param name="skipSpecialTokens">Whether to skip special tokens</param>
@@ -570,8 +521,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Decodes a sequence of logits using CTC decoding with optimized argmax. This is the main
-    /// method for CTC ASR models.
+    /// Decodes a sequence of logits with greedy CTC argmax.
     /// </summary>
     /// <param name="logits">Logits tensor [time_steps, vocab_size]</param>
     /// <param name="inputLengths">Actual lengths of each sequence</param>
@@ -582,19 +532,17 @@ public class ParakeetCTCTokenizer : IDisposable
         int timeSteps = logits.GetLength(0);
         int vocabSize = logits.GetLength(1);
 
-        // Rent array from pool for path storage
         var path = _intArrayPool.Rent(timeSteps);
 
         try
         {
-            // Greedy decoding: select best token at each timestep Process row by row for better
-            // cache locality
+            // Select the highest-scoring token for each timestep.
             for (int t = 0; t < timeSteps; t++)
             {
                 int bestToken = 0;
                 float bestScore = logits[t, 0];
 
-                // Unroll first few iterations for common vocab sizes
+                // Check the first four vocabulary entries explicitly.
                 int v = 1;
                 if (vocabSize >= 4)
                 {
@@ -609,7 +557,6 @@ public class ParakeetCTCTokenizer : IDisposable
                     }
                 }
 
-                // Continue with remaining
                 for (; v < vocabSize; v++)
                 {
                     float score = logits[t, v];
@@ -623,7 +570,6 @@ public class ParakeetCTCTokenizer : IDisposable
                 path[t] = bestToken;
             }
 
-            // Apply CTC decoding rules
             return DecodeCTCPath(path.AsSpan(0, timeSteps));
         }
         finally
@@ -633,7 +579,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Decodes multiple CTC sequences in batch for better performance.
+    /// Decodes multiple CTC sequences.
     /// </summary>
     /// <param name="logitsBatch">Array of logits tensors</param>
     /// <returns>Array of decoded texts</returns>
@@ -669,7 +615,6 @@ public class ParakeetCTCTokenizer : IDisposable
         if (path.IsEmpty)
             return string.Empty;
 
-        // Rent array for collapsed tokens
         var tokens = _intArrayPool.Rent(path.Length);
         int tokenCount = 0;
 
@@ -677,7 +622,7 @@ public class ParakeetCTCTokenizer : IDisposable
         {
             int previousToken = -1;
 
-            // Step 1: Remove consecutive duplicates and blank tokens
+            // Remove consecutive duplicates and blank tokens
             foreach (var token in path)
             {
                 if (token != previousToken && token != PadTokenId)
@@ -687,7 +632,6 @@ public class ParakeetCTCTokenizer : IDisposable
                 previousToken = token;
             }
 
-            // Step 2: Convert to text
             return Decode(tokens.AsSpan(0, tokenCount), skipSpecialTokens: true);
         }
         finally
@@ -697,7 +641,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Gets token information for debugging.
+    /// Reports the token count and occurrences of special tokens.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TokenInfo GetTokenInfo(int[] tokenIds)
@@ -707,7 +651,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Gets token information for debugging using spans.
+    /// Reports token count and special-token occurrences using a span.
     /// </summary>
     public TokenInfo GetTokenInfo(ReadOnlySpan<int> tokenIds)
     {
@@ -732,7 +676,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Validates if a token ID is valid.
+    /// Reports whether a token ID exists in the vocabulary.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsValidTokenId(int tokenId)
@@ -742,7 +686,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Gets the token string for a given ID.
+    /// Gets the token string for an ID, or null if the ID is not in the vocabulary.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string? GetTokenString(int tokenId)
@@ -752,7 +696,7 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Gets the token ID for a given string.
+    /// Gets the token ID for a string, or null if the string is not in the vocabulary.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int? GetTokenId(string token)
@@ -762,29 +706,24 @@ public class ParakeetCTCTokenizer : IDisposable
     }
 
     /// <summary>
-    /// Creates a simple vocabulary for testing when tokenizer.json is not available.
+    /// Creates a character-level vocabulary for testing when tokenizer.json is unavailable.
     /// </summary>
     public static ParakeetCTCTokenizer CreateTestTokenizer()
     {
-        // This creates a minimal character-level tokenizer for testing
         const string chars = "abcdefghijklmnopqrstuvwxyz0123456789.,!?-' ";
         var charsSpan = chars.AsSpan();
 
-        // Pre-allocate dictionaries with known capacity
         var testVocab = new Dictionary<string, int>(3 + chars.Length * 2);
         var testReverse = new Dictionary<int, string>(3 + chars.Length * 2);
 
-        // Add special tokens
         testVocab[UnkToken] = UnkTokenId;
         testVocab[PadToken] = PadTokenId;
         testReverse[UnkTokenId] = UnkToken;
         testReverse[PadTokenId] = PadToken;
 
-        // Add space prefix
         testVocab[SpacePrefix] = 2;
         testReverse[2] = SpacePrefix;
 
-        // Add common English characters and space-prefixed characters
         int tokenId = 3;
 
         foreach (char c in charsSpan)
@@ -810,9 +749,6 @@ public class ParakeetCTCTokenizer : IDisposable
         return new ParakeetCTCTokenizer(testVocab, testReverse);
     }
 
-    /// <summary>
-    /// Private constructor for test tokenizer.
-    /// </summary>
     private ParakeetCTCTokenizer(Dictionary<string, int> vocab, Dictionary<int, string> reverseVocab)
     {
         _vocab = vocab;
@@ -832,7 +768,7 @@ public class ParakeetCTCTokenizer : IDisposable
     private bool _disposed;
 
     /// <summary>
-    /// Marks the tokenizer as disposed. It holds no unmanaged resources.
+    /// Marks the tokenizer as disposed. The tokenizer has no unmanaged resources.
     /// </summary>
     public void Dispose()
     {

@@ -20,7 +20,7 @@ namespace NeuralCodecs.Onnx.Sampling
         /// <summary>Workspace for storing sorted indices during filtering.</summary>
         public int[] Indices;
 
-        // Pre-allocated token result buffer - eliminates new long[B] per SampleNextToken call.
+        // Pre-allocated token result buffer eliminates new long[B] per SampleNextToken call.
         private long[] _tokenResult;
 
         private int _tokenResultCapacity;
@@ -76,7 +76,6 @@ namespace NeuralCodecs.Onnx.Sampling
                 RowCopy = new float[vocabSize];
                 Indices = new int[vocabSize];
                 _capacityV = vocabSize;
-                // Rebind comparer to new RowCopy instance
                 _descendingComparer = new RowCopyDescendingComparer(RowCopy);
             }
         }
@@ -105,10 +104,7 @@ namespace NeuralCodecs.Onnx.Sampling
     }
 
     /// <summary>
-    /// Stable descending comparer over an external float[] buffer.
-    /// Allocated once per SamplingScratch (or on vocab resize) rather than
-    /// once per TopKTopP call via Comparer&lt;int&gt;.Create(lambda).
-    /// Enables efficient in-place sorting without lambda allocation overhead.
+    /// Stable descending comparer over an external float buffer.
     /// </summary>
     public sealed class RowCopyDescendingComparer : IComparer<int>
     {

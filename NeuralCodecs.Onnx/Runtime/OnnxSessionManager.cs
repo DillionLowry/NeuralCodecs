@@ -31,7 +31,7 @@ public sealed class OnnxSessionManager : IDisposable
         EnableCpuMemArena = true
     };
 
-    private readonly List<InferenceSession> _sessions = new();
+    private readonly List<InferenceSession> _sessions = [];
     private readonly OnnxRuntimeOptions _options;
     private bool _disposed = false;
 
@@ -97,7 +97,6 @@ public sealed class OnnxSessionManager : IDisposable
             }
             catch (Exception ex)
             {
-                // Cleanup already created sessions on error
                 foreach (var session in sessions.Values)
                 {
                     session?.Dispose();

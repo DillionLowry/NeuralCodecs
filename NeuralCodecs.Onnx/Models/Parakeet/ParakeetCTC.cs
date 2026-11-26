@@ -261,7 +261,7 @@ public class ParakeetCTC : INeuralCodec
         var sampleRate = _config.SampleRate;
         var results = new ParakeetTranscription?[audioFilePaths.Length];
 
-        // Load every file and split it into windows, so windows of all files share batches.
+        // Collect windows from every file so batches can combine them.
         var owners = new List<int>();
         var windowAudio = new List<float[]>();
         var windowOffsets = new List<double>();
@@ -297,7 +297,7 @@ public class ParakeetCTC : INeuralCodec
         var windowResults = new ParakeetTranscription?[windowAudio.Count];
         var batchSize = Math.Max(1, _options.BatchSize);
 
-        // Batch windows of similar length together, so each batch needs as little padding as possible.
+        // Keep similar-length windows together to reduce padding within each batch.
         var order = Enumerable.Range(0, windowAudio.Count).OrderByDescending(w => windowAudio[w].Length).ToArray();
         for (int start = 0; start < order.Length; start += batchSize)
         {
@@ -316,7 +316,7 @@ public class ParakeetCTC : INeuralCodec
             }
             catch (Exception) when (members.Length > 1)
             {
-                // Run the windows one at a time so each failure is reported against its own file.
+                // Retry windows individually so failures identify their source files.
                 foreach (var w in members)
                 {
                     try
@@ -441,7 +441,6 @@ public class ParakeetCTC : INeuralCodec
             var vocabSize = (int)shape[2];
             var logits = outputs[0].GetTensorDataAsSpan<float>();
 
-            // Seconds per output frame: the mel hop times the encoder's subsampling factor.
             var frameDuration = preprocessing.HopLength / (double)sampleRate * maxFrames / outFrames;
 
             var results = new List<ParakeetTranscription>(batchCount);
@@ -712,9 +711,6 @@ public class ParakeetCTC : INeuralCodec
         return 700.0 * (Math.Exp(mel / 1127.0) - 1);
     }
 
-    /// <summary>
-    /// Normalize mel spectrogram features in-place (per-feature mean/std normalization)
-    /// </summary>
     private static void NormalizeMelSpectrogramInPlace(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> melSpec, int numFrames, int numFeatures)
     {
         const double EPSILON = 1e-5;

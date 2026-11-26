@@ -15,7 +15,7 @@ namespace NeuralCodecs.Onnx.Models.Nemotron;
 /// streaming processor. Audio must be mono 16 kHz float PCM.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// An instance is not safe for concurrent use. It reuses inference sessions, scratch
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
@@ -96,7 +96,7 @@ public sealed partial class NemotronStreamingAsr : IDisposable
 /// </summary>
 public sealed partial class NemotronAsrStream : IDisposable
 {
-    // The processor buffers small writes, so bounded slices keep every completed chunk observable.
+    // Small writes are buffered, so bounded slices keep each completed chunk observable.
     private const int MaxPushSamples = 1600;
 
     private readonly TokenizerStream _tokenizerStream;
@@ -110,7 +110,7 @@ public sealed partial class NemotronAsrStream : IDisposable
     {
         _tokenizerStream = tokenizer.CreateStream();
         _processor = new StreamingProcessor(model);
-        // GenAI 0.19 terminates the process during VAD processing with this export.
+        // Disabling VAD prevents this export from terminating GenAI 0.19 during processing.
         _processor.SetOption("use_vad", "false");
         _generatorParams = new GeneratorParams(model);
         _generator = new Generator(model, _generatorParams);

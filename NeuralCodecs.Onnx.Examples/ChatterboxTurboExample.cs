@@ -100,7 +100,7 @@ public class ChatterboxTurboExample
         Assert(defaultOpts.NumCfmTimesteps == 10, "Default CFM steps should be 10");
         Assert(defaultOpts.RepetitionPenalty == 1.2f, "Default repetition penalty");
 
-        var turboOpts = GenerationOptions.Turbo;
+        var turboOpts = GenerationOptions.TurboDefault;
         Assert(turboOpts.NumCfmTimesteps == 2, "Turbo CFM steps should be 2");
         Assert(turboOpts.Temperature == 0.8f, "Turbo temperature should be 0.8");
         Assert(turboOpts.TopK == 1000, "Turbo top-k should be 1000");
@@ -224,7 +224,7 @@ public class ChatterboxTurboExample
     {
         Console.Write("Test: Turbo model basic generation... ");
 
-        var options = GenerationOptions.Turbo;
+        var options = GenerationOptions.TurboDefault;
         var text = "Hello, this is a test of the Chatterbox Turbo model.";
 
         var sw = Stopwatch.StartNew();

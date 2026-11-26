@@ -2,13 +2,14 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
 
-public static class BasicEnglishTokenizer
+public static partial class BasicEnglishTokenizer
 {
     // Python's \w excludes combining marks, which .NET's \w includes. Syllabic IPA depends on this.
-    private static readonly Regex TokenRegex = new(@"[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]", RegexOptions.Compiled);
+    [GeneratedRegex(@"[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]", RegexOptions.Compiled)]
+    private static partial Regex TokenRegex();
 
     public static List<string> Tokenize(string text) =>
-        [.. TokenRegex.Matches(text).Select(m => m.Value)];
+        [.. TokenRegex().Matches(text).Select(m => m.Value)];
 }
 
 public sealed class TextCleaner
@@ -29,8 +30,8 @@ public sealed class TextCleaner
         symbols.AddRange(letters);
         symbols.AddRange(lettersIpa);
 
-        _wordIndexDictionary = new Dictionary<char, int>();
-        // Repeated symbols keep their last index, matching the dictionary built by the reference code.
+        _wordIndexDictionary = [];
+        // Repeated symbols keep their last index
         for (int i = 0; i < symbols.Count; i++)
             _wordIndexDictionary[symbols[i]] = i;
     }

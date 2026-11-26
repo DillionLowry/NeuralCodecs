@@ -33,7 +33,7 @@ public sealed class OmniVoiceTextTokenizer
         foreach (var entry in model.GetProperty("vocab").EnumerateObject())
             _vocabulary[entry.Name] = entry.Value.GetInt32();
 
-        _mergeRanks = new Dictionary<(string, string), int>();
+        _mergeRanks = [];
         var rank = 0;
         foreach (var merge in model.GetProperty("merges").EnumerateArray())
             _mergeRanks[(merge[0].GetString()!, merge[1].GetString()!)] = rank++;
@@ -53,7 +53,7 @@ public sealed class OmniVoiceTextTokenizer
     }
 
     /// <summary>
-    /// Encodes text. Qwen adds no implicit special tokens.
+    /// Qwen adds no implicit special tokens.
     /// </summary>
     public long[] Encode(string text)
     {

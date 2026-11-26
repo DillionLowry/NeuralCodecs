@@ -15,9 +15,8 @@ using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// OuteTTS (Oute Text-to-Speech) implementation. A Llama-backboned text-to-speech model that uses
-/// DAC (Descript Audio Codec) for audio generation. Based on OuteAI/Llama-OuteTTS-1.0-1B with DAC
-/// speech encoding. Supports voice cloning via speaker profiles.
+/// OuteTTS text-to-speech model based on OuteAI/Llama-OuteTTS-1.0-1B. It uses DAC (Descript Audio
+/// Codec) for audio generation and supports voice cloning through speaker profiles.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -36,9 +35,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     public IModelConfig Config => _config;
 
-    /// <summary>
-    /// Sample rate of the generated audio.
-    /// </summary>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
@@ -123,8 +119,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #region Token Generation - Primary API
 
     /// <summary>
-    /// Generates audio tokens from text using the OuteTTS model. Returns ReadOnlyMemory for
-    /// efficient, span-backed storage.
+    /// Generates audio tokens from text using the OuteTTS model.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -198,9 +193,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return tokens.ToArray();
     }
 
-    /// <summary>
-    /// Configures generator parameters efficiently. Enables graph capture for CUDA performance optimization.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options)
     {
@@ -222,10 +214,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             generatorParams.SetSearchOption("random_seed", seed);
     }
 
-    /// <summary>
-    /// Optimized token generation loop using ArrayPool and returning ReadOnlyMemory. Updated for
-    /// ONNX GenAI v0.11.0+ with GetNextTokens() API - MAJOR PERFORMANCE IMPROVEMENT.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private ReadOnlyMemory<long> GenerateTokensOptimized(Generator generator, CancellationToken cancellationToken)
     {
@@ -277,9 +265,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Grows the token buffer aggressively to minimize reallocations.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void GrowBuffer(ref long[] buffer, int requiredSize)
     {
@@ -295,8 +280,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #region Token Generation - Pooled API (Advanced)
 
     /// <summary>
-    /// Generates audio tokens with pooled memory for zero-copy performance. Caller must dispose the
-    /// returned IMemoryOwner.
+    /// Generates audio tokens with pooled memory. The caller must dispose the returned
+    /// IMemoryOwner.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -308,16 +293,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         var tokens = GenerateTokens(text, options, speaker);
 
-        // Rent buffer and copy
         var buffer = ArrayPool<long>.Shared.Rent(tokens.Length);
         tokens.Span.CopyTo(buffer);
 
         return new PooledMemoryOwner(buffer, tokens.Length);
     }
 
-    /// <summary>
-    /// IMemoryOwner wrapper for ArrayPool buffers.
-    /// </summary>
     private sealed class PooledMemoryOwner : IMemoryOwner<long>
     {
         private long[]? _array;
@@ -370,9 +351,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #region Speech Generation - Primary API
 
     /// <summary>
-    /// Generates speech from text and returns audio samples. When a speaker profile is provided,
-    /// the generated voice will match the speaker's characteristics. This is the primary speech
-    /// generation method.
+    /// Generates speech from text and returns audio samples. A speaker profile makes the voice
+    /// match the profile's characteristics.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -391,8 +371,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #region Speech Generation - Pooled API (Advanced)
 
     /// <summary>
-    /// Generates speech with pooled memory for zero-copy performance. Caller must dispose the
-    /// returned IMemoryOwner.
+    /// Generates speech with pooled memory. The caller must dispose the returned IMemoryOwner.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -425,18 +404,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Regular generation for shorter texts (single pass) - pooled version.
-    /// </summary>
     private IMemoryOwner<float> GenerateSpeechRegularPooled(string text, GenerationOptions options, SpeakerProfile? speaker)
     {
         var allTokens = GenerateTokens(text, options, speaker);
         return DecodeTokensToAudioPooled(allTokens.Span);
     }
 
-    /// <summary>
-    /// Chunked generation for longer texts - pooled version.
-    /// </summary>
     private IMemoryOwner<float> GenerateSpeechChunkedPooled(string text, GenerationOptions options, SpeakerProfile? speaker)
     {
         var chunks = TextChunker.ChunkText(text);
@@ -457,9 +430,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return new PooledFloatMemoryOwner(buffer, concatenated.Length);
     }
 
-    /// <summary>
-    /// Decodes tokens to audio samples - pooled version.
-    /// </summary>
     private IMemoryOwner<float> DecodeTokensToAudioPooled(ReadOnlySpan<long> allTokens)
     {
         var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(allTokens);
@@ -490,9 +460,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// IMemoryOwner wrapper for float ArrayPool buffers.
-    /// </summary>
     private sealed class PooledFloatMemoryOwner : IMemoryOwner<float>
     {
         private float[]? _array;
@@ -526,9 +493,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Empty memory owner for zero-length results.
-    /// </summary>
     private sealed class EmptyMemoryOwner : IMemoryOwner<float>
     {
         public Memory<float> Memory => Memory<float>.Empty;
@@ -592,7 +556,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             cancellationToken);
     }
 
-    // About one or two sentences, which keeps the first chunk's latency low.
+    // This limit keeps the first chunk short enough to reduce initial latency.
     private const int StreamChunkCharacters = 300;
 
     private static SpeakerProfile? SpeakerFrom(GenerationOptions options) =>
@@ -617,8 +581,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #region Batch Generation (Async)
 
     /// <summary>
-    /// Batch generation for processing multiple text chunks in parallel (async). Optimized for
-    /// throughput when generating speech from long texts.
+    /// Generates speech asynchronously from multiple text chunks.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (must have GenerationType.Batch)</param>
@@ -704,9 +667,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Internal batch generator for OuteTTS.
-    /// </summary>
     private class OuteTTSBatchGenerator : AsyncBatchGenerator<string, (int[] c1, int[] c2)>
     {
         private readonly OuteTTS _parent;
@@ -780,9 +740,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     #region Utility Methods
 
-    /// <summary>
-    /// Decodes tokens back to text (for debugging).
-    /// </summary>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -808,9 +765,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Validates the language code.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsValidLanguage(string language)
     {
@@ -823,9 +777,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string[] GetAvailableLanguages() => Languages.All;
 
-    /// <summary>
-    /// Gets token statistics for debugging.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokens)
     {
@@ -833,9 +784,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return OuteTTSTokenConverter.GetTokenStats(tokens);
     }
 
-    /// <summary>
-    /// Gets information about the DAC configuration.
-    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (int numCodebooks, int codebookSize, int c1Start, int c2Start) GetDacInfo()
     {
@@ -853,9 +801,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return await SpeakerProfile.LoadFromFileAsync(profilePath).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Concatenates multiple audio arrays into a single array.
-    /// </summary>
     private float[] ConcatenateAudio(float[][] audioChunks)
     {
         int totalLength = audioChunks.Sum(chunk => chunk.Length);
@@ -897,9 +842,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     #endregion IDisposable
 }
 
-/// <summary>
-/// ValueStringBuilder for efficient string building with minimal allocations.
-/// </summary>
 internal ref struct ValueStringBuilder
 {
     private char[]? _arrayToReturnToPool;

@@ -13,8 +13,8 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the SNAC (Specialized Neural Audio Codec) model for efficient audio compression and
-/// reconstruction. SNAC uses a hierarchical vector quantization approach with three levels of audio codes.
+/// Implements the SNAC (Specialized Neural Audio Codec) model for audio compression and reconstruction.
+/// SNAC uses hierarchical vector quantization with three levels of audio codes.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -26,7 +26,6 @@ public partial class SNAC : INeuralCodec
     private readonly SNACConfig _config;
     public IModelConfig Config => _config;
 
-    // Input/Output tensor names
     private const string ENCODER_INPUT_NAME = "input_values";
 
     private const string ENCODER_OUTPUT_CODE0 = "audio_codes.0";
@@ -336,7 +335,6 @@ public partial class SNAC : INeuralCodec
 
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
 
-        // Run encoder inference
         return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
@@ -360,7 +358,6 @@ public partial class SNAC : INeuralCodec
 
         try
         {
-            // Load audio
             var audio = await LoadAudioAsync(inputPath, targetSampleRate).ConfigureAwait(false);
 
             var codes = Encode(audio);

@@ -36,7 +36,7 @@ internal sealed class OuteTTSSampler
     /// Picks the next token from the last position of <paramref name="logits"/>.
     /// </summary>
     /// <param name="logits">
-    /// Model logits, shape [batch, positions, vocab]; only the last row of batch 0 is used.
+    /// Model logits have shape [batch, positions, vocab]. Only the last row of batch 0 is used.
     /// </param>
     /// <param name="sequence">
     /// Every token so far, prompt included. The penalty window is taken from its end.

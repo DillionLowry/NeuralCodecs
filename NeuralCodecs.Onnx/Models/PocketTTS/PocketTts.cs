@@ -121,7 +121,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     /// A bundle directory, or a directory containing one folder per language.
     /// </param>
     /// <param name="language">Language bundle to load.</param>
-    /// <param name="precision">Graph precision. Int8 is the fastest on CPU.</param>
+    /// <param name="precision">Graph precision. Int8 uses quantized graphs, and Fp32 uses full-precision graphs.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
     public PocketTts(
@@ -182,18 +182,12 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     public int LatentDim => _bundle.LatentDim;
     public IReadOnlyList<string> PredefinedVoices => _bundle.PredefinedVoices;
 
-    /// <summary>
-    /// Returns the text chunks used for generation.
-    /// </summary>
     public IReadOnlyList<string> SplitText(string text)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _text.SplitIntoChunks(text);
     }
 
-    /// <summary>
-    /// Returns token IDs for one text chunk.
-    /// </summary>
     public long[] Tokenize(string chunk)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -274,9 +268,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Generates latent frames and returns them flattened as (frames, latent dimension).
-    /// </summary>
     public float[] GenerateLatents(
         string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -293,9 +284,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return [.. latents];
     }
 
-    /// <summary>
-    /// Generates speech for the full text.
-    /// </summary>
     public float[] Generate(
         string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -338,9 +326,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return [.. audio];
     }
 
-    /// <summary>
-    /// Generates speech using a voice name, voice state file, or reference WAV file.
-    /// </summary>
     public float[] Generate(
         string text, string voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -381,7 +366,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 
     /// <summary>
     /// Streams audio with the adaptive playback buffer of <see cref="GenerateStream"/> and its
-    /// default chunk sizes. The voice is chosen as in Synthesize.
+    /// default chunk sizes. Voice resolution follows <see cref="Synthesize"/>.
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -410,9 +395,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             ? (prepared, false)
             : (CreateVoice(options?.Voice ?? DefaultVoice), true);
 
-    /// <summary>
-    /// Decodes flattened latent frames to audio.
-    /// </summary>
     public float[] DecodeLatents(float[] latents, int chunkFrames = 15)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

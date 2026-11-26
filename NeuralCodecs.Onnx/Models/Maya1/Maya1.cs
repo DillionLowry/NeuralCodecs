@@ -330,7 +330,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <remarks>
     /// This method streams tokens to the caller, allowing for responsive UI updates or early
     /// termination. If <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/> is
-    /// enabled, it will yield break if it detects a 7-token repetition pattern within the last 14 tokens.
+    /// enabled, it stops yielding if it detects a 7-token repetition pattern within the last 14 tokens.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
@@ -530,9 +530,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <returns>An async enumerable that yields audio chunks as they are generated.</returns>
     /// <remarks>
-    /// This method streams audio data to the caller, allowing for incremental playback or early
-    /// termination. When <paramref name="chunkSize"/> is greater than 0, tokens are batched and
-    /// decoded in groups before yielding to the caller, enabling lower-latency audio playback.
+    /// This method streams audio data to the caller for incremental playback or early termination.
+    /// When <paramref name="chunkSize"/> is greater than 0, it batches tokens and decodes each
+    /// complete batch before yielding audio.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
@@ -649,7 +649,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     /// <param name="description">The voice description to validate.</param>
     /// <returns>
-    /// True if the description is non-null and non-empty after trimming; otherwise, false.
+    /// True if the description is non-null and non-empty after trimming. Otherwise, false.
     /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsValidDescription(string description)
@@ -739,7 +739,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// Releases the unmanaged resources and optionally releases managed resources.
     /// </summary>
     /// <param name="disposing">
-    /// True to release both managed and unmanaged resources; false to release only unmanaged resources.
+    /// True to release both managed and unmanaged resources. False to release only unmanaged resources.
     /// </param>
     private void Dispose(bool disposing)
     {

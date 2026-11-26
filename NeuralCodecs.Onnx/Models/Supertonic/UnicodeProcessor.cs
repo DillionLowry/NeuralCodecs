@@ -4,8 +4,7 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models.Supertonic;
 
 /// <summary>
-/// Unicode-based text processor for Supertonic TTS. Handles text preprocessing, normalization, and
-/// conversion to unicode indices.
+/// Processes text for Supertonic synthesis and converts characters to Unicode indices.
 /// </summary>
 public class UnicodeProcessor
 {
@@ -21,16 +20,13 @@ public class UnicodeProcessor
         var indexerArray = System.Text.Json.JsonSerializer.Deserialize<long[]>(json)
             ?? throw new InvalidOperationException("Failed to load unicode indexer");
 
-        _indexer = new Dictionary<int, long>();
+        _indexer = [];
         for (int i = 0; i < indexerArray.Length; i++)
         {
             _indexer[i] = indexerArray[i];
         }
     }
 
-    /// <summary>
-    /// Removes emoji characters from text.
-    /// </summary>
     private static string RemoveEmojis(string text)
     {
         var result = new StringBuilder();
@@ -47,7 +43,6 @@ public class UnicodeProcessor
                 codePoint = text[i];
             }
 
-            // Check if code point is in emoji ranges
             bool isEmoji = (codePoint >= 0x1F600 && codePoint <= 0x1F64F) ||
                            (codePoint >= 0x1F300 && codePoint <= 0x1F5FF) ||
                            (codePoint >= 0x1F680 && codePoint <= 0x1F6FF) ||
@@ -77,14 +72,12 @@ public class UnicodeProcessor
     }
 
     /// <summary>
-    /// Preprocesses text by normalizing and cleaning it for TTS synthesis.
+    /// Preprocesses text by normalizing characters and whitespace.
     /// </summary>
     private string PreprocessText(string text)
     {
-        // Unicode normalization
         text = text.Normalize(NormalizationForm.FormKD);
 
-        // Remove emojis
         text = RemoveEmojis(text);
 
         // Replace various dashes and symbols
@@ -169,16 +162,13 @@ public class UnicodeProcessor
         return text;
     }
 
-    /// <summary>
-    /// Converts text to unicode values.
-    /// </summary>
     private static int[] TextToUnicodeValues(string text)
     {
         return [.. text.Select(c => (int)c)];
     }
 
     /// <summary>
-    /// Processes a list of texts and returns text IDs and masks.
+    /// Processes text and returns padded text IDs and masks.
     /// </summary>
     /// <param name="textList">List of texts to process</param>
     /// <returns>Tuple of text IDs and text masks</returns>
@@ -206,9 +196,6 @@ public class UnicodeProcessor
         return (textIds, textMask);
     }
 
-    /// <summary>
-    /// Converts lengths to a mask array.
-    /// </summary>
     private static float[][][] LengthToMask(long[] lengths, long maxLen = -1)
     {
         if (maxLen == -1)

@@ -12,8 +12,7 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Models.NeuCodec;
 
 /// <summary>
-/// NeuCodec ONNX decoder for converting FSQ codes to audio. Provides high-performance neural audio
-/// decoding using ONNX Runtime.
+/// Decodes NeuCodec FSQ codes to 24 kHz audio with ONNX Runtime.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -30,7 +29,6 @@ public class NeuCodecDecoder : INeuralCodec
     private readonly NeuCodecEncoder? _encoder;
     private bool _disposed = false;
 
-    // Model constants
     public const int SampleRate = 24000;
 
     public const int HopLength = 480;
@@ -142,27 +140,22 @@ public class NeuCodecDecoder : INeuralCodec
 
         try
         {
-            // Get dimensions
             int batchSize = codes.GetLength(0);
-            int channels = codes.GetLength(1);  // Should always be 1
+            int channels = codes.GetLength(1);
             int seqLength = codes.GetLength(2);
             int totalElements = batchSize * channels * seqLength;
 
-            // Rent buffer from pool
             var flatCodes = ArrayPool<int>.Shared.Rent(totalElements);
 
             try
             {
-                // Use optimized flattening
                 FlattenCodesOptimized(codes, flatCodes.AsSpan(0, totalElements));
 
-                // Wrap the flattened codes without copying
                 using var input = OrtValue.CreateTensorValueFromMemory(
                     OrtMemoryInfo.DefaultInstance, flatCodes.AsMemory(0, totalElements), [batchSize, channels, seqLength]);
                 using var runOptions = new RunOptions();
                 using var results = _session.Run(runOptions, CodesInput, [input], [_session.OutputNames[0]]);
 
-                // Output shape: [batch, channels, samples]
                 var shape = results[0].GetTensorTypeAndShape().Shape;
                 var outputArray = new float[shape[0], shape[1], shape[2]];
                 CopyToArray(results[0].GetTensorDataAsSpan<float>(), outputArray);
@@ -181,8 +174,7 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Optimized method to flatten 3D codes array using unsafe operations for maximum performance.
-    /// Uses direct memory access which is significantly faster than nested loops.
+    /// Flattens 3D codes array using unsafe operations and direct memory access
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void FlattenCodesOptimized(int[,,] codes, Span<int> destination)
@@ -192,8 +184,6 @@ public class NeuCodecDecoder : INeuralCodec
         int seqLength = codes.GetLength(2);
         int totalElements = batchSize * channels * seqLength;
 
-        // For multidimensional arrays, we need to use unsafe pointer arithmetic This is the fastest
-        // way to copy contiguous 3D array data
         unsafe
         {
             fixed (int* pSource = codes)
@@ -230,7 +220,7 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes FSQ codes to mono audio waveform using span (zero-copy).
+    /// Decodes FSQ codes to mono audio waveform using a span.
     /// </summary>
     /// <param name="codes">FSQ codes span with shape [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>
@@ -240,20 +230,16 @@ public class NeuCodecDecoder : INeuralCodec
         int seqLength = codes.Length;
         var reshapedCodes = new int[1, 1, seqLength];
 
-        // Use optimized copy for reshaping
         var destSpan = MemoryMarshal.CreateSpan(
             ref reshapedCodes[0, 0, 0],
             seqLength);
         codes.CopyTo(destSpan);
 
-        // Decode
         var audioArray = DecodeToAudio(reshapedCodes);
 
-        // Extract mono channel - use optimized array copy
         int audioLength = audioArray.GetLength(2);
         var monoAudio = new float[audioLength];
 
-        // Use Buffer.BlockCopy for faster copying
         Buffer.BlockCopy(audioArray, 0, monoAudio, 0, audioLength * sizeof(float));
 
         return monoAudio;
@@ -287,7 +273,7 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes FSQ codes from long span (zero-copy, for compatibility with NeuTTS output).
+    /// Decodes FSQ codes from a long span for compatibility with NeuTTS output.
     /// </summary>
     /// <param name="codes">FSQ codes as long span</param>
     /// <returns>Decoded mono audio waveform</returns>
@@ -301,24 +287,20 @@ public class NeuCodecDecoder : INeuralCodec
         {
             var intCodesSpan = intCodes.AsSpan(0, length);
 
-            // Use vectorized conversion if available
             if (System.Numerics.Vector.IsHardwareAccelerated && length >= System.Numerics.Vector<long>.Count)
             {
-                // Process in chunks using SIMD
                 int vectorSize = System.Numerics.Vector<long>.Count;
                 int i = 0;
 
                 for (; i <= length - vectorSize; i += vectorSize)
                 {
                     var longVector = new System.Numerics.Vector<long>(codes.Slice(i, vectorSize));
-                    // Manual conversion since there's no direct long->int vector conversion
                     for (int j = 0; j < vectorSize; j++)
                     {
                         intCodesSpan[i + j] = (int)longVector[j];
                     }
                 }
 
-                // Handle remaining elements
                 for (; i < length; i++)
                 {
                     intCodesSpan[i] = (int)codes[i];
@@ -326,7 +308,6 @@ public class NeuCodecDecoder : INeuralCodec
             }
             else
             {
-                // Fallback to regular loop
                 for (int i = 0; i < length; i++)
                 {
                     intCodesSpan[i] = (int)codes[i];
@@ -354,7 +335,6 @@ public class NeuCodecDecoder : INeuralCodec
 
         var results = new List<float[]>(batchCodes.Count);
 
-        // Find maximum sequence length for padding
         int maxLength = batchCodes.Max(codes => codes.Length);
         int batchSize = batchCodes.Count;
 
@@ -366,13 +346,11 @@ public class NeuCodecDecoder : INeuralCodec
             var codes = batchCodes[b];
             int codeLength = codes.Length;
 
-            // Use optimized copy instead of element-by-element
             var sourceSpan = codes.AsSpan();
             var destSpan = MemoryMarshal.CreateSpan(ref paddedCodes[b, 0, 0], codeLength);
             sourceSpan.CopyTo(destSpan);
         }
 
-        // Decode batch
         var decodedBatch = DecodeToAudio(paddedCodes);
 
         // Extract individual sequences
@@ -384,7 +362,6 @@ public class NeuCodecDecoder : INeuralCodec
             int outputLength = decodedBatch.GetLength(2);
             int copyLength = Math.Min(actualLength, outputLength);
 
-            // Use Buffer.BlockCopy for faster extraction
             Buffer.BlockCopy(decodedBatch,
                 b * outputLength * sizeof(float),
                 audioSeq,
@@ -398,7 +375,7 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Batch decodes multiple sequences using ReadOnlySpan for better performance.
+    /// Batch decodes multiple sequences using a read-only span.
     /// </summary>
     /// <param name="batchCodes">Read-only span of FSQ code sequences</param>
     /// <returns>List of decoded audio waveforms</returns>
@@ -410,7 +387,6 @@ public class NeuCodecDecoder : INeuralCodec
 
         var results = new List<float[]>(batchCodes.Length);
 
-        // Find maximum sequence length for padding
         int maxLength = 0;
         foreach (var codes in batchCodes)
         {
@@ -426,7 +402,6 @@ public class NeuCodecDecoder : INeuralCodec
             var codes = batchCodes[b].AsSpan();
             int codeLength = codes.Length;
 
-            // Use optimized copy
             var destSpan = MemoryMarshal.CreateSpan(ref paddedCodes[b, 0, 0], codeLength);
             codes.CopyTo(destSpan);
         }
@@ -441,7 +416,6 @@ public class NeuCodecDecoder : INeuralCodec
             int outputLength = decodedBatch.GetLength(2);
             int copyLength = Math.Min(actualLength, outputLength);
 
-            // Use Buffer.BlockCopy for faster extraction
             Buffer.BlockCopy(decodedBatch,
                 b * outputLength * sizeof(float),
                 audioSeq,

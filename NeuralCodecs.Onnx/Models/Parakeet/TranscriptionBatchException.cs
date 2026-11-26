@@ -15,9 +15,9 @@ public sealed record TranscriptionFailure(int Index, string Path, Exception Erro
 public sealed class TranscriptionBatchException : AggregateException
 {
     /// <summary>
-    /// Creates the exception from the batch results and the failures.
+    /// Initializes the exception with the batch results and failures.
     /// </summary>
-    /// <param name="results">One entry per input file; null where the file failed.</param>
+    /// <param name="results">One entry per input file. An entry is null where the file failed.</param>
     /// <param name="failures">The files that failed.</param>
     public TranscriptionBatchException(IReadOnlyList<string?> results, IReadOnlyList<TranscriptionFailure> failures)
         : base(

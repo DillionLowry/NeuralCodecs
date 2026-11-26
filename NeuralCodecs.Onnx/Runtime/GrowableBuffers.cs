@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Runtime
     /// <summary>
     /// Pre-allocated buffer for growing a [B, S] int64 attention mask tensor
     /// without per-step allocation/deallocation. Uses geometric growth (2x)
-    /// when capacity is exceeded - O(log n) total reallocations over n appends.
+    /// when capacity is exceeded, giving O(log n) reallocations over n appends.
     /// <para>
     /// For B=1, <see cref="CreateView"/> returns a zero-copy <see cref="OrtValue"/>
     /// wrapping the managed array via <c>CreateTensorValueFromMemory</c>.
@@ -69,7 +69,7 @@ namespace NeuralCodecs.Onnx.Runtime
         /// <summary>
         /// Creates an <see cref="OrtValue"/> of shape [B, <see cref="Length"/>].
         /// <para>
-        /// B=1: zero-copy view - pins the managed array. O(1).
+        /// B=1: zero-copy view that pins the managed array. O(1).
         /// </para>
         /// <para>
         /// B&gt;1: ORT-allocated compacted copy. O(B * Length).
@@ -116,9 +116,9 @@ namespace NeuralCodecs.Onnx.Runtime
     /// </summary>
     internal sealed class GrowableEmbeds
     {
-        private float[] _buf;   // [B * _cap * D] layout; batch b starts at offset b * _cap * D
-        private int _cap;       // capacity along the sequence dimension
-        private int _used;      // current sequence length
+        private float[] _buf;
+        private int _cap;
+        private int _used;
         private readonly int _batch;
         private readonly int _dim;
 
@@ -174,7 +174,7 @@ namespace NeuralCodecs.Onnx.Runtime
         /// <summary>
         /// Creates an <see cref="OrtValue"/> of shape [B, <see cref="Length"/>, D].
         /// <para>
-        /// B=1: zero-copy view - pins the managed array. O(1).
+        /// B=1: zero-copy view that pins the managed array. O(1).
         /// </para>
         /// <para>
         /// B&gt;1: ORT-allocated compacted copy. O(B * Length * D).

@@ -9,20 +9,18 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// An instance is not safe for concurrent use. It reuses inference sessions, scratch buffers
+/// and I/O bindings between calls. Call it from one thread at a time or create one instance per thread.
 /// </remarks>
-public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
+public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
 {
-    private static readonly Regex PunctuationSplit = new("([.,!?;])", RegexOptions.Compiled);
-
     private readonly InferenceSession _session;
     private readonly VoiceBank _voices;
     private readonly Tokenizer _tokenizer;
     private readonly bool _usesInputIds;
     private readonly bool _ownsSession;
     private readonly RunOptions _runOptions = new();
+    private const string InputIdsKey = "input_ids";
 
     /// <param name="modelPath">Path to the Kokoro ONNX model.</param>
     /// <param name="voicesPath">A voices archive, or a directory of raw .bin voices.</param>
@@ -58,7 +56,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
                 : VocabLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "config.json"));
 
             _tokenizer = new Tokenizer(espeakConfig, vocab);
-            _usesInputIds = _session.InputMetadata.ContainsKey("input_ids");
+            _usesInputIds = _session.InputMetadata.ContainsKey(InputIdsKey);
         }
         catch
         {
@@ -131,7 +129,6 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
 
         var session = OnnxSessionFactory.Create(modelPath, options);
 
-        // Warm up: first Run() pays JIT/kernel-selection cost, do it off the hot path
         WarmUp(session);
         return session;
     }
@@ -140,15 +137,14 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
     {
         try
         {
-            // Create minimal dummy inputs for warmup
             var dummyTokens = new long[] { 0, 1, 0 };
-            var dummyStyle = new float[256]; // Typical style dimension
+            var dummyStyle = new float[256];
 
             using var tokensValue = OrtValue.CreateTensorValueFromMemory(dummyTokens, [1, dummyTokens.Length]);
             using var styleValue = OrtValue.CreateTensorValueFromMemory(dummyStyle, [1, dummyStyle.Length]);
             using var speedValue = CreateSpeedValue(session, 1.0f);
 
-            var tokensName = session.InputMetadata.ContainsKey("input_ids") ? "input_ids" : "tokens";
+            var tokensName = session.InputMetadata.ContainsKey(InputIdsKey) ? InputIdsKey : "tokens";
             var inputNames = new[] { tokensName, "style", "speed" };
             var inputs = new[] { tokensValue, styleValue, speedValue };
 
@@ -158,7 +154,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         }
         catch
         {
-            // Warmup is best-effort; don't fail construction if it doesn't work
+            // warmup failure
         }
     }
 
@@ -168,9 +164,6 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         return _voices.Names;
     }
 
-    /// <summary>
-    /// Sample rate of the generated audio.
-    /// </summary>
     public int SampleRate => KokoroConfig.SampleRate;
 
     /// <summary>
@@ -181,9 +174,6 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
 
     private const string PreferredDefaultVoice = "af_heart";
 
-    /// <summary>
-    /// Synthesizes the whole text.
-    /// </summary>
     public AudioResult Synthesize(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -237,7 +227,6 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         if (tokenIds.Length == 0)
             return [];
 
-        // Use Memory<float> slice instead of copying array
         var styleMemory = styleBank.StyleMemory(tokenIds.Length);
 
         var paddedTokens = new long[tokenIds.Length + 2];
@@ -250,7 +239,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         using var tokensValue = OrtValue.CreateTensorValueFromMemory(paddedTokens, tokenShape);
         using var styleValue = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, styleMemory, styleShape);
 
-        var tokensName = _usesInputIds ? "input_ids" : "tokens";
+        var tokensName = _usesInputIds ? InputIdsKey : "tokens";
         using var speedValue = CreateSpeedValue(_session, speed);
 
         var inputNames = new[] { tokensName, "style", "speed" };
@@ -265,7 +254,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         var batches = new List<string>();
         var current = new System.Text.StringBuilder();
 
-        foreach (var raw in PunctuationSplit.Split(phonemes))
+        foreach (var raw in Punctuation().Split(phonemes))
         {
             var part = raw.Trim();
             if (part.Length == 0) continue;
@@ -332,4 +321,7 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
     }
 
     private bool _disposed;
+
+    [GeneratedRegex("([.,!?;])", RegexOptions.Compiled)]
+    private static partial Regex Punctuation();
 }

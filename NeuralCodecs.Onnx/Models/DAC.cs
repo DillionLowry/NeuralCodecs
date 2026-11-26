@@ -12,9 +12,7 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the DAC (Descript Audio Codec) neural audio codec that combines encoding,
-/// quantization, and decoding for efficient audio compression and reconstruction. Based on the
-/// Descript DAC model architecture.
+/// Implements the Descript Audio Codec (DAC) neural audio codec.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -26,7 +24,6 @@ public partial class DAC : INeuralCodec
     private readonly DACConfig _config;
     public IModelConfig Config => _config;
 
-    // Input/Output tensor names based on DAC ONNX model structure
     private const string ENCODER_INPUT_NAME = "input_values";
 
     private const string ENCODER_OUTPUT_NAME = "audio_codes";
@@ -131,7 +128,7 @@ public partial class DAC : INeuralCodec
 
     /// <summary>
     /// Encodes audio. This is the recommended encoding method: on CUDA the codes stay in device
-    /// memory and can be passed straight to <see cref="Decode"/>.
+    /// memory and can be passed directly to <see cref="Decode"/>.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>
@@ -203,7 +200,6 @@ public partial class DAC : INeuralCodec
             "DAC",
             CodecOperation.Encoding);
 
-        // DAC expects [batch, channels, samples]
         using var input = OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, 1, audio.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
@@ -215,7 +211,7 @@ public partial class DAC : INeuralCodec
 
     /// <summary>
     /// Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
-    /// independently of the model. Consider using <see cref="Encode"/> to avoid the copy.
+    /// independently of the model. Use <see cref="Encode"/> to avoid the copy.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>Encoded audio codes tensor with codes of shape [batch, codebooks, frames]</returns>
@@ -236,7 +232,7 @@ public partial class DAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from codes in a tensor. Consider using <see cref="Decode"/> with the output of
+    /// Decodes audio from codes in a tensor. Use <see cref="Decode"/> with the output of
     /// <see cref="Encode"/> to avoid copies.
     /// </summary>
     /// <param name="codes">Encoded audio codes from the encoder</param>
@@ -289,7 +285,6 @@ public partial class DAC : INeuralCodec
 
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
 
-        // Run encoder inference
         return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
@@ -317,7 +312,6 @@ public partial class DAC : INeuralCodec
 
         try
         {
-            // Load audio using NAudio
             var audio = await LoadAudioAsync(inputPath, sampleRate).ConfigureAwait(false);
 
             var codes = Encode(audio);

@@ -12,9 +12,8 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the Mimi neural audio codec developed by Kyutai. Mimi is a state-of-the-art audio
-/// codec that combines semantic and acoustic information into audio tokens running at 12.5Hz with a
-/// bitrate of 1.1kbps.
+/// Implements the Mimi neural audio codec developed by Kyutai. Mimi encodes semantic and acoustic
+/// information as audio tokens running at 12.5 Hz with a bitrate of 1.1 kbps.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -135,7 +134,7 @@ public partial class Mimi : INeuralCodec
 
     /// <summary>
     /// Encodes audio. This is the recommended encoding method: on CUDA the codes stay in device
-    /// memory and can be passed straight to <see cref="Decode"/>.
+    /// memory and can be passed directly to <see cref="Decode"/>.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>
@@ -206,7 +205,6 @@ public partial class Mimi : INeuralCodec
             "Mimi",
             CodecOperation.Encoding);
 
-        // Mimi expects [batch, channels, samples]
         using var input = OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, _config.AudioChannels, audio.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
@@ -218,7 +216,7 @@ public partial class Mimi : INeuralCodec
 
     /// <summary>
     /// Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
-    /// independently of the model. Consider using <see cref="Encode"/> to avoid the copy.
+    /// independently of the model. Use <see cref="Encode"/> to avoid the copy.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>Encoded audio codes tensor with codes of shape [batch, 32, frames]</returns>
@@ -239,7 +237,7 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from codes in a tensor. Consider using <see cref="Decode"/> with the output of
+    /// Decodes audio from codes in a tensor. Use <see cref="Decode"/> with the output of
     /// <see cref="Encode"/> to avoid copies.
     /// </summary>
     /// <param name="codes">Encoded audio codes from the encoder</param>
@@ -280,7 +278,6 @@ public partial class Mimi : INeuralCodec
 
         try
         {
-            // Load audio using NAudio
             var audio = await LoadAudioAsync(inputPath, _config.SamplingRate).ConfigureAwait(false);
 
             var codes = Encode(audio);

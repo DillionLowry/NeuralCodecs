@@ -1,3 +1,5 @@
+using System.Linq;
+
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
 public static class AudioTrim
@@ -11,8 +13,10 @@ public static class AudioTrim
         var rms = ComputeRms(y, frameLength, hopLength);
 
         var refValue = 0f;
-        foreach (var v in rms)
-            if (v > refValue) refValue = v;
+        foreach (var v in rms.Where(v => v > refValue))
+        {
+            refValue = v;
+        }
 
         const float amin = 1e-5f;
         var refDb = 20f * MathF.Log10(MathF.Max(amin, refValue));
