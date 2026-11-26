@@ -1,4 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\NeuralCodecs.Onnx.Package.props" />
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -6,6 +8,11 @@
     <Nullable>enable</Nullable>
     <Platforms>AnyCPU;x64</Platforms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <PackageId>NeuralCodecs.Onnx</PackageId>
+    <Title>NeuralCodecs.Onnx</Title>
+    <Description>ONNX Runtime engine for NeuralCodecs: neural audio codecs (DAC, SNAC, Mimi, NeMo Nano, NeuCodec), text-to-speech (Kokoro, Piper, KittenTTS, Qwen3 TTS, Chatterbox, OmniVoice, NeuTTS, OuteTTS, Orpheus, Maya1, Supertonic, PocketTTS) and speech-to-text (Parakeet, Nemotron). This package holds the managed code only. Also reference one runtime package: NeuralCodecs.Onnx.CPU, NeuralCodecs.Onnx.GPU.Windows or NeuralCodecs.Onnx.GPU.Linux.</Description>
+    <PackageTags>audio;codec;tts;text-to-speech;speech-to-text;asr;onnx;onnxruntime;neural-network</PackageTags>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
 	<LangVersion>latest</LangVersion>
@@ -17,11 +24,6 @@
     <None Remove="WIP\**" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Compile Remove="Models\OuteTTS\CustomGenerator.cs" />
-    <Compile Remove="Models\OuteTTS\OuteTTSTokenizer.cs" />
-    <Compile Remove="Models\Qwen3TTS\TokenizerConfigFile.cs" />
-  </ItemGroup>
   <ItemGroup>
 	<EmbeddedResource Include="Models\OuteTTS\default-speaker.json" />
 	<EmbeddedResource Include="Models\OmniVoice\omnivoice_languages.json" />
@@ -35,10 +37,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NeuralCodecs.Core\NeuralCodecs.Core.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="WIP\README_NeuTTS.md" />
   </ItemGroup>
 
 </Project>

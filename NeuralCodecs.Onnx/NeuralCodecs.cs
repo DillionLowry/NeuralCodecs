@@ -1,100 +1,170 @@
-﻿using NeuralCodecs.Core;
-using NeuralCodecs.Core.Configuration;
+﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 using NeuralCodecs.Onnx.Models.NeuCodec;
 using NeuralCodecs.Onnx.Models.Parakeet;
 
-
 namespace NeuralCodecs.Onnx;
 
 /// <summary>
-/// Provides methods for creating and loading neural network models using Torch.
+/// Factory methods that create ONNX Runtime models from a model file or an export directory.
 /// </summary>
+/// <remarks>
+/// Each factory finds the model files, then calls the model's constructor on a worker thread, because
+/// creating ONNX Runtime sessions can take several seconds. The returned model owns its sessions; the
+/// caller disposes it. To pass explicit file paths, call the model's constructor directly.
+/// </remarks>
 public static partial class NeuralCodecs
 {
+    private static readonly string[] EncoderFileNames = ["encoder_model.onnx", "encoder.onnx"];
+    private static readonly string[] DecoderFileNames = ["decoder_model.onnx", "decoder.onnx"];
+    private static readonly string[] SingleModelFileNames = ["model.onnx"];
+
     /// <summary>
-    /// Creates an instance of OnnxModelLoader.
+    /// Creates a <see cref="SNAC"/> codec.
     /// </summary>
-    /// <returns>A new instance of OnnxModelLoader.</returns>
-    public static OnnxModelLoader CreateOnnxLoader()
+    /// <param name="path">An export directory that holds <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>
+    /// (directly or in an <c>onnx</c> subfolder), or the path of a decoder <c>.onnx</c> file for a decoder-only codec.
+    /// The encoder is optional in a directory.</param>
+    /// <param name="config">The SNAC variant. Null uses <see cref="SNACConfig.SNAC44kHz"/>, so pass
+    /// <see cref="SNACConfig.SNAC24kHz"/> or <see cref="SNACConfig.SNAC32kHz"/> for the other exports.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
+    /// <returns>The loaded codec.</returns>
+    /// <exception cref="LoadException">The decoder file was not found.</exception>
+    public static Task<SNAC> CreateSNACAsync(
+        string path,
+        SNACConfig? config = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
     {
-        return new OnnxModelLoader();
+        var (encoder, decoder) = ResolveEncoderDecoder(path, "SNAC");
+        return Task.Run(() => encoder is null
+            ? new SNAC(decoder, config, runtimeOptions)
+            : new SNAC(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
     /// <summary>
-    /// Asynchronously creates a model of type <typeparamref name="TModel"/> by loading it from the specified file path.
+    /// Creates a <see cref="DAC"/> codec.
     /// </summary>
-    /// <typeparam name="TModel">The type of the model to be created. Must implement <see cref="INeuralCodec"/>.</typeparam>
-    /// <typeparam name="TConfig">The type of the configuration object. Must implement <see cref="IModelConfig"/>.</typeparam>
-    /// <param name="path">The file path to the model to be loaded.</param>
-    /// <param name="config">An optional configuration object of type <typeparamref name="TConfig"/> to customize the model's behavior. If null,
-    /// default configuration settings will be used.</param>
-    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/> to control how the model is loaded. If
-    /// null, default options will be applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded model of type <typeparamref name="TModel"/>.</returns>
-    public static async Task<TModel> CreateModelAsync<TModel, TConfig>(string path? = null, TConfig? config = null, ModelLoadOptions? options = null)
-        where TModel : class, INeuralCodec
-        where TConfig : class, IModelConfig
+    /// <param name="path">An export directory that holds <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>
+    /// (directly or in an <c>onnx</c> subfolder), or the path of a decoder <c>.onnx</c> file for a decoder-only codec.
+    /// The encoder is optional in a directory.</param>
+    /// <param name="config">The DAC variant, such as <see cref="DACConfig.DAC16kHz"/>. Null uses the model's default.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
+    /// <returns>The loaded codec.</returns>
+    /// <exception cref="LoadException">The decoder file was not found.</exception>
+    public static Task<DAC> CreateDACAsync(
+        string path,
+        DACConfig? config = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
     {
-        var loader = new OnnxModelLoader();
-        var model = await loader.LoadModelAsync<TModel, TConfig>(path, config, options).ConfigureAwait(false);
-        return model;
+        var (encoder, decoder) = ResolveEncoderDecoder(path, "DAC");
+        return Task.Run(() => encoder is null
+            ? new DAC(decoder, config, runtimeOptions)
+            : new DAC(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
     /// <summary>
-    /// Asynchronously creates an instance of the <see cref="SNAC"/> model by loading it from the specified file path.
+    /// Creates a <see cref="Mimi"/> codec.
     /// </summary>
-    /// <remarks>The returned <see cref="SNAC"/> model is set to evaluation mode after loading. This method is
-    /// designed for scenarios where the model needs to be loaded asynchronously, such as in applications with
-    /// non-blocking I/O requirements.</remarks>
-    /// <param name="path">The file path to the model to be loaded. This cannot be null or empty.</param>
-    /// <param name="config">An optional configuration object of type <see cref="SNACConfig"/> to customize the model's behavior. If null,
-    /// default configuration settings will be used.</param>
-    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/> to control how the model is loaded. If
-    /// null, default options will be applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="SNAC"/> model
-    /// instance.</returns>
-    public static async Task<SNAC> CreateSNACAsync(string path, SNACConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<SNAC, SNACConfig>(path, config, options).ConfigureAwait(false);
+    /// <param name="path">An export directory that holds <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>
+    /// (directly or in an <c>onnx</c> subfolder), or the path of a decoder <c>.onnx</c> file for a decoder-only codec.
+    /// The encoder is optional in a directory.</param>
+    /// <param name="config">Codec settings. Null uses the model's default.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
+    /// <returns>The loaded codec.</returns>
+    /// <exception cref="LoadException">The decoder file was not found.</exception>
+    public static Task<Mimi> CreateMimiAsync(
+        string path,
+        MimiConfig? config = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (encoder, decoder) = ResolveEncoderDecoder(path, "Mimi");
+        return Task.Run(() => encoder is null
+            ? new Mimi(decoder, config, runtimeOptions)
+            : new Mimi(encoder, decoder, config, runtimeOptions), cancellationToken);
+    }
 
     /// <summary>
-    /// Asynchronously creates a new instance of the <see cref="DAC"/> model by loading it from the specified file path.
+    /// Creates a <see cref="NeMoNano"/> codec.
     /// </summary>
-    /// <remarks>The method uses a <see cref="TorchModelLoader"/> to load the model and sets it to evaluation
-    /// mode after loading.</remarks>
-    /// <param name="path">The file path to the model to be loaded. This cannot be null or empty.</param>
-    /// <param name="config">An optional configuration object of type <see cref="DACConfig"/> to customize the model loading process. If
-    /// null, default configuration settings will be used.</param>
-    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/>. If null, default options will be applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="DAC"/> model.</returns>
-    public static async Task<DAC> CreateDACAsync(string? path, DACConfig? config = null, ModelLoadOptions? options = null)
-        => await CreateModelAsync<DAC, DACConfig>(path, config, options).ConfigureAwait(false);
+    /// <param name="path">An export directory that holds <c>encoder.onnx</c> and <c>decoder.onnx</c>
+    /// (or <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>, directly or in an <c>onnx</c> subfolder),
+    /// or the path of a decoder <c>.onnx</c> file for a decoder-only codec. The encoder is optional in a directory.</param>
+    /// <param name="config">Codec settings. Null uses the model's default.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
+    /// <returns>The loaded codec.</returns>
+    /// <exception cref="LoadException">The decoder file was not found.</exception>
+    public static Task<NeMoNano> CreateNeMoNanoAsync(
+        string path,
+        NeMoNanoConfig? config = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (encoder, decoder) = ResolveEncoderDecoder(path, "NeMoNano");
+        return Task.Run(() => encoder is null
+            ? new NeMoNano(decoder, config, runtimeOptions)
+            : new NeMoNano(encoder, decoder, config, runtimeOptions), cancellationToken);
+    }
 
-    public static async Task<Orpheus> CreateOrpheusAsync(string path, OrpheusConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<Orpheus, OrpheusConfig>(path, config, options);
+    /// <summary>
+    /// Creates a <see cref="NeuCodecDecoder"/>, optionally with its encoder.
+    /// </summary>
+    /// <param name="decoderPath">The decoder <c>.onnx</c> file, or a directory that holds <c>model.onnx</c>
+    /// (or <c>decoder_model.onnx</c>/<c>decoder.onnx</c>, directly or in an <c>onnx</c> subfolder).</param>
+    /// <param name="encoderPath">The encoder <c>.onnx</c> file or directory, found the same way. Null creates a
+    /// decoder-only codec, on which <see cref="NeuCodecDecoder.EncodeAudio"/> is unavailable.</param>
+    /// <param name="config">Codec settings. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
+    /// <returns>The loaded codec.</returns>
+    /// <exception cref="LoadException">A model file was not found.</exception>
+    public static Task<NeuCodecDecoder> CreateNeuCodecDecoderAsync(
+        string decoderPath,
+        string? encoderPath = null,
+        NeuCodecConfig? config = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var decoder = ResolveSingleModel(decoderPath, "NeuCodec-Decoder", [.. SingleModelFileNames, .. DecoderFileNames]);
+        var encoder = encoderPath is null
+            ? null
+            : ResolveSingleModel(encoderPath, "NeuCodec-Encoder", [.. SingleModelFileNames, .. EncoderFileNames]);
 
-    public static async Task<Chatterbox> CreateChatterboxAsync(string path, ChatterboxConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<Chatterbox, ChatterboxConfig>(path, config, options);
+        return Task.Run(() => encoder is null
+            ? new NeuCodecDecoder(decoder, config, runtimeOptions)
+            : new NeuCodecDecoder(decoder, encoder, config, runtimeOptions), cancellationToken);
+    }
 
-    public static async Task<Maya1> CreateMaya1Async(string path, Maya1Config? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<Maya1, Maya1Config>(path, config, options);
-
-    public static async Task<Mimi> CreateMimiAsync(string path, MimiConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<Mimi, MimiConfig>(path, config, options).ConfigureAwait(false);
-
-    public static async Task<NeMoNano> CreateNeMoNanoAsync(string path, NeMoNanoConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<NeMoNano, NeMoNanoConfig>(path, config, options).ConfigureAwait(false);
-
-    public static async Task<NeuCodecDecoder> CreateNeuCodecDecoderAsync(string path, NeuCodecConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<NeuCodecDecoder, NeuCodecConfig>(path, config, options).ConfigureAwait(false);
-
-    public static async Task<OuteTTS> CreateOuteTTSAsync(string path, OuteTTSConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<OuteTTS, OuteTTSConfig>(path, config, options);
-
-    public static async Task<ParakeetCTC> CreateParakeetCTCAsync(string path, ParakeetConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<ParakeetCTC, ParakeetConfig>(path, config, options).ConfigureAwait(false);
+    /// <summary>
+    /// Creates a <see cref="ParakeetCTC"/> speech recognizer.
+    /// </summary>
+    /// <param name="path">The <c>model.onnx</c> file, or an export directory that holds it directly or in an
+    /// <c>onnx</c> subfolder. <c>tokenizer.json</c> must be next to the model file or in its parent folder.</param>
+    /// <param name="config">Model configuration. Null uses <see cref="ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B"/>.</param>
+    /// <param name="options">Inference options. Null uses <see cref="ParakeetConfig.InferenceOptions.Default"/>.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="cancellationToken">Cancels the wait before the session is created.</param>
+    /// <returns>The loaded recognizer.</returns>
+    /// <exception cref="LoadException">The model file was not found.</exception>
+    public static Task<ParakeetCTC> CreateParakeetCTCAsync(
+        string path,
+        ParakeetConfig? config = null,
+        ParakeetConfig.InferenceOptions? options = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var model = ResolveSingleModel(path, "ParakeetCTC", SingleModelFileNames);
+        return Task.Run(() => new ParakeetCTC(model, config, options, runtimeOptions), cancellationToken);
+    }
 
     /// <summary>
     /// Asynchronously creates the verified managed Qwen3-TTS implementation.
@@ -124,8 +194,78 @@ public static partial class NeuralCodecs
         });
     }
 
-    public static async Task<Supertonic> CreateSupertonicAsync(string path, SupertonicConfig? config = null, ModelLoadOptions? options = null) =>
-        await CreateModelAsync<Supertonic, SupertonicConfig>(path, config, options);
-}        void M3<U>(U p);
+    /// <summary>
+    /// Finds the encoder and decoder of a two-graph codec. A file path is a decoder-only codec. A directory is
+    /// searched, then its <c>onnx</c> subfolder; the decoder is required and the encoder is optional.
+    /// </summary>
+    internal static (string? Encoder, string Decoder) ResolveEncoderDecoder(string path, string modelName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        if (File.Exists(path))
+            return (null, path);
+
+        if (!Directory.Exists(path))
+            throw new LoadException($"{modelName} model path not found: {path}", modelName, path);
+
+        foreach (var dir in CandidateDirectories(path))
+        {
+            var decoder = FirstExisting(dir, DecoderFileNames);
+            if (decoder is not null)
+                return (FirstExisting(dir, EncoderFileNames), decoder);
+        }
+
+        throw new LoadException(
+            $"{modelName} decoder not found in {path}. Expected one of: {string.Join(", ", DecoderFileNames)} " +
+            "in the directory or its onnx subfolder.",
+            modelName,
+            path);
     }
 
+    /// <summary>
+    /// Finds a single model file. A file path is returned as is. A directory is searched, then its <c>onnx</c>
+    /// subfolder, for the first of <paramref name="fileNames"/>.
+    /// </summary>
+    internal static string ResolveSingleModel(string path, string modelName, IReadOnlyList<string> fileNames)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        if (File.Exists(path))
+            return path;
+
+        if (!Directory.Exists(path))
+            throw new LoadException($"{modelName} model path not found: {path}", modelName, path);
+
+        foreach (var dir in CandidateDirectories(path))
+        {
+            var file = FirstExisting(dir, fileNames);
+            if (file is not null)
+                return file;
+        }
+
+        throw new LoadException(
+            $"{modelName} model not found in {path}. Expected one of: {string.Join(", ", fileNames)} " +
+            "in the directory or its onnx subfolder.",
+            modelName,
+            path);
+    }
+
+    private static IEnumerable<string> CandidateDirectories(string directory)
+    {
+        yield return directory;
+        var onnx = Path.Combine(directory, "onnx");
+        if (Directory.Exists(onnx))
+            yield return onnx;
+    }
+
+    private static string? FirstExisting(string directory, IReadOnlyList<string> fileNames)
+    {
+        foreach (var name in fileNames)
+        {
+            var candidate = Path.Combine(directory, name);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+        return null;
+    }
+}

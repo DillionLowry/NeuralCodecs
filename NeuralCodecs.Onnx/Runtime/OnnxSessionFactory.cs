@@ -1,4 +1,4 @@
-using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
@@ -53,6 +53,8 @@ public static class OnnxSessionFactory
 
         if (options.Device?.Type == DeviceType.CUDA)
         {
+            ValidateCudaDeviceId(options.ProviderOptions, options.Device.Index);
+
             if (IsCudaAvailable)
             {
                 try
@@ -150,6 +152,26 @@ public static class OnnxSessionFactory
         {
             sessionOptions.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Rejects a CUDA <c>device_id</c> provider option that differs from <see cref="OnnxRuntimeOptions.Device"/>.
+    /// The factory records <see cref="OnnxRuntimeOptions.Device"/> as the session's device, so a conflicting
+    /// <c>device_id</c> would place the session on one GPU and its I/O bindings on another.
+    /// </summary>
+    internal static void ValidateCudaDeviceId(IReadOnlyDictionary<string, string>? providerOptions, int index)
+    {
+        if (providerOptions is null || !providerOptions.TryGetValue("device_id", out var deviceId))
+            return;
+
+        if (!int.TryParse(deviceId, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            || parsed != index)
+        {
+            throw new ConfigurationException(
+                $"{nameof(OnnxRuntimeOptions.ProviderOptions)} sets device_id={deviceId}, which conflicts with " +
+                $"{nameof(OnnxRuntimeOptions.Device)} index {index}. Select the GPU with {nameof(OnnxRuntimeOptions.Device)} " +
+                "and remove device_id from the provider options.");
         }
     }
 

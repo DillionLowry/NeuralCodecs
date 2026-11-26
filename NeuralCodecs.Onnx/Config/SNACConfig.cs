@@ -1,4 +1,4 @@
-using NeuralCodecs.Core.Configuration;
+﻿using NeuralCodecs.Core.Configuration;
 using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Config;
@@ -152,5 +152,10 @@ public class SNACConfig() : IModelConfig
         Depthwise = true,
     };
 
-    public string? ModelPath { get => throw new NotImplementedException(); set => throw new NotImplementedException(); }
+    /// <summary>
+    /// Gets or sets the model path: an export directory, a decoder <c>.onnx</c> file, or a repository id.
+    /// Informational only; the SNAC constructors and <c>NeuralCodecs.CreateSNACAsync</c> take the path directly.
+    /// </summary>
+    [JsonIgnore]
+    public string? ModelPath { get; set; }
 }

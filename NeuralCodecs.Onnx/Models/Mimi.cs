@@ -1,4 +1,4 @@
-using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -118,32 +118,14 @@ public partial class Mimi : INeuralCodec
     }
 
     /// <summary>
-    /// Loads the model weights from the specified file path.
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
+    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// <c>NeuralCodecs.CreateMimiAsync</c> factory, to load a different model file.
     /// </summary>
-    /// <param name="path">Path to the ONNX model file</param>
-    /// <exception cref="LoadException">Thrown when the model file is not found or loading fails</exception>
-    public virtual void LoadWeights(string path)
-    {
-        if (!File.Exists(path))
-            throw new LoadException($"ONNX model not found at {path}", "Mimi", path);
-
-        try
-        {
-            var fileType = FileUtils.DetectFileType(path);
-
-            if (fileType != ModelFileType.ONNX)
-            {
-                throw new LoadException(
-                    $"File at {path} is not a valid ONNX model. Detected type: {fileType}", "Mimi", path);
-            }
-
-            InitializeSessions();
-        }
-        catch (Exception ex) when (ex is not LoadException)
-        {
-            throw new LoadException($"Failed to load ONNX model from {path}: {ex.Message}", ex, "Mimi", path);
-        }
-    }
+    /// <exception cref="NotSupportedException">Always thrown.</exception>
+    void INeuralCodec.LoadWeights(string path) =>
+        throw new NotSupportedException(
+            "Mimi loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
     #region Primary API - OrtValue-based (Recommended)
 
@@ -287,16 +269,20 @@ public partial class Mimi : INeuralCodec
             // Load audio using NAudio
             var audio = await LoadAudioAsync(inputPath, _config.SamplingRate).ConfigureAwait(false);
 
-            // Encode audio
             var codes = Encode(audio);
-
-            // Decode audio
-            var reconstructedAudio = Decode(codes);
-
-            // Save reconstructed audio
-            await SaveAudioAsync(outputPath, reconstructedAudio, _config.SamplingRate).ConfigureAwait(false);
-
-            return reconstructedAudio;
+            try
+            {
+                var reconstructedAudio = Decode(codes);
+                await SaveAudioAsync(outputPath, reconstructedAudio, _config.SamplingRate).ConfigureAwait(false);
+                return reconstructedAudio;
+            }
+            finally
+            {
+                foreach (var ortValue in codes)
+                {
+                    ortValue?.Dispose();
+                }
+            }
         }
         catch (Exception ex) when (ex is not CodecException and not LoadException)
         {
