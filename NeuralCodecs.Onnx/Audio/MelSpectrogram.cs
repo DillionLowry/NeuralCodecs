@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Audio
     /// <summary>
     /// Mel spectrogram computation using Short-Time Fourier Transform and mel-scale filterbank.
     /// Uses caching for FFT twiddle factors and mel filterbank to minimize per-call allocations.
-    /// Supports both legacy [numMels, T] output and optimized [T, numMels] direct-write paths.
+    /// Output is written directly in [T, numMels] row-major layout.
     /// </summary>
     public class MelSpectrogram
     {
@@ -120,7 +120,7 @@ namespace NeuralCodecs.Onnx.Audio
 
                     for (int i = 0; i < nFft; i++)
                     {
-                        float sample = ReadPadded(samples, start + i - padding, padding);
+                        float sample = ReadPadded(samples, start + i - padding);
                         fftRe[i] = sample * window[i];
                         fftIm[i] = 0f;
                     }
@@ -161,44 +161,6 @@ namespace NeuralCodecs.Onnx.Audio
         }
 
         /// <summary>
-        /// Returns [numMels, T] in the legacy layout. This method uses <see cref="ComputeInto"/>
-        /// and transposes the result.
-        /// </summary>
-        /// <param name="samples">Input audio samples.</param>
-        /// <param name="config">Configuration parameters.</param>
-        /// <returns>Mel spectrogram as 2D array [numMels, frameCount].</returns>
-        public static float[,] Compute(float[] samples, Config config)
-        {
-            if (samples.Length == 0 || config.NFft == 0)
-                return new float[config.NumMels, 0];
-
-            int padding = (config.NFft - config.HopLength) / 2;
-            int paddedLen = samples.Length + padding * 2;
-            int T = paddedLen < config.NFft ? 0
-                          : 1 + (paddedLen - config.NFft) / config.HopLength;
-            if (T == 0)
-                return new float[config.NumMels, 0];
-
-            // ComputeInto writes [T, numMels]. Transpose it to [numMels, T] for legacy callers.
-            var tmp = ArrayPool<float>.Shared.Rent(T * config.NumMels);
-            try
-            {
-                var tmpSpan = tmp.AsSpan(0, T * config.NumMels);
-                int frames = ComputeInto(samples, config, tmpSpan);
-
-                var result = new float[config.NumMels, frames];
-                for (int t = 0; t < frames; t++)
-                    for (int m = 0; m < config.NumMels; m++)
-                        result[m, t] = tmp[t * config.NumMels + m];
-                return result;
-            }
-            finally
-            {
-                ArrayPool<float>.Shared.Return(tmp);
-            }
-        }
-
-        /// <summary>
         /// Returns the number of mel frames for a signal of <paramref name="sampleCount"/> samples.
         /// </summary>
         /// <param name="sampleCount">Total number of input samples.</param>
@@ -236,18 +198,20 @@ namespace NeuralCodecs.Onnx.Audio
                         BuildTwiddles(nFft));
                 });
 
-        // Read padded samples without allocating a reflected copy.
+        // Reads signal[i] with reflect padding (edge sample not repeated) without allocating a
+        // padded copy. Reflection is periodic with period 2*(len-1), so indices more than one
+        // signal length outside the signal (pad > len - 1) still land inside it.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static float ReadPadded(float[] signal, int i, int pad)
+        internal static float ReadPadded(float[] signal, int i)
         {
-            if ((uint)i < (uint)signal.Length) return signal[i];
-            if (signal.Length == 1) return signal[0];
             int len = signal.Length;
-            if (i < 0) return signal[-i];
-            // i >= len
-            int reflected = 2 * (len - 1) - i;
-            if ((uint)reflected < (uint)len) return signal[reflected];
-            return signal[len - 1];
+            if ((uint)i < (uint)len) return signal[i];
+            if (len == 1) return signal[0];
+
+            int period = 2 * (len - 1);
+            int k = i % period;
+            if (k < 0) k += period;
+            return signal[k < len ? k : period - k];
         }
 
         private static float[] BuildWindow(int winLength, int nFft)

@@ -84,13 +84,6 @@ public static partial class TextNormalizer
         ['9'] = "nine"
     };
 
-    private static readonly HashSet<string> NonBoundaryAbbreviations =
-    [
-        "dr", "prof", "mr", "mrs", "ms", "fig", "figs", "pp", "p", "ch", "sec",
-        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct",
-        "nov", "dec", "al"
-    ];
-
     [GeneratedRegex(@"https?://\S+|www\.\S+")]
     private static partial Regex UrlRegex();
 
