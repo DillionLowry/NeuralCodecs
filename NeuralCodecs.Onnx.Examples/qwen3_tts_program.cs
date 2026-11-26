@@ -11,7 +11,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <summary>
         /// Main entry point for Qwen3 TTS synthesis examples.
         /// </summary>
-        public static void Main(string[] args)
+        public static void Example(string[] args)
         {
             var options = ParseArgs(args);
             var useGpu = !string.Equals(options.Device, "cpu", StringComparison.OrdinalIgnoreCase);
