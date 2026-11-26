@@ -42,6 +42,7 @@ internal class Program
                             "OuteTTS",
                             "Maya1 TTS",
                             "NeuTTS",
+                            "Qwen3 TTS",
                             "Parakeet (ASR)",
                             "Supertonic TTS",
                             "DAC (Audio Codec)",
@@ -131,6 +132,10 @@ internal class Program
             "NeuTTS" => (
                 ExampleSettings.Current.NeuTTS.ModelDirectory,
                 new[] { "Default" }
+            ),
+            "Qwen3 TTS" => (
+                ExampleSettings.Current.Qwen3.ModelDirectory,
+                new[] { "Default", "Voice Cloning", "Streaming", "Batch" }
             ),
             "Parakeet (ASR)" => (
                 ExampleSettings.Current.Parakeet.ModelPath,
@@ -252,6 +257,24 @@ internal class Program
                 await NeuTTSExample.RunExamplesAsync(modelPath);
                 break;
 
+            case "Qwen3 TTS":
+                switch (config)
+                {
+                    case "Voice Cloning":
+                        await Qwen3TtsExample.RunVoiceCloningAsync(modelPath);
+                        break;
+                    case "Streaming":
+                        await Qwen3TtsExample.RunStreamingAsync(modelPath);
+                        break;
+                    case "Batch":
+                        await Qwen3TtsExample.RunBatchAsync(modelPath);
+                        break;
+                    default:
+                        await Qwen3TtsExample.RunBasicGenerationAsync(modelPath);
+                        break;
+                }
+                break;
+
             case "Parakeet (ASR)":
                 if (config == "Batch Processing")
                     await ParakeetExample.BatchTranscriptionExampleAsync(modelPath);
@@ -302,7 +325,6 @@ internal class Program
     [
         ("SNAC (Audio Codec)", "snac"),
         ("Orpheus TTS", "orpheus"),
-        ("Qwen3 TTS", "qwen3"),
         ("Kokoro TTS", "kokoro"),
         ("KittenTTS", "kitten"),
         ("Piper TTS", "piper"),
