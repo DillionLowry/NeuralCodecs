@@ -244,7 +244,7 @@ public class PromptFormatter
         var separator = GetSeparator(speakerText);
         var allowedEnds = separator == "。" 
             ? new[] { '。', '？', '！', '?', '!' } 
-            : new[] { '.', '?', '!' };
+            : ['.', '?', '!'];
 
         var resultSeparator = "";
         var lastChar = speakerText[^1];

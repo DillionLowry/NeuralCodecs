@@ -321,7 +321,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         {
             var audioValues = LoadTargetVoice(targetVoicePath, options);
             var (speechTokens, _, _) = ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
-            return speechTokens.Cast<long>().ToArray();
+            return [.. speechTokens.Cast<long>()];
         }
         catch (Exception ex) when (ex is not CodecException)
         {
@@ -579,7 +579,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         {
             ["input_ids"] = CreateOrtValue(inputIds),
             ["position_ids"] = CreateOrtValue(positionIds),
-            ["exaggeration"] = CreateOrtValue(new float[] { exaggeration })
+            ["exaggeration"] = CreateOrtValue([exaggeration])
         };
 
         var outputs = RunSession(_embedTokensSession!, inputs);
@@ -639,7 +639,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             // Keep RunOptions rooted for the whole native call; a temporary can be finalized mid-run.
             using var runOptions = new RunOptions();
             var results = session.Run(runOptions, inputs, outputNames: session.OutputNames);
-            return results.ToList();
+            return [.. results];
         }
     }
 
@@ -675,8 +675,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             _session = session;
             _sessionLock = sessionLock;
             _logitsOutput = session.OutputNames[0];
-            _presentOutputs = session.OutputNames.Skip(1).ToArray();
-            _pastInputs = _presentOutputs.Select(name => name.Replace("present", "past_key_values")).ToArray();
+            _presentOutputs = [.. session.OutputNames.Skip(1)];
+            _pastInputs = [.. _presentOutputs.Select(name => name.Replace("present", "past_key_values"))];
             _cache = new OrtValue?[_pastInputs.Length];
 
             try
@@ -1141,7 +1141,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var dim1 = array.GetLength(1);
         var flat = new long[dim0 * dim1];
         Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(long));
-        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1 });
+        return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1]);
     }
 
     /// <summary>
@@ -1155,7 +1155,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var dim1 = array.GetLength(1);
         var flat = new float[dim0 * dim1];
         Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
-        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1 });
+        return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1]);
     }
 
     /// <summary>
@@ -1170,7 +1170,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var dim2 = array.GetLength(2);
         var flat = new float[dim0 * dim1 * dim2];
         Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
-        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2 });
+        return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1, dim2]);
     }
 
     /// <summary>
@@ -1187,7 +1187,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var flat = new float[dim0 * dim1 * dim2 * dim3];
         Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
 
-        return OrtValue.CreateTensorValueFromMemory(flat, new long[] { dim0, dim1, dim2, dim3 });
+        return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1, dim2, dim3]);
     }
 
     /// <summary>
@@ -1197,7 +1197,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <returns>OrtValue tensor with shape [length].</returns>
     private static OrtValue CreateOrtValue(float[] array)
     {
-        return OrtValue.CreateTensorValueFromMemory(array, new long[] { array.Length });
+        return OrtValue.CreateTensorValueFromMemory(array, [array.Length]);
     }
 
     /// <summary>
@@ -1207,7 +1207,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <returns>OrtValue tensor with shape [1].</returns>
     private static OrtValue CreateOrtValue(int value)
     {
-        return OrtValue.CreateTensorValueFromMemory(new int[] { value }, new long[] { 1 });
+        return OrtValue.CreateTensorValueFromMemory([value], [1]);
     }
 
     /// <summary>

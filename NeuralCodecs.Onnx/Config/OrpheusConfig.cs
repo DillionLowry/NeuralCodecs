@@ -64,7 +64,7 @@ public class OrpheusConfig : IModelConfig
         public const string Zac = "zac";
         public const string Zoe = "zoe";
 
-        public static readonly string[] All = { Tara, Leah, Jess, Leo, Dan, Mia, Zac, Zoe };
+        public static readonly string[] All = [Tara, Leah, Jess, Leo, Dan, Mia, Zac, Zoe];
     }
 
     /// <summary>
@@ -81,7 +81,7 @@ public class OrpheusConfig : IModelConfig
         public const string Yawn = "<yawn>";
         public const string Gasp = "<gasp>";
 
-        public static readonly string[] All = { Laugh, Chuckle, Sigh, Cough, Sniffle, Groan, Yawn, Gasp };
+        public static readonly string[] All = [Laugh, Chuckle, Sigh, Cough, Sniffle, Groan, Yawn, Gasp];
     }
 
     /// <summary>

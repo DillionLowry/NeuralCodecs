@@ -3,16 +3,16 @@ namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
 public static class NumberWords
 {
     private static readonly string[] Ones =
-    {
+    [
         "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
         "seventeen", "eighteen", "nineteen"
-    };
+    ];
 
     private static readonly string[] Tens =
-        { "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety" };
+        ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 
-    private static readonly string[] Scale = { "", "thousand", "million", "billion", "trillion" };
+    private static readonly string[] Scale = ["", "thousand", "million", "billion", "trillion"];
 
     private static readonly Dictionary<string, string> OrdinalExceptions = new()
     {

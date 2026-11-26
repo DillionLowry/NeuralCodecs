@@ -254,7 +254,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
             if (tokenList.Count < 5)
                 Trace.TraceWarning($"NeuTTS generated only {tokenList.Count} tokens (prompt {promptLength} tokens), which usually means fp16 numerical problems.");
 
-            return tokenList.ToArray();
+            return [.. tokenList];
         }
         finally
         {
@@ -336,7 +336,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
                     if (tokenList.Count % extractInterval == 0 || currentToken == eosTokenId)
                     {
-                        var decodedText = DecodeTokens(tokenList.ToArray().AsSpan());
+                        var decodedText = DecodeTokens([.. tokenList]);
                         var matches = SpeechCodeRegex().Matches(decodedText);
 
                         for (int i = lastExtractedCount; i < matches.Count; i++)
@@ -372,7 +372,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
             if (tokenList.Count > 0)
             {
-                var decodedText = DecodeTokens(tokenList.ToArray().AsSpan());
+                var decodedText = DecodeTokens([.. tokenList]);
                 var matches = SpeechCodeRegex().Matches(decodedText);
 
                 for (int i = lastExtractedCount; i < matches.Count; i++)
@@ -447,14 +447,14 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
             if (codeBuffer.Count >= ChunkSize)
             {
-                yield return DecodeSpeechCodes(codeBuffer.ToArray(), options, postProcessByDefault: true);
+                yield return DecodeSpeechCodes([.. codeBuffer], options, postProcessByDefault: true);
                 codeBuffer.Clear();
             }
         }
 
         if (codeBuffer.Count > 0)
         {
-            yield return DecodeSpeechCodes(codeBuffer.ToArray(), options, postProcessByDefault: true);
+            yield return DecodeSpeechCodes([.. codeBuffer], options, postProcessByDefault: true);
         }
     }
 
@@ -501,8 +501,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
                 Trace.TraceWarning("NeuTTS generated no speech codes.");
                 return new SynthesisResult
                 {
-                    Audio = Array.Empty<float>(),
-                    SpeechCodes = Array.Empty<long>(),
+                    Audio = [],
+                    SpeechCodes = [],
                     InputText = text,
                     ReferenceText = referenceText,
                 };
@@ -595,7 +595,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
             }
         }
 
-        return result.ToArray();
+        return [.. result];
     }
 
     #endregion Speech Code Extraction
@@ -724,7 +724,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     private static long[] LoadCodesFromJson(string filePath)
     {
         var json = File.ReadAllText(filePath);
-        return JsonSerializer.Deserialize<long[]>(json) ?? Array.Empty<long>();
+        return JsonSerializer.Deserialize<long[]>(json) ?? [];
     }
 
     private static void SaveCodesToJson(long[] codes, string filePath)

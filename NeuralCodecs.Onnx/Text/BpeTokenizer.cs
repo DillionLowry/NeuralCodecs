@@ -9,13 +9,9 @@ namespace NeuralCodecs.Onnx.Text
     /// BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs.
     /// Supports UTF-8 character encoding and GPT-2 style byte-level processing.
     /// </summary>
-    public class BpeTokenizer
+    public partial class BpeTokenizer
     {
         private readonly Microsoft.ML.Tokenizers.BpeTokenizer _inner;
-
-        private static readonly Regex Gpt2ByteLevelPattern = new(
-            @"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+",
-            RegexOptions.Compiled);
 
         private BpeTokenizer(Microsoft.ML.Tokenizers.BpeTokenizer inner)
         {
@@ -70,7 +66,7 @@ namespace NeuralCodecs.Onnx.Text
             }
 
             // Create the pre-tokenizer with GPT-2 ByteLevel regex pattern
-            var preTokenizer = new RegexPreTokenizer(Gpt2ByteLevelPattern, specialTokens);
+            var preTokenizer = new RegexPreTokenizer(Gpt2ByteLevelPattern(), specialTokens);
             BpeOptions bpeOptions = new BpeOptions(config.VocabPath, config.MergesPath)
             {
                 ByteLevel = true,
@@ -138,6 +134,9 @@ namespace NeuralCodecs.Onnx.Text
             var intIds = ids.Select(id => (int)id);
             return _inner.Decode(intIds) ?? string.Empty;
         }
+
+        [GeneratedRegex(@"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+", RegexOptions.Compiled)]
+        private static partial Regex Gpt2ByteLevelPattern();
     }
 
     /// <summary>

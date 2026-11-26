@@ -303,7 +303,7 @@ public static partial class TextNormalizer
         });
 
     private static readonly string[] DecadeWords =
-        { "hundreds", "tens", "twenties", "thirties", "forties", "fifties", "sixties", "seventies", "eighties", "nineties" };
+        ["hundreds", "tens", "twenties", "thirties", "forties", "fifties", "sixties", "seventies", "eighties", "nineties"];
 
     public static string ExpandDecades(string text) =>
         DecadeRegex().Replace(text, m =>

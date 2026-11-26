@@ -35,8 +35,8 @@ namespace NeuralCodecs.Onnx.Sampling
                 int vLen = Vector<float>.Count;
                 for (; vi <= V - vLen; vi += vLen)
                 {
-                    var v = new Vector<float>(row.Slice(vi));
-                    (v * vInv).CopyTo(row.Slice(vi));
+                    var v = new Vector<float>(row[vi..]);
+                    (v * vInv).CopyTo(row[vi..]);
                 }
                 for (; vi < V; vi++) row[vi] *= inv;
             }

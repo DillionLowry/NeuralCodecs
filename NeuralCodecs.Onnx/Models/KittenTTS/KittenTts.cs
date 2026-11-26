@@ -138,7 +138,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 
         using var inputIds = OrtValue.CreateTensorValueFromMemory(ids, [1, ids.Length]);
         using var styleValue = OrtValue.CreateTensorValueFromMemory(style, [1, style.Length]);
-        using var speedValue = OrtValue.CreateTensorValueFromMemory(new[] { effectiveSpeed }, [1]);
+        using var speedValue = OrtValue.CreateTensorValueFromMemory([effectiveSpeed], [1]);
         var inputs = new Dictionary<string, OrtValue>
         {
             ["input_ids"] = inputIds,

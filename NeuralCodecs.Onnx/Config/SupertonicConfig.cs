@@ -148,22 +148,22 @@ public class SupertonicConfig : IModelConfig
         /// <summary>
         /// TTL (Text-to-Latent) style embedding data.
         /// </summary>
-        public float[] Ttl { get; set; } = Array.Empty<float>();
+        public float[] Ttl { get; set; } = [];
 
         /// <summary>
         /// Shape of the TTL embedding [batch, dim1, dim2].
         /// </summary>
-        public long[] TtlShape { get; set; } = Array.Empty<long>();
+        public long[] TtlShape { get; set; } = [];
 
         /// <summary>
         /// Duration Predictor style embedding data.
         /// </summary>
-        public float[] Dp { get; set; } = Array.Empty<float>();
+        public float[] Dp { get; set; } = [];
 
         /// <summary>
         /// Shape of the DP embedding [batch, dim1, dim2].
         /// </summary>
-        public long[] DpShape { get; set; } = Array.Empty<long>();
+        public long[] DpShape { get; set; } = [];
 
         /// <summary>
         /// Creates a new voice style with the specified embeddings.

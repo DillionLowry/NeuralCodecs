@@ -34,7 +34,7 @@ public class ParakeetConfig : IModelConfig
         public const string Small_0_6B = "parakeet-ctc-0.6b";
         public const string Large_1_1B = "parakeet-ctc-1.1b";
 
-        public static readonly string[] All = { Small_0_6B, Large_1_1B };
+        public static readonly string[] All = [Small_0_6B, Large_1_1B];
     }
 
     /// <summary>
@@ -44,7 +44,7 @@ public class ParakeetConfig : IModelConfig
     {
         public const string English = "en";
 
-        public static readonly string[] All = { English };
+        public static readonly string[] All = [English];
     }
 
     /// <summary>

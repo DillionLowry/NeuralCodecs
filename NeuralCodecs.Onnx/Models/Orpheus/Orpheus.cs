@@ -219,7 +219,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                 }
             }
 
-            return allTokens.ToArray();
+            return [.. allTokens];
         }
         finally
         {
@@ -313,7 +313,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                 result.Add(token);
             }
         }
-        return result.ToArray();
+        return [.. result];
     }
 
     /// <summary>
@@ -353,7 +353,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 
             if (audioTokens.Length == 0)
             {
-                return Array.Empty<float>();
+                return [];
             }
 
             var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);

@@ -202,7 +202,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         if (refRms is > 0 and < RmsTarget)
         {
             var gain = RmsTarget / refRms;
-            audio = waveform.Select(sample => sample * gain).ToArray();
+            audio = [.. waveform.Select(sample => sample * gain)];
         }
 
         if (preprocessPrompt)
@@ -350,7 +350,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         }
         else if (userSpeed is not null)
         {
-            speeds = userSpeed.Select(speed => speed ?? 1.0).ToList();
+            speeds = [.. userSpeed.Select(speed => speed ?? 1.0)];
         }
 
         return new GenerationTask
@@ -377,7 +377,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         }
 
         if (request.RefAudioPaths is not { } paths)
-            return Enumerable.Repeat<VoiceClonePrompt?>(null, batch).ToList();
+            return [.. Enumerable.Repeat<VoiceClonePrompt?>(null, batch)];
 
         var refTexts = request.RefTexts ?? [null];
         if (refTexts.Count != 1 && refTexts.Count != paths.Count)
@@ -392,9 +392,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     private static List<T> Expand<T>(IReadOnlyList<T>? values, int batch)
     {
         if (values is null)
-            return Enumerable.Repeat(default(T)!, batch).ToList();
+            return [.. Enumerable.Repeat(default(T)!, batch)];
         if (values.Count == 1)
-            return Enumerable.Repeat(values[0], batch).ToList();
+            return [.. Enumerable.Repeat(values[0], batch)];
         if (values.Count != batch)
             throw new ArgumentException($"Expected one value or {batch} values, but got {values.Count}.");
         return [.. values];
@@ -736,12 +736,12 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                 BatchSize = indices.Count,
                 Texts = texts,
                 TargetLens = targetLens,
-                Langs = indices.Select(i => task.Langs[i]).ToList(),
-                Instructs = indices.Select(i => task.Instructs[i]).ToList(),
+                Langs = [.. indices.Select(i => task.Langs[i])],
+                Instructs = [.. indices.Select(i => task.Instructs[i])],
                 RefTexts = refTexts,
                 RefAudioTokens = refAudio,
-                RefRms = indices.Select(i => task.RefRms[i]).ToList(),
-                Speed = task.Speed is null ? null : indices.Select(i => task.Speed[i]).ToList(),
+                RefRms = [.. indices.Select(i => task.RefRms[i])],
+                Speed = task.Speed is null ? null : [.. indices.Select(i => task.Speed[i])],
             };
 
             var generated = GenerateIterative(subTask, config, random, cancellationToken);
@@ -755,25 +755,25 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             {
                 var indices = Enumerable.Range(0, batch).Where(i => chunk < allChunks[i].Count).ToList();
                 if (indices.Count > 0)
-                    RunBatch(indices, indices.Select(i => allChunks[i][chunk]).ToList(),
-                        indices.Select(i => task.RefAudioTokens[i]).ToList(),
-                        indices.Select(i => task.RefTexts[i]).ToList());
+                    RunBatch(indices, [.. indices.Select(i => allChunks[i][chunk])],
+                        [.. indices.Select(i => task.RefAudioTokens[i])],
+                        [.. indices.Select(i => task.RefTexts[i])]);
             }
             return results;
         }
 
         var first = Enumerable.Range(0, batch).Where(i => allChunks[i].Count > 0).ToList();
-        RunBatch(first, first.Select(i => allChunks[i][0]).ToList(),
-            first.Select(_ => (long[,]?)null).ToList(),
-            first.Select(_ => (string?)null).ToList());
+        RunBatch(first, [.. first.Select(i => allChunks[i][0])],
+            [.. first.Select(_ => (long[,]?)null)],
+            [.. first.Select(_ => (string?)null)]);
 
         for (var chunk = 1; chunk < maxChunks; chunk++)
         {
             var indices = Enumerable.Range(0, batch).Where(i => chunk < allChunks[i].Count).ToList();
             if (indices.Count > 0)
-                RunBatch(indices, indices.Select(i => allChunks[i][chunk]).ToList(),
-                    indices.Select(i => (long[,]?)results[i][0]).ToList(),
-                    indices.Select(i => (string?)allChunks[i][0]).ToList());
+                RunBatch(indices, [.. indices.Select(i => allChunks[i][chunk])],
+                    [.. indices.Select(i => (long[,]?)results[i][0])],
+                    [.. indices.Select(i => (string?)allChunks[i][0])]);
         }
         return results;
     }
@@ -788,7 +788,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             if (rms < RmsTarget)
             {
                 var gain = rms / RmsTarget;
-                audio = audio.Select(sample => sample * gain).ToArray();
+                audio = [.. audio.Select(sample => sample * gain)];
             }
         }
         else if (audio.Length > 0)
@@ -797,7 +797,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             if (peak > 1e-6f)
             {
                 var gain = 0.5f / peak;
-                audio = audio.Select(sample => sample * gain).ToArray();
+                audio = [.. audio.Select(sample => sample * gain)];
             }
         }
 

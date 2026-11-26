@@ -107,13 +107,13 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _embeddings = new TalkerEmbeddings(onnxDir, prov);
             _rng = new Random();
 
-            _decodePastNames = _decode.InputNames.Length > 2 ? _decode.InputNames.Skip(2).ToArray() : Array.Empty<string>();
-            _decodeKvOutNames = _decode.OutputNames.Length > 2 ? _decode.OutputNames.Skip(2).ToArray() : Array.Empty<string>();
+            _decodePastNames = _decode.InputNames.Length > 2 ? [.. _decode.InputNames.Skip(2)] : [];
+            _decodeKvOutNames = _decode.OutputNames.Length > 2 ? [.. _decode.OutputNames.Skip(2)] : [];
             // The session may have fallen back to CPU, so this checks where it actually runs.
             _gpuAvailable = OnnxSessionFactory.RunsOnCuda(_decode.Session);
 
             _decodeInputs = new Dictionary<string, OrtValue>(_decodePastNames.Length + 2);
-            _cpOutputNames = new[] { "logits" };
+            _cpOutputNames = ["logits"];
         }
 
         /// <summary>

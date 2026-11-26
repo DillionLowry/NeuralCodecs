@@ -262,7 +262,7 @@ public class NeuCodecDecoder : INeuralCodec
         var audio = DecodeToMonoAudio(codes);
         var sourceSpan = audio.AsSpan();
         int copyLength = Math.Min(sourceSpan.Length, destination.Length);
-        sourceSpan.Slice(0, copyLength).CopyTo(destination);
+        sourceSpan[..copyLength].CopyTo(destination);
         return copyLength;
     }
 

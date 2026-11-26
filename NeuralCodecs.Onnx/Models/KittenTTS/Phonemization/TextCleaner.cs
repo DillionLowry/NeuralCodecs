@@ -8,7 +8,7 @@ public static class BasicEnglishTokenizer
     private static readonly Regex TokenRegex = new(@"[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]", RegexOptions.Compiled);
 
     public static List<string> Tokenize(string text) =>
-        TokenRegex.Matches(text).Select(m => m.Value).ToList();
+        [.. TokenRegex.Matches(text).Select(m => m.Value)];
 }
 
 public sealed class TextCleaner

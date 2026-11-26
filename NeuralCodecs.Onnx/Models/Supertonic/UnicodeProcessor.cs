@@ -174,7 +174,7 @@ public class UnicodeProcessor
     /// </summary>
     private static int[] TextToUnicodeValues(string text)
     {
-        return text.Select(c => (int)c).ToArray();
+        return [.. text.Select(c => (int)c)];
     }
 
     /// <summary>

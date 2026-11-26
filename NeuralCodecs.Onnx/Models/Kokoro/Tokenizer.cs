@@ -36,7 +36,7 @@ public sealed class Tokenizer
         foreach (var ch in phonemes)
             if (_vocab.TryGetValue(ch.ToString(), out var id))
                 tokens.Add(id);
-        return tokens.ToArray();
+        return [.. tokens];
     }
 
     /// <summary>Converts text to phonemes in the vocabulary. See <see cref="EspeakPhonemizer.Phonemize"/>.</summary>

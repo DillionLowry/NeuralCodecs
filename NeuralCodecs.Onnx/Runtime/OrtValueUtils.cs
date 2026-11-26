@@ -214,7 +214,7 @@ public static class OrtValueUtils
         
         var sourceSpan = ortValue.GetTensorDataAsSpan<T>();
         var copyCount = Math.Min(sourceSpan.Length, newData.Length);
-        sourceSpan.Slice(0, copyCount).CopyTo(newData.AsSpan(0, copyCount));
+        sourceSpan[..copyCount].CopyTo(newData.AsSpan(0, copyCount));
         
         return OrtValue.CreateTensorValueFromMemory(newData, newShape);
     }
@@ -275,11 +275,8 @@ public sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
 
     public void Dispose()
     {
-        if (_ortValue != null)
-        {
-            _ortValue.Dispose();
-            _ortValue = null;
-        }
+        _ortValue?.Dispose();
+        _ortValue = null;
 
         if (_buffer != null && _pool != null)
         {
@@ -420,8 +417,7 @@ public sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
     {
         get
         {
-            if (_ortValue == null)
-                throw new ObjectDisposedException(nameof(RentedOrtValue<T>));
+            ObjectDisposedException.ThrowIf(_ortValue is null, nameof(RentedOrtValue<>));
             return _ortValue.GetTensorMutableDataAsSpan<T>();
         }
     }
