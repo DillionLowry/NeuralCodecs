@@ -554,9 +554,9 @@ public partial class ChatterboxTokenizer
     }
 
     /// <summary>
-    /// Encodes text with the post-processing template from the model's tokenizer JSON.
-    /// Standard uses [EXAGGERATION] [START] text [STOP] [START_SPEECH] [START_SPEECH].
-    /// Turbo uses text &lt;|endoftext|&gt; &lt;|endoftext|&gt;.
+    /// Encodes text with the post-processing template from the model's tokenizer JSON. Standard
+    /// uses [EXAGGERATION] [START] text [STOP] [START_SPEECH] [START_SPEECH]. Turbo uses text
+    /// &lt;|endoftext|&gt; &lt;|endoftext|&gt;.
     /// </summary>
     public long[] EncodeForGeneration(string text)
     {

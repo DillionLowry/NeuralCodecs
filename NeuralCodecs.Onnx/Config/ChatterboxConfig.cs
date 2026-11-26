@@ -572,8 +572,8 @@ public class ChatterboxConfig : IModelConfig
 
         /// <summary>
         /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
-        /// dropped after temperature, top-k and top-p. Applies to Turbo, which samples.
-        /// Standard decodes greedily. Zero turns it off. Default: 0.0.
+        /// dropped after temperature, top-k and top-p. Applies to Turbo, which samples. Standard
+        /// decodes greedily. Zero turns it off. Default: 0.0.
         /// </summary>
         public float MinP { get; set; } = 0.0f;
 

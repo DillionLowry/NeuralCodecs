@@ -15,8 +15,7 @@ using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 namespace NeuralCodecs.Onnx.Models.Chatterbox;
 
 /// <summary>
-/// Chatterbox Text-to-Speech model using ONNX Runtime. Faithful port of the Python reference
-/// implementation with support for both standard and turbo modes.
+/// Chatterbox Text-to-Speech model using ONNX Runtime with support for standard and turbo modes.
 /// </summary>
 /// <remarks>
 /// Chatterbox is a full TTS pipeline that includes:
@@ -48,7 +47,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private readonly ChatterboxConfig _config;
     private readonly bool _ownsSessions;
     private readonly bool _ownsTokenizer;
-
     private readonly string _speechEncoderPath;
     private readonly string _embedTokensPath;
     private readonly string _languageModelPath;
@@ -144,19 +142,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="embedTokens">The ONNX session for token embedding.</param>
     /// <param name="languageModel">The ONNX session for language model inference.</param>
     /// <param name="conditionalDecoder">The ONNX session for conditional audio decoding.</param>
-    /// <param name="tokenizer">
-    /// The tokenizer for text encoding. Can be null if text encoding is handled externally.
-    /// </param>
+    /// <param name="tokenizer">The tokenizer for text encoding.</param>
     /// <param name="config">The Chatterbox model configuration.</param>
-    /// <param name="ownsSessions">
-    /// Whether this instance owns the session lifecycle. Defaults to true.
-    /// </param>
-    /// <param name="ownsTokenizer">
-    /// Whether this instance owns the tokenizer lifecycle. Defaults to true.
-    /// </param>
-    /// <exception cref="ArgumentNullException">
-    /// Thrown when required sessions or configuration are null.
-    /// </exception>
+    /// <param name="ownsSessions">Whether this instance owns the session lifecycle. Defaults to true.</param>
+    /// <param name="ownsTokenizer">Whether this instance owns the tokenizer lifecycle. Defaults to true.</param>
+    /// <exception cref="ArgumentNullException">Thrown when required sessions or configuration are null.</exception>
     public Chatterbox(
         InferenceSession speechEncoder,
         InferenceSession embedTokens,
@@ -173,8 +163,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         _conditionalDecoderSession = conditionalDecoder ?? throw new ArgumentNullException(nameof(conditionalDecoder));
         _tokenizer = tokenizer;
         _config = config ?? throw new ArgumentNullException(nameof(config));
-        _ownsSessions = ownsSessions;
-        _ownsTokenizer = ownsTokenizer;
 
         _speechEncoderPath = string.Empty;
         _embedTokensPath = string.Empty;
@@ -1256,7 +1244,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="value">OrtValue tensor to convert.</param>
     /// <returns>3D float array of shape [dim0, dim1, dim2].</returns>
     /// <remarks>Handles tensors of shape [d0, d1, d2] or expands 2D tensors to 3D.</remarks>
-    private float[,,] ToFloat3D(OrtValue value)
+    private static float[,,] ToFloat3D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
         var data = value.GetTensorDataAsSpan<float>();
@@ -1381,7 +1369,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
                     _conditionalDecoderSession?.Dispose();
                     _sessionManager?.Dispose();
                 }
-
                 _speechEncoderSession = null;
                 _embedTokensSession = null;
                 _languageModelSession = null;
