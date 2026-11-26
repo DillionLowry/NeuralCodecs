@@ -183,7 +183,7 @@ public static class Maya1TokenConverter
             var ortValue1 = OrtValue.CreateTensorValueFromMemory(codes1Span.ToArray(), [1, numFrames * 2]);
             var ortValue2 = OrtValue.CreateTensorValueFromMemory(codes2Span.ToArray(), [1, numFrames * 4]);
 
-            return new ReadOnlyCollection<OrtValue>(new[] { ortValue0, ortValue1, ortValue2 });
+            return new ReadOnlyCollection<OrtValue>([ortValue0, ortValue1, ortValue2]);
         }
         finally
         {

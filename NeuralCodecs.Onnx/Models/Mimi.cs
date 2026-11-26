@@ -127,7 +127,7 @@ public partial class Mimi : INeuralCodec
         throw new NotSupportedException(
             "Mimi loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
-    #region Primary API - OrtValue-based (Recommended)
+    #region OrtValue-based inference
 
     private static readonly string[] EncoderOutputs = [ENCODER_OUTPUT_NAME];
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_NAME];
@@ -210,9 +210,9 @@ public partial class Mimi : INeuralCodec
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
     }
 
-    #endregion Primary API - OrtValue-based (Recommended)
+    #endregion OrtValue-based inference
 
-    #region Legacy API - Tensor-based (For Compatibility)
+    #region Tensor-based inference
 
     /// <summary>
     /// Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
@@ -260,7 +260,7 @@ public partial class Mimi : INeuralCodec
         }
     }
 
-    #endregion Legacy API - Tensor-based (For Compatibility)
+    #endregion Tensor-based inference
 
     #region Audio File Processing
 

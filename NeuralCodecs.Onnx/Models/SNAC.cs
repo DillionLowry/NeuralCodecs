@@ -129,7 +129,7 @@ public partial class SNAC : INeuralCodec
         throw new NotSupportedException(
             "SNAC loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
-    #region Primary API - OrtValue-based (Recommended)
+    #region OrtValue-based inference
 
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_NAME];
 
@@ -221,9 +221,9 @@ public partial class SNAC : INeuralCodec
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], _encoderOutputNames, outputMemory);
     }
 
-    #endregion Primary API - OrtValue-based (Recommended)
+    #endregion OrtValue-based inference
 
-    #region Legacy API - Tensor-based (For Compatibility)
+    #region Tensor-based inference
 
     /// <summary>
     /// Encodes audio into managed tensors, one per hierarchical level. The tensors own their data,
@@ -338,7 +338,7 @@ public partial class SNAC : INeuralCodec
         return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
-    #endregion Legacy API - Tensor-based (For Compatibility)
+    #endregion Tensor-based inference
 
     #region Audio File Processing
 

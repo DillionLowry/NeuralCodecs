@@ -122,7 +122,7 @@ public static class OuteTTSTokenConverter
             [batchSize, numCodebooks, timeSteps]
         );
 
-        return new ReadOnlyCollection<OrtValue>(new[] { ortValue });
+        return new ReadOnlyCollection<OrtValue>([ortValue]);
     }
 
     /// <summary>
@@ -167,7 +167,7 @@ public static class OuteTTSTokenConverter
             [batchSize, numCodebooks, timeSteps]
         );
 
-        return new ReadOnlyCollection<OrtValue>(new[] { ortValue });
+        return new ReadOnlyCollection<OrtValue>([ortValue]);
     }
 
     /// <summary>
@@ -204,7 +204,7 @@ public static class OuteTTSTokenConverter
             [1, NUM_CODEBOOKS, timeSteps]
         );
 
-        return new ReadOnlyCollection<OrtValue>(new[] { ortValue });
+        return new ReadOnlyCollection<OrtValue>([ortValue]);
     }
 
     /// <summary>
@@ -289,7 +289,7 @@ public static class OuteTTSTokenConverter
             codes[numTimeSteps + timeStep] = audioTokens[baseIdx + 1];
         }
         var ortValue = OrtValue.CreateTensorValueFromMemory(codes, [1, NUM_CODEBOOKS, numTimeSteps]);
-        return new ReadOnlyCollection<OrtValue>(new[] { ortValue });
+        return new ReadOnlyCollection<OrtValue>([ortValue]);
     }
 
     /// <summary>

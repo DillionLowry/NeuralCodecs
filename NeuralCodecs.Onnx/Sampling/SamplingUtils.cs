@@ -74,7 +74,7 @@ namespace NeuralCodecs.Onnx.Sampling
             ReadOnlySpan<long> tokenHist, int T,
             float penalty)
         {
-            if (T == 0 || penalty == 1f) return;
+            if (T == 0 || Math.Abs(penalty - 1f) < 1e-6f) return;
 
             var seen = new HashSet<long>(T);
             for (int b = 0; b < B; b++)
@@ -216,7 +216,7 @@ namespace NeuralCodecs.Onnx.Sampling
 
             ApplySuppressTokens(scaled, B, V, suppressTokens);
 
-            if (histOrt != null && T > 0 && repetitionPenalty != 1f)
+            if (histOrt != null && T > 0 && Math.Abs(repetitionPenalty - 1f) > 1e-6f)
                 ApplyRepetitionPenalty(scaled, B, V,
                     histOrt.GetTensorDataAsSpan<long>(), T, repetitionPenalty);
 

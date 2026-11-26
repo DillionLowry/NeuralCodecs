@@ -85,9 +85,9 @@ namespace NeuralCodecs.Onnx.Audio
         }
 
         /// <summary>
-        /// Computes the mel spectrogram and writes [T, numMels] directly to
-        /// <paramref name="dest"/> (row-major). The layout matches the [1, T, numMels] ORT tensor
-        /// expected by <c>ComputeMelOrt</c>. Returns the number of frames written.
+        /// Computes the mel spectrogram and writes [T, numMels] directly to <paramref name="dest"/>
+        /// (row-major). The layout matches the [1, T, numMels] ORT tensor expected by
+        /// <c>ComputeMelOrt</c>. Returns the number of frames written.
         /// </summary>
         public static int ComputeInto(float[] samples, Config config, Span<float> dest)
         {
@@ -104,9 +104,9 @@ namespace NeuralCodecs.Onnx.Audio
             int frameCount = paddedLen < nFft ? 0 : 1 + (paddedLen - nFft) / hopLen;
             if (frameCount == 0) return 0;
 
-            // Rent buffers from ArrayPool to reduce steady-state allocations.
-            // fftBuf is the complex scratch buffer [nFft] shared across all frames.
-            // specBuf stores magnitude values [freqBins * frameCount].
+            // Rent buffers from ArrayPool to reduce steady-state allocations. fftBuf is the complex
+            // scratch buffer [nFft] shared across all frames. specBuf stores magnitude values
+            // [freqBins * frameCount].
             float[] fftRe = ArrayPool<float>.Shared.Rent(nFft);
             float[] fftIm = ArrayPool<float>.Shared.Rent(nFft);
             float[] specBuf = ArrayPool<float>.Shared.Rent(freqBins * frameCount);
@@ -161,8 +161,8 @@ namespace NeuralCodecs.Onnx.Audio
         }
 
         /// <summary>
-        /// Returns [numMels, T] in the legacy layout. This method uses
-        /// <see cref="ComputeInto"/> and transposes the result.
+        /// Returns [numMels, T] in the legacy layout. This method uses <see cref="ComputeInto"/>
+        /// and transposes the result.
         /// </summary>
         /// <param name="samples">Input audio samples.</param>
         /// <param name="config">Configuration parameters.</param>
@@ -260,8 +260,8 @@ namespace NeuralCodecs.Onnx.Audio
             return win;
         }
 
-        // Twiddle factor precomputation (cached) for each butterfly stage s, len = 2^(s+1).
-        // Stores (cos, sin) pairs for j = 0 .. len/2-1.
+        // Twiddle factor precomputation (cached) for each butterfly stage s, len = 2^(s+1). Stores
+        // (cos, sin) pairs for j = 0 .. len/2-1.
         private static (float cos, float sin)[][] BuildTwiddles(int nFft)
         {
             int stages = (int)Math.Log2(nFft);
