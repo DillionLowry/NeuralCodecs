@@ -39,14 +39,15 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     private readonly int _speakerEmbedDim;
 
     // Speaker encoder pre-allocated output and IOBinding state
-    private OrtValue _preSpeakerOutput;          // [1, 1, D] — reused across calls
-    private OrtIoBinding _speakerIoBinding;
-    private OrtMemoryInfo _speakerCpuMem;
+    // Set only for the original export, which runs the speaker encoder on a precomputed mel spectrogram.
+    private OrtValue? _preSpeakerOutput;          // [1, D] — reused across calls
+    private OrtIoBinding? _speakerIoBinding;
+    private OrtMemoryInfo? _speakerCpuMem;
     private readonly bool _speakerGpuAvailable;
-    private string[] _speakerInputNames;
-    private string[] _speakerOutputNames;
-    private OrtValue[] _speakerInputArr;
-    private OrtValue[] _speakerOutputArr;
+    private readonly string[] _speakerInputNames = [];
+    private readonly string[] _speakerOutputNames = [];
+    private readonly OrtValue[] _speakerInputArr = new OrtValue[1];
+    private OrtValue[]? _speakerOutputArr;
 
     /// <summary>
     /// Gets the Talker of the original ONNX export.
@@ -128,7 +129,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         {
             _speakerInputNames = _speakerSession!.InputNames;
             _speakerOutputNames = _speakerSession.OutputNames;
-            InitSpeakerHotPath();
+            InitSpeakerHotPath(_speakerSession);
         }
     }
 
@@ -244,7 +245,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             throw new ArgumentException("Text must not be empty.", nameof(opts));
         ValidateModelFeatures(opts);
 
-        (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
+        (OrtValue? spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
 
         if (opts.ReferenceAudio?.Length > 0)
             refResult = ProcessReferenceAudio(
@@ -265,7 +266,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         var inputText = PromptBuilder.BuildAssistantText(opts.Text);
         var inputIdsFlat = new List<long[]>(1) { _bpeTokenizer.Encode(inputText) };
 
-        List<long[]> refIds = null;
+        List<long[]?>? refIds = null;
         if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
         {
             var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
@@ -280,8 +281,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
-            new List<string>(1) { opts.Language },
-            new List<string>(1) { opts.Speaker },
+            [opts.Language],
+            [opts.Speaker],
             nonStreamingMode: useNonStreamingMode);
 
         int eosId = _config.Talker.CodecEosTokenId;
@@ -301,7 +302,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
         // Decode codes -> audio
         var decodeList = new List<(long[], int, int)>(genResult.Codes.Count);
-        (long[] Codes, int Frames, int Groups) generatedCode = default;
+        (long[] Codes, int Frames, int Groups) generatedCode = ([], 0, 0);
 
         foreach (var sample in genResult.Codes)
         {
@@ -372,7 +373,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
     public SynthesisResult GenerateWithVoiceClone(
         string text, string referenceAudioPath,
-        string referenceText = null, string language = "auto",
+        string? referenceText = null, string language = "auto",
         bool xVectorOnly = false, int maxNewTokens = 1024, int? seed = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -413,8 +414,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         }
 
         using var melOrt = ComputeMelOrt(wav);
-        RunSpeakerEncoder(melOrt);
-        return OrtTensor.CopyFloatData(_preSpeakerOutput);
+        return OrtTensor.CopyFloatData(RunSpeakerEncoder(melOrt));
     }
 
     /// <summary>
@@ -429,11 +429,11 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             return ComputeCommunitySpeakerEmbedding(wav);
 
         using var melOrt = ComputeMelOrt(wav);
-        RunSpeakerEncoder(melOrt);
+        var output = RunSpeakerEncoder(melOrt);
 
         // Clone from pre-allocated output into caller-owned ORT buffer [1, 1, D].
         // Ownership transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).
-        return OrtTensor.CloneFloat(_preSpeakerOutput, [1, 1, _speakerEmbedDim]);
+        return OrtTensor.CloneFloat(output, [1, 1, _speakerEmbedDim]);
     }
 
     /// <summary>
@@ -460,20 +460,16 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// Each chunk contains <see cref="StreamingOptions.ChunkSizeFrames"/> frames of audio
     /// (decoded if <see cref="StreamingOptions.DecodeChunks"/> is true).
     /// <para>
-    /// When <see cref="StreamingOptions.OverlapFrames"/> &gt; 0. each chunk is decoded with
+    /// When <see cref="StreamingOptions.OverlapFrames"/> &gt; 0, each chunk is decoded with
     /// extra context from the previous chunk and the overlapping audio regions are crossfaded,
     /// eliminating boundary artifacts caused by the codec decoder's convolutional receptive field.
     /// </para>
     /// <para>
     /// The final chunk has <see cref="StreamingChunk.IsLast"/> set to true.
-    /// Enumerating must complete (or the enumerator be disposed) to release ONNX resources.
     /// </para>
     /// </summary>
-    /// <summary>
-    /// Generates audio in streaming mode, yielding audio chunks as they are produced.
-    /// Enables low-latency playback and reduced memory overhead.
-    /// </summary>
     /// <param name="opts">Streaming options including text, chunk size, and decode options.</param>
+    /// <param name="cancellationToken">Stops generation between decode steps.</param>
     /// <returns>Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.</returns>
     public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts, CancellationToken cancellationToken = default)
     {
@@ -488,7 +484,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                 $"OverlapFrames ({overlapFrames}) must be less than ChunkSizeFrames ({opts.ChunkSizeFrames}).",
                 nameof(opts));
 
-        (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
+        (OrtValue? spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
 
         if (opts.ReferenceAudio?.Length > 0)
             refResult = ProcessReferenceAudio(
@@ -507,7 +503,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         var inputText = PromptBuilder.BuildAssistantText(opts.Text);
         var inputIdsFlat = new List<long[]>(1) { _bpeTokenizer.Encode(inputText) };
 
-        List<long[]> refIds = null;
+        List<long[]?>? refIds = null;
         if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
         {
             var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
@@ -520,8 +516,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
-            new List<string>(1) { opts.Language },
-            new List<string>(1) { opts.Speaker },
+            [opts.Language],
+            [opts.Speaker],
             nonStreamingMode: false);
 
         int eosId = _config.Talker.CodecEosTokenId;
@@ -533,7 +529,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         // Overlap-and-crossfade state: keep trailing codes from the previous chunk
         // so the decoder has context across the boundary.
         (long[] Data, int Frames, int Groups) prevOverlapCodes = default;
-        float[] prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
+        float[]? prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
         int lastSampleRate = 0;
 
         foreach (var coreOutput in _talker.GenerateCodesStreaming(
@@ -552,7 +548,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             bool isLast = coreOutput.Result != null;
 
             // Build codes array [frames, groups]
-            long[,] codesOut = null;
+            long[,]? codesOut = null;
             if (chunk.Frames > 0)
             {
                 codesOut = new long[chunk.Frames, chunk.Groups];
@@ -561,7 +557,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                         codesOut[f, g] = chunk.Codes[f * chunk.Groups + g];
             }
 
-            float[] audio = null;
+            float[]? audio = null;
             int sampleRate = 0;
 
             if (opts.DecodeChunks && chunk.Frames > 0)
@@ -680,7 +676,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     public IEnumerable<StreamingChunk> GenerateStreamingWithVoiceClone(
         string text, string referenceAudioPath,
-        string referenceText = null, string language = "auto",
+        string? referenceText = null, string language = "auto",
         bool xVectorOnly = false, int maxNewTokens = 1024,
         int chunkSizeFrames = 10, bool decodeChunks = true,
         int overlapFrames = 3, int? seed = null)
@@ -730,7 +726,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         int B = items.Count;
 
         // Process reference audio for each item
-        var spkEmbs = new List<OrtValue>(B);
+        var spkEmbs = new List<OrtValue?>(B);
         var refCodes = new List<(long[] Data, int Frames, int Groups)>(B);
         var xVectorModes = new List<bool>(B);
         var iclModes = new List<bool>(B);
@@ -769,9 +765,9 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         // Tokenize all texts
         var inputIdsFlat = new List<long[]>(B);
         var languages = new List<string>(B);
-        var speakers = new List<string>(B);
-        var instructIds = new List<long[]>(B);
-        List<long[]> refIds = null;
+        var speakers = new List<string?>(B);
+        var instructIds = new List<long[]?>(B);
+        List<long[]?>? refIds = null;
 
         for (int i = 0; i < B; i++)
         {
@@ -788,7 +784,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
             if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
             {
-                refIds ??= new List<long[]>(Enumerable.Repeat<long[]>(null, B));
+                refIds ??= new List<long[]?>(Enumerable.Repeat<long[]?>(null, B));
                 var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
                 refIds[i] = _bpeTokenizer.Encode(refPrompt);
             }
@@ -898,8 +894,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         else
         {
             using var melOrt = ComputeMelOrt(spkWav);
-            RunSpeakerEncoder(melOrt);
-            spkEmb = OrtTensor.CloneFloat(_preSpeakerOutput, [1, 1, _speakerEmbedDim]);
+            var output = RunSpeakerEncoder(melOrt);
+            spkEmb = OrtTensor.CloneFloat(output, [1, 1, _speakerEmbedDim]);
         }
 
         if (xVectorOnly)
@@ -984,20 +980,18 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// On GPU: creates IOBinding for zero-copy input binding.
     /// On CPU: uses pre-allocated output arrays for <c>RunPreAllocated</c>.
     /// </summary>
-    private void InitSpeakerHotPath()
+    private void InitSpeakerHotPath(OrtSession speakerSession)
     {
         // Pre-allocated output buffer — speaker encoder output is [1, D], we reshape to [1, 1, D]
         // The mel input has dynamic T dimension, so we can't pre-allocate it, but the output is fixed.
         _preSpeakerOutput = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
-
-        _speakerInputArr = new OrtValue[1];
         _speakerOutputArr = [_preSpeakerOutput];
 
         if (_speakerGpuAvailable)
         {
             try
             {
-                _speakerIoBinding = _speakerSession.CreateIoBinding();
+                _speakerIoBinding = speakerSession.CreateIoBinding();
                 _speakerCpuMem = new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
             }
             catch
@@ -1009,11 +1003,15 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Runs speaker encoder inference, writing result into <see cref="_preSpeakerOutput"/>.
+    /// Runs speaker encoder inference into the pre-allocated output buffer.
     /// Uses IOBinding on GPU, pre-allocated output <c>Run</c> on CPU.
     /// </summary>
-    private void RunSpeakerEncoder(OrtValue melOrt)
+    /// <returns>The shared [1, D] output buffer. The caller must not dispose it.</returns>
+    private OrtValue RunSpeakerEncoder(OrtValue melOrt)
     {
+        if (_speakerSession is null || _preSpeakerOutput is null || _speakerOutputArr is null)
+            throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
+
         if (_speakerIoBinding != null)
         {
             _speakerIoBinding.ClearBoundInputs();
@@ -1021,16 +1019,17 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             _speakerIoBinding.BindInput(_speakerInputNames[0], melOrt);
             _speakerIoBinding.BindOutput(_speakerOutputNames[0], _preSpeakerOutput);
             _speakerIoBinding.SynchronizeBoundInputs();
-            _speakerSession!.RunWithBinding(_runOpts, _speakerIoBinding);
+            _speakerSession.RunWithBinding(_runOpts, _speakerIoBinding);
             _speakerIoBinding.SynchronizeBoundOutputs();
         }
         else
         {
             _speakerInputArr[0] = melOrt;
-            _speakerSession!.RunPreAllocated(_runOpts,
+            _speakerSession.RunPreAllocated(_runOpts,
                 _speakerInputNames, _speakerInputArr,
                 _speakerOutputNames, _speakerOutputArr);
         }
+        return _preSpeakerOutput;
     }
 
     private void CleanupSpeakerHotPath()
@@ -1038,7 +1037,6 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         _speakerIoBinding?.Dispose(); _speakerIoBinding = null;
         _speakerCpuMem?.Dispose(); _speakerCpuMem = null;
         _preSpeakerOutput?.Dispose(); _preSpeakerOutput = null;
-        _speakerInputArr = null;
         _speakerOutputArr = null;
     }
 

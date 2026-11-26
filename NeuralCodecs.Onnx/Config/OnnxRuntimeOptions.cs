@@ -35,7 +35,7 @@ public sealed record OnnxRuntimeOptions
 
     /// <summary>
     /// Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables
-    /// spinning for sessions created by <see cref="Utils.OnnxSessionFactory"/>, unlike ONNX Runtime's
+    /// spinning for sessions created by <see cref="global::NeuralCodecs.Onnx.Runtime.OnnxSessionFactory"/>, unlike ONNX Runtime's
     /// own default. For GenAI models, null keeps the genai_config.json value.
     /// </summary>
     /// <remarks>

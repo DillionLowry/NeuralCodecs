@@ -18,12 +18,12 @@ namespace NeuralCodecs.Core.Loading.Cache
         /// <summary>
         /// Gets or sets the full path of the cached file.
         /// </summary>
-        public string FullName { get; set; }
+        public string FullName { get; set; } = "";
 
         /// <summary>
         /// Gets or sets the name of the cached file.
         /// </summary>
-        public string Name { get; set; }
+        public string Name { get; set; } = "";
 
         /// <summary>
         /// Gets or sets the size of the cached file in bytes.

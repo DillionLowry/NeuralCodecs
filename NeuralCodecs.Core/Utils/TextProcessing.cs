@@ -76,7 +76,7 @@ namespace NeuralCodecs.Core.Utils
             bool expandAbbreviations = true,
             bool processUrls = true,
             bool useSsmlFormatting = false,
-            Dictionary<string, string> customPronunciationDictionary = null,
+            Dictionary<string, string>? customPronunciationDictionary = null,
             int maxCacheSize = 1000)
         {
             UseSmartNumberFormatting = useSmartNumberFormatting;
@@ -137,7 +137,7 @@ namespace NeuralCodecs.Core.Utils
                 return text;
 
             // Check cache first for performance
-            if (_maxCacheSize > 0 && _cache.TryGetValue(text, out string processedText))
+            if (_maxCacheSize > 0 && _cache.TryGetValue(text, out string? processedText))
             {
                 return processedText;
             }
@@ -496,7 +496,7 @@ namespace NeuralCodecs.Core.Utils
         /// <param name="rate">Optional speech rate (default: medium)</param>
         /// <param name="pitch">Optional pitch adjustment (default: medium)</param>
         /// <returns>Text wrapped in SSML markup</returns>
-        public string ConvertToSsml(string text, string voiceName = null, string rate = "medium", string pitch = "medium")
+        public string ConvertToSsml(string text, string? voiceName = null, string rate = "medium", string pitch = "medium")
         {
             if (string.IsNullOrEmpty(text))
                 return string.Empty;

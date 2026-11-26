@@ -17,8 +17,8 @@ public class RepetitionPenaltyLogitsProcessor
     /// <summary>
     /// Initializes a new instance of RepetitionPenaltyLogitsProcessor.
     /// </summary>
-    /// <param name="penalty">Repetition penalty value (must be > 0). 
-    /// Values > 1.0 discourage repetition, values < 1.0 encourage it, 1.0 has no effect.</param>
+    /// <param name="penalty">Repetition penalty value (must be &gt; 0).
+    /// Values &gt; 1.0 discourage repetition, values &lt; 1.0 encourage it, 1.0 has no effect.</param>
     /// <exception cref="ArgumentException">Thrown when penalty is not a positive value</exception>
     public RepetitionPenaltyLogitsProcessor(float penalty)
     {

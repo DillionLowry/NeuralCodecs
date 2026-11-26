@@ -46,7 +46,7 @@ namespace NeuralCodecs.Core.Utils
             {
                 // Load the SSML as XML
                 XDocument doc = XDocument.Parse(ssmlText);
-                XElement speakElement = doc.Root;
+                XElement? speakElement = doc.Root;
 
                 if (speakElement != null)
                 {
@@ -75,7 +75,7 @@ namespace NeuralCodecs.Core.Utils
         private void ExtractGlobalSettings(XElement speakElement, List<SpeechParameter> parameters)
         {
             // Extract any global attributes like xml:lang
-            string language = speakElement.Attribute(XNamespace.Xml + "lang")?.Value;
+            string? language = speakElement.Attribute(XNamespace.Xml + "lang")?.Value;
             if (!string.IsNullOrEmpty(language))
             {
                 parameters.Add(new SpeechParameter(
@@ -116,7 +116,7 @@ namespace NeuralCodecs.Core.Utils
                         case "break":
                             // Handle break elements - convert to visible pause marker
                             string strength = childElement.Attribute("strength")?.Value ?? "medium";
-                            string time = childElement.Attribute("time")?.Value;
+                            string? time = childElement.Attribute("time")?.Value;
                             
                             string pauseText = GetPauseText(strength, time);
                             plainText.Append(pauseText);
@@ -145,9 +145,9 @@ namespace NeuralCodecs.Core.Utils
                             
                         case "prosody":
                             // Handle prosody elements (rate, pitch, volume)
-                            string rate = childElement.Attribute("rate")?.Value;
-                            string pitch = childElement.Attribute("pitch")?.Value;
-                            string volume = childElement.Attribute("volume")?.Value;
+                            string? rate = childElement.Attribute("rate")?.Value;
+                            string? pitch = childElement.Attribute("pitch")?.Value;
+                            string? volume = childElement.Attribute("volume")?.Value;
                             
                             string prosodyText = ProcessElement(childElement, startPosition, parameters);
                             plainText.Append(prosodyText);
@@ -196,7 +196,7 @@ namespace NeuralCodecs.Core.Utils
                             
                         case "sub":
                             // Handle substitution elements
-                            string alias = childElement.Attribute("alias")?.Value;
+                            string? alias = childElement.Attribute("alias")?.Value;
                             if (!string.IsNullOrEmpty(alias))
                             {
                                 plainText.Append(alias);
@@ -252,7 +252,7 @@ namespace NeuralCodecs.Core.Utils
         /// <param name="strength">The break strength</param>
         /// <param name="time">The break time</param>
         /// <returns>A visible pause text marker</returns>
-        private string GetPauseText(string strength, string time)
+        private string GetPauseText(string strength, string? time)
         {
             if (!string.IsNullOrEmpty(time))
             {
@@ -277,7 +277,7 @@ namespace NeuralCodecs.Core.Utils
         /// <param name="strength">The break strength</param>
         /// <param name="time">The break time</param>
         /// <returns>The pause duration in milliseconds</returns>
-        private string ParseBreakDuration(string strength, string time)
+        private string ParseBreakDuration(string strength, string? time)
         {
             if (!string.IsNullOrEmpty(time))
             {
@@ -318,9 +318,10 @@ namespace NeuralCodecs.Core.Utils
         /// <param name="interpretAs">How to interpret the text</param>
         /// <param name="format">Optional format specifier</param>
         /// <returns>Transformed text for better pronunciation</returns>
-        private string TransformSayAs(string text, string interpretAs, string format)
+        private string TransformSayAs(string text, string? interpretAs, string? format)
         {
-            switch (interpretAs.ToLower())
+            // A say-as element without interpret-as falls through to the default case.
+            switch ((interpretAs ?? "").ToLowerInvariant())
             {
                 case "cardinal":
                 case "number":

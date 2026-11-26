@@ -8,20 +8,22 @@ namespace NeuralCodecs.Core.Loading
     /// </summary>
     public class ModelRegistry
     {
-        private readonly Dictionary<Type, Func<IModelConfig, INeuralCodec>> _factories = new();
+        // The config is null only when called from CreateModel<TModel>().
+        private readonly Dictionary<Type, Func<IModelConfig?, INeuralCodec>> _factories = new();
 
         /// <summary>
         /// Registers a factory function for creating models of a specific type.
         /// </summary>
         /// <typeparam name="TModel">The type of model to register.</typeparam>
         /// <typeparam name="TConfig">The type of configuration required by the model.</typeparam>
-        /// <param name="factory">The factory function that creates model instances.</param>
+        /// <param name="factory">The factory function that creates model instances. It receives a null
+        /// config when the model is created with <see cref="CreateModel{TModel}"/>.</param>
         public void RegisterModel<TModel, TConfig>(Func<TConfig, TModel> factory)
             where TModel : class, INeuralCodec
             where TConfig : class, IModelConfig
         {
             var modelType = typeof(TModel);
-            _factories[modelType] = (config) => factory((TConfig)config);
+            _factories[modelType] = (config) => factory((TConfig)config!);
         }
 
         /// <summary>
@@ -77,8 +79,7 @@ namespace NeuralCodecs.Core.Loading
         /// Creates a model instance using the registered factory for the specified type.
         /// </summary>
         /// <typeparam name="TModel">The type of model to create.</typeparam>
-        /// <param name="config">The configuration to use for model creation.</param>
-        /// <returns>A new instance of the specified model type.</returns>
+        /// <returns>A new instance of the specified model type. The registered factory receives a null config.</returns>
         /// <exception cref="LoadException">Thrown when no factory is registered for the specified model type.</exception>
         public TModel CreateModel<TModel>()
             where TModel : class, INeuralCodec

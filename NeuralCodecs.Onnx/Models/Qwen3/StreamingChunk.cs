@@ -7,10 +7,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 public class StreamingChunk
 {
     /// <summary>Decoded audio samples for this chunk (null if <see cref="StreamingOptions.DecodeChunks"/> is false).</summary>
-    public float[] Audio { get; set; }
+    public float[]? Audio { get; set; }
 
-    /// <summary>Codec codes for this chunk: [frames, groups].</summary>
-    public long[,] Codes { get; set; }
+    /// <summary>Codec codes for this chunk: [frames, groups]. Null when the chunk has no frames.</summary>
+    public long[,]? Codes { get; set; }
 
     /// <summary>Audio sample rate (matches the tokenizer output rate).</summary>
     public int SampleRate { get; set; }

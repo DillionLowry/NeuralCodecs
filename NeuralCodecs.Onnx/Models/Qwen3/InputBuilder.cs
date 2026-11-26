@@ -10,23 +10,23 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     public class TalkerInputs : IDisposable
     {
         /// <summary>Input embeddings tensor [B, S, D] (float).</summary>
-        public OrtValue InputsEmbeds { get; set; }  // float [B, S, D]
+        public required OrtValue InputsEmbeds { get; init; }  // float [B, S, D]
         /// <summary>Attention mask tensor [B, S] (long).</summary>
-        public OrtValue AttentionMask { get; set; }  // long  [B, S]
+        public required OrtValue AttentionMask { get; init; }  // long  [B, S]
         /// <summary>Trailing text hidden states [B, T, D] (float).</summary>
-        public OrtValue TrailingTextHidden { get; set; } // float [B, T, D]
+        public required OrtValue TrailingTextHidden { get; init; } // float [B, T, D]
         /// <summary>TTS padding embedding [B, 1, D] (float).</summary>
-        public OrtValue TtsPadEmbed { get; set; }  // float [B, 1, D]
+        public required OrtValue TtsPadEmbed { get; init; }  // float [B, 1, D]
 
         /// <summary>
         /// Disposes all OrtValue tensors.
         /// </summary>
         public void Dispose()
         {
-            InputsEmbeds?.Dispose();
-            AttentionMask?.Dispose();
-            TrailingTextHidden?.Dispose();
-            TtsPadEmbed?.Dispose();
+            InputsEmbeds.Dispose();
+            AttentionMask.Dispose();
+            TrailingTextHidden.Dispose();
+            TtsPadEmbed.Dispose();
         }
     }
 
@@ -35,12 +35,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// </summary>
     public static class InputBuilder
     {
-        // Reusable 3-element array for the TTS special-token embed call [bos, eos, pad].
-        // Written once per BuildTalkerInputsNp call before the per-sample loop;
-        // values are config-dependent so we can't make it static, but allocating once
-        // per outer call (vs. once per sample) eliminates B-1 redundant allocations.
-        // Not thread-safe by design — InputBuilder is stateless/static otherwise.
-        private static readonly long[] _ttsSpecialBuf = new long[3];
 
         /// <summary>
         /// Constructs complete Talker input tensors from text and codec data.
@@ -48,47 +42,43 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <param name="config">Model configuration.</param>
         /// <param name="embeddings">Text and codec embedding projectors.</param>
         /// <param name="inputIds">Text token IDs per batch element.</param>
-        /// <param name="instructIds">Instruction token IDs per batch element.</param>
-        /// <param name="refIds">Reference audio token IDs per batch element.</param>
-        /// <param name="voiceClonePrompt">Voice cloning data (speaker embeddings and reference codes).</param>
+        /// <param name="instructIds">Instruction token IDs per batch element, or null. A null element has no instruction.</param>
+        /// <param name="refIds">Reference text token IDs per batch element, or null. Required for items in ICL mode.</param>
+        /// <param name="voiceClonePrompt">Voice cloning data (speaker embeddings and reference codes), or null.</param>
         /// <param name="languages">Language codes per batch element.</param>
-        /// <param name="speakers">Speaker IDs per batch element.</param>
+        /// <param name="speakers">Speaker IDs per batch element, or null. A null element uses no built-in speaker.</param>
         /// <param name="nonStreamingMode">If true, uses non-streaming generation setup.</param>
         /// <returns>Container with prepared embeddings and attention masks.</returns>
         public static TalkerInputs BuildTalkerInputsNp(
             Qwen3TTSConfig config,
             ITalkerEmbeddings embeddings,
-            List<long[]> inputIds,
-            List<long[]> instructIds,
-            List<long[]> refIds,
-            VoiceClonePrompt voiceClonePrompt,
-            List<string> languages,
-            List<string> speakers,
+            IReadOnlyList<long[]> inputIds,
+            IReadOnlyList<long[]?>? instructIds,
+            IReadOnlyList<long[]?>? refIds,
+            VoiceClonePrompt? voiceClonePrompt,
+            IReadOnlyList<string> languages,
+            IReadOnlyList<string?>? speakers,
             bool nonStreamingMode)
         {
             int B = inputIds.Count;
-            if (speakers == null) speakers = new List<string>(new string[B]);
 
             var seqList = new (OrtValue embed, int seqLen, int D)[B];
             var trailList = new (OrtValue embed, int seqLen)[B];
             var padEmbList = new OrtValue[B];
 
-            // Fill special-token buffer once for all samples in this batch.
-            // Same config values every iteration — no reason to re-allocate.
-            _ttsSpecialBuf[0] = config.TtsBosTokenId;
-            _ttsSpecialBuf[1] = config.TtsEosTokenId;
-            _ttsSpecialBuf[2] = config.TtsPadTokenId;
+            // Special-token IDs [bos, eos, pad], shared by every sample in this batch.
+            long[] ttsSpecialIds = [config.TtsBosTokenId, config.TtsEosTokenId, config.TtsPadTokenId];
 
             for (int idx = 0; idx < B; idx++)
             {
                 var ids = inputIds[idx];
                 var language = languages[idx];
-                var speaker = speakers[idx];
+                var speaker = speakers != null && idx < speakers.Count ? speakers[idx] : null;
 
-                // Single TextProject call for [bos, eos, pad] — reuses _ttsSpecialBuf.
+                // Single TextProject call for [bos, eos, pad].
                 // MakeIds2D pins the array for the duration of the Run call inside
                 // TextProject, after which the OrtValue is disposed — safe to reuse.
-                using var ttsSpecialOrt = MakeIds2D(_ttsSpecialBuf, 1, 3);
+                using var ttsSpecialOrt = MakeIds2D(ttsSpecialIds, 1, 3);
                 using var ttsEmbedsFull = embeddings.TextProject(ttsSpecialOrt);
 
                 var fullInfo = ttsEmbedsFull.GetTensorTypeAndShape();
@@ -102,12 +92,14 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 ttsEmbedsFull.Dispose();
 
                 bool speakerEmbedOwned = false;
-                OrtValue speakerEmbed = null;
+                OrtValue? speakerEmbed = null;
 
-                bool usesClonedVoice = voiceClonePrompt != null &&
-                    (voiceClonePrompt.XVectorOnlyMode[idx] || voiceClonePrompt.IclMode[idx]);
+                var clone = voiceClonePrompt != null &&
+                    (voiceClonePrompt.XVectorOnlyMode[idx] || voiceClonePrompt.IclMode[idx])
+                    ? voiceClonePrompt
+                    : null;
 
-                if (!usesClonedVoice)
+                if (clone == null)
                 {
                     if (!string.IsNullOrEmpty(speaker) &&
                         config.Talker.SpkId != null &&
@@ -125,7 +117,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     // caller reuses or modifies that float[] between generations the OrtValue
                     // will see stale/corrupt data.  Copy into a fresh ORT-allocated buffer so
                     // this OrtValue owns its own data and is independent of the caller.
-                    var spk = voiceClonePrompt.RefSpkEmbedding[idx].GetTensorMutableDataAsSpan<float>();
+                    var refEmbedding = clone.RefSpkEmbedding[idx]
+                        ?? throw new InvalidOperationException($"Item {idx} uses a cloned voice but has no speaker embedding.");
+                    var spk = refEmbedding.GetTensorMutableDataAsSpan<float>();
                     speakerEmbed = OrtTensor.AllocFloat([1, 1, spk.Length]);
                     spk.CopyTo(speakerEmbed.GetTensorMutableDataAsSpan<float>());
                     speakerEmbedOwned = true;
@@ -134,7 +128,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 // Language and dialect handling
                 int? languageId = null;
                 if (!string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase) &&
-                    config.Talker.CodecLanguageId.TryGetValue(language.ToLower(), out int langVal))
+                    config.Talker.CodecLanguageId?.TryGetValue(language.ToLowerInvariant(), out int langVal) == true)
                     languageId = langVal;
 
                 if ((string.Equals(language, "chinese", StringComparison.OrdinalIgnoreCase) ||
@@ -142,7 +136,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     !string.IsNullOrEmpty(speaker) &&
                     config.Talker.SpkIsDialect?.TryGetValue(speaker.ToLower(), out var dialectObj) == true &&
                     dialectObj is string dialect &&
-                    config.Talker.CodecLanguageId.TryGetValue(dialect.ToLowerInvariant(), out int dialectId))
+                    config.Talker.CodecLanguageId?.TryGetValue(dialect.ToLowerInvariant(), out int dialectId) == true)
                 {
                     // spk_is_dialect holds false for standard speakers, or the dialect's language key.
                     languageId = dialectId;
@@ -211,16 +205,16 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 OrtValue trailEmbed;
                 int trailSeq;
 
-                if (voiceClonePrompt?.RefCode[idx] != null && voiceClonePrompt.IclMode[idx])
+                if (clone != null && clone.IclMode[idx] && clone.RefCode[idx].Data != null)
                 {
-                    if (refIds == null || refIds[idx] == null)
+                    if (refIds == null || idx >= refIds.Count || refIds[idx] is not { } refTextIds)
                         throw new InvalidOperationException("ref_text required for ICL mode");
 
                     var (iclOrt, iclS, trailOrt, trailS) = GenerateIclPrompt(
                         embeddings, config,
                         ids, 3, ids.Length - 5,
-                        refIds[idx], 3, refIds[idx].Length - 2,
-                        voiceClonePrompt.RefCode[idx],
+                        refTextIds, 3, refTextIds.Length - 2,
+                        clone.RefCode[idx],
                         ttsPadEmbed, ttsEosEmbed,
                         nonStreamingMode, D);
 

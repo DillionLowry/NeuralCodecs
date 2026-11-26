@@ -9,7 +9,7 @@ public interface IQwenTTS
     SynthesisResult GenerateWithVoiceClone(
         string text,
         string referenceAudioPath,
-        string referenceText = null,
+        string? referenceText = null,
         string language = "auto",
         bool xVectorOnly = false,
         int maxNewTokens = 1024,
@@ -29,7 +29,7 @@ public interface IQwenTTS
     IEnumerable<StreamingChunk> GenerateStreamingWithVoiceClone(
         string text,
         string referenceAudioPath,
-        string referenceText = null,
+        string? referenceText = null,
         string language = "auto",
         bool xVectorOnly = false,
         int maxNewTokens = 1024,

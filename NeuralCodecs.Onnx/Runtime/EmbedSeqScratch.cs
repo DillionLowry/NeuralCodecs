@@ -15,7 +15,7 @@ namespace NeuralCodecs.Onnx.Runtime
     public sealed class EmbedSeqScratch : IDisposable
     {
         private float[] _buf;           // [B * _maxSlots * D] managed backing store
-        private float[] _viewBuf;       // [B * _maxSlots * D] compaction buffer for B>1
+        private float[] _viewBuf = [];  // [B * _maxSlots * D] compaction buffer for B>1
         private int _B, _D, _maxSlots;
 
         public EmbedSeqScratch(int batch, int hidDim, int maxSlots)
@@ -88,10 +88,12 @@ namespace NeuralCodecs.Onnx.Runtime
                 _viewBuf = new float[size];
         }
 
+        /// <summary>Releases the backing arrays.</summary>
         public void Dispose()
         {
-            _buf = null;
-            _viewBuf = null;
+            _buf = [];
+            _viewBuf = [];
+            _B = _D = _maxSlots = 0;
         }
     }
 }

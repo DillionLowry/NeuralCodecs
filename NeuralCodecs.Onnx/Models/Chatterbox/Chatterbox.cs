@@ -56,7 +56,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private readonly object _lockObject = new();
     private readonly Random _random = new();
     private bool _disposed = false;
-    private string _modelDirectory;
+    // Null when the instance was built from sessions, so there is no default voice to fall back to.
+    private readonly string? _modelDirectory;
 
     /// <summary>
     /// Gets the model configuration.
@@ -352,7 +353,13 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         if (string.IsNullOrEmpty(targetVoicePath))
             targetVoicePath = options.TargetVoicePath;
         if (string.IsNullOrEmpty(targetVoicePath))
+        {
+            if (_modelDirectory is null)
+                throw new ArgumentException(
+                    "No target voice was given, and this instance was created from sessions, so it has no default_voice.wav. " +
+                    "Pass a target voice path or set GenerationOptions.TargetVoicePath.", nameof(targetVoicePath));
             targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
+        }
 
         if (!File.Exists(targetVoicePath))
         {

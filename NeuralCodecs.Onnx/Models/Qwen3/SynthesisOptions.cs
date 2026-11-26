@@ -18,7 +18,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         }
 
         /// <summary>Text to synthesize.</summary>
-        public string Text { get; set; }
+        public string Text { get; set; } = "";
 
         /// <summary>Reference audio samples (mono float PCM).</summary>
         public float[]? ReferenceAudio { get; set; }
@@ -143,7 +143,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
     public class BatchSynthesisOptions
     {
         /// <summary>List of per-item synthesis options. Each item is processed in parallel within the model.</summary>
-        public IReadOnlyList<SynthesisOptions> Items { get; set; }
+        public IReadOnlyList<SynthesisOptions> Items { get; set; } = [];
 
         /// <summary>
         /// Maximum new tokens across all items. Shorter sequences are padded to this length
