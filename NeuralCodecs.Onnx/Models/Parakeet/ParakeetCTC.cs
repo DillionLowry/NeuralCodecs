@@ -3,28 +3,24 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using System;
 using System.Buffers;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Models.Parakeet;
 
 /// <summary>
-/// Parakeet CTC automatic speech recognition model implementation.
-/// Supports FastConformer-CTC architecture for speech-to-text conversion.
-/// This is an ASR model (speech-to-text), not a TTS model.
+/// Parakeet CTC automatic speech recognition model implementation. Supports FastConformer-CTC
+/// architecture for speech-to-text conversion. This is an ASR model (speech-to-text), not a TTS model.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public class ParakeetCTC : INeuralCodec
 {
     private readonly OnnxSessionManager _sessionManager;
@@ -117,8 +113,9 @@ public class ParakeetCTC : INeuralCodec
     /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
     /// <param name="cancellationToken">Cancels the model run.</param>
     /// <returns>The detailed transcription.</returns>
-    /// <exception cref="ArgumentException">The sample rate is wrong, or the audio is shorter than
-    /// <see cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// The sample rate is wrong, or the audio is shorter than <see cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/>.
+    /// </exception>
     public ParakeetTranscription TranscribeDetailed(float[] audioData, int sampleRate = 16000, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -151,7 +148,9 @@ public class ParakeetCTC : INeuralCodec
     /// <summary>
     /// Transcribes an audio file and returns the detailed result. See <see cref="TranscribeDetailed"/>.
     /// </summary>
-    /// <param name="audioFilePath">Path to the audio file. It is downmixed and resampled to 16 kHz.</param>
+    /// <param name="audioFilePath">
+    /// Path to the audio file. It is downmixed and resampled to 16 kHz.
+    /// </param>
     /// <param name="cancellationToken">Cancels the model run.</param>
     /// <returns>The detailed transcription.</returns>
     public ParakeetTranscription TranscribeFileDetailed(string audioFilePath, CancellationToken cancellationToken = default)
@@ -162,15 +161,17 @@ public class ParakeetCTC : INeuralCodec
 
     /// <summary>
     /// Transcribes multiple audio files in batch (synchronous). Files are run through the model
-    /// <see cref="ParakeetConfig.InferenceOptions.BatchSize"/> at a time, padded as
-    /// <see cref="ParakeetConfig.AudioPreprocessConfig.PaddingSide"/> and
-    /// <see cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/> specify. Every file is attempted, even
-    /// after one fails.
+    /// <see cref="ParakeetConfig.InferenceOptions.BatchSize"/> at a time, padded as <see
+    /// cref="ParakeetConfig.AudioPreprocessConfig.PaddingSide"/> and <see
+    /// cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/> specify. Every file is attempted,
+    /// even after one fails.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
     /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
-    /// <exception cref="TranscriptionBatchException">One or more files failed. The exception holds the
-    /// transcriptions that succeeded and the error for each file that failed.</exception>
+    /// <exception cref="TranscriptionBatchException">
+    /// One or more files failed. The exception holds the transcriptions that succeeded and the
+    /// error for each file that failed.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string[] TranscribeFiles(string[] audioFilePaths)
     {
@@ -231,8 +232,8 @@ public class ParakeetCTC : INeuralCodec
     }
 
     /// <summary>
-    /// Splits audio longer than <see cref="ParakeetConfig.AudioPreprocessConfig.MaxDuration"/> into consecutive
-    /// windows of that length. Audio within the limit, or with no limit, is one window.
+    /// Splits audio longer than <see cref="ParakeetConfig.AudioPreprocessConfig.MaxDuration"/> into
+    /// consecutive windows of that length. Audio within the limit, or with no limit, is one window.
     /// </summary>
     private List<(float[] Samples, double Offset)> SplitWindows(float[] audio, int sampleRate)
     {
@@ -375,13 +376,15 @@ public class ParakeetCTC : INeuralCodec
     }
 
     /// <summary>
-    /// Runs one batch of audio through the model and decodes each item. Mel features of different lengths are
-    /// padded to the longest with <see cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/>, and only the
-    /// valid output frames of each item are decoded.
+    /// Runs one batch of audio through the model and decodes each item. Mel features of different
+    /// lengths are padded to the longest with <see
+    /// cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/>, and only the valid output frames
+    /// of each item are decoded.
     /// </summary>
     /// <remarks>
-    /// The attention mask is all ones. The Parakeet CTC ONNX export returns NaN logits for every frame of an item
-    /// whose padded frames are masked out, so padded frames are attended to as ordinary feature frames instead.
+    /// The attention mask is all ones. The Parakeet CTC ONNX export returns NaN logits for every
+    /// frame of an item whose padded frames are masked out, so padded frames are attended to as
+    /// ordinary feature frames instead.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private List<ParakeetTranscription> RunModel(List<float[]> batch, int sampleRate, CancellationToken cancellationToken)
@@ -469,9 +472,10 @@ public class ParakeetCTC : INeuralCodec
     }
 
     /// <summary>
-    /// Number of encoder output frames for an item with <paramref name="melFrames"/> valid mel frames. The
-    /// FastConformer front end halves the length three times (stride-2 convolutions with padding), which is
-    /// checked against the padded batch; other front ends fall back to the length ratio.
+    /// Number of encoder output frames for an item with <paramref name="melFrames"/> valid mel
+    /// frames. The FastConformer front end halves the length three times (stride-2 convolutions
+    /// with padding), which is checked against the padded batch; other front ends fall back to the
+    /// length ratio.
     /// </summary>
     internal static int SubsampledLength(int melFrames, int maxMelFrames, int outFrames)
     {
@@ -488,7 +492,7 @@ public class ParakeetCTC : INeuralCodec
         return Math.Max(1, (int)Math.Round(melFrames * (double)outFrames / maxMelFrames));
     }
 
-    #endregion
+    #endregion Transcription - Primary API
 
     #region Transcription - Async API
 
@@ -525,8 +529,8 @@ public class ParakeetCTC : INeuralCodec
     }
 
     /// <summary>
-    /// Transcribes multiple audio files in batch on the thread pool. The files run one after another, as in
-    /// <see cref="TranscribeFiles"/>, because the model is not safe for concurrent calls.
+    /// Transcribes multiple audio files in batch on the thread pool. The files run one after
+    /// another, as in <see cref="TranscribeFiles"/>, because the model is not safe for concurrent calls.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
     /// <param name="cancellationToken">Cancels the batch before it starts.</param>
@@ -543,7 +547,7 @@ public class ParakeetCTC : INeuralCodec
         return Task.Run(() => TranscribeFiles(audioFilePaths), cancellationToken);
     }
 
-    #endregion
+    #endregion Transcription - Async API
 
     #region Audio Processing
 
@@ -741,15 +745,17 @@ public class ParakeetCTC : INeuralCodec
         }
     }
 
-    #endregion
+    #endregion Audio Processing
 
     #region Utility Methods
 
     /// <summary>
     /// Gets information about the loaded model.
     /// </summary>
-    /// <returns>The model file, architecture, sample rate, configuration metadata, and graph inputs and outputs.
-    /// <see cref="ModelInfo.ToString"/> formats it for display.</returns>
+    /// <returns>
+    /// The model file, architecture, sample rate, configuration metadata, and graph inputs and
+    /// outputs. <see cref="ModelInfo.ToString"/> formats it for display.
+    /// </returns>
     public ModelInfo GetModelInfo()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -805,13 +811,13 @@ public class ParakeetCTC : INeuralCodec
         return true;
     }
 
-    #endregion
+    #endregion Utility Methods
 
     #region IDisposable
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
-    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
+    /// no weights to load afterwards. Construct a new instance, or use the matching
     /// <c>NeuralCodecs.CreateParakeetCTCAsync</c> factory, to load a different model file.
     /// </summary>
     /// <exception cref="NotSupportedException">Always thrown.</exception>
@@ -836,5 +842,5 @@ public class ParakeetCTC : INeuralCodec
         GC.SuppressFinalize(this);
     }
 
-    #endregion
+    #endregion IDisposable
 }

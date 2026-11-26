@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models.PocketTTS;
 
-/// <summary>Describes one streaming state tensor in a PocketTTS ONNX graph.</summary>
+/// <summary>
+/// Describes one streaming state tensor in a PocketTTS ONNX graph.
+/// </summary>
 internal sealed class PocketTtsStateEntry
 {
     [JsonPropertyName("input_name")] public required string InputName { get; init; }
@@ -16,7 +18,9 @@ internal sealed class PocketTtsStateEntry
     [JsonPropertyName("key")] public string? Key { get; init; }
 }
 
-/// <summary>Metadata stored in a PocketTTS bundle.json file.</summary>
+/// <summary>
+/// Metadata stored in a PocketTTS bundle.json file.
+/// </summary>
 internal sealed class PocketTtsBundle
 {
     [JsonPropertyName("sample_rate")] public int SampleRate { get; init; }

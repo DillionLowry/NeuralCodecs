@@ -1,13 +1,19 @@
-using NeuralCodecs.Onnx.Audio;
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
-/// <summary>Runs the four Higgs Audio V2 tokenizer graphs used by OmniVoice.</summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <summary>
+/// Runs the four Higgs Audio V2 tokenizer graphs used by OmniVoice.
+/// </summary>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed class HiggsAudioCodec : IDisposable
 {
     public const int SampleRate = 24000;
@@ -35,7 +41,9 @@ public sealed class HiggsAudioCodec : IDisposable
         _decoder = OnnxSessionFactory.Create(Path.Combine(directory, "higgs_decoder.onnx"), options);
     }
 
-    /// <summary>Encodes 24 kHz mono audio to codes shaped (codebooks, frames).</summary>
+    /// <summary>
+    /// Encodes 24 kHz mono audio to codes shaped (codebooks, frames).
+    /// </summary>
     public long[,] Encode(float[] waveform)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -70,7 +78,9 @@ public sealed class HiggsAudioCodec : IDisposable
         return codes;
     }
 
-    /// <summary>Decodes codes shaped (codebooks, frames) to 24 kHz mono audio.</summary>
+    /// <summary>
+    /// Decodes codes shaped (codebooks, frames) to 24 kHz mono audio.
+    /// </summary>
     public float[] Decode(long[,] codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

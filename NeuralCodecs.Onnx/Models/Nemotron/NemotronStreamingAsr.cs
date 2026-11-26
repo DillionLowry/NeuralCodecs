@@ -1,7 +1,7 @@
-using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Core.Configuration;
 using Microsoft.ML.OnnxRuntimeGenAI;
+using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -14,7 +14,11 @@ namespace NeuralCodecs.Onnx.Models.Nemotron;
 /// Nemotron 3.5 multilingual streaming ASR, running the ONNX export through the ONNX Runtime GenAI
 /// streaming processor. Audio must be mono 16 kHz float PCM.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed partial class NemotronStreamingAsr : IDisposable
 {
     public const int SampleRate = 16000;
@@ -40,14 +44,18 @@ public sealed partial class NemotronStreamingAsr : IDisposable
         _tokenizer = new GenAiTokenizer(_model);
     }
 
-    /// <summary>Starts an independent stream with its own encoder and decoder state.</summary>
+    /// <summary>
+    /// Starts an independent stream with its own encoder and decoder state.
+    /// </summary>
     public NemotronAsrStream CreateStream()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return new NemotronAsrStream(_model, _tokenizer, _languageIndex);
     }
 
-    /// <summary>Transcribes a complete mono 16 kHz clip.</summary>
+    /// <summary>
+    /// Transcribes a complete mono 16 kHz clip.
+    /// </summary>
     public string Transcribe(ReadOnlySpan<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -57,7 +65,10 @@ public sealed partial class NemotronStreamingAsr : IDisposable
         return WhitespaceRegex().Replace(text.ToString(), " ").Trim();
     }
 
-    /// <summary>Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>, then transcribes it.</summary>
+    /// <summary>
+    /// Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>, then
+    /// transcribes it.
+    /// </summary>
     public string TranscribeFile(string audioFilePath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -80,7 +91,9 @@ public sealed partial class NemotronStreamingAsr : IDisposable
     private static partial Regex WhitespaceRegex();
 }
 
-/// <summary>Incremental transcription state for one continuous audio stream.</summary>
+/// <summary>
+/// Incremental transcription state for one continuous audio stream.
+/// </summary>
 public sealed partial class NemotronAsrStream : IDisposable
 {
     // The processor buffers small writes, so bounded slices keep every completed chunk observable.
@@ -105,10 +118,14 @@ public sealed partial class NemotronAsrStream : IDisposable
             _generator.SetRuntimeOption("lang_id", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    /// <summary>The most recent locale tag emitted by the model, such as en-US.</summary>
+    /// <summary>
+    /// The most recent locale tag emitted by the model, such as en-US.
+    /// </summary>
     public string? DetectedLanguage { get; private set; }
 
-    /// <summary>Feeds mono 16 kHz samples and returns any newly decoded text.</summary>
+    /// <summary>
+    /// Feeds mono 16 kHz samples and returns any newly decoded text.
+    /// </summary>
     public string Push(ReadOnlySpan<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -124,7 +141,9 @@ public sealed partial class NemotronAsrStream : IDisposable
         return text.ToString();
     }
 
-    /// <summary>Processes buffered audio and returns the final text. The stream cannot be reused afterward.</summary>
+    /// <summary>
+    /// Processes buffered audio and returns the final text. The stream cannot be reused afterward.
+    /// </summary>
     public string Flush()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

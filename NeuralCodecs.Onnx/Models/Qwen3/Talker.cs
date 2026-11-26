@@ -1,8 +1,8 @@
-using System.Diagnostics.CodeAnalysis;
-using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
+using System.Diagnostics.CodeAnalysis;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -11,34 +11,39 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// </summary>
     public class GenerationResult
     {
-        /// <summary>Codec codes for each batch element: (codes array, frame count, group count).</summary>
+        /// <summary>
+        /// Codec codes for each batch element: (codes array, frame count, group count).
+        /// </summary>
         public List<(long[] Codes, int Frames, int Groups)> Codes { get; set; } = [];
 
-        /// <summary>Hidden states for each batch element: (hidden array, frame count, hidden dimension).</summary>
+        /// <summary>
+        /// Hidden states for each batch element: (hidden array, frame count, hidden dimension).
+        /// </summary>
         public List<(float[] Hidden, int Frames, int HidDim)> Hidden { get; set; } = [];
     }
 
     /// <summary>
-    /// Output from the streaming generation core: per-batch code chunks plus complete result on final yield.
+    /// Output from the streaming generation core: per-batch code chunks plus complete result on
+    /// final yield.
     /// </summary>
     public class StreamingCoreOutput
     {
         /// <summary>
-        /// Per-batch-element code chunks for frames generated since last yield.
-        /// Index corresponds to batch element index.
+        /// Per-batch-element code chunks for frames generated since last yield. Index corresponds
+        /// to batch element index.
         /// </summary>
         public CodeChunk[] Chunks { get; set; } = [];
 
         /// <summary>
-        /// Non-null only on the final yield — the complete generation result
-        /// (equivalent to non-streaming <see cref="GenerationResult"/>).
+        /// Non-null only on the final yield — the complete generation result (equivalent to
+        /// non-streaming <see cref="GenerationResult"/>).
         /// </summary>
         public GenerationResult? Result { get; set; }
     }
 
     /// <summary>
-    /// Talker (decoder) model for generating codec codes from text embeddings and speaker embeddings.
-    /// Implements autoregressive generation with prefill + streaming decode steps.
+    /// Talker (decoder) model for generating codec codes from text embeddings and speaker
+    /// embeddings. Implements autoregressive generation with prefill + streaming decode steps.
     /// Supports both streaming and non-streaming generation modes with efficient buffer pre-allocation.
     /// </summary>
     public class Talker : IQwen3Talker
@@ -74,28 +79,34 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private OrtValue? _genStepOrt;       // [batch] int64 — reused each group
         private long[]? _subcodeIds;         // [batch * (numGroups-1)] — reused each step
 
-        // Pre-allocated decode-step output buffers, created by EnsureDecodeBuffers — eliminates alloc+dealloc per step
+        // Pre-allocated decode-step output buffers, created by EnsureDecodeBuffers — eliminates
+        // alloc+dealloc per step
         private OrtValue? _preLogits;        // [batch, 1, V] — reused decode logits
+
         private OrtValue? _preHidden;        // [batch, 1, D] — reused decode hidden
         private OrtValue? _lastHidOrt;       // [batch, 1, D] — reused for WriteSlot(0)
         private OrtValue? _nextIds2D;        // [batch, 1] long — reused for codec embed input
         private OrtValue? _subNextIds2D;     // [batch, 1] long — reused for code predictor embed input
         private readonly string[] _cpOutputNames; // cached output names for code predictor
 
-        /// <summary>Gets the embeddings instance for text/codec projection.</summary>
+        /// <summary>
+        /// Gets the embeddings instance for text/codec projection.
+        /// </summary>
         public TalkerEmbeddings Embeddings => _embeddings;
 
-        /// <inheritdoc />
+        /// <inheritdoc/>
         ITalkerEmbeddings IQwen3Talker.Embeddings => _embeddings;
 
-        /// <inheritdoc />
+        /// <inheritdoc/>
         public bool SupportsBatch => true;
 
         /// <summary>
         /// Initializes the Talker model with ONNX sessions.
         /// </summary>
         /// <param name="config">Talker configuration.</param>
-        /// <param name="onnxDir">Directory containing talker_prefill.onnx, talker_decode.onnx, and code_predictor.onnx.</param>
+        /// <param name="onnxDir">
+        /// Directory containing talker_prefill.onnx, talker_decode.onnx, and code_predictor.onnx.
+        /// </param>
         /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
         public Talker(Qwen3TTSConfig.TalkerConfig config, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
         {
@@ -117,8 +128,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Non-streaming generation: runs the full autoregressive loop and returns
-        /// the complete result. Delegates to the streaming core and collects all chunks.
+        /// Non-streaming generation: runs the full autoregressive loop and returns the complete
+        /// result. Delegates to the streaming core and collects all chunks.
         /// </summary>
         public GenerationResult GenerateCodes(
             OrtValue inputsEmbeds,
@@ -153,10 +164,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Streaming generation: yields <see cref="CodeChunk"/> every <paramref name="chunkSizeFrames"/>
-        /// frames. Each chunk contains per-batch-element codes for the frames generated since the last yield.
-        /// The final chunk has <see cref="StreamingCoreOutput.Result"/> populated with the complete
-        /// <see cref="GenerationResult"/> (identical to what <see cref="GenerateCodes"/> returns).
+        /// Streaming generation: yields <see cref="CodeChunk"/> every <paramref
+        /// name="chunkSizeFrames"/> frames. Each chunk contains per-batch-element codes for the
+        /// frames generated since the last yield. The final chunk has <see
+        /// cref="StreamingCoreOutput.Result"/> populated with the complete <see
+        /// cref="GenerationResult"/> (identical to what <see cref="GenerateCodes"/> returns).
         /// </summary>
         public IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
             OrtValue inputsEmbeds,
@@ -181,8 +193,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Core autoregressive loop that yields intermediate code chunks for streaming
-        /// and produces the complete <see cref="GenerationResult"/> on the final yield.
+        /// Core autoregressive loop that yields intermediate code chunks for streaming and produces
+        /// the complete <see cref="GenerationResult"/> on the final yield.
         /// </summary>
         private IEnumerable<StreamingCoreOutput> GenerateCodesCore(
             OrtValue inputsEmbeds,
@@ -228,8 +240,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             var finished = new bool[batch];
 
-            // Ensure per-generation scratch fields are sized
-            // numGroups+1 slots: 0=lastHid, 1=firstEmb, 2..G=subEmbs
+            // Ensure per-generation scratch fields are sized numGroups+1 slots: 0=lastHid,
+            // 1=firstEmb, 2..G=subEmbs
             _embedSeqScratch ??= new EmbedSeqScratch(batch, hidDim, numGroups + 1);
             _embedSeqScratch.EnsureCapacity(batch, hidDim, numGroups + 1);
 
@@ -246,246 +258,249 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
             try
             {
-            var initMask = mask.CreateView();
-            (logitsOrt, hiddenOrt, pastKvs) = RunPrefill(curEmbeds, initMask);
-            initMask.Dispose();
+                var initMask = mask.CreateView();
+                (logitsOrt, hiddenOrt, pastKvs) = RunPrefill(curEmbeds, initMask);
+                initMask.Dispose();
 
-            var lif = logitsOrt.GetTensorTypeAndShape();
-            talkerV = (int)lif.Shape[2];
-            mainScratch.EnsureCapacity(batch, talkerV);
+                var lif = logitsOrt.GetTensorTypeAndShape();
+                talkerV = (int)lif.Shape[2];
+                mainScratch.EnsureCapacity(batch, talkerV);
 
-            // Pre-allocate reusable decode-step buffers (items 1, 4, 5)
-            EnsureDecodeBuffers(batch, talkerV, hidDim);
+                // Pre-allocate reusable decode-step buffers (items 1, 4, 5)
+                EnsureDecodeBuffers(batch, talkerV, hidDim);
 
-            if (_gpuAvailable && _decodePastNames.Length > 0)
-            {
-                try { InitIoBinding(); useIoBinding = true; }
-                catch (Exception) { CleanupIoBinding(); }
-            }
-
-            // Initialize hot-loop embed buffers (IO binding on GPU, pre-allocated output on CPU)
-            // The ID buffers are bound once here and mutated in place on each step.
-            _embeddings.InitHotLoop(batch, hidDim, _gpuAvailable, _nextIds2D, _subNextIds2D);
-
-            for (int step = 0; step < maxNewTokens; step++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var ls = logitsOrt.GetTensorTypeAndShape();
-                int S = (int)ls.Shape[1];
-                int V = (int)ls.Shape[2];
-
-                var nextIds = SamplingUtils.SampleNextToken(
-                    logitsOrt, batch, S, V,
-                    (repetitionPenalty != 1f && histCurrentT > 0) ? histOrt : null,
-                    histCurrentT,
-                    repetitionPenalty, suppressTokens,
-                    doSample, topK, topP, temperature,
-                    mainScratch, rng);
-
-                if (repetitionPenalty != 1f)
+                if (_gpuAvailable && _decodePastNames.Length > 0)
                 {
-                    if (histOrt == null)
+                    try { InitIoBinding(); useIoBinding = true; }
+                    catch (Exception) { CleanupIoBinding(); }
+                }
+
+                // Initialize hot-loop embed buffers (IO binding on GPU, pre-allocated output on
+                // CPU) The ID buffers are bound once here and mutated in place on each step.
+                _embeddings.InitHotLoop(batch, hidDim, _gpuAvailable, _nextIds2D, _subNextIds2D);
+
+                for (int step = 0; step < maxNewTokens; step++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var ls = logitsOrt.GetTensorTypeAndShape();
+                    int S = (int)ls.Shape[1];
+                    int V = (int)ls.Shape[2];
+
+                    var nextIds = SamplingUtils.SampleNextToken(
+                        logitsOrt, batch, S, V,
+                        (repetitionPenalty != 1f && histCurrentT > 0) ? histOrt : null,
+                        histCurrentT,
+                        repetitionPenalty, suppressTokens,
+                        doSample, topK, topP, temperature,
+                        mainScratch, rng);
+
+                    if (repetitionPenalty != 1f)
                     {
-                        int initCap = Math.Min(32, maxNewTokens);
-                        histOrt = OrtTensor.AllocLong([batch, initCap]);
-                        histCapT = initCap;
-                    }
-                    else if (histCurrentT >= histCapT)
-                    {
-                        int newCap = histCapT * 2;
-                        var newHist = OrtTensor.AllocLong([batch, newCap]);
-                        var src = histOrt.GetTensorDataAsSpan<long>();
-                        var dst = newHist.GetTensorMutableDataAsSpan<long>();
+                        if (histOrt == null)
+                        {
+                            int initCap = Math.Min(32, maxNewTokens);
+                            histOrt = OrtTensor.AllocLong([batch, initCap]);
+                            histCapT = initCap;
+                        }
+                        else if (histCurrentT >= histCapT)
+                        {
+                            int newCap = histCapT * 2;
+                            var newHist = OrtTensor.AllocLong([batch, newCap]);
+                            var src = histOrt.GetTensorDataAsSpan<long>();
+                            var dst = newHist.GetTensorMutableDataAsSpan<long>();
+                            for (int b = 0; b < batch; b++)
+                                src.Slice(b * histCapT, histCurrentT)
+                                   .CopyTo(dst.Slice(b * newCap, histCurrentT));
+                            histOrt.Dispose();
+                            histOrt = newHist;
+                            histCapT = newCap;
+                        }
+
+                        var histSpan = histOrt.GetTensorMutableDataAsSpan<long>();
                         for (int b = 0; b < batch; b++)
-                            src.Slice(b * histCapT, histCurrentT)
-                               .CopyTo(dst.Slice(b * newCap, histCurrentT));
-                        histOrt.Dispose();
-                        histOrt = newHist;
-                        histCapT = newCap;
+                            histSpan[b * histCapT + histCurrentT] = nextIds[b];
+                        histCurrentT++;
                     }
 
-                    var histSpan = histOrt.GetTensorMutableDataAsSpan<long>();
                     for (int b = 0; b < batch; b++)
-                        histSpan[b * histCapT + histCurrentT] = nextIds[b];
-                    histCurrentT++;
-                }
-
-                for (int b = 0; b < batch; b++)
-                    if (finished[b]) nextIds[b] = eosTokenId;
-                for (int b = 0; b < batch; b++)
-                    if (nextIds[b] == eosTokenId) finished[b] = true;
-
-                // Item 1: skip dispose when pointing to pre-allocated buffer
-                if (logitsOrt != _preLogits) logitsOrt.Dispose();
-                logitsOrt = null;
-
-                // Item 5: reuse pre-allocated [batch, 1] long tensor instead of allocating per step
-                nextIds.AsSpan(0, batch).CopyTo(_nextIds2D.GetTensorMutableDataAsSpan<long>());
-                // Item 6: hot-path embed — writes into pre-allocated buffer (IO binding on GPU, pre-alloc Run on CPU)
-                var firstEmb = _embeddings.CodecEmbedHot();
-
-                ExtractLastFrameInto(hiddenOrt, batch, hidDim, allHiddenFlat, stepsFilled * batch * hidDim);
-                // Item 1: skip dispose when pointing to pre-allocated buffer
-                if (hiddenOrt != _preHidden) hiddenOrt.Dispose();
-                hiddenOrt = null;
-
-                var sumSpan = codecSumOrt.GetTensorMutableDataAsSpan<float>();
-                firstEmb.GetTensorDataAsSpan<float>().CopyTo(sumSpan);
-
-                // Item 4: reuse pre-allocated _lastHidOrt instead of alloc+dispose per step
-                new ReadOnlySpan<float>(allHiddenFlat, stepsFilled * batch * hidDim, batch * hidDim)
-                    .CopyTo(_lastHidOrt.GetTensorMutableDataAsSpan<float>());
-                _embedSeqScratch.WriteSlot(0, _lastHidOrt);
-                _embedSeqScratch.WriteSlot(1, firstEmb);
-
-                var subcodeSpan = _subcodeIds.AsSpan(0, subIdLen);
-
-                for (int g = 0; g < numGroups - 1; g++)
-                {
-                    _genStepOrt.GetTensorMutableDataAsSpan<long>().Fill(g);
-
-                    // ViewUpTo: one O(prefix) copy vs O(groups²) chain — see EmbedSeqScratch
-                    using var embedView = _embedSeqScratch.ViewUpTo(g + 2);
-
-                    _cpInputs[_codePredictor.InputNames[0]] = embedView;
-                    _cpInputs[_codePredictor.InputNames[1]] = _genStepOrt;
-                    // Item 6: reuse cached output name array instead of allocating per inner iteration
-                    using var subRes = _codePredictor.Run(_runOpts, _cpInputs, _cpOutputNames);
-
-                    var subShape = subRes[0].GetTensorTypeAndShape();
-                    int subV = (int)subShape.Shape[^1];
-
-                    subScratch ??= new SamplingScratch(subV, batch);
-                    subScratch.EnsureCapacity(batch, subV);
-
-                    var subNext = SamplingUtils.SampleNextToken(
-                        subRes[0], batch, 1, subV,
-                        null, 0, 1f, null,
-                        subDoSample, subTopK, subTopP, subTemperature,
-                        subScratch, rng);
-
+                        if (finished[b]) nextIds[b] = eosTokenId;
                     for (int b = 0; b < batch; b++)
-                        subcodeSpan[b * (numGroups - 1) + g] = subNext[b];
+                        if (nextIds[b] == eosTokenId) finished[b] = true;
 
-                    // Item 6: reuse pre-allocated [batch, 1] + hot-path embed (IO binding / pre-alloc output)
-                    subNext.AsSpan(0, batch).CopyTo(_subNextIds2D.GetTensorMutableDataAsSpan<long>());
-                    var subEmb = _embeddings.CodePredictorEmbedHot(g);
+                    // Item 1: skip dispose when pointing to pre-allocated buffer
+                    if (logitsOrt != _preLogits) logitsOrt.Dispose();
+                    logitsOrt = null;
 
-                    var subSpan = subEmb.GetTensorDataAsSpan<float>();
-                    for (int i = 0; i < sumSpan.Length; i++) sumSpan[i] += subSpan[i];
+                    // Item 5: reuse pre-allocated [batch, 1] long tensor instead of allocating per step
+                    nextIds.AsSpan(0, batch).CopyTo(_nextIds2D.GetTensorMutableDataAsSpan<long>());
+                    // Item 6: hot-path embed — writes into pre-allocated buffer (IO binding on GPU,
+                    // pre-alloc Run on CPU)
+                    var firstEmb = _embeddings.CodecEmbedHot();
 
-                    _embedSeqScratch.WriteSlot(g + 2, subEmb);
-                }
+                    ExtractLastFrameInto(hiddenOrt, batch, hidDim, allHiddenFlat, stepsFilled * batch * hidDim);
+                    // Item 1: skip dispose when pointing to pre-allocated buffer
+                    if (hiddenOrt != _preHidden) hiddenOrt.Dispose();
+                    hiddenOrt = null;
 
-                var trailSrc = step < trailLen ? trailingTextHidden : ttsPadEmbed;
-                var tsi = trailSrc.GetTensorTypeAndShape();
-                int trailS = (int)tsi.Shape[1];
-                int frameIdx = step < trailLen ? step : 0;
-                var trailSpan = trailSrc.GetTensorDataAsSpan<float>();
+                    var sumSpan = codecSumOrt.GetTensorMutableDataAsSpan<float>();
+                    firstEmb.GetTensorDataAsSpan<float>().CopyTo(sumSpan);
 
-                for (int b = 0; b < batch; b++)
-                {
-                    var frame = trailSpan.Slice((b * trailS + frameIdx) * hidDim, hidDim);
-                    var dst = sumSpan.Slice(b * hidDim, hidDim);
-                    for (int d = 0; d < hidDim; d++) dst[d] += frame[d];
-                }
+                    // Item 4: reuse pre-allocated _lastHidOrt instead of alloc+dispose per step
+                    new ReadOnlySpan<float>(allHiddenFlat, stepsFilled * batch * hidDim, batch * hidDim)
+                        .CopyTo(_lastHidOrt.GetTensorMutableDataAsSpan<float>());
+                    _embedSeqScratch.WriteSlot(0, _lastHidOrt);
+                    _embedSeqScratch.WriteSlot(1, firstEmb);
 
-                int codeBase = stepsFilled * batch * numGroups;
-                for (int b = 0; b < batch; b++)
-                {
-                    allCodesFlat[codeBase + b * numGroups] = nextIds[b];
+                    var subcodeSpan = _subcodeIds.AsSpan(0, subIdLen);
+
                     for (int g = 0; g < numGroups - 1; g++)
-                        allCodesFlat[codeBase + b * numGroups + g + 1] = subcodeSpan[b * (numGroups - 1) + g];
-                }
-                stepsFilled++;
-
-                bool allDone = AllFinished(finished);
-                bool isLastStep = allDone || step == maxNewTokens - 1;
-                int framesSinceLastChunk = stepsFilled - lastChunkEnd;
-
-                // Yield a streaming chunk when we've accumulated enough frames or generation is complete
-                if (framesSinceLastChunk >= chunkSizeFrames || isLastStep)
-                {
-                    var chunks = ExtractChunksForBatch(
-                        allCodesFlat, batch, numGroups, lastChunkEnd, stepsFilled, eosTokenId);
-                    lastChunkEnd = stepsFilled;
-
-                    var output = new StreamingCoreOutput { Chunks = chunks };
-
-                    if (isLastStep)
                     {
-                        output.Result = BuildResult(
-                            allCodesFlat, allHiddenFlat, stepsFilled, batch, numGroups, hidDim, eosTokenId);
+                        _genStepOrt.GetTensorMutableDataAsSpan<long>().Fill(g);
+
+                        // ViewUpTo: one O(prefix) copy vs O(groups²) chain — see EmbedSeqScratch
+                        using var embedView = _embedSeqScratch.ViewUpTo(g + 2);
+
+                        _cpInputs[_codePredictor.InputNames[0]] = embedView;
+                        _cpInputs[_codePredictor.InputNames[1]] = _genStepOrt;
+                        // Item 6: reuse cached output name array instead of allocating per inner iteration
+                        using var subRes = _codePredictor.Run(_runOpts, _cpInputs, _cpOutputNames);
+
+                        var subShape = subRes[0].GetTensorTypeAndShape();
+                        int subV = (int)subShape.Shape[^1];
+
+                        subScratch ??= new SamplingScratch(subV, batch);
+                        subScratch.EnsureCapacity(batch, subV);
+
+                        var subNext = SamplingUtils.SampleNextToken(
+                            subRes[0], batch, 1, subV,
+                            null, 0, 1f, null,
+                            subDoSample, subTopK, subTopP, subTemperature,
+                            subScratch, rng);
+
+                        for (int b = 0; b < batch; b++)
+                            subcodeSpan[b * (numGroups - 1) + g] = subNext[b];
+
+                        // Item 6: reuse pre-allocated [batch, 1] + hot-path embed (IO binding /
+                        // pre-alloc output)
+                        subNext.AsSpan(0, batch).CopyTo(_subNextIds2D.GetTensorMutableDataAsSpan<long>());
+                        var subEmb = _embeddings.CodePredictorEmbedHot(g);
+
+                        var subSpan = subEmb.GetTensorDataAsSpan<float>();
+                        for (int i = 0; i < sumSpan.Length; i++) sumSpan[i] += subSpan[i];
+
+                        _embedSeqScratch.WriteSlot(g + 2, subEmb);
                     }
 
-                    yield return output;
-                }
+                    var trailSrc = step < trailLen ? trailingTextHidden : ttsPadEmbed;
+                    var tsi = trailSrc.GetTensorTypeAndShape();
+                    int trailS = (int)tsi.Shape[1];
+                    int frameIdx = step < trailLen ? step : 0;
+                    var trailSpan = trailSrc.GetTensorDataAsSpan<float>();
 
-                // Allocation-free early-exit check
-                if (allDone) break;
-
-                bool hasKv = (pastKvs != null || _kvCache != null) && _decodePastNames.Length > 0;
-
-                mask.Append();
-
-                if (!hasKv)
-                {
-                    if (growEmbeds == null)
+                    for (int b = 0; b < batch; b++)
                     {
-                        // curEmbeds is released only here, after growEmbeds takes over the sequence.
-                        var initialEmbeds = curEmbeds
-                            ?? throw new InvalidOperationException("The prefill embeddings were already released.");
-                        growEmbeds = new GrowableEmbeds(initialEmbeds, maxNewTokens);
-                        initialEmbeds.Dispose();
-                        curEmbeds = null;
+                        var frame = trailSpan.Slice((b * trailS + frameIdx) * hidDim, hidDim);
+                        var dst = sumSpan.Slice(b * hidDim, hidDim);
+                        for (int d = 0; d < hidDim; d++) dst[d] += frame[d];
                     }
-                    growEmbeds.AppendFrame(codecSumOrt.GetTensorDataAsSpan<float>());
-                    DisposeKvs(pastKvs); pastKvs = null;
-                    using var embedOrt = growEmbeds.CreateView();
-                    using var maskOrt = mask.CreateView();
-                    (logitsOrt, hiddenOrt, pastKvs) = RunPrefill(embedOrt, maskOrt);
-                }
-                else if (useIoBinding)
-                {
-                    bool isFirst = _kvCache == null;
-                    using var maskOrt = mask.CreateView();
-                    RunDecodeStepBound(codecSumOrt, maskOrt, isFirst ? pastKvs : null,
-                        out logitsOrt, out hiddenOrt);
-                    if (isFirst) { DisposeKvs(pastKvs); pastKvs = null; }
-                }
-                else
-                {
-                    using var maskOrt = mask.CreateView();
-                    _decodeInputs[_decode.InputNames[0]] = codecSumOrt;
-                    _decodeInputs[_decode.InputNames[1]] = maskOrt;
-                    if (pastKvs != null)
-                        for (int i = 0; i < _decodePastNames.Length && i < pastKvs.Length; i++)
-                            _decodeInputs[_decodePastNames[i]] = pastKvs[i];
 
-                    // Item 1: copy into pre-allocated buffers instead of CloneOrtFloat (avoids alloc per step)
-                    using var decRes = _decode.Run(_runOpts, _decodeInputs);
-                    decRes[0].GetTensorDataAsSpan<float>().CopyTo(_preLogits.GetTensorMutableDataAsSpan<float>());
-                    decRes[1].GetTensorDataAsSpan<float>().CopyTo(_preHidden.GetTensorMutableDataAsSpan<float>());
-                    logitsOrt = _preLogits;
-                    hiddenOrt = _preHidden;
-                    DisposeKvs(pastKvs);
-                    pastKvs = ExtractKvOutputs(decRes, 2);
+                    int codeBase = stepsFilled * batch * numGroups;
+                    for (int b = 0; b < batch; b++)
+                    {
+                        allCodesFlat[codeBase + b * numGroups] = nextIds[b];
+                        for (int g = 0; g < numGroups - 1; g++)
+                            allCodesFlat[codeBase + b * numGroups + g + 1] = subcodeSpan[b * (numGroups - 1) + g];
+                    }
+                    stepsFilled++;
+
+                    bool allDone = AllFinished(finished);
+                    bool isLastStep = allDone || step == maxNewTokens - 1;
+                    int framesSinceLastChunk = stepsFilled - lastChunkEnd;
+
+                    // Yield a streaming chunk when we've accumulated enough frames or generation is complete
+                    if (framesSinceLastChunk >= chunkSizeFrames || isLastStep)
+                    {
+                        var chunks = ExtractChunksForBatch(
+                            allCodesFlat, batch, numGroups, lastChunkEnd, stepsFilled, eosTokenId);
+                        lastChunkEnd = stepsFilled;
+
+                        var output = new StreamingCoreOutput { Chunks = chunks };
+
+                        if (isLastStep)
+                        {
+                            output.Result = BuildResult(
+                                allCodesFlat, allHiddenFlat, stepsFilled, batch, numGroups, hidDim, eosTokenId);
+                        }
+
+                        yield return output;
+                    }
+
+                    // Allocation-free early-exit check
+                    if (allDone) break;
+
+                    bool hasKv = (pastKvs != null || _kvCache != null) && _decodePastNames.Length > 0;
+
+                    mask.Append();
+
+                    if (!hasKv)
+                    {
+                        if (growEmbeds == null)
+                        {
+                            // curEmbeds is released only here, after growEmbeds takes over the sequence.
+                            var initialEmbeds = curEmbeds
+                                ?? throw new InvalidOperationException("The prefill embeddings were already released.");
+                            growEmbeds = new GrowableEmbeds(initialEmbeds, maxNewTokens);
+                            initialEmbeds.Dispose();
+                            curEmbeds = null;
+                        }
+                        growEmbeds.AppendFrame(codecSumOrt.GetTensorDataAsSpan<float>());
+                        DisposeKvs(pastKvs); pastKvs = null;
+                        using var embedOrt = growEmbeds.CreateView();
+                        using var maskOrt = mask.CreateView();
+                        (logitsOrt, hiddenOrt, pastKvs) = RunPrefill(embedOrt, maskOrt);
+                    }
+                    else if (useIoBinding)
+                    {
+                        bool isFirst = _kvCache == null;
+                        using var maskOrt = mask.CreateView();
+                        RunDecodeStepBound(codecSumOrt, maskOrt, isFirst ? pastKvs : null,
+                            out logitsOrt, out hiddenOrt);
+                        if (isFirst) { DisposeKvs(pastKvs); pastKvs = null; }
+                    }
+                    else
+                    {
+                        using var maskOrt = mask.CreateView();
+                        _decodeInputs[_decode.InputNames[0]] = codecSumOrt;
+                        _decodeInputs[_decode.InputNames[1]] = maskOrt;
+                        if (pastKvs != null)
+                            for (int i = 0; i < _decodePastNames.Length && i < pastKvs.Length; i++)
+                                _decodeInputs[_decodePastNames[i]] = pastKvs[i];
+
+                        // Item 1: copy into pre-allocated buffers instead of CloneOrtFloat (avoids
+                        // alloc per step)
+                        using var decRes = _decode.Run(_runOpts, _decodeInputs);
+                        decRes[0].GetTensorDataAsSpan<float>().CopyTo(_preLogits.GetTensorMutableDataAsSpan<float>());
+                        decRes[1].GetTensorDataAsSpan<float>().CopyTo(_preHidden.GetTensorMutableDataAsSpan<float>());
+                        logitsOrt = _preLogits;
+                        hiddenOrt = _preHidden;
+                        DisposeKvs(pastKvs);
+                        pastKvs = ExtractKvOutputs(decRes, 2);
+                    }
                 }
-            }
             } // end try
             finally
             {
-            subScratch?.Dispose();
-            histOrt?.Dispose();
-            codecSumOrt.Dispose();
-            mainScratch.Dispose();
-            // Only dispose if not pointing to pre-allocated buffers (those are owned by the instance)
-            if (logitsOrt != null && logitsOrt != _preLogits) logitsOrt.Dispose();
-            if (hiddenOrt != null && hiddenOrt != _preHidden) hiddenOrt.Dispose();
-            CleanupIoBinding();
-            _embeddings.CleanupHotLoop();
-            DisposeKvs(pastKvs);
-            curEmbeds?.Dispose();
+                subScratch?.Dispose();
+                histOrt?.Dispose();
+                codecSumOrt.Dispose();
+                mainScratch.Dispose();
+                // Only dispose if not pointing to pre-allocated buffers (those are owned by the instance)
+                if (logitsOrt != null && logitsOrt != _preLogits) logitsOrt.Dispose();
+                if (hiddenOrt != null && hiddenOrt != _preHidden) hiddenOrt.Dispose();
+                CleanupIoBinding();
+                _embeddings.CleanupHotLoop();
+                DisposeKvs(pastKvs);
+                curEmbeds?.Dispose();
             } // end finally
         }
 
@@ -652,8 +667,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         // Post-processing
 
         /// <summary>
-        /// Extracts per-batch code chunks from the flat code buffer for frames
-        /// [chunkStart, chunkEnd). Strips EOS frames from each batch element.
+        /// Extracts per-batch code chunks from the flat code buffer for frames [chunkStart,
+        /// chunkEnd). Strips EOS frames from each batch element.
         /// </summary>
         private static CodeChunk[] ExtractChunksForBatch(
             long[] allCodesFlat, int batch, int numGroups,
@@ -712,9 +727,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Ensures pre-allocated decode-step buffers match the required dimensions.
-        /// Called once per GenerateCodes invocation after vocab size is known from prefill.
-        /// Reuses existing buffers if shapes already match.
+        /// Ensures pre-allocated decode-step buffers match the required dimensions. Called once per
+        /// GenerateCodes invocation after vocab size is known from prefill. Reuses existing buffers
+        /// if shapes already match.
         /// </summary>
         [MemberNotNull(nameof(_preLogits), nameof(_preHidden), nameof(_nextIds2D), nameof(_lastHidOrt), nameof(_subNextIds2D))]
         private void EnsureDecodeBuffers(int batch, int vocabSize, int hidDim)

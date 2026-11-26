@@ -1,9 +1,9 @@
-﻿using NeuralCodecs.Onnx.Config;
-using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
-using NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Text.Json;
@@ -11,15 +11,20 @@ using System.Text.Json;
 namespace NeuralCodecs.Onnx.Models.Qwen3;
 
 /// <summary>
-/// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning support.
-/// Supports single generation, batch processing, and streaming synthesis with optional reference audio.
+/// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning
+/// support. Supports single generation, batch processing, and streaming synthesis with optional
+/// reference audio.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 {
     /// <summary>
-    /// Pass as the codec directory to use an onnx-community export's stock fixed-size codec,
-    /// even when a variable-length codec is available.
+    /// Pass as the codec directory to use an onnx-community export's stock fixed-size codec, even
+    /// when a variable-length codec is available.
     /// </summary>
     public const string StockCodec = "stock";
 
@@ -38,9 +43,10 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     // Speaker encoder embedding dimension (from config)
     private readonly int _speakerEmbedDim;
 
-    // Speaker encoder pre-allocated output and IOBinding state
-    // Set only for the original export, which runs the speaker encoder on a precomputed mel spectrogram.
+    // Speaker encoder pre-allocated output and IOBinding state Set only for the original export,
+    // which runs the speaker encoder on a precomputed mel spectrogram.
     private OrtValue? _preSpeakerOutput;          // [1, D] — reused across calls
+
     private OrtIoBinding? _speakerIoBinding;
     private OrtMemoryInfo? _speakerCpuMem;
     private readonly bool _speakerGpuAvailable;
@@ -52,43 +58,60 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <summary>
     /// Gets the Talker of the original ONNX export.
     /// </summary>
-    /// <exception cref="NotSupportedException">The model uses an onnx-community export. Use <see cref="TalkerBackend"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The model uses an onnx-community export. Use <see cref="TalkerBackend"/>.
+    /// </exception>
     public Talker Talker => _talker as Talker
         ?? throw new NotSupportedException("onnx-community exports have no Talker instance. Use TalkerBackend.");
+
     /// <summary>
     /// Gets the audio tokenizer of the original ONNX export.
     /// </summary>
-    /// <exception cref="NotSupportedException">The model uses an onnx-community export. Use <see cref="Codec"/>.</exception>
+    /// <exception cref="NotSupportedException">
+    /// The model uses an onnx-community export. Use <see cref="Codec"/>.
+    /// </exception>
     public Tokenizer12Hz Tokenizer => _tokenizer as Tokenizer12Hz
         ?? throw new NotSupportedException("onnx-community exports have no Tokenizer12Hz instance. Use Codec.");
+
     /// <summary>
     /// Gets the code generator for the loaded export.
     /// </summary>
     public IQwen3Talker TalkerBackend => _talker;
+
     /// <summary>
     /// Gets the audio codec for the loaded export.
     /// </summary>
     public IQwen3Codec Codec => _tokenizer;
+
     /// <summary>
     /// Gets the model configuration.
     /// </summary>
     public Qwen3TTSConfig Config => _config;
 
-    /// <summary>Sample rate of the generated audio.</summary>
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => _tokenizer.OutputSampleRate;
 
     #region Construction
 
     /// <summary>
-    /// Initializes a new Qwen3TTS instance with the specified model and ONNX directories.
-    /// Loads configuration, initializes all sub-models, and prepares cached resources for efficient generation.
+    /// Initializes a new Qwen3TTS instance with the specified model and ONNX directories. Loads
+    /// configuration, initializes all sub-models, and prepares cached resources for efficient generation.
     /// </summary>
-    /// <param name="modelDir">Path to the model configuration directory (containing vocab.json, merges.txt).</param>
-    /// <param name="onnxDir">Path to the ONNX models directory. A directory with manifest.json is loaded as an onnx-community export.</param>
+    /// <param name="modelDir">
+    /// Path to the model configuration directory (containing vocab.json, merges.txt).
+    /// </param>
+    /// <param name="onnxDir">
+    /// Path to the ONNX models directory. A directory with manifest.json is loaded as an
+    /// onnx-community export.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <param name="codecDir">Optional variable-length codec directory for onnx-community exports. By default,
-    /// a "codec-variable" folder is searched for in the export and its two parents. If none exists, the stock
-    /// fixed-size codec is stitched from overlapping windows.</param>
+    /// <param name="codecDir">
+    /// Optional variable-length codec directory for onnx-community exports. By default, a
+    /// "codec-variable" folder is searched for in the export and its two parents. If none exists,
+    /// the stock fixed-size codec is stitched from overlapping windows.
+    /// </param>
     public Qwen3TTS(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
     {
         var cfg = Qwen3TTSConfig.Load(modelDir);
@@ -137,9 +160,13 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// Finds the ONNX directory for a model, searching the model directory and its two parents.
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json.</param>
-    /// <param name="config">Optional config that selects the model size. Otherwise config.json is read.</param>
+    /// <param name="config">
+    /// Optional config that selects the model size. Otherwise config.json is read.
+    /// </param>
     /// <param name="preferGpu">Whether to prefer a CUDA onnx-community variant over a CPU variant.</param>
-    /// <returns>The ONNX directory. A downloaded onnx-community export takes precedence over the original export.</returns>
+    /// <returns>
+    /// The ONNX directory. A downloaded onnx-community export takes precedence over the original export.
+    /// </returns>
     /// <exception cref="LoadException">No matching directory exists.</exception>
     public static string ResolveOnnxDirectory(
         string modelDirectory,
@@ -181,8 +208,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Finds the onnx-community export matching config.json's model size and type.
-    /// Only variants whose talker has been downloaded are considered.
+    /// Finds the onnx-community export matching config.json's model size and type. Only variants
+    /// whose talker has been downloaded are considered.
     /// </summary>
     private static string? FindCommunityExport(string modelDirectory, bool preferGpu)
     {
@@ -205,7 +232,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         if (sizeName is null || typeName is null)
             return null;
 
-        // fp16 is excluded: the 0.6B Base fp16 talker diverges from the PyTorch model and never reaches EOS.
+        // fp16 is excluded: the 0.6B Base fp16 talker diverges from the PyTorch model and never
+        // reaches EOS.
         string[] variants = preferGpu
             ? ["cuda_fp32", "cuda_int4", "cpu_fp32", "cpu_int4"]
             : ["cpu_fp32", "cpu_int4"];
@@ -230,7 +258,9 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <summary>
     /// Generates audio from text with detailed control over sampling parameters.
     /// </summary>
-    /// <param name="opts">Synthesis options including text, sampling parameters, and optional voice cloning.</param>
+    /// <param name="opts">
+    /// Synthesis options including text, sampling parameters, and optional voice cloning.
+    /// </param>
     /// <returns>Synthesis result with audio samples and sample rate.</returns>
     /// <exception cref="ArgumentException">Thrown if text is empty.</exception>
     public SynthesisResult Generate(SynthesisOptions opts)
@@ -253,8 +283,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
         var (spkEmb, refCode, hasRef) = refResult;
 
-        // Wrap single-item data in fixed-size lists to avoid repeated List<T> boxing overhead
-        // for the common single-sample case. InputBuilder receives IReadOnlyList so no API change needed.
+        // Wrap single-item data in fixed-size lists to avoid repeated List<T> boxing overhead for
+        // the common single-sample case. InputBuilder receives IReadOnlyList so no API change needed.
         using var voiceClone = new VoiceClonePrompt
         {
             RefCode = [hasRef ? refCode : default],
@@ -337,10 +367,11 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Synthesizes <paramref name="text"/>. The voice comes from <paramref name="options"/>: a built-in
-    /// <see cref="SynthesisOptions.Speaker"/> (CustomVoice), an <see cref="SynthesisOptions.Instruct"/>
-    /// description (VoiceDesign), or <see cref="SynthesisOptions.ReferenceAudio"/> (Base voice cloning).
-    /// <see cref="SynthesisOptions.Text"/> is ignored, and <paramref name="options"/> is not modified.
+    /// Synthesizes <paramref name="text"/>. The voice comes from <paramref name="options"/>: a
+    /// built-in <see cref="SynthesisOptions.Speaker"/> (CustomVoice), an <see
+    /// cref="SynthesisOptions.Instruct"/> description (VoiceDesign), or <see
+    /// cref="SynthesisOptions.ReferenceAudio"/> (Base voice cloning). <see
+    /// cref="SynthesisOptions.Text"/> is ignored, and <paramref name="options"/> is not modified.
     /// </summary>
     public AudioResult Synthesize(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -351,8 +382,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Streams decoded audio chunks. Pass <see cref="StreamingOptions"/> to control the chunk size and
-    /// overlap. The voice is chosen as in <see cref="Synthesize(string, SynthesisOptions?, CancellationToken)"/>.
+    /// Streams decoded audio chunks. Pass <see cref="StreamingOptions"/> to control the chunk size
+    /// and overlap. The voice is chosen as in <see cref="Synthesize(string, SynthesisOptions?, CancellationToken)"/>.
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -392,9 +423,10 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             Seed = seed
         });
     }
+
     /// <summary>
-    /// Computes the speaker embedding for the given audio waveform.
-    /// Uses IOBinding on GPU or pre-allocated output Run on CPU.
+    /// Computes the speaker embedding for the given audio waveform. Uses IOBinding on GPU or
+    /// pre-allocated output Run on CPU.
     /// </summary>
     /// <param name="wav">Audio samples (mono float PCM).</param>
     /// <param name="sampleRate">Sample rate of the audio.</param>
@@ -431,8 +463,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         using var melOrt = ComputeMelOrt(wav);
         var output = RunSpeakerEncoder(melOrt);
 
-        // Clone from pre-allocated output into caller-owned ORT buffer [1, 1, D].
-        // Ownership transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).
+        // Clone from pre-allocated output into caller-owned ORT buffer [1, 1, D]. Ownership
+        // transfers to the caller (stored in VoiceClonePrompt, disposed after GenerateCodes).
         return OrtTensor.CloneFloat(output, [1, 1, _speakerEmbedDim]);
     }
 
@@ -456,21 +488,21 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Streaming generation: yields <see cref="StreamingChunk"/>s as codec frames are produced.
-    /// Each chunk contains <see cref="StreamingOptions.ChunkSizeFrames"/> frames of audio
-    /// (decoded if <see cref="StreamingOptions.DecodeChunks"/> is true).
+    /// Streaming generation: yields <see cref="StreamingChunk"/> s as codec frames are produced.
+    /// Each chunk contains <see cref="StreamingOptions.ChunkSizeFrames"/> frames of audio (decoded
+    /// if <see cref="StreamingOptions.DecodeChunks"/> is true).
     /// <para>
-    /// When <see cref="StreamingOptions.OverlapFrames"/> &gt; 0, each chunk is decoded with
-    /// extra context from the previous chunk and the overlapping audio regions are crossfaded,
+    /// When <see cref="StreamingOptions.OverlapFrames"/> &gt; 0, each chunk is decoded with extra
+    /// context from the previous chunk and the overlapping audio regions are crossfaded,
     /// eliminating boundary artifacts caused by the codec decoder's convolutional receptive field.
     /// </para>
-    /// <para>
-    /// The final chunk has <see cref="StreamingChunk.IsLast"/> set to true.
-    /// </para>
+    /// <para>The final chunk has <see cref="StreamingChunk.IsLast"/> set to true.</para>
     /// </summary>
     /// <param name="opts">Streaming options including text, chunk size, and decode options.</param>
     /// <param name="cancellationToken">Stops generation between decode steps.</param>
-    /// <returns>Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.</returns>
+    /// <returns>
+    /// Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.
+    /// </returns>
     public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -510,8 +542,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             refIds = [_bpeTokenizer.Encode(refPrompt)];
         }
 
-        // Streaming output always uses streaming text mode (nonStreamingMode: false)
-        // so the model can start producing codes before all text is consumed.
+        // Streaming output always uses streaming text mode (nonStreamingMode: false) so the model
+        // can start producing codes before all text is consumed.
         using var inputs = InputBuilder.BuildTalkerInputsNp(
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
@@ -526,8 +558,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         int refSamples = hasRef ? refCode.Frames * _tokenizer.DecodeUpsampleRate : 0;
         int upsample = _tokenizer.DecodeUpsampleRate;
 
-        // Overlap-and-crossfade state: keep trailing codes from the previous chunk
-        // so the decoder has context across the boundary.
+        // Overlap-and-crossfade state: keep trailing codes from the previous chunk so the decoder
+        // has context across the boundary.
         (long[] Data, int Frames, int Groups) prevOverlapCodes = default;
         float[]? prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
         int lastSampleRate = 0;
@@ -593,9 +625,9 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
                 if (overlapFrames > 0 && prevOverlapAudio != null && rawAudio.Length > overlapSamples)
                 {
-                    // The first overlapSamples of rawAudio correspond to the overlap context region.
-                    // Crossfade between previous chunk's tail (prevOverlapAudio) and this decode's
-                    // rendering of the same overlap region to produce a smooth transition.
+                    // The first overlapSamples of rawAudio correspond to the overlap context
+                    // region. Crossfade between previous chunk's tail (prevOverlapAudio) and this
+                    // decode's rendering of the same overlap region to produce a smooth transition.
                     int fadeLen = Math.Min(prevOverlapAudio.Length, overlapSamples);
                     fadeLen = Math.Min(fadeLen, rawAudio.Length);
 
@@ -605,9 +637,9 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                         rawAudio[i] = prevOverlapAudio[i] * (1f - t) + rawAudio[i] * t;
                     }
 
-                    // Emit from start (crossfaded overlap is now blended in)
-                    // but trim the overlap prefix that was only there for context
-                    // — actually we keep it because we withheld it from the previous chunk.
+                    // Emit from start (crossfaded overlap is now blended in) but trim the overlap
+                    // prefix that was only there for context — actually we keep it because we
+                    // withheld it from the previous chunk.
                 }
                 else if (overlapFrames > 0 && prevOverlapCodes.Frames > 0 && rawAudio.Length > overlapSamples)
                 {
@@ -624,8 +656,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                     Array.Copy(chunk.Codes, startFrame * G, overlapData, 0, overlapF * G);
                     prevOverlapCodes = (overlapData, overlapF, G);
 
-                    // Save the decoded audio for the overlap tail region so we can
-                    // crossfade it with the next chunk's rendering of the same frames.
+                    // Save the decoded audio for the overlap tail region so we can crossfade it
+                    // with the next chunk's rendering of the same frames.
                     int tailSamples = overlapF * upsample;
                     if (rawAudio.Length >= tailSamples)
                     {
@@ -702,10 +734,10 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Batch generation: synthesizes multiple texts in parallel within the model.
-    /// All items share the same autoregressive loop but can have different reference
-    /// audio, languages, and sampling parameters (the first item's sampling params are used
-    /// for the shared loop; per-item params affect only input construction).
+    /// Batch generation: synthesizes multiple texts in parallel within the model. All items share
+    /// the same autoregressive loop but can have different reference audio, languages, and sampling
+    /// parameters (the first item's sampling params are used for the shared loop; per-item params
+    /// affect only input construction).
     /// </summary>
     public List<SynthesisResult> GenerateBatch(BatchSynthesisOptions batchOpts)
     {
@@ -976,9 +1008,9 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     #region Speaker encoder hot path
 
     /// <summary>
-    /// Initializes pre-allocated output buffer and optional IOBinding for the speaker encoder.
-    /// On GPU: creates IOBinding for zero-copy input binding.
-    /// On CPU: uses pre-allocated output arrays for <c>RunPreAllocated</c>.
+    /// Initializes pre-allocated output buffer and optional IOBinding for the speaker encoder. On
+    /// GPU: creates IOBinding for zero-copy input binding. On CPU: uses pre-allocated output arrays
+    /// for <c>RunPreAllocated</c>.
     /// </summary>
     private void InitSpeakerHotPath(OrtSession speakerSession)
     {
@@ -1003,8 +1035,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Runs speaker encoder inference into the pre-allocated output buffer.
-    /// Uses IOBinding on GPU, pre-allocated output <c>Run</c> on CPU.
+    /// Runs speaker encoder inference into the pre-allocated output buffer. Uses IOBinding on GPU,
+    /// pre-allocated output <c>Run</c> on CPU.
     /// </summary>
     /// <returns>The shared [1, D] output buffer. The caller must not dispose it.</returns>
     private OrtValue RunSpeakerEncoder(OrtValue melOrt)
@@ -1057,8 +1089,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Builds the suppress-token array: [vocabSize-1024, vocabSize) minus eosId.
-    /// Shared between Generate, GenerateStreaming, and GenerateBatch.
+    /// Builds the suppress-token array: [vocabSize-1024, vocabSize) minus eosId. Shared between
+    /// Generate, GenerateStreaming, and GenerateBatch.
     /// </summary>
     private static int[] BuildSuppressTokens(int vocabSize, int eosId)
     {

@@ -3,8 +3,7 @@ using System.Text;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Special tokens used by OuteTTS for prompt formatting.
-/// Based on the OuteTTS v3 token structure.
+/// Special tokens used by OuteTTS for prompt formatting. Based on the OuteTTS v3 token structure.
 /// </summary>
 public static class SpecialTokens
 {
@@ -23,6 +22,7 @@ public static class SpecialTokens
 
     // Template tokens
     public const string C1Template = "<|c1_{0}|>";
+
     public const string C2Template = "<|c2_{0}|>";
     public const string TimeTemplate = "<|t_{0:0.00}|>";
     public const string EnergyTemplate = "<|energy_{0}|>";
@@ -63,9 +63,8 @@ public static class SpecialTokens
 }
 
 /// <summary>
-/// Formats prompts for OuteTTS model generation.
-/// Handles text normalization and speaker code injection for voice cloning.
-/// Based on the Python prompt_processor.py v3 implementation.
+/// Formats prompts for OuteTTS model generation. Handles text normalization and speaker code
+/// injection for voice cloning. Based on the Python prompt_processor.py v3 implementation.
 /// </summary>
 public class PromptFormatter
 {
@@ -86,14 +85,16 @@ public class PromptFormatter
 
         return sb.ToString();
     }
+
     public static string CreatePromptWithSpeaker(string text, string speakerJson)
     {
         SpeakerProfile speakerProfile = SpeakerProfile.FromJson(speakerJson);
         return CreatePromptWithSpeaker(text, speakerProfile);
     }
+
     /// <summary>
-    /// Creates a prompt with speaker codes for voice cloning.
-    /// Updated to match Python v3 implementation exactly.
+    /// Creates a prompt with speaker codes for voice cloning. Updated to match Python v3
+    /// implementation exactly.
     /// </summary>
     public static string CreatePromptWithSpeaker(string text, SpeakerProfile speaker)
     {
@@ -110,15 +111,15 @@ public class PromptFormatter
         sb.AppendLine(SpecialTokens.TextEnd);
         sb.AppendLine(SpecialTokens.AudioStart);
 
-        // NOTE: Python v3 does NOT include global features in completion prompts
-        // Only in training prompts. Keeping this consistent with Python.
+        // NOTE: Python v3 does NOT include global features in completion prompts Only in training
+        // prompts. Keeping this consistent with Python.
 
         // Add speaker codes (words)
         // Important: Don't mutate the original speaker profile
         for (int i = 0; i < speaker.Words.Count; i++)
         {
             var word = speaker.Words[i];
-            
+
             // Add separator to last word if needed
             if (i == speaker.Words.Count - 1 && !string.IsNullOrEmpty(separator))
             {
@@ -139,8 +140,8 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Gets the completion prompt for OuteTTS generation.
-    /// Convenience method that dispatches to CreateBasicPrompt or CreatePromptWithSpeaker.
+    /// Gets the completion prompt for OuteTTS generation. Convenience method that dispatches to
+    /// CreateBasicPrompt or CreatePromptWithSpeaker.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="speaker">Optional speaker profile</param>
@@ -158,37 +159,37 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Creates a training prompt with global features (not typically used for inference).
-    /// This follows the Python implementation's training prompt format.
+    /// Creates a training prompt with global features (not typically used for inference). This
+    /// follows the Python implementation's training prompt format.
     /// </summary>
     public static string GetTrainingPrompt(SpeakerProfile speaker)
     {
         string text = NormalizeText(speaker.Text);
-        
+
         var sb = new StringBuilder();
         sb.AppendLine(SpecialTokens.BOS);
         sb.Append(SpecialTokens.TextStart);
         sb.Append(text);
         sb.AppendLine(SpecialTokens.TextEnd);
         sb.AppendLine(SpecialTokens.AudioStart);
-        
+
         // Add global features (training only)
         sb.Append(SpecialTokens.GlobalFeaturesStart);
         sb.Append(SpecialTokens.FormatFeatures(speaker.GlobalFeatures));
         sb.AppendLine(SpecialTokens.GlobalFeaturesEnd);
-        
+
         // Add speaker codes
         foreach (var word in speaker.Words)
         {
             sb.Append(FormatWord(word));
             sb.AppendLine();
         }
-        
+
         sb.Append(SpecialTokens.AudioEnd);
         sb.AppendLine();
         sb.Append(SpecialTokens.EOS);
         sb.AppendLine();
-        
+
         return sb.ToString();
     }
 
@@ -242,8 +243,8 @@ public class PromptFormatter
         }
 
         var separator = GetSeparator(speakerText);
-        var allowedEnds = separator == "。" 
-            ? new[] { '。', '？', '！', '?', '!' } 
+        var allowedEnds = separator == "。"
+            ? new[] { '。', '？', '！', '?', '!' }
             : ['.', '?', '!'];
 
         var resultSeparator = "";
@@ -282,8 +283,8 @@ public class PromptFormatter
     }
 
     /// <summary>
-    /// Normalizes text for OuteTTS processing.
-    /// Based on the Python implementation's text_normalizations function.
+    /// Normalizes text for OuteTTS processing. Based on the Python implementation's
+    /// text_normalizations function.
     /// </summary>
     public static string NormalizeText(string text)
     {
@@ -318,7 +319,7 @@ public class PromptFormatter
         // Fix contractions
         text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s+'\s*(\w)", "$1'$2");
         text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s+'\s*([,.?!:;\s]|$)", "$1'$2");
-        text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s*'\s*([tsdmreSNTDMRE])\b", "$1'$2", 
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"(\w)\s*'\s*([tsdmreSNTDMRE])\b", "$1'$2",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
         // Remove repeated punctuation

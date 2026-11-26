@@ -1,15 +1,18 @@
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Text;
-using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
-using System.Runtime.CompilerServices;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Text;
 using System.Text.RegularExpressions;
-using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
 {
     private static readonly Regex PunctuationSplit = new("([.,!?;])", RegexOptions.Compiled);
@@ -24,7 +27,9 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
     /// <param name="modelPath">Path to the Kokoro ONNX model.</param>
     /// <param name="voicesPath">A voices archive, or a directory of raw .bin voices.</param>
     /// <param name="espeakConfig">Optional espeak-ng library and data paths.</param>
-    /// <param name="vocabConfigPath">Config or tokenizer JSON with the vocabulary. Found near the model if null.</param>
+    /// <param name="vocabConfigPath">
+    /// Config or tokenizer JSON with the vocabulary. Found near the model if null.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, vocabConfigPath ?? FindVocabPath(modelPath), ownsSession: true)
@@ -163,18 +168,22 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         return _voices.Names;
     }
 
-    /// <summary>Sample rate of the generated audio.</summary>
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => KokoroConfig.SampleRate;
 
     /// <summary>
-    /// Voice used when <see cref="KokoroOptions.Voice"/> is not set: af_heart when the voice bank has it,
-    /// otherwise the first voice by name.
+    /// Voice used when <see cref="KokoroOptions.Voice"/> is not set: af_heart when the voice bank
+    /// has it, otherwise the first voice by name.
     /// </summary>
     public string DefaultVoice => _voices.Names.Contains(PreferredDefaultVoice) ? PreferredDefaultVoice : _voices.Names[0];
 
     private const string PreferredDefaultVoice = "af_heart";
 
-    /// <summary>Synthesizes the whole text.</summary>
+    /// <summary>
+    /// Synthesizes the whole text.
+    /// </summary>
     public AudioResult Synthesize(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -184,7 +193,9 @@ public sealed class KokoroTts : ITextToSpeech<KokoroOptions>
         return new AudioResult(Concat(parts), SampleRate);
     }
 
-    /// <summary>Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).</summary>
+    /// <summary>
+    /// Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).
+    /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

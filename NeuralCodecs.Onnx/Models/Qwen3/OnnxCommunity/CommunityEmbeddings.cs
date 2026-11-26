@@ -1,6 +1,6 @@
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 
@@ -21,16 +21,18 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
         _residual = manifest.Open("residual_embed", runtimeOptions);
     }
 
-    /// <summary>Gets the session that embeds one 16-code frame for the talker.</summary>
+    /// <summary>
+    /// Gets the session that embeds one 16-code frame for the talker.
+    /// </summary>
     public OrtSession Residual => _residual;
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public OrtValue TextProject(OrtValue inputIds) => Embed(_text, "text_ids", inputIds);
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public OrtValue CodecEmbed(OrtValue inputIds) => Embed(_codec, "codec_ids", inputIds);
 
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public OrtValue SumCodeEmbeddings((long[] Data, int Frames, int Groups) codes, int hiddenSize)
     {
         using var ids = OrtTensor.FromLong(codes.Data, [codes.Frames, codes.Groups]);

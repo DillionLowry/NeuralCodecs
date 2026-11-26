@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the Maya1 TTS model.
-/// Maya1 is a text-to-speech model that uses SNAC for audio decoding.
+/// Configuration class for the Maya1 TTS model. Maya1 is a text-to-speech model that uses SNAC for
+/// audio decoding.
 /// </summary>
 public class Maya1Config : IModelConfig
 {
@@ -101,8 +101,7 @@ public class Maya1Config : IModelConfig
         }
 
         /// <summary>
-        /// Voice description to guide synthesis. Default: "Young female voice with friendly tone".
-        /// Examples:
+        /// Voice description to guide synthesis. Default: "Young female voice with friendly tone". Examples:
         /// - "Young female voice with friendly tone"
         /// - "Deep male voice with British accent"
         /// - "Calm female voice with neutral tone"
@@ -111,8 +110,8 @@ public class Maya1Config : IModelConfig
         public string Description { get; set; } = "Young female voice with friendly tone";
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 1000, about 11.7 seconds of audio
-        /// (7 tokens per 2048-sample SNAC frame at 24 kHz).
+        /// Maximum number of tokens to generate. Default: 1000, about 11.7 seconds of audio (7
+        /// tokens per 2048-sample SNAC frame at 24 kHz).
         /// </summary>
         public int MaxLength { get; set; } = 1000;
 
@@ -147,8 +146,8 @@ public class Maya1Config : IModelConfig
         public bool PastPresentShareBuffer { get; set; } = true;
 
         /// <summary>
-        /// Whether to enable repetition loop detection. Default: true.
-        /// Stops generation if the same 7-token frame repeats.
+        /// Whether to enable repetition loop detection. Default: true. Stops generation if the same
+        /// 7-token frame repeats.
         /// </summary>
         public bool DetectRepetitionLoops { get; set; } = false;
 
@@ -192,7 +191,7 @@ public class Maya1Config : IModelConfig
         public const string WarmFemale = "Soft female voice with warm timbre";
         public const string ProfessionalMale = "Professional male voice with clear pronunciation";
 
-        public static readonly string[] All = 
+        public static readonly string[] All =
         [
             FriendlyFemale,
             BritishMale,

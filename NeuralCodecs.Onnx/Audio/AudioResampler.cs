@@ -15,7 +15,9 @@ public static class AudioResampler
     /// <param name="input">Mono samples.</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz.</param>
     /// <param name="targetRate">Output sample rate in Hz.</param>
-    /// <returns>The resampled audio, or <paramref name="input"/> itself when the rates match or it is empty.</returns>
+    /// <returns>
+    /// The resampled audio, or <paramref name="input"/> itself when the rates match or it is empty.
+    /// </returns>
     public static float[] Resample(float[] input, int sourceRate, int targetRate)
     {
         ArgumentNullException.ThrowIfNull(input);

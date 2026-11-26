@@ -4,8 +4,7 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Audio features for OuteTTS voice synthesis.
-/// Values are normalized to 0-100 range.
+/// Audio features for OuteTTS voice synthesis. Values are normalized to 0-100 range.
 /// </summary>
 public struct AudioFeatures
 {
@@ -48,8 +47,7 @@ public class WordInfo
 }
 
 /// <summary>
-/// Speaker profile for OuteTTS voice cloning.
-/// Matches the JSON format used by the Python implementation.
+/// Speaker profile for OuteTTS voice cloning. Matches the JSON format used by the Python implementation.
 /// </summary>
 public class SpeakerProfile
 {
@@ -113,7 +111,7 @@ public class SpeakerProfile
 
     private static SpeakerProfile? _default;
     private const string DefaultProfileResourceName = "NeuralCodecs.Onnx.Modules.OuteTTS.default-speaker.json";
-    
+
     /// <summary>
     /// Gets the default speaker profile. Loaded lazily from embedded resource on first access.
     /// </summary>
@@ -127,12 +125,12 @@ public class SpeakerProfile
                 {
                     var assembly = Assembly.GetExecutingAssembly();
                     using var stream = assembly.GetManifestResourceStream(DefaultProfileResourceName);
-                    
+
                     if (stream == null)
                     {
                         throw new InvalidOperationException($"Embedded resource '{DefaultProfileResourceName}' not found in assembly");
                     }
-                    
+
                     using var reader = new StreamReader(stream);
                     var json = reader.ReadToEnd();
                     _default = FromJson(json);

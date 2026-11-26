@@ -89,7 +89,8 @@ public class OrpheusConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
-        // Keep RepetitionPenalty at 1.1 or higher for stable generation. Higher Temperature and RepetitionPenalty values make the model speak faster.
+        // Keep RepetitionPenalty at 1.1 or higher for stable generation. Higher Temperature and
+        // RepetitionPenalty values make the model speak faster.
         public GenerationOptions() : base(temperature: 0.6f, topK: 50, topP: 0.9f, repetitionPenalty: 1.15f)
         {
         }
@@ -111,8 +112,8 @@ public class OrpheusConfig : IModelConfig
         public int? StopTokenId { get; set; } = 128258;
 
         /// <summary>
-        /// Whether to wrap the prompt in the Orpheus start and end-of-human special tokens. The fine-tuned
-        /// checkpoints expect them. Default: true.
+        /// Whether to wrap the prompt in the Orpheus start and end-of-human special tokens. The
+        /// fine-tuned checkpoints expect them. Default: true.
         /// </summary>
         public bool UseSpecialTokens { get; set; } = true;
 
@@ -121,10 +122,12 @@ public class OrpheusConfig : IModelConfig
         public int MinLength { get; set; } = 0;
         public int NumBeams { get; set; } = 1;
         public int NumReturnSequences { get; set; } = 1;
+
         /// <summary>
-        /// Whether to share the past and present KV cache buffers. Default: null, which uses the export's
-        /// genai_config.json value (true for GroupQueryAttention exports). On an RTX 3090, sharing measured
-        /// 97 vs 91 tok/s on the fp16 exports, and 181 vs 38 tok/s on the onnx-community q4f16 export.
+        /// Whether to share the past and present KV cache buffers. Default: null, which uses the
+        /// export's genai_config.json value (true for GroupQueryAttention exports). On an RTX 3090,
+        /// sharing measured 97 vs 91 tok/s on the fp16 exports, and 181 vs 38 tok/s on the
+        /// onnx-community q4f16 export.
         /// </summary>
         public bool? PastPresentShareBuffer { get; set; }
 

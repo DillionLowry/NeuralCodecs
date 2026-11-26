@@ -18,31 +18,70 @@ public static partial class TextNormalizer
 {
     private static readonly Dictionary<string, string> CurrencySymbols = new()
     {
-        ["$"] = "dollar", ["€"] = "euro", ["£"] = "pound", ["¥"] = "yen",
-        ["₹"] = "rupee", ["₩"] = "won", ["₿"] = "bitcoin"
+        ["$"] = "dollar",
+        ["€"] = "euro",
+        ["£"] = "pound",
+        ["¥"] = "yen",
+        ["₹"] = "rupee",
+        ["₩"] = "won",
+        ["₿"] = "bitcoin"
     };
 
     private static readonly Dictionary<string, string> Months = new()
     {
-        ["jan"] = "January", ["january"] = "January", ["feb"] = "February", ["february"] = "February",
-        ["mar"] = "March", ["march"] = "March", ["apr"] = "April", ["april"] = "April", ["may"] = "May",
-        ["jun"] = "June", ["june"] = "June", ["jul"] = "July", ["july"] = "July",
-        ["aug"] = "August", ["august"] = "August", ["sep"] = "September", ["sept"] = "September",
-        ["september"] = "September", ["oct"] = "October", ["october"] = "October",
-        ["nov"] = "November", ["november"] = "November", ["dec"] = "December", ["december"] = "December"
+        ["jan"] = "January",
+        ["january"] = "January",
+        ["feb"] = "February",
+        ["february"] = "February",
+        ["mar"] = "March",
+        ["march"] = "March",
+        ["apr"] = "April",
+        ["april"] = "April",
+        ["may"] = "May",
+        ["jun"] = "June",
+        ["june"] = "June",
+        ["jul"] = "July",
+        ["july"] = "July",
+        ["aug"] = "August",
+        ["august"] = "August",
+        ["sep"] = "September",
+        ["sept"] = "September",
+        ["september"] = "September",
+        ["oct"] = "October",
+        ["october"] = "October",
+        ["nov"] = "November",
+        ["november"] = "November",
+        ["dec"] = "December",
+        ["december"] = "December"
     };
 
     private static readonly Dictionary<string, string> CommonAbbreviations = new()
     {
-        ["dr"] = "Doctor", ["prof"] = "Professor", ["mr"] = "Mister", ["mrs"] = "Misses",
-        ["ms"] = "Ms", ["fig"] = "Figure", ["figs"] = "Figures", ["pp"] = "pages",
-        ["p"] = "page", ["ch"] = "chapter", ["sec"] = "section"
+        ["dr"] = "Doctor",
+        ["prof"] = "Professor",
+        ["mr"] = "Mister",
+        ["mrs"] = "Misses",
+        ["ms"] = "Ms",
+        ["fig"] = "Figure",
+        ["figs"] = "Figures",
+        ["pp"] = "pages",
+        ["p"] = "page",
+        ["ch"] = "chapter",
+        ["sec"] = "section"
     };
 
     private static readonly Dictionary<char, string> DigitWords = new()
     {
-        ['0'] = "zero", ['1'] = "one", ['2'] = "two", ['3'] = "three", ['4'] = "four",
-        ['5'] = "five", ['6'] = "six", ['7'] = "seven", ['8'] = "eight", ['9'] = "nine"
+        ['0'] = "zero",
+        ['1'] = "one",
+        ['2'] = "two",
+        ['3'] = "three",
+        ['4'] = "four",
+        ['5'] = "five",
+        ['6'] = "six",
+        ['7'] = "seven",
+        ['8'] = "eight",
+        ['9'] = "nine"
     };
 
     private static readonly HashSet<string> NonBoundaryAbbreviations = new()
@@ -140,11 +179,17 @@ public static partial class TextNormalizer
     }
 
     public static string RemoveUrls(string text) => UrlRegex().Replace(text, "").Trim();
+
     public static string RemoveEmails(string text) => EmailRegex().Replace(text, "").Trim();
+
     public static string RemoveHtmlTags(string text) => HtmlRegex().Replace(text, " ");
+
     public static string RemoveHashtags(string text) => HashtagRegex().Replace(text, "");
+
     public static string RemoveMentions(string text) => MentionRegex().Replace(text, "");
+
     public static string RemovePunctuation(string text) => PunctRegex().Replace(text, " ");
+
     public static string RemoveExtraWhitespace(string text) => SpacesRegex().Replace(text, " ").Trim();
 
     public static string ExpandOrdinals(string text) =>
@@ -158,7 +203,7 @@ public static partial class TextNormalizer
         });
 
     private static readonly Dictionary<string, string> ScaleMap = new()
-        { ["K"] = "thousand", ["M"] = "million", ["B"] = "billion", ["T"] = "trillion" };
+    { ["K"] = "thousand", ["M"] = "million", ["B"] = "billion", ["T"] = "trillion" };
 
     public static string ExpandCurrency(string text) =>
         CurrencyRegex().Replace(text, m =>
@@ -220,14 +265,27 @@ public static partial class TextNormalizer
 
     private static readonly Dictionary<string, string> UnitMap = new()
     {
-        ["km"] = "kilometers", ["kg"] = "kilograms", ["mg"] = "milligrams",
-        ["ml"] = "milliliters", ["gb"] = "gigabytes", ["mb"] = "megabytes",
-        ["kb"] = "kilobytes", ["tb"] = "terabytes",
-        ["hz"] = "hertz", ["khz"] = "kilohertz", ["mhz"] = "megahertz", ["ghz"] = "gigahertz",
-        ["mph"] = "miles per hour", ["kph"] = "kilometers per hour",
-        ["ms"] = "milliseconds", ["ns"] = "nanoseconds", ["µs"] = "microseconds",
-        ["°c"] = "degrees Celsius", ["c°"] = "degrees Celsius",
-        ["°f"] = "degrees Fahrenheit", ["f°"] = "degrees Fahrenheit"
+        ["km"] = "kilometers",
+        ["kg"] = "kilograms",
+        ["mg"] = "milligrams",
+        ["ml"] = "milliliters",
+        ["gb"] = "gigabytes",
+        ["mb"] = "megabytes",
+        ["kb"] = "kilobytes",
+        ["tb"] = "terabytes",
+        ["hz"] = "hertz",
+        ["khz"] = "kilohertz",
+        ["mhz"] = "megahertz",
+        ["ghz"] = "gigahertz",
+        ["mph"] = "miles per hour",
+        ["kph"] = "kilometers per hour",
+        ["ms"] = "milliseconds",
+        ["ns"] = "nanoseconds",
+        ["µs"] = "microseconds",
+        ["°c"] = "degrees Celsius",
+        ["c°"] = "degrees Celsius",
+        ["°f"] = "degrees Fahrenheit",
+        ["f°"] = "degrees Fahrenheit"
     };
 
     public static string ExpandUnits(string text) =>

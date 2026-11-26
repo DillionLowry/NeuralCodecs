@@ -83,29 +83,30 @@ public class ParakeetConfig : IModelConfig
         public float Preemphasis { get; set; } = 0.97f;
 
         /// <summary>
-        /// Side on which shorter feature sequences are padded when several files share a batch
-        /// (<see cref="InferenceOptions.BatchSize"/> above 1): "right" or "left". Default: "right".
+        /// Side on which shorter feature sequences are padded when several files share a batch (
+        /// <see cref="InferenceOptions.BatchSize"/> above 1): "right" or "left". Default: "right".
         /// </summary>
         public string PaddingSide { get; set; } = "right";
 
         /// <summary>
-        /// Feature value written into padded frames of a batch. The features are normalized per utterance, so 0
-        /// is the mean. The ONNX export returns NaN when padded frames are masked out, so they stay visible to the
-        /// encoder, and a batched transcription can differ slightly from an unbatched one. Default: 0.0.
+        /// Feature value written into padded frames of a batch. The features are normalized per
+        /// utterance, so 0 is the mean. The ONNX export returns NaN when padded frames are masked
+        /// out, so they stay visible to the encoder, and a batched transcription can differ
+        /// slightly from an unbatched one. Default: 0.0.
         /// </summary>
         public float PaddingValue { get; set; } = 0.0f;
 
         /// <summary>
-        /// Longest audio, in seconds, that runs through the model in one pass. Longer audio is split into
-        /// consecutive windows of this length, transcribed separately and joined, with timestamps offset to the
-        /// window start. A word that crosses a window boundary can be split or misrecognized. Null or zero runs the
-        /// whole audio in one pass. Default: null.
+        /// Longest audio, in seconds, that runs through the model in one pass. Longer audio is
+        /// split into consecutive windows of this length, transcribed separately and joined, with
+        /// timestamps offset to the window start. A word that crosses a window boundary can be
+        /// split or misrecognized. Null or zero runs the whole audio in one pass. Default: null.
         /// </summary>
         public float? MaxDuration { get; set; }
 
         /// <summary>
-        /// Shortest audio, in seconds, that can be transcribed. Shorter non-empty audio throws
-        /// <see cref="ArgumentException"/>. Default: 0.1.
+        /// Shortest audio, in seconds, that can be transcribed. Shorter non-empty audio throws <see
+        /// cref="ArgumentException"/>. Default: 0.1.
         /// </summary>
         public float MinDuration { get; set; } = 0.1f;
     }
@@ -126,26 +127,27 @@ public class ParakeetConfig : IModelConfig
         public int BeamWidth { get; set; } = 1;
 
         /// <summary>
-        /// Length normalization exponent for beam search. Each final hypothesis score is the CTC log probability
-        /// divided by <c>max(1, tokens)^LengthPenalty</c>. Zero ranks by raw log probability, which is the standard
-        /// for CTC. Default: 0.0.
+        /// Length normalization exponent for beam search. Each final hypothesis score is the CTC
+        /// log probability divided by <c>max(1, tokens)^LengthPenalty</c>. Zero ranks by raw log
+        /// probability, which is the standard for CTC. Default: 0.0.
         /// </summary>
         public float LengthPenalty { get; set; } = 0.0f;
 
         /// <summary>
-        /// Whether the detailed result includes the frame-level CTC alignment of the best hypothesis. Default: false.
+        /// Whether the detailed result includes the frame-level CTC alignment of the best
+        /// hypothesis. Default: false.
         /// </summary>
         public bool PreserveAlignments { get; set; } = false;
 
         /// <summary>
-        /// Words whose mean token confidence is below this value are removed from the transcription.
-        /// Zero keeps every word. Default: 0.0.
+        /// Words whose mean token confidence is below this value are removed from the
+        /// transcription. Zero keeps every word. Default: 0.0.
         /// </summary>
         public float ConfidenceThreshold { get; set; } = 0.0f;
 
         /// <summary>
-        /// Maximum number of hypotheses in the detailed result's <c>Alternatives</c>, best first. Beam search
-        /// returns up to <see cref="BeamWidth"/>; greedy decoding returns one. Default: 1.
+        /// Maximum number of hypotheses in the detailed result's <c>Alternatives</c>, best first.
+        /// Beam search returns up to <see cref="BeamWidth"/>; greedy decoding returns one. Default: 1.
         /// </summary>
         public int MaxAlternatives { get; set; } = 1;
     }
@@ -157,10 +159,11 @@ public class ParakeetConfig : IModelConfig
     {
         /// <summary>
         /// Number of audio files, or windows of long audio, run through the model together by
-        /// <c>TranscribeFiles</c> and <c>TranscribeDetailed</c>. <c>TranscribeFiles</c> groups items of similar length,
-        /// and shorter items are padded to the longest in their batch. Padding is visible to the encoder (see
-        /// <see cref="AudioPreprocessConfig.PaddingValue"/>), so batching trades a little accuracy on the shorter
-        /// items for throughput. Default: 1.
+        /// <c>TranscribeFiles</c> and <c>TranscribeDetailed</c>. <c>TranscribeFiles</c> groups
+        /// items of similar length, and shorter items are padded to the longest in their batch.
+        /// Padding is visible to the encoder (see <see
+        /// cref="AudioPreprocessConfig.PaddingValue"/>), so batching trades a little accuracy on
+        /// the shorter items for throughput. Default: 1.
         /// </summary>
         public int BatchSize { get; set; } = 1;
 
@@ -180,9 +183,9 @@ public class ParakeetConfig : IModelConfig
         public bool ReturnTimestamps { get; set; } = false;
 
         /// <summary>
-        /// Whether the detailed result includes confidence scores: one for the transcription and, with
-        /// <see cref="ReturnTimestamps"/>, one per word and token. A token's confidence is its mean frame
-        /// probability. Default: false.
+        /// Whether the detailed result includes confidence scores: one for the transcription and,
+        /// with <see cref="ReturnTimestamps"/>, one per word and token. A token's confidence is its
+        /// mean frame probability. Default: false.
         /// </summary>
         public bool ReturnConfidenceScores { get; set; } = false;
 

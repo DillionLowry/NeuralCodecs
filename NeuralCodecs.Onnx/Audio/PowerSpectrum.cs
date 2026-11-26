@@ -12,8 +12,8 @@ public static class PowerSpectrum
     private static readonly ConcurrentDictionary<int, FftPlan> Plans = new();
 
     /// <summary>
-    /// Returns the squared magnitude of DFT bins 0 through <c>frame.Length / 2</c>.
-    /// Power-of-two lengths use a radix-2 FFT; other lengths use a direct DFT.
+    /// Returns the squared magnitude of DFT bins 0 through <c>frame.Length / 2</c>. Power-of-two
+    /// lengths use a radix-2 FFT; other lengths use a direct DFT.
     /// </summary>
     public static float[] Compute(ReadOnlySpan<double> frame)
     {

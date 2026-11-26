@@ -174,7 +174,8 @@ public class OuteTTSConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
-        // Defaults follow the OuteTTS documentation. The repetition penalty applies to the recent RepetitionPenaltyRange tokens.
+        // Defaults follow the OuteTTS documentation. The repetition penalty applies to the recent
+        // RepetitionPenaltyRange tokens.
         public GenerationOptions() : base(temperature: 0.4f, topK: 40, topP: 0.9f, repetitionPenalty: 1.1f)
         {
         }
@@ -196,23 +197,29 @@ public class OuteTTSConfig : IModelConfig
         public int MaxLength { get; set; } = 7000;
 
         /// <summary>
-        /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are dropped after
-        /// top-k and top-p. Default: 0.05, as the OuteTTS model card recommends. Zero turns it off.
+        /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
+        /// dropped after top-k and top-p. Default: 0.05, as the OuteTTS model card recommends. Zero
+        /// turns it off.
         /// </summary>
-        /// <remarks>ONNX Runtime GenAI has no min-p, so a value above zero samples each token in C#
-        /// (<see cref="RepetitionPenaltyRange"/> describes the cost).</remarks>
+        /// <remarks>
+        /// ONNX Runtime GenAI has no min-p, so a value above zero samples each token in C# ( <see
+        /// cref="RepetitionPenaltyRange"/> describes the cost).
+        /// </remarks>
         public float MinP { get; set; } = 0.05f;
 
         /// <summary>
-        /// Number of most recent tokens, prompt included, that the repetition penalty applies to. Default: 64.
-        /// The OuteTTS model card calls this critical: penalizing the whole context degrades the audio.
-        /// Zero or less penalizes the whole sequence.
+        /// Number of most recent tokens, prompt included, that the repetition penalty applies to.
+        /// Default: 64. The OuteTTS model card calls this critical: penalizing the whole context
+        /// degrades the audio. Zero or less penalizes the whole sequence.
         /// </summary>
-        /// <remarks>ONNX Runtime GenAI applies its repetition penalty to the whole sequence. When this is above
-        /// zero (and <see cref="SamplingOptions.RepetitionPenalty"/> is not 1), or <see cref="MinP"/> is above zero,
-        /// OuteTTS samples each token in C# from the model logits instead of with GenAI's search. That copies the
-        /// logits to the CPU every step and supports only <see cref="NumBeams"/> = 1. Set both to zero to use
-        /// GenAI's search and beam search.</remarks>
+        /// <remarks>
+        /// ONNX Runtime GenAI applies its repetition penalty to the whole sequence. When this is
+        /// above zero (and <see cref="SamplingOptions.RepetitionPenalty"/> is not 1), or <see
+        /// cref="MinP"/> is above zero, OuteTTS samples each token in C# from the model logits
+        /// instead of with GenAI's search. That copies the logits to the CPU every step and
+        /// supports only <see cref="NumBeams"/> = 1. Set both to zero to use GenAI's search and
+        /// beam search.
+        /// </remarks>
         public int RepetitionPenaltyRange { get; set; } = 64;
 
         /// <summary>
@@ -252,10 +259,11 @@ public class OuteTTSConfig : IModelConfig
         public int NumReturnSequences { get; set; } = 1;
 
         /// <summary>
-        /// Whether to share the past and present KV cache buffers. Default: null, which uses the export's
-        /// genai_config.json value. The GenAI model builder sets it to true for GroupQueryAttention exports and
-        /// false for MultiHeadAttention exports, which fail with sharing on. On the official fp16 GQA export,
-        /// sharing measured 229 vs 200 tok/s on an RTX 3090 at MaxLength 7000.
+        /// Whether to share the past and present KV cache buffers. Default: null, which uses the
+        /// export's genai_config.json value. The GenAI model builder sets it to true for
+        /// GroupQueryAttention exports and false for MultiHeadAttention exports, which fail with
+        /// sharing on. On the official fp16 GQA export, sharing measured 229 vs 200 tok/s on an RTX
+        /// 3090 at MaxLength 7000.
         /// </summary>
         public bool? PastPresentShareBuffer { get; set; }
 

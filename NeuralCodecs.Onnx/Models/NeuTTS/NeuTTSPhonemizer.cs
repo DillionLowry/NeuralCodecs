@@ -4,8 +4,8 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Phonemizes text for NeuTTS with an in-process espeak-ng, matching the reference
-/// <c>EspeakBackend(language="en-us", preserve_punctuation=True, with_stress=True)</c>
-/// followed by <c>" ".join(phones.split())</c>. Results are cached.
+/// <c>EspeakBackend(language="en-us", preserve_punctuation=True, with_stress=True)</c> followed by
+/// <c>" ".join(phones.split())</c>. Results are cached.
 /// </summary>
 public class NeuTTSPhonemizer : IDisposable
 {
@@ -29,8 +29,10 @@ public class NeuTTSPhonemizer : IDisposable
     /// <summary>
     /// Initializes the NeuTTS phonemizer.
     /// </summary>
-    /// <param name="espeakConfig">espeak-ng library and data locations. Null searches the default install
-    /// location (Program Files\eSpeak NG on Windows) and then the system library path.</param>
+    /// <param name="espeakConfig">
+    /// espeak-ng library and data locations. Null searches the default install location (Program
+    /// Files\eSpeak NG on Windows) and then the system library path.
+    /// </param>
     /// <param name="maxCacheSize">Maximum number of phonemization results to cache (default: 1000)</param>
     /// <exception cref="DllNotFoundException">The espeak-ng library was not found.</exception>
     public NeuTTSPhonemizer(EspeakConfig? espeakConfig = null, int maxCacheSize = 1000)

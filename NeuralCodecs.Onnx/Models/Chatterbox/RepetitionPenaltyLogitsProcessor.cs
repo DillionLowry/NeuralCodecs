@@ -1,14 +1,11 @@
-using System;
-
 namespace NeuralCodecs.Onnx.Models.Chatterbox;
 
 /// <summary>
-/// Repetition penalty logits processor for Chatterbox models.
-/// Implements the same logic as transformers.generation.logits_process.RepetitionPenaltyLogitsProcessor
-/// 
-/// Applies a penalty to tokens that have already been generated to reduce repetition.
-/// If a token's score is negative, it's multiplied by the penalty (making it more negative).
-/// If positive, it's divided by the penalty (making it smaller).
+/// Repetition penalty logits processor for Chatterbox models. Implements the same logic as transformers.generation.logits_process.RepetitionPenaltyLogitsProcessor
+///
+/// Applies a penalty to tokens that have already been generated to reduce repetition. If a token's
+/// score is negative, it's multiplied by the penalty (making it more negative). If positive, it's
+/// divided by the penalty (making it smaller).
 /// </summary>
 public class RepetitionPenaltyLogitsProcessor
 {
@@ -17,8 +14,10 @@ public class RepetitionPenaltyLogitsProcessor
     /// <summary>
     /// Initializes a new instance of RepetitionPenaltyLogitsProcessor.
     /// </summary>
-    /// <param name="penalty">Repetition penalty value (must be &gt; 0).
-    /// Values &gt; 1.0 discourage repetition, values &lt; 1.0 encourage it, 1.0 has no effect.</param>
+    /// <param name="penalty">
+    /// Repetition penalty value (must be &gt; 0). Values &gt; 1.0 discourage repetition, values
+    /// &lt; 1.0 encourage it, 1.0 has no effect.
+    /// </param>
     /// <exception cref="ArgumentException">Thrown when penalty is not a positive value</exception>
     public RepetitionPenaltyLogitsProcessor(float penalty)
     {

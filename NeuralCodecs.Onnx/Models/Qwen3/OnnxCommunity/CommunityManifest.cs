@@ -1,8 +1,8 @@
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -18,13 +18,19 @@ internal sealed class CommunityManifest
 
     private CommunityManifest(string directory) => Directory = directory;
 
-    /// <summary>Gets the export directory.</summary>
+    /// <summary>
+    /// Gets the export directory.
+    /// </summary>
     public string Directory { get; }
 
-    /// <summary>Returns whether <paramref name="directory"/> contains an onnx-community manifest.</summary>
+    /// <summary>
+    /// Returns whether <paramref name="directory"/> contains an onnx-community manifest.
+    /// </summary>
     public static bool Exists(string directory) => File.Exists(Path.Combine(directory, FileName));
 
-    /// <summary>Loads the manifest from <paramref name="directory"/>.</summary>
+    /// <summary>
+    /// Loads the manifest from <paramref name="directory"/>.
+    /// </summary>
     public static CommunityManifest Load(string directory)
     {
         using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, FileName)));
@@ -34,10 +40,14 @@ internal sealed class CommunityManifest
         return manifest;
     }
 
-    /// <summary>Returns whether a sub-model is listed and its file has been downloaded.</summary>
+    /// <summary>
+    /// Returns whether a sub-model is listed and its file has been downloaded.
+    /// </summary>
     public bool Has(string name) => _paths.TryGetValue(name, out var path) && File.Exists(path);
 
-    /// <summary>Opens a required sub-model, falling back to CPU if the GPU session cannot be created.</summary>
+    /// <summary>
+    /// Opens a required sub-model, falling back to CPU if the GPU session cannot be created.
+    /// </summary>
     public OrtSession Open(string name, OnnxRuntimeOptions runtimeOptions)
     {
         if (!Has(name))
@@ -45,7 +55,9 @@ internal sealed class CommunityManifest
         return OpenFile(_paths[name], runtimeOptions);
     }
 
-    /// <summary>Opens a model file, falling back to CPU if the GPU session cannot be created.</summary>
+    /// <summary>
+    /// Opens a model file, falling back to CPU if the GPU session cannot be created.
+    /// </summary>
     public static OrtSession OpenFile(string path, OnnxRuntimeOptions runtimeOptions) =>
         new(path, runtimeOptions);
 }
@@ -55,14 +67,18 @@ internal sealed class CommunityManifest
 /// </summary>
 internal static class CommunityTensors
 {
-    /// <summary>Allocates a tensor with the element type a session input expects.</summary>
+    /// <summary>
+    /// Allocates a tensor with the element type a session input expects.
+    /// </summary>
     public static OrtValue AllocFor(OrtSession session, string inputName, long[] shape)
     {
         var type = session.InputMetadata[inputName].ElementDataType;
         return OrtValue.CreateAllocatedTensorValue(OrtTensor.CpuAllocator, type, shape);
     }
 
-    /// <summary>Writes floats into a float or float16 tensor.</summary>
+    /// <summary>
+    /// Writes floats into a float or float16 tensor.
+    /// </summary>
     public static void Write(OrtValue destination, ReadOnlySpan<float> source)
     {
         var type = destination.GetTensorTypeAndShape().ElementDataType;
@@ -78,7 +94,9 @@ internal static class CommunityTensors
             target[i] = (Half)source[i];
     }
 
-    /// <summary>Reads <paramref name="destination"/>.Length values starting at <paramref name="offset"/>.</summary>
+    /// <summary>
+    /// Reads <paramref name="destination"/>.Length values starting at <paramref name="offset"/>.
+    /// </summary>
     public static void Read(OrtValue source, int offset, Span<float> destination)
     {
         var type = source.GetTensorTypeAndShape().ElementDataType;
@@ -94,7 +112,9 @@ internal static class CommunityTensors
             destination[i] = (float)values[i];
     }
 
-    /// <summary>Copies a float or float16 tensor into a new float tensor with the given shape.</summary>
+    /// <summary>
+    /// Copies a float or float16 tensor into a new float tensor with the given shape.
+    /// </summary>
     public static OrtValue ToFloat(OrtValue source, long[] shape)
     {
         var result = OrtTensor.AllocFloat(shape);

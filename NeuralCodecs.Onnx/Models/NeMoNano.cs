@@ -1,14 +1,11 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
-using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Core.Utils;
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.CompilerServices;
 
@@ -31,7 +28,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames. Audio must
 /// be padded to multiples of samplesPerFrame before encoding.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public class NeMoNano : INeuralCodec
 {
     private readonly NeMoNanoConfig _config;
@@ -138,8 +139,8 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
-    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
+    /// no weights to load afterwards. Construct a new instance, or use the matching
     /// <c>NeuralCodecs.CreateNeMoNanoAsync</c> factory, to load a different model file.
     /// </summary>
     /// <exception cref="NotSupportedException">Always thrown.</exception>
@@ -198,7 +199,10 @@ public class NeMoNano : INeuralCodec
     /// padded to complete frames. This is the primary encoding method for NeMoNano.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>Tuple containing tokens tensor [batch, codebooks, frames] and frame count. The tensor owns its data.</returns>
+    /// <returns>
+    /// Tuple containing tokens tensor [batch, codebooks, frames] and frame count. The tensor owns
+    /// its data.
+    /// </returns>
     /// <exception cref="CodecException">
     /// Thrown when encoder is not initialized or encoding fails
     /// </exception>

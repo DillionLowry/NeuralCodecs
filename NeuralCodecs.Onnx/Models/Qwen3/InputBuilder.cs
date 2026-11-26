@@ -1,6 +1,6 @@
+using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -35,7 +35,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// </summary>
     public static class InputBuilder
     {
-
         /// <summary>
         /// Constructs complete Talker input tensors from text and codec data.
         /// </summary>
@@ -113,10 +112,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 else
                 {
                     // BUG FIX: original code copied the float[] into a flat array and used it
-                    // as-is. CreateTensorValueFromMemory *pins* the caller's array — if the
-                    // caller reuses or modifies that float[] between generations the OrtValue
-                    // will see stale/corrupt data.  Copy into a fresh ORT-allocated buffer so
-                    // this OrtValue owns its own data and is independent of the caller.
+                    // as-is. CreateTensorValueFromMemory *pins* the caller's array — if the caller
+                    // reuses or modifies that float[] between generations the OrtValue will see
+                    // stale/corrupt data. Copy into a fresh ORT-allocated buffer so this OrtValue
+                    // owns its own data and is independent of the caller.
                     var refEmbedding = clone.RefSpkEmbedding[idx]
                         ?? throw new InvalidOperationException($"Item {idx} uses a cloned voice but has no speaker embedding.");
                     var spk = refEmbedding.GetTensorMutableDataAsSpan<float>();
@@ -142,8 +141,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     languageId = dialectId;
                 }
 
-                // Build codec prefix — use MakeIds2DSmall for constant small arrays
-                // to avoid allocating a new long[] for each embed call.
+                // Build codec prefix — use MakeIds2DSmall for constant small arrays to avoid
+                // allocating a new long[] for each embed call.
                 OrtValue ce0;
                 if (languageId.HasValue)
                 {
@@ -242,8 +241,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                         using var ttEmb = embeddings.TextProject(ttOrt);
                         using var textTailWithEos = TalkerEmbeddings.ConcatSeqOrt([ttEmb, ttsEosEmbed]);
 
-                        // Embed a single pad token then repeat — avoids allocating
-                        // a long[textTailLen+1] array just to fill with a constant.
+                        // Embed a single pad token then repeat — avoids allocating a
+                        // long[textTailLen+1] array just to fill with a constant.
                         using var singlePadEmb = EmbedConstantPad(embeddings, config, ttsPadEmbed);
                         using var padIdsEmb = TalkerEmbeddings.RepeatSeqOrt(singlePadEmb, textTailLen + 1);
                         using var textTailAdded = TalkerEmbeddings.AddOrt(textTailWithEos, padIdsEmb);
@@ -298,13 +297,12 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 if (trailList[i].seqLen > maxTrail) maxTrail = trailList[i].seqLen;
             }
 
-
             // BUG FIX: AllocFloat/AllocLong via CreateAllocatedTensorValue does NOT guarantee
-            // zero-initialisation of the underlying native buffer.  The original code used
-            // 'new float[]' / 'new long[]' which are always zero-initialised by the CLR.
-            // We must explicitly zero the ORT buffers before writing partial data into them,
-            // otherwise padding regions contain whatever junk was in the native allocator's
-            // memory — corrupting the attention mask and embed padding.
+            // zero-initialisation of the underlying native buffer. The original code used 'new
+            // float[]' / 'new long[]' which are always zero-initialised by the CLR. We must
+            // explicitly zero the ORT buffers before writing partial data into them, otherwise
+            // padding regions contain whatever junk was in the native allocator's memory —
+            // corrupting the attention mask and embed padding.
             var paddedEmbed = OrtTensor.AllocFloat([B, maxSeq, hidDim]);
             var attnMask = OrtTensor.AllocLong([B, maxSeq]);
             var paddedTrail = OrtTensor.AllocFloat([B, maxTrail, hidDim]);
@@ -434,9 +432,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         // Utilities
 
         /// <summary>
-        /// Embeds a single CodecPad token and returns a [1, 1, D] OrtValue.
-        /// Used in place of allocating a long[N] constant array when we only need
-        /// a repeated pad embed — caller repeats via RepeatSeqOrt.
+        /// Embeds a single CodecPad token and returns a [1, 1, D] OrtValue. Used in place of
+        /// allocating a long[N] constant array when we only need a repeated pad embed — caller
+        /// repeats via RepeatSeqOrt.
         /// </summary>
         private static OrtValue EmbedConstantPad(
             ITalkerEmbeddings embeddings, Qwen3TTSConfig config, OrtValue ttsPadEmbed)
@@ -447,9 +445,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Creates an ORT-allocated [rows, cols] int64 tensor from a stackalloc span.
-        /// Copies the span into ORT-owned memory — safe for stack-allocated sources
-        /// and avoids pinning a managed array for small constant-size id sequences.
+        /// Creates an ORT-allocated [rows, cols] int64 tensor from a stackalloc span. Copies the
+        /// span into ORT-owned memory — safe for stack-allocated sources and avoids pinning a
+        /// managed array for small constant-size id sequences.
         /// </summary>
         internal static OrtValue MakeIds2DFromSpan(ReadOnlySpan<long> ids, int rows, int cols)
         {
@@ -459,8 +457,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Creates a [rows, cols] int64 OrtValue that pins the provided flat array.
-        /// Use only when the array is managed and its lifetime covers the ORT run.
+        /// Creates a [rows, cols] int64 OrtValue that pins the provided flat array. Use only when
+        /// the array is managed and its lifetime covers the ORT run.
         /// </summary>
         internal static OrtValue MakeIds2D(long[] flat, int rows, int cols)
         {
@@ -470,9 +468,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Creates a [1, end-start] int64 OrtValue by copying a sub-range of
-        /// <paramref name="src"/> into an ORT-allocated buffer.
-        /// ORT-allocated memory is used so no managed array is pinned.
+        /// Creates a [1, end-start] int64 OrtValue by copying a sub-range of <paramref name="src"/>
+        /// into an ORT-allocated buffer. ORT-allocated memory is used so no managed array is pinned.
         /// </summary>
         private static OrtValue MakeIds2DOffset(long[] src, int start, int end)
         {
@@ -483,7 +480,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             return ort;
         }
 
-        /// <summary>Single scalar id as a [1, 1] int64 ORT-allocated tensor.</summary>
+        /// <summary>
+        /// Single scalar id as a [1, 1] int64 ORT-allocated tensor.
+        /// </summary>
         private static OrtValue MakeIds2DSmall(long id, int rows, int cols)
         {
             var ort = OrtTensor.AllocLong([rows, cols]);

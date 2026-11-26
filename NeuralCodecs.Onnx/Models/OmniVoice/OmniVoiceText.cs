@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
-/// <summary>Text preparation matching omnivoice.utils.text and the OmniVoice model helpers.</summary>
+/// <summary>
+/// Text preparation matching omnivoice.utils.text and the OmniVoice model helpers.
+/// </summary>
 public static class OmniVoiceText
 {
     private static readonly Regex NonverbalPattern = new(
@@ -15,6 +17,7 @@ public static class OmniVoiceText
 
     private static readonly Regex NewLines = new(@"[\r\n]+", RegexOptions.Compiled);
     private static readonly Regex SpacesAndTabs = new(@"[ \t]+", RegexOptions.Compiled);
+
     private static readonly Regex SpaceAroundChinese = new(
         @"(?<=[一-鿿])\s+|\s+(?=[一-鿿])", RegexOptions.Compiled);
 
@@ -62,7 +65,9 @@ public static class OmniVoiceText
         return trimmed + (ContainsChinese(trimmed) ? "。" : ".");
     }
 
-    /// <summary>Splits at punctuation, avoids common abbreviations, and merges short sentences.</summary>
+    /// <summary>
+    /// Splits at punctuation, avoids common abbreviations, and merges short sentences.
+    /// </summary>
     public static List<string> ChunkTextPunctuation(string text, int chunkLength, int? minChunkLength = null)
     {
         var sentences = new List<List<string>>();
@@ -136,7 +141,9 @@ public static class OmniVoiceText
         return [.. final.Select(pieces => string.Concat(pieces).Trim()).Where(value => value.Length > 0)];
     }
 
-    /// <summary>Tokenizes text while encoding each non-verbal tag independently of its context.</summary>
+    /// <summary>
+    /// Tokenizes text while encoding each non-verbal tag independently of its context.
+    /// </summary>
     public static long[] TokenizeWithNonverbalTags(string text, OmniVoiceTextTokenizer tokenizer)
     {
         var ids = new List<long>();
@@ -163,7 +170,9 @@ public static class OmniVoiceText
     }
 }
 
-/// <summary>Estimates output frames from per-script phonetic weights, matching RuleDurationEstimator.</summary>
+/// <summary>
+/// Estimates output frames from per-script phonetic weights, matching RuleDurationEstimator.
+/// </summary>
 public sealed class RuleDurationEstimator
 {
     private const double Cjk = 3.0, Hangul = 2.5, Kana = 2.2, Ethiopic = 3.0, Yi = 3.0, Indic = 1.8;
@@ -232,14 +241,17 @@ public sealed class RuleDurationEstimator
         {
             case UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark:
                 return Mark;
+
             case UnicodeCategory.ConnectorPunctuation or UnicodeCategory.DashPunctuation or UnicodeCategory.OpenPunctuation
                 or UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation
                 or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation
                 or UnicodeCategory.MathSymbol or UnicodeCategory.CurrencySymbol
                 or UnicodeCategory.ModifierSymbol or UnicodeCategory.OtherSymbol:
                 return Punctuation;
+
             case UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator:
                 return Space;
+
             case UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber:
                 return Digit;
         }

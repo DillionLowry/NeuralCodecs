@@ -15,27 +15,46 @@ namespace NeuralCodecs.Onnx.Audio
         /// </summary>
         public class Config
         {
-            /// <summary>Sample rate in Hz. Default: 24000.</summary>
+            /// <summary>
+            /// Sample rate in Hz. Default: 24000.
+            /// </summary>
             public int SampleRate { get; set; } = 24000;
-            /// <summary>FFT window size. Default: 1024.</summary>
+
+            /// <summary>
+            /// FFT window size. Default: 1024.
+            /// </summary>
             public int NFft { get; set; } = 1024;
-            /// <summary>Hop length between frames. Default: 256.</summary>
+
+            /// <summary>
+            /// Hop length between frames. Default: 256.
+            /// </summary>
             public int HopLength { get; set; } = 256;
-            /// <summary>Window length. Default: 1024.</summary>
+
+            /// <summary>
+            /// Window length. Default: 1024.
+            /// </summary>
             public int WinLength { get; set; } = 1024;
-            /// <summary>Number of mel frequency bins. Default: 128.</summary>
+
+            /// <summary>
+            /// Number of mel frequency bins. Default: 128.
+            /// </summary>
             public int NumMels { get; set; } = 128;
-            /// <summary>Minimum frequency in Hz. Default: 0.</summary>
+
+            /// <summary>
+            /// Minimum frequency in Hz. Default: 0.
+            /// </summary>
             public float Fmin { get; set; } = 0.0f;
-            /// <summary>Maximum frequency in Hz. Default: 12000.</summary>
+
+            /// <summary>
+            /// Maximum frequency in Hz. Default: 12000.
+            /// </summary>
             public float Fmax { get; set; } = 12000.0f;
         }
 
-        // Cached per-config state
-        // CreateMelFilterbank and the Hann window only depend on Config values
-        // which are fixed for the model's lifetime.  We cache them keyed by a
-        // value-tuple of the relevant fields so repeated calls to Compute with
-        // the same config pay zero recomputation cost.
+        // Cached per-config state CreateMelFilterbank and the Hann window only depend on Config
+        // values which are fixed for the model's lifetime. We cache them keyed by a value-tuple of
+        // the relevant fields so repeated calls to Compute with the same config pay zero
+        // recomputation cost.
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<
                 (int sr, int nFft, int hop, int win, int mels, float fmin, float fmax),
                 CachedFilterState>
@@ -52,9 +71,9 @@ namespace NeuralCodecs.Onnx.Audio
             // Hann window zero-padded to NFft, flat float[NFft]
             public readonly float[] Window;
 
-            // Precomputed FFT twiddle factors for each butterfly stage.
-            // _twiddles[stage] = Complex[] of length (len/2) where len = 2^(stage+1).
-            // Eliminates recomputing wlen/w inside the inner FFT loop every frame.
+            // Precomputed FFT twiddle factors for each butterfly stage. _twiddles[stage] =
+            // Complex[] of length (len/2) where len = 2^(stage+1). Eliminates recomputing wlen/w
+            // inside the inner FFT loop every frame.
             public readonly (float cos, float sin)[][] Twiddles;
 
             public CachedFilterState(
@@ -70,14 +89,11 @@ namespace NeuralCodecs.Onnx.Audio
             }
         }
 
-
         /// <summary>
-        /// Computes the mel spectrogram and writes the result transposed as
-        /// [T, numMels] into <paramref name="dest"/> (row-major).
-        /// This matches the [1, T, numMels] ORT tensor layout expected by
-        /// <c>ComputeMelOrt</c>, eliminating the intermediate <c>float[,]</c>
-        /// allocation and the transpose copy that followed it.
-        /// Returns the number of frames T written.
+        /// Computes the mel spectrogram and writes the result transposed as [T, numMels] into
+        /// <paramref name="dest"/> (row-major). This matches the [1, T, numMels] ORT tensor layout
+        /// expected by <c>ComputeMelOrt</c>, eliminating the intermediate <c>float[,]</c>
+        /// allocation and the transpose copy that followed it. Returns the number of frames T written.
         /// </summary>
         public static int ComputeInto(float[] samples, Config config, Span<float> dest)
         {
@@ -95,7 +111,7 @@ namespace NeuralCodecs.Onnx.Audio
             if (frameCount == 0) return 0;
 
             // Rent buffers from ArrayPool — zero GC pressure for steady-state calls.
-            // fftBuf:  complex scratch [nFft]  — one rent shared across all frames
+            // fftBuf:  complex scratch [nFft] — one rent shared across all frames
             // specBuf: magnitude [freqBins * frameCount] — replaces double[,] spectrogram
             float[] fftRe = ArrayPool<float>.Shared.Rent(nFft);
             float[] fftIm = ArrayPool<float>.Shared.Rent(nFft);
@@ -126,9 +142,8 @@ namespace NeuralCodecs.Onnx.Audio
                     }
                 }
 
-                // Mel filterbank multiply + log, written directly into dest
-                // dest layout: [T, numMels] (row = frame, col = mel bin)
-                // filterbank layout: [numMels, freqBins] flat row-major
+                // Mel filterbank multiply + log, written directly into dest dest layout: [T,
+                // numMels] (row = frame, col = mel bin) filterbank layout: [numMels, freqBins] flat row-major
                 var fb = state.Filterbank;
                 for (int frame = 0; frame < frameCount; frame++)
                 {
@@ -155,8 +170,8 @@ namespace NeuralCodecs.Onnx.Audio
         }
 
         /// <summary>
-        /// Legacy entry point returning [numMels, T] (column-major for compatibility).
-        /// Kept for callers outside hot path; internally uses <see cref="ComputeInto"/> to avoid code duplication.
+        /// Legacy entry point returning [numMels, T] (column-major for compatibility). Kept for
+        /// callers outside hot path; internally uses <see cref="ComputeInto"/> to avoid code duplication.
         /// </summary>
         /// <param name="samples">Input audio samples.</param>
         /// <param name="config">Configuration parameters.</param>
@@ -192,7 +207,9 @@ namespace NeuralCodecs.Onnx.Audio
             }
         }
 
-        /// <summary>Returns the number of mel frames for a signal of <paramref name="sampleCount"/> samples.</summary>
+        /// <summary>
+        /// Returns the number of mel frames for a signal of <paramref name="sampleCount"/> samples.
+        /// </summary>
         /// <param name="sampleCount">Total number of input samples.</param>
         /// <param name="config">Configuration parameters.</param>
         /// <returns>Number of mel spectrogram frames.</returns>
@@ -230,9 +247,9 @@ namespace NeuralCodecs.Onnx.Audio
                         BuildTwiddles(nFft));
                 });
 
-        // Reflect-pad-free sample access
-        // Replaces ReflectPad allocation with an inline index-mapping accessor.
-        // Called inside the STFT hot loop; AggressiveInlining keeps overhead minimal.
+        // Reflect-pad-free sample access Replaces ReflectPad allocation with an inline
+        // index-mapping accessor. Called inside the STFT hot loop; AggressiveInlining keeps
+        // overhead minimal.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static float ReadPadded(float[] signal, int i, int pad)
         {
@@ -258,9 +275,8 @@ namespace NeuralCodecs.Onnx.Audio
             return win;
         }
 
-        // Twiddle factor precomputation (cached) 
-        // For each butterfly stage s, len = 2^(s+1).
-        // Stores (cos, sin) pairs for j = 0 .. len/2-1.
+        // Twiddle factor precomputation (cached) For each butterfly stage s, len = 2^(s+1). Stores
+        // (cos, sin) pairs for j = 0 .. len/2-1.
         private static (float cos, float sin)[][] BuildTwiddles(int nFft)
         {
             int stages = (int)Math.Log2(nFft);
@@ -284,9 +300,8 @@ namespace NeuralCodecs.Onnx.Audio
             return twiddles;
         }
 
-        // In-place FFT using separate real/imag float[] ─
-        // Eliminates Complex[] struct array — float[] is cache-friendlier and
-        // amenable to SIMD. Twiddles are read from the precomputed cache.
+        // In-place FFT using separate real/imag float[] ─ Eliminates Complex[] struct array —
+        // float[] is cache-friendlier and amenable to SIMD. Twiddles are read from the precomputed cache.
         private static void FFT(float[] re, float[] im, int n, (float cos, float sin)[][] twiddles)
         {
             // Bit-reversal permutation
@@ -334,7 +349,7 @@ namespace NeuralCodecs.Onnx.Audio
             return r;
         }
 
-        // Filterbank construction (cached, flat row-major) 
+        // Filterbank construction (cached, flat row-major)
         private static float[] BuildFilterbankFlat(Config config, int nFreqs)
         {
             float fmin = Math.Max(config.Fmin, 0f);

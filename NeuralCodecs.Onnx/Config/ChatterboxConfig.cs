@@ -5,9 +5,8 @@ using System.Text.Json;
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Configuration class for the Chatterbox TTS model.
-/// Supports both Standard (Llama-based) and Turbo (GPT2-based) versions.
-/// Based on the onnx-community/chatterbox-onnx implementation.
+/// Configuration class for the Chatterbox TTS model. Supports both Standard (Llama-based) and Turbo
+/// (GPT2-based) versions. Based on the onnx-community/chatterbox-onnx implementation.
 /// </summary>
 public class ChatterboxConfig : IModelConfig
 {
@@ -21,7 +20,7 @@ public class ChatterboxConfig : IModelConfig
         MVersion = ModelVersion.Standard,
         ModelPath = "onnx-community/chatterbox-ONNX",
         Architecture = "Chatterbox",
-        
+
         // Text model config (Llama)
         TextModelType = "llama",
         VocabSize = 8194,
@@ -38,21 +37,21 @@ public class ChatterboxConfig : IModelConfig
         AttentionBias = false,
         AttentionDropout = 0.0f,
         MlpBias = false,
-        
+
         // Token IDs
         BosTokenId = 1,
         EosTokenId = 2,
         StartSpeechToken = 6561,
         StopSpeechToken = 6562,
         SilenceToken = 4299,
-        
+
         // RoPE scaling
         RopeScalingFactor = 8.0f,
         RopeHighFreqFactor = 4.0f,
         RopeLowFreqFactor = 1.0f,
         RopeOriginalMaxPositionEmbeddings = 8192,
         RopeType = "llama3",
-        
+
         // Model behavior
         UseMeanflow = false,
         TieWordEmbeddings = false,
@@ -62,15 +61,15 @@ public class ChatterboxConfig : IModelConfig
     };
 
     /// <summary>
-    /// Turbo Chatterbox configuration (GPT2-based, 24 layers, meanflow mode).
-    /// Uses single-step inference with distilled model.
+    /// Turbo Chatterbox configuration (GPT2-based, 24 layers, meanflow mode). Uses single-step
+    /// inference with distilled model.
     /// </summary>
     public static ChatterboxConfig Turbo => new()
     {
         MVersion = ModelVersion.Turbo,
         ModelPath = "onnx-community/chatterbox-turbo-ONNX",
         Architecture = "Chatterbox-Turbo",
-        
+
         // Text model config (GPT2)
         TextModelType = "gpt2",
         VocabSize = 6563,
@@ -86,14 +85,14 @@ public class ChatterboxConfig : IModelConfig
         AttentionDropout = 0.1f, // attn_pdrop
         EmbeddingDropout = 0.1f, // embd_pdrop
         ResidualDropout = 0.1f,  // resid_pdrop
-        
+
         // Token IDs (GPT2-style)
         BosTokenId = 50256,
         EosTokenId = 50256,
         StartSpeechToken = 6561,
         StopSpeechToken = 6562,
         SilenceToken = 4299,
-        
+
         // Model behavior
         UseMeanflow = true,
         ScaleAttnWeights = true,
@@ -103,7 +102,7 @@ public class ChatterboxConfig : IModelConfig
         InitializerRange = 0.02f
     };
 
-    #endregion
+    #endregion Static Model Configurations
 
     #region Core Properties
 
@@ -115,155 +114,231 @@ public class ChatterboxConfig : IModelConfig
     public string? ModelPath { get; set; } = "onnx-community/chatterbox-ONNX";
     public ModelVersion MVersion { get; set; } = ModelVersion.Standard;
 
-    #endregion
+    #endregion Core Properties
 
     #region Model Architecture Properties
 
-    /// <summary>Text model type: "llama" for Standard, "gpt2" for Turbo.</summary>
+    /// <summary>
+    /// Text model type: "llama" for Standard, "gpt2" for Turbo.
+    /// </summary>
     public string TextModelType { get; set; } = "llama";
 
-    /// <summary>Vocabulary size. Standard: 8194, Turbo: 6563.</summary>
+    /// <summary>
+    /// Vocabulary size. Standard: 8194, Turbo: 6563.
+    /// </summary>
     public int VocabSize { get; set; } = 8194;
 
-    /// <summary>Number of transformer layers. Standard: 30, Turbo: 24.</summary>
+    /// <summary>
+    /// Number of transformer layers. Standard: 30, Turbo: 24.
+    /// </summary>
     public int NumHiddenLayers { get; set; } = 30;
 
-    /// <summary>Number of attention heads.</summary>
+    /// <summary>
+    /// Number of attention heads.
+    /// </summary>
     public int NumAttentionHeads { get; set; } = 16;
 
-    /// <summary>Number of key-value heads (for grouped-query attention).</summary>
+    /// <summary>
+    /// Number of key-value heads (for grouped-query attention).
+    /// </summary>
     public int NumKeyValueHeads { get; set; } = 16;
 
-    /// <summary>Dimension of each attention head.</summary>
+    /// <summary>
+    /// Dimension of each attention head.
+    /// </summary>
     public int HeadDim { get; set; } = 64;
 
-    /// <summary>Hidden size of the model.</summary>
+    /// <summary>
+    /// Hidden size of the model.
+    /// </summary>
     public int HiddenSize { get; set; } = 1024;
 
-    /// <summary>Intermediate size for feed-forward layers.</summary>
+    /// <summary>
+    /// Intermediate size for feed-forward layers.
+    /// </summary>
     public int IntermediateSize { get; set; } = 4096;
 
-    /// <summary>Maximum sequence length.</summary>
+    /// <summary>
+    /// Maximum sequence length.
+    /// </summary>
     public int MaxPositionEmbeddings { get; set; } = 131072;
 
-    /// <summary>Activation function. Standard: "silu", Turbo: "gelu_new".</summary>
+    /// <summary>
+    /// Activation function. Standard: "silu", Turbo: "gelu_new".
+    /// </summary>
     public string HiddenAct { get; set; } = "silu";
 
-    #endregion
+    #endregion Model Architecture Properties
 
     #region Token IDs
 
-    /// <summary>Beginning of sequence token ID.</summary>
+    /// <summary>
+    /// Beginning of sequence token ID.
+    /// </summary>
     public int BosTokenId { get; set; } = 1;
 
-    /// <summary>End of sequence token ID.</summary>
+    /// <summary>
+    /// End of sequence token ID.
+    /// </summary>
     public int EosTokenId { get; set; } = 2;
 
-    /// <summary>Token ID that marks the start of speech tokens.</summary>
+    /// <summary>
+    /// Token ID that marks the start of speech tokens.
+    /// </summary>
     public long StartSpeechToken { get; set; } = 6561;
 
-    /// <summary>Token ID that marks the end of speech tokens.</summary>
+    /// <summary>
+    /// Token ID that marks the end of speech tokens.
+    /// </summary>
     public long StopSpeechToken { get; set; } = 6562;
 
-    /// <summary>Token ID representing silence.</summary>
+    /// <summary>
+    /// Token ID representing silence.
+    /// </summary>
     public long SilenceToken { get; set; } = 4299;
 
-    #endregion
+    #endregion Token IDs
 
     #region Normalization and Regularization
 
-    /// <summary>RMS normalization epsilon (Llama-style).</summary>
+    /// <summary>
+    /// RMS normalization epsilon (Llama-style).
+    /// </summary>
     public float RmsNormEps { get; set; } = 1e-05f;
 
-    /// <summary>Layer normalization epsilon (GPT2-style).</summary>
+    /// <summary>
+    /// Layer normalization epsilon (GPT2-style).
+    /// </summary>
     public float LayerNormEps { get; set; } = 1e-05f;
 
-    /// <summary>Attention dropout rate.</summary>
+    /// <summary>
+    /// Attention dropout rate.
+    /// </summary>
     public float AttentionDropout { get; set; } = 0.0f;
 
-    /// <summary>Embedding dropout rate (GPT2).</summary>
+    /// <summary>
+    /// Embedding dropout rate (GPT2).
+    /// </summary>
     public float EmbeddingDropout { get; set; } = 0.0f;
 
-    /// <summary>Residual connection dropout rate (GPT2).</summary>
+    /// <summary>
+    /// Residual connection dropout rate (GPT2).
+    /// </summary>
     public float ResidualDropout { get; set; } = 0.0f;
 
-    /// <summary>Whether attention uses bias.</summary>
+    /// <summary>
+    /// Whether attention uses bias.
+    /// </summary>
     public bool AttentionBias { get; set; } = false;
 
-    /// <summary>Whether MLP uses bias.</summary>
+    /// <summary>
+    /// Whether MLP uses bias.
+    /// </summary>
     public bool MlpBias { get; set; } = false;
 
-    #endregion
+    #endregion Normalization and Regularization
 
     #region RoPE Configuration (Llama)
 
-    /// <summary>Base theta for rotary position embeddings.</summary>
+    /// <summary>
+    /// Base theta for rotary position embeddings.
+    /// </summary>
     public float RopeTheta { get; set; } = 500000.0f;
 
-    /// <summary>RoPE scaling factor.</summary>
+    /// <summary>
+    /// RoPE scaling factor.
+    /// </summary>
     public float RopeScalingFactor { get; set; } = 8.0f;
 
-    /// <summary>High frequency scaling factor for RoPE.</summary>
+    /// <summary>
+    /// High frequency scaling factor for RoPE.
+    /// </summary>
     public float RopeHighFreqFactor { get; set; } = 4.0f;
 
-    /// <summary>Low frequency scaling factor for RoPE.</summary>
+    /// <summary>
+    /// Low frequency scaling factor for RoPE.
+    /// </summary>
     public float RopeLowFreqFactor { get; set; } = 1.0f;
 
-    /// <summary>Original max position embeddings for RoPE scaling.</summary>
+    /// <summary>
+    /// Original max position embeddings for RoPE scaling.
+    /// </summary>
     public int RopeOriginalMaxPositionEmbeddings { get; set; } = 8192;
 
-    /// <summary>RoPE type identifier.</summary>
+    /// <summary>
+    /// RoPE type identifier.
+    /// </summary>
     public string RopeType { get; set; } = "llama3";
 
-    #endregion
+    #endregion RoPE Configuration (Llama)
 
     #region GPT2-Specific Properties
 
-    /// <summary>Whether to scale attention weights by 1/sqrt(head_dim).</summary>
+    /// <summary>
+    /// Whether to scale attention weights by 1/sqrt(head_dim).
+    /// </summary>
     public bool ScaleAttnWeights { get; set; } = true;
 
-    /// <summary>Whether to scale attention by inverse layer index.</summary>
+    /// <summary>
+    /// Whether to scale attention by inverse layer index.
+    /// </summary>
     public bool ScaleAttnByInverseLayerIdx { get; set; } = false;
 
-    /// <summary>Whether to reorder and upcast attention.</summary>
+    /// <summary>
+    /// Whether to reorder and upcast attention.
+    /// </summary>
     public bool ReorderAndUpcastAttn { get; set; } = false;
 
-    #endregion
+    #endregion GPT2-Specific Properties
 
     #region Model Behavior
 
-    /// <summary>Whether this is a meanflow model (Turbo uses single-step inference).</summary>
+    /// <summary>
+    /// Whether this is a meanflow model (Turbo uses single-step inference).
+    /// </summary>
     public bool UseMeanflow { get; set; } = false;
 
-    /// <summary>Whether to tie word embeddings with output layer.</summary>
+    /// <summary>
+    /// Whether to tie word embeddings with output layer.
+    /// </summary>
     public bool TieWordEmbeddings { get; set; } = false;
 
-    /// <summary>Whether to use KV cache during generation.</summary>
+    /// <summary>
+    /// Whether to use KV cache during generation.
+    /// </summary>
     public bool UseCache { get; set; } = true;
 
-    /// <summary>Initializer range for weights.</summary>
+    /// <summary>
+    /// Initializer range for weights.
+    /// </summary>
     public float InitializerRange { get; set; } = 0.02f;
 
-    /// <summary>Pretraining tensor parallelism degree.</summary>
+    /// <summary>
+    /// Pretraining tensor parallelism degree.
+    /// </summary>
     public int PretrainingTp { get; set; } = 1;
 
-    #endregion
+    #endregion Model Behavior
 
     #region Helper Properties
 
-    /// <summary>Whether this is the Turbo version of the model.</summary>
+    /// <summary>
+    /// Whether this is the Turbo version of the model.
+    /// </summary>
     public bool IsTurbo => MVersion == ModelVersion.Turbo;
 
-    /// <summary>Whether this is the Standard version of the model.</summary>
+    /// <summary>
+    /// Whether this is the Standard version of the model.
+    /// </summary>
     public bool IsStandard => MVersion == ModelVersion.Standard;
 
-    #endregion
+    #endregion Helper Properties
 
     #region Factory Methods
 
     /// <summary>
-    /// Loads configuration from a model directory, auto-detecting Standard vs Turbo. A directory without
-    /// config.json uses the Standard config.
+    /// Loads configuration from a model directory, auto-detecting Standard vs Turbo. A directory
+    /// without config.json uses the Standard config.
     /// </summary>
     /// <exception cref="ConfigurationException">config.json exists but could not be parsed.</exception>
     public static ChatterboxConfig LoadFromDirectory(string modelDirectory)
@@ -288,16 +363,16 @@ public class ChatterboxConfig : IModelConfig
             if (root.TryGetProperty("text_config", out var textConfig))
             {
                 // Detect model type from text_config
-                var modelType = textConfig.TryGetProperty("model_type", out var mt) 
-                    ? mt.GetString() 
+                var modelType = textConfig.TryGetProperty("model_type", out var mt)
+                    ? mt.GetString()
                     : null;
 
-                var vocabSize = textConfig.TryGetProperty("vocab_size", out var vs) 
-                    ? vs.GetInt32() 
+                var vocabSize = textConfig.TryGetProperty("vocab_size", out var vs)
+                    ? vs.GetInt32()
                     : 8194;
 
-                // GPT2-based = Turbo, Llama-based = Standard
-                // Also detect by vocab size: 6563 = Turbo, 8194 = Standard
+                // GPT2-based = Turbo, Llama-based = Standard Also detect by vocab size: 6563 =
+                // Turbo, 8194 = Standard
                 if (modelType == "gpt2" || vocabSize == 6563)
                 {
                     config = Turbo.Clone();
@@ -428,7 +503,7 @@ public class ChatterboxConfig : IModelConfig
             Metadata = new Dictionary<string, string>(Metadata),
             ModelPath = ModelPath,
             MVersion = MVersion,
-            
+
             TextModelType = TextModelType,
             VocabSize = VocabSize,
             NumHiddenLayers = NumHiddenLayers,
@@ -439,13 +514,13 @@ public class ChatterboxConfig : IModelConfig
             IntermediateSize = IntermediateSize,
             MaxPositionEmbeddings = MaxPositionEmbeddings,
             HiddenAct = HiddenAct,
-            
+
             BosTokenId = BosTokenId,
             EosTokenId = EosTokenId,
             StartSpeechToken = StartSpeechToken,
             StopSpeechToken = StopSpeechToken,
             SilenceToken = SilenceToken,
-            
+
             RmsNormEps = RmsNormEps,
             LayerNormEps = LayerNormEps,
             AttentionDropout = AttentionDropout,
@@ -453,18 +528,18 @@ public class ChatterboxConfig : IModelConfig
             ResidualDropout = ResidualDropout,
             AttentionBias = AttentionBias,
             MlpBias = MlpBias,
-            
+
             RopeTheta = RopeTheta,
             RopeScalingFactor = RopeScalingFactor,
             RopeHighFreqFactor = RopeHighFreqFactor,
             RopeLowFreqFactor = RopeLowFreqFactor,
             RopeOriginalMaxPositionEmbeddings = RopeOriginalMaxPositionEmbeddings,
             RopeType = RopeType,
-            
+
             ScaleAttnWeights = ScaleAttnWeights,
             ScaleAttnByInverseLayerIdx = ScaleAttnByInverseLayerIdx,
             ReorderAndUpcastAttn = ReorderAndUpcastAttn,
-            
+
             UseMeanflow = UseMeanflow,
             TieWordEmbeddings = TieWordEmbeddings,
             UseCache = UseCache,
@@ -473,7 +548,7 @@ public class ChatterboxConfig : IModelConfig
         };
     }
 
-    #endregion
+    #endregion Factory Methods
 
     #region Nested Types
 
@@ -498,33 +573,34 @@ public class ChatterboxConfig : IModelConfig
         public int MaxNewTokens { get; set; } = 2048;
 
         /// <summary>
-        /// Exaggeration factor for voice cloning (0.0 to 1.0). Default: 0.5.
-        /// Higher values make the cloned voice more expressive but potentially less stable.
+        /// Exaggeration factor for voice cloning (0.0 to 1.0). Default: 0.5. Higher values make the
+        /// cloned voice more expressive but potentially less stable.
         /// </summary>
         public float Exaggeration { get; set; } = 0.5f;
 
         /// <summary>
-        /// Minimum number of speech tokens to generate: the stop token is suppressed until this many tokens
-        /// exist. Default: 0.
+        /// Minimum number of speech tokens to generate: the stop token is suppressed until this
+        /// many tokens exist. Default: 0.
         /// </summary>
         public int MinLength { get; set; } = 0;
 
         /// <summary>
-        /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are dropped after
-        /// temperature, top-k and top-p. Applies to Turbo, which samples; Standard decodes greedily. Zero turns it
-        /// off. Default: 0.0.
+        /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
+        /// dropped after temperature, top-k and top-p. Applies to Turbo, which samples; Standard
+        /// decodes greedily. Zero turns it off. Default: 0.0.
         /// </summary>
         public float MinP { get; set; } = 0.0f;
 
         /// <summary>
-        /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding it, as the
-        /// Python Chatterbox Turbo pipeline does with pyloudnorm. Default: false, which feeds the reference audio
-        /// unchanged.
+        /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding
+        /// it, as the Python Chatterbox Turbo pipeline does with pyloudnorm. Default: false, which
+        /// feeds the reference audio unchanged.
         /// </summary>
         public bool NormalizeLoudness { get; set; } = false;
 
         /// <summary>
-        /// Integrated loudness, in LUFS, that <see cref="NormalizeLoudness"/> scales the reference voice to.
+        /// Integrated loudness, in LUFS, that <see cref="NormalizeLoudness"/> scales the reference
+        /// voice to.
         /// Default: -27, the Python Chatterbox Turbo target.
         /// </summary>
         public double TargetLoudnessLufs { get; set; } = -27.0;
@@ -639,7 +715,7 @@ public class ChatterboxConfig : IModelConfig
     public class RepetitionPenaltyConfig
     {
         /// <summary>
-        /// Penalty value for repetition (must be > 0). Default: 1.2.
+        /// Penalty value for repetition (must be &gt; 0). Default: 1.2.
         /// </summary>
         public float Penalty { get; set; } = 1.2f;
 
@@ -653,5 +729,5 @@ public class ChatterboxConfig : IModelConfig
         }
     }
 
-    #endregion
+    #endregion Nested Types
 }

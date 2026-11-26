@@ -119,7 +119,8 @@ public class Qwen3TTSConfig : IModelConfig
     public string? TransformersVersion { get; set; }
 
     /// <summary>
-    /// Speaker encoder configuration. Null for CustomVoice and VoiceDesign models, which have no speaker encoder.
+    /// Speaker encoder configuration. Null for CustomVoice and VoiceDesign models, which have no
+    /// speaker encoder.
     /// </summary>
     [JsonPropertyName("speaker_encoder_config")]
     public SpeakerEncoderConfig? SpeakerEncoder { get; set; }
@@ -130,13 +131,13 @@ public class Qwen3TTSConfig : IModelConfig
     [JsonPropertyName("talker_config")]
     public TalkerConfig Talker { get; set; } = new();
 
-
     [JsonIgnore]
     public static Qwen3TTSConfig Default0b6 => new()
     {
         SpeakerEncoder = SpeakerEncoderConfig.SpeakerEncoder0b6,
         Talker = TalkerConfig.Talker0b6
     };
+
     [JsonIgnore]
     public static Qwen3TTSConfig Default1b7 => new()
     {
@@ -181,14 +182,12 @@ public class Qwen3TTSConfig : IModelConfig
         return config;
     }
 
-
     /// <summary>
-    /// Configuration for the Talker (decoder) model.
-    /// Specifies codec tokens, language mappings, speaker IDs, and model architecture parameters.
+    /// Configuration for the Talker (decoder) model. Specifies codec tokens, language mappings,
+    /// speaker IDs, and model architecture parameters.
     /// </summary>
     public class TalkerConfig
     {
-
         [JsonPropertyName("attention_bias")]
         public bool AttentionBias { get; set; } = false;
 
@@ -311,10 +310,10 @@ public class Qwen3TTSConfig : IModelConfig
 
         [JsonIgnore]
         public static TalkerConfig Talker0b6 => new() { HiddenSize = 1024, IntermediateSize = 3072 };
+
         [JsonIgnore]
         public static TalkerConfig Talker1b7 => new() { HiddenSize = 2048, IntermediateSize = 6144 };
     }
-
 
     public class RopeScalingConfig
     {
@@ -330,7 +329,6 @@ public class Qwen3TTSConfig : IModelConfig
         [JsonPropertyName("type")]
         public string Type { get; set; } = "default";
     }
-
 
     public class CodePredictorConfig
     {
@@ -401,7 +399,6 @@ public class Qwen3TTSConfig : IModelConfig
         public int VocabSize { get; set; } = 2048;
     }
 
-
     /// <summary>
     /// Speaker encoder configuration for extracting speaker embeddings.
     /// </summary>
@@ -460,7 +457,6 @@ public class Qwen3TTSConfig : IModelConfig
     }
 }
 
-
 /// <summary>
 /// Converts dictionary keys to lowercase during deserialization.
 /// </summary>
@@ -505,7 +501,6 @@ internal class LowercaseKeyDictionaryConverter : JsonConverter<Dictionary<string
         writer.WriteEndObject();
     }
 }
-
 
 /// <summary>
 /// Converts dictionary keys to lowercase and handles various value types during deserialization.

@@ -1,14 +1,11 @@
 ﻿using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using NAudio.Wave;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
-using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Core.Utils;
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
@@ -19,7 +16,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// Implements the SNAC (Specialized Neural Audio Codec) model for efficient audio compression and
 /// reconstruction. SNAC uses a hierarchical vector quantization approach with three levels of audio codes.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public partial class SNAC : INeuralCodec
 {
     private readonly SNACConfig _config;
@@ -120,8 +121,8 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are no
-    /// weights to load afterwards. Construct a new instance, or use the matching
+    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
+    /// no weights to load afterwards. Construct a new instance, or use the matching
     /// <c>NeuralCodecs.CreateSNACAsync</c> factory, to load a different model file.
     /// </summary>
     /// <exception cref="NotSupportedException">Always thrown.</exception>
@@ -138,7 +139,9 @@ public partial class SNAC : INeuralCodec
     /// memory and can be passed straight to <see cref="Decode"/>.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>OrtValue collection containing the three SNAC codebook levels. The caller disposes it.</returns>
+    /// <returns>
+    /// OrtValue collection containing the three SNAC codebook levels. The caller disposes it.
+    /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IReadOnlyCollection<OrtValue> Encode(float[] audio)
@@ -148,8 +151,8 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from the three codebook levels produced by <see cref="Encode"/>, in host or device
-    /// memory. This is the recommended decoding method.
+    /// Decodes audio from the three codebook levels produced by <see cref="Encode"/>, in host or
+    /// device memory. This is the recommended decoding method.
     /// </summary>
     /// <param name="codes">OrtValue collection containing the three SNAC codebook levels</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
@@ -201,7 +204,9 @@ public partial class SNAC : INeuralCodec
         }
     }
 
-    /// <summary>Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.</summary>
+    /// <summary>
+    /// Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
+    /// </summary>
     private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
     {
         ArgumentNullException.ThrowIfNull(audio);
@@ -222,8 +227,9 @@ public partial class SNAC : INeuralCodec
     #region Legacy API - Tensor-based (For Compatibility)
 
     /// <summary>
-    /// Encodes audio into managed tensors, one per hierarchical level. The tensors own their data, so
-    /// they stay valid independently of the model. Consider using <see cref="Encode"/> to avoid the copies.
+    /// Encodes audio into managed tensors, one per hierarchical level. The tensors own their data,
+    /// so they stay valid independently of the model. Consider using <see cref="Encode"/> to avoid
+    /// the copies.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>List of encoded representations at different hierarchical levels</returns>
@@ -255,8 +261,8 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from the three codebook levels in tensors. Consider using <see cref="Decode"/> with
-    /// the output of <see cref="Encode"/> to avoid copies.
+    /// Decodes audio from the three codebook levels in tensors. Consider using <see cref="Decode"/>
+    /// with the output of <see cref="Encode"/> to avoid copies.
     /// </summary>
     /// <param name="codes">List of encoded representations from the encoder</param>
     /// <returns>Reconstructed audio waveform</returns>
@@ -315,8 +321,8 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Encodes audio and returns the encoder outputs as named values for code that uses the
-    /// <see cref="NamedOnnxValue"/> API. The caller disposes them.
+    /// Encodes audio and returns the encoder outputs as named values for code that uses the <see
+    /// cref="NamedOnnxValue"/> API. The caller disposes them.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)

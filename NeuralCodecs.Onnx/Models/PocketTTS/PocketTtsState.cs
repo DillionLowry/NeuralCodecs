@@ -47,7 +47,9 @@ internal sealed class PocketTtsState : IDisposable
         }
     }
 
-    /// <summary>Loads a saved model state, resizing tensors to the shapes in the bundle manifest.</summary>
+    /// <summary>
+    /// Loads a saved model state, resizing tensors to the shapes in the bundle manifest.
+    /// </summary>
     public static PocketTtsState FromSafeTensors(string path, PocketTtsStateEntry[] entries)
     {
         var modules = SafeTensorFile.ReadModules(path);
@@ -80,11 +82,15 @@ internal sealed class PocketTtsState : IDisposable
         }
     }
 
-    /// <summary>Creates a view of this state. Tensors are shared until a run replaces them.</summary>
+    /// <summary>
+    /// Creates a view of this state. Tensors are shared until a run replaces them.
+    /// </summary>
     public PocketTtsState Borrow() =>
         new(_entries, (OrtValue[])_values.Clone(), new bool[_values.Length]);
 
-    /// <summary>Takes ownership of the state outputs and clears them from <paramref name="outputs"/>.</summary>
+    /// <summary>
+    /// Takes ownership of the state outputs and clears them from <paramref name="outputs"/>.
+    /// </summary>
     public void Adopt(OrtValue?[] outputs, int outputOffset)
     {
         for (var i = 0; i < _entries.Length; i++)
@@ -133,9 +139,11 @@ internal sealed class PocketTtsState : IDisposable
                     _ => 0f
                 });
                 break;
+
             case TensorElementType.Int64:
                 value.GetTensorMutableDataAsSpan<long>().Fill(entry.Fill == "ones" ? 1L : 0L);
                 break;
+
             default:
                 value.GetTensorMutableDataAsSpan<bool>().Fill(entry.Fill == "ones");
                 break;
@@ -159,16 +167,20 @@ internal sealed class PocketTtsState : IDisposable
             case "float32":
                 AdaptValues<float>(source.ToSingle(), source.Shape, target.GetTensorMutableDataAsSpan<float>(), entry.Shape);
                 break;
+
             case "int64":
                 AdaptValues<long>(source.ToInt64(), source.Shape, target.GetTensorMutableDataAsSpan<long>(), entry.Shape);
                 break;
+
             default:
                 AdaptValues<bool>(source.ToBoolean(), source.Shape, target.GetTensorMutableDataAsSpan<bool>(), entry.Shape);
                 break;
         }
     }
 
-    /// <summary>Copies equal-sized tensors directly, otherwise copies the overlapping region.</summary>
+    /// <summary>
+    /// Copies equal-sized tensors directly, otherwise copies the overlapping region.
+    /// </summary>
     private static void AdaptValues<T>(ReadOnlySpan<T> source, long[] sourceShape, Span<T> target, long[] targetShape)
     {
         if (source.Length == target.Length)
@@ -221,7 +233,9 @@ internal sealed class PocketTtsState : IDisposable
     }
 }
 
-/// <summary>One tensor read from a safetensors file.</summary>
+/// <summary>
+/// One tensor read from a safetensors file.
+/// </summary>
 internal sealed class SafeTensor(string dataType, long[] shape, byte[] data)
 {
     public long[] Shape { get; } = shape;
@@ -292,7 +306,9 @@ internal sealed class SafeTensor(string dataType, long[] shape, byte[] data)
     private NotSupportedException UnsupportedType() => new($"Unsupported safetensors type '{dataType}'.");
 }
 
-/// <summary>Reads PocketTTS voice state files, whose tensor names have the form module/key.</summary>
+/// <summary>
+/// Reads PocketTTS voice state files, whose tensor names have the form module/key.
+/// </summary>
 internal static class SafeTensorFile
 {
     public static Dictionary<string, Dictionary<string, SafeTensor>> ReadModules(string path)

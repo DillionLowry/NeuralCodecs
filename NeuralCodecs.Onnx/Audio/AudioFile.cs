@@ -2,17 +2,22 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using System.Buffers.Binary;
 using System.Text;
-using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Audio;
 
-/// <summary>Sample encoding of a written WAV file.</summary>
+/// <summary>
+/// Sample encoding of a written WAV file.
+/// </summary>
 public enum WavSampleFormat
 {
-    /// <summary>16-bit signed PCM. Samples are clamped to [-1, 1].</summary>
+    /// <summary>
+    /// 16-bit signed PCM. Samples are clamped to [-1, 1].
+    /// </summary>
     Pcm16,
 
-    /// <summary>32-bit IEEE float, written without clamping.</summary>
+    /// <summary>
+    /// 32-bit IEEE float, written without clamping.
+    /// </summary>
     Float32
 }
 
@@ -20,8 +25,9 @@ public enum WavSampleFormat
 /// Reads and writes audio files for the models in this library.
 /// </summary>
 /// <remarks>
-/// The WAV reader and writer are self-contained and behave the same on every platform. <see cref="Load"/>
-/// uses NAudio, so it also reads the compressed formats NAudio supports on the current platform.
+/// The WAV reader and writer are self-contained and behave the same on every platform. <see
+/// cref="Load"/> uses NAudio, so it also reads the compressed formats NAudio supports on the
+/// current platform.
 /// </remarks>
 public static class AudioFile
 {
@@ -132,7 +138,9 @@ public static class AudioFile
     /// <param name="path">Output path. An existing file is replaced.</param>
     /// <param name="samples">Interleaved samples, nominally in [-1, 1].</param>
     /// <param name="sampleRate">Sample rate in Hz.</param>
-    /// <param name="format">Sample encoding. <see cref="WavSampleFormat.Pcm16"/> clamps to [-1, 1].</param>
+    /// <param name="format">
+    /// Sample encoding. <see cref="WavSampleFormat.Pcm16"/> clamps to [-1, 1].
+    /// </param>
     /// <param name="channels">Channel count of <paramref name="samples"/>.</param>
     public static void WriteWav(
         string path,
@@ -183,8 +191,9 @@ public static class AudioFile
     }
 
     /// <summary>
-    /// Loads any audio file NAudio can read on this platform as mono at <paramref name="targetSampleRate"/>.
-    /// Channels are averaged, then the audio is resampled with NAudio's WDL resampler.
+    /// Loads any audio file NAudio can read on this platform as mono at <paramref
+    /// name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with NAudio's
+    /// WDL resampler.
     /// </summary>
     /// <param name="path">Path to the audio file.</param>
     /// <param name="targetSampleRate">Output sample rate in Hz.</param>
@@ -251,7 +260,9 @@ public static class AudioFile
         };
     }
 
-    /// <summary>Averages all channels into one, for any channel count.</summary>
+    /// <summary>
+    /// Averages all channels into one, for any channel count.
+    /// </summary>
     private sealed class DownmixSampleProvider : ISampleProvider
     {
         private readonly ISampleProvider _source;

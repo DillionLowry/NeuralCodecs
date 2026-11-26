@@ -12,73 +12,98 @@ namespace NeuralCodecs.Onnx.Config;
 /// </remarks>
 public sealed record OnnxRuntimeOptions
 {
-    /// <summary>Execution device.</summary>
+    /// <summary>
+    /// Execution device.
+    /// </summary>
     public DeviceConfiguration? Device { get; init; }
 
-    /// <summary>Threads used within an operator. 0 lets ONNX Runtime choose.</summary>
+    /// <summary>
+    /// Threads used within an operator. 0 lets ONNX Runtime choose.
+    /// </summary>
     public int? IntraOpNumThreads { get; init; }
 
-    /// <summary>Threads used across operators in parallel execution. 0 lets ONNX Runtime choose.</summary>
+    /// <summary>
+    /// Threads used across operators in parallel execution. 0 lets ONNX Runtime choose.
+    /// </summary>
     public int? InterOpNumThreads { get; init; }
 
-    /// <summary>Sequential or parallel graph execution. GenAI models do not support this setting.</summary>
+    /// <summary>
+    /// Sequential or parallel graph execution. GenAI models do not support this setting.
+    /// </summary>
     public ExecutionMode? ExecutionMode { get; init; }
 
-    /// <summary>Graph optimization level.</summary>
+    /// <summary>
+    /// Graph optimization level.
+    /// </summary>
     public GraphOptimizationLevel? OptimizationLevel { get; init; }
 
-    /// <summary>Enables memory pattern optimization.</summary>
+    /// <summary>
+    /// Enables memory pattern optimization.
+    /// </summary>
     public bool? EnableMemoryPattern { get; init; }
 
-    /// <summary>Enables the CPU memory arena.</summary>
+    /// <summary>
+    /// Enables the CPU memory arena.
+    /// </summary>
     public bool? EnableCpuMemArena { get; init; }
 
     /// <summary>
     /// Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables
-    /// spinning for sessions created by <see cref="global::NeuralCodecs.Onnx.Runtime.OnnxSessionFactory"/>, unlike ONNX Runtime's
-    /// own default. For GenAI models, null keeps the genai_config.json value.
+    /// spinning for sessions created by <see
+    /// cref="global::NeuralCodecs.Onnx.Runtime.OnnxSessionFactory"/>, unlike ONNX Runtime's own
+    /// default. For GenAI models, null keeps the genai_config.json value.
     /// </summary>
     /// <remarks>
     /// Every session has its own thread pool, and spinning threads keep cores busy after each run.
     /// In a model with several sessions they slow the next session down. Measured with spinning
-    /// disabled: Chatterbox on CUDA ran 5x faster (38 s to 7.7 s), and Supertonic on CPU 24x
-    /// faster (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.
+    /// disabled: Chatterbox on CUDA ran 5x faster (38 s to 7.7 s), and Supertonic on CPU 24x faster
+    /// (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.
     /// </remarks>
     public bool? AllowSpinning { get; init; }
 
-    /// <summary>ONNX Runtime log severity.</summary>
+    /// <summary>
+    /// ONNX Runtime log severity.
+    /// </summary>
     public OrtLoggingLevel? LogSeverityLevel { get; init; }
 
     /// <summary>
-    /// Saves the optimized graph to this path. Valid only for a model that creates one session,
-    /// and not supported by GenAI models.
+    /// Saves the optimized graph to this path. Valid only for a model that creates one session, and
+    /// not supported by GenAI models.
     /// </summary>
     public string? OptimizedModelFilePath { get; init; }
 
-    /// <summary>Raw entries passed to <see cref="SessionOptions.AddSessionConfigEntry"/>.</summary>
+    /// <summary>
+    /// Raw entries passed to <see cref="SessionOptions.AddSessionConfigEntry"/>.
+    /// </summary>
     public IReadOnlyDictionary<string, string>? SessionConfigEntries { get; init; }
 
     /// <summary>
-    /// Named execution provider, such as <c>DML</c> or <c>OpenVINO</c>. When set, it replaces
-    /// <see cref="Device"/> and does not fall back to CPU. Use <see cref="Device"/> for CUDA.
-    /// GenAI models do not support this setting.
+    /// Named execution provider, such as <c>DML</c> or <c>OpenVINO</c>. When set, it replaces <see
+    /// cref="Device"/> and does not fall back to CPU. Use <see cref="Device"/> for CUDA. GenAI
+    /// models do not support this setting.
     /// </summary>
     public string? ExecutionProviderName { get; init; }
 
     /// <summary>
-    /// Raw options for the CUDA provider, such as <c>enable_cuda_graph</c>, or for
-    /// <see cref="ExecutionProviderName"/> when it is set.
+    /// Raw options for the CUDA provider, such as <c>enable_cuda_graph</c>, or for <see
+    /// cref="ExecutionProviderName"/> when it is set.
     /// </summary>
     public IReadOnlyDictionary<string, string>? ProviderOptions { get; init; }
 
-    /// <summary>Runs on CPU.</summary>
+    /// <summary>
+    /// Runs on CPU.
+    /// </summary>
     public static OnnxRuntimeOptions Cpu => new() { Device = DeviceConfiguration.CPU };
 
-    /// <summary>Runs on the specified CUDA device, or CPU if CUDA cannot be used.</summary>
+    /// <summary>
+    /// Runs on the specified CUDA device, or CPU if CUDA cannot be used.
+    /// </summary>
     public static OnnxRuntimeOptions Cuda(int deviceIndex = 0) =>
         new() { Device = DeviceConfiguration.CUDA(deviceIndex) };
 
-    /// <summary>Uses all logical processors with parallel graph execution.</summary>
+    /// <summary>
+    /// Uses all logical processors with parallel graph execution.
+    /// </summary>
     public static OnnxRuntimeOptions HighPerformanceCpu => new()
     {
         Device = DeviceConfiguration.CPU,
@@ -90,7 +115,9 @@ public sealed record OnnxRuntimeOptions
         EnableCpuMemArena = true
     };
 
-    /// <summary>Uses single-threaded execution for low latency.</summary>
+    /// <summary>
+    /// Uses single-threaded execution for low latency.
+    /// </summary>
     public static OnnxRuntimeOptions LowLatency => new()
     {
         IntraOpNumThreads = 1,
@@ -100,7 +127,9 @@ public sealed record OnnxRuntimeOptions
         EnableCpuMemArena = false
     };
 
-    /// <summary>Returns these options with unset values taken from <paramref name="defaults"/>.</summary>
+    /// <summary>
+    /// Returns these options with unset values taken from <paramref name="defaults"/>.
+    /// </summary>
     public OnnxRuntimeOptions WithDefaults(OnnxRuntimeOptions defaults)
     {
         ArgumentNullException.ThrowIfNull(defaults);
@@ -123,7 +152,9 @@ public sealed record OnnxRuntimeOptions
         };
     }
 
-    /// <summary>Resolves caller options against a model's defaults.</summary>
+    /// <summary>
+    /// Resolves caller options against a model's defaults.
+    /// </summary>
     public static OnnxRuntimeOptions Resolve(OnnxRuntimeOptions? options, OnnxRuntimeOptions defaults) =>
         (options ?? new OnnxRuntimeOptions()).WithDefaults(defaults);
 

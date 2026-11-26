@@ -3,15 +3,19 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models.Parakeet;
 
 /// <summary>
-/// CTC decoding for Parakeet: greedy and prefix beam search, frame alignment, token and word timing,
-/// and confidence scores.
+/// CTC decoding for Parakeet: greedy and prefix beam search, frame alignment, token and word
+/// timing, and confidence scores.
 /// </summary>
 internal static class ParakeetCtcDecoder
 {
-    /// <summary>Decoding strategy name for greedy (best path) decoding.</summary>
+    /// <summary>
+    /// Decoding strategy name for greedy (best path) decoding.
+    /// </summary>
     public const string Greedy = "greedy";
 
-    /// <summary>Decoding strategy name for CTC prefix beam search.</summary>
+    /// <summary>
+    /// Decoding strategy name for CTC prefix beam search.
+    /// </summary>
     public const string BeamSearch = "beam_search";
 
     /// <summary>
@@ -214,8 +218,10 @@ internal static class ParakeetCtcDecoder
     /// <param name="vocabSize">Vocabulary size, including the blank.</param>
     /// <param name="blankId">Index of the CTC blank token.</param>
     /// <param name="beamWidth">Number of prefixes kept after each frame.</param>
-    /// <param name="lengthPenalty">Exponent of the length normalization of the final scores: each score is
-    /// divided by <c>max(1, tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability.</param>
+    /// <param name="lengthPenalty">
+    /// Exponent of the length normalization of the final scores: each score is divided by <c>max(1,
+    /// tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability.
+    /// </param>
     internal static List<Hypothesis> PrefixBeamSearch(
         float[] logProbs, int frames, int vocabSize, int blankId, int beamWidth, float lengthPenalty)
     {
@@ -301,8 +307,8 @@ internal static class ParakeetCtcDecoder
     }
 
     /// <summary>
-    /// Viterbi alignment of a token sequence to the frames: returns the best frame-level path, with blanks,
-    /// that collapses to <paramref name="tokens"/>.
+    /// Viterbi alignment of a token sequence to the frames: returns the best frame-level path, with
+    /// blanks, that collapses to <paramref name="tokens"/>.
     /// </summary>
     internal static int[] ForcedAlignment(float[] logProbs, int frames, int vocabSize, int blankId, int[] tokens)
     {

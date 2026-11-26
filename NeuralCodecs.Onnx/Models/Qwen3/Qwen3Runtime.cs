@@ -5,7 +5,9 @@ using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3;
 
-/// <summary>Resolves runtime options for the Qwen3 pipeline.</summary>
+/// <summary>
+/// Resolves runtime options for the Qwen3 pipeline.
+/// </summary>
 internal static class Qwen3Runtime
 {
     private static readonly OnnxRuntimeOptions Defaults = new()
@@ -18,7 +20,9 @@ internal static class Qwen3Runtime
         LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_WARNING
     };
 
-    /// <summary>Applies Qwen3 defaults and selects CPU when CUDA is unavailable.</summary>
+    /// <summary>
+    /// Applies Qwen3 defaults and selects CPU when CUDA is unavailable.
+    /// </summary>
     public static OnnxRuntimeOptions Resolve(OnnxRuntimeOptions? options)
     {
         var resolved = OnnxRuntimeOptions.Resolve(options, Defaults);
@@ -27,7 +31,9 @@ internal static class Qwen3Runtime
             : resolved;
     }
 
-    /// <summary>Applies defaults for onnx-community exports, which log only errors.</summary>
+    /// <summary>
+    /// Applies defaults for onnx-community exports, which log only errors.
+    /// </summary>
     public static OnnxRuntimeOptions ResolveCommunity(OnnxRuntimeOptions? options) =>
         Resolve((options ?? new OnnxRuntimeOptions()).WithDefaults(new OnnxRuntimeOptions
         {

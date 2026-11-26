@@ -1,19 +1,22 @@
-using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Onnx.Text;
-using NeuralCodecs.Onnx.Config;
+using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Models.NeuCodec;
+using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
-using Microsoft.ML.OnnxRuntimeGenAI;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using NeuralCodecs.Onnx.Models.NeuCodec;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 {
     private readonly Model _model;
@@ -33,7 +36,9 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     public bool HasDecoder => _neuCodecDecoder != null;
 
-    /// <summary>Sample rate of the generated audio.</summary>
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => NeuCodecDecoder.SampleRate;
 
     [GeneratedRegex(@"<\|speech_(\d+)\|>", RegexOptions.Compiled | RegexOptions.CultureInvariant)]
@@ -525,8 +530,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     }
 
     /// <summary>
-    /// Synthesizes speech in the voice of <see cref="GenerationOptions.ReferenceCodes"/> and
-    /// <see cref="GenerationOptions.ReferenceText"/>. NeuTTS has no built-in voice, so both are required.
+    /// Synthesizes speech in the voice of <see cref="GenerationOptions.ReferenceCodes"/> and <see
+    /// cref="GenerationOptions.ReferenceText"/>. NeuTTS has no built-in voice, so both are required.
     /// </summary>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -536,8 +541,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     }
 
     /// <summary>
-    /// Streams audio decoded every 25 speech codes (0.5 s). The voice is chosen as in
-    /// <see cref="Synthesize(string, GenerationOptions?, CancellationToken)"/>.
+    /// Streams audio decoded every 25 speech codes (0.5 s). The voice is chosen as in <see
+    /// cref="Synthesize(string, GenerationOptions?, CancellationToken)"/>.
     /// </summary>
     public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
         string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -631,7 +636,9 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         return (tokens.Length, speechTokens, textTokens);
     }
 
-    /// <summary>Returns the en-us phonemes NeuTTS feeds to the model for <paramref name="text"/>.</summary>
+    /// <summary>
+    /// Returns the en-us phonemes NeuTTS feeds to the model for <paramref name="text"/>.
+    /// </summary>
     public string Phonemize(string text)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -702,7 +709,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
                 default:
                     throw new NotSupportedException($"Unsupported output format: {extension}");
             }
-
         }
         catch (Exception ex) when (ex is not NotSupportedException)
         {

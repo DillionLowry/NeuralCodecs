@@ -1,6 +1,8 @@
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
-/// <summary>Controls OmniVoice iterative decoding and audio post-processing.</summary>
+/// <summary>
+/// Controls OmniVoice iterative decoding and audio post-processing.
+/// </summary>
 public class OmniVoiceGenerationConfig
 {
     public int NumStep { get; init; } = 32;
@@ -17,36 +19,53 @@ public class OmniVoiceGenerationConfig
     public double PadDuration { get; init; } = 0.1;
     public double FadeDuration { get; init; } = 0.1;
 
-    /// <summary>Seeds position and class sampling. Null uses a shared random source.</summary>
+    /// <summary>
+    /// Seeds position and class sampling. Null uses a shared random source.
+    /// </summary>
     public int? Seed { get; init; }
 }
 
 /// <summary>
-/// Settings for one OmniVoice utterance: the voice and pacing, plus the decoding settings it inherits.
-/// With no voice clone prompt and no instruction, OmniVoice picks a voice automatically.
+/// Settings for one OmniVoice utterance: the voice and pacing, plus the decoding settings it
+/// inherits. With no voice clone prompt and no instruction, OmniVoice picks a voice automatically.
 /// </summary>
 public sealed class OmniVoiceOptions : OmniVoiceGenerationConfig
 {
-    /// <summary>Language name or id, such as "English" or "en". Null lets the model infer it.</summary>
+    /// <summary>
+    /// Language name or id, such as "English" or "en". Null lets the model infer it.
+    /// </summary>
     public string? Language { get; init; }
 
-    /// <summary>Voice design instruction, such as "female, low pitch".</summary>
+    /// <summary>
+    /// Voice design instruction, such as "female, low pitch".
+    /// </summary>
     public string? Instruct { get; init; }
 
-    /// <summary>Voice to clone. Create it with <see cref="OmniVoiceTts.CreateVoiceClonePrompt(string, string?, bool)"/>.</summary>
+    /// <summary>
+    /// Voice to clone. Create it with <see cref="OmniVoiceTts.CreateVoiceClonePrompt(string,
+    /// string?, bool)"/>.
+    /// </summary>
     public VoiceClonePrompt? VoiceClonePrompt { get; init; }
 
-    /// <summary>Fixed output duration in seconds. Overrides <see cref="Speed"/>.</summary>
+    /// <summary>
+    /// Fixed output duration in seconds. Overrides <see cref="Speed"/>.
+    /// </summary>
     public double? Duration { get; init; }
 
-    /// <summary>Speech rate multiplier used to estimate the output length.</summary>
+    /// <summary>
+    /// Speech rate multiplier used to estimate the output length.
+    /// </summary>
     public double? Speed { get; init; }
 }
 
-/// <summary>Reusable voice-clone conditioning created from reference audio.</summary>
+/// <summary>
+/// Reusable voice-clone conditioning created from reference audio.
+/// </summary>
 public sealed class VoiceClonePrompt
 {
-    /// <summary>Reference codes shaped (codebooks, frames).</summary>
+    /// <summary>
+    /// Reference codes shaped (codebooks, frames).
+    /// </summary>
     public required long[,] RefAudioTokens { get; init; }
     public required string RefText { get; init; }
     public required float RefRms { get; init; }
@@ -62,14 +81,21 @@ public sealed class OmniVoiceRequest
     public IReadOnlyList<string?>? Instructs { get; init; }
     public IReadOnlyList<VoiceClonePrompt>? VoiceClonePrompts { get; init; }
 
-    /// <summary>Reference WAV paths, used when <see cref="VoiceClonePrompts"/> is null.</summary>
+    /// <summary>
+    /// Reference WAV paths, used when <see cref="VoiceClonePrompts"/> is null.
+    /// </summary>
     public IReadOnlyList<string>? RefAudioPaths { get; init; }
 
-    /// <summary>Reference transcripts for <see cref="RefAudioPaths"/>. A null entry uses the configured transcriber.</summary>
+    /// <summary>
+    /// Reference transcripts for <see cref="RefAudioPaths"/>. A null entry uses the configured transcriber.
+    /// </summary>
     public IReadOnlyList<string?>? RefTexts { get; init; }
 
-    /// <summary>Fixed output durations in seconds. These override <see cref="Speeds"/>.</summary>
+    /// <summary>
+    /// Fixed output durations in seconds. These override <see cref="Speeds"/>.
+    /// </summary>
     public IReadOnlyList<double?>? Durations { get; init; }
+
     public IReadOnlyList<double?>? Speeds { get; init; }
 }
 

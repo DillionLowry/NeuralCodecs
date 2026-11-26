@@ -1,6 +1,4 @@
 ﻿using Microsoft.ML.OnnxRuntimeGenAI;
-using NAudio.Wave;
-using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
@@ -13,11 +11,15 @@ using static NeuralCodecs.Onnx.Config.OrpheusConfig;
 namespace NeuralCodecs.Onnx.Models.Orpheus;
 
 /// <summary>
-/// Orpheus Text-to-Speech model using ONNX Runtime GenAI.
-/// A high-quality TTS model that generates SNAC audio codec tokens from text.
-/// Supports multiple voices and emotive tags for expressive speech synthesis.
+/// Orpheus Text-to-Speech model using ONNX Runtime GenAI. A high-quality TTS model that generates
+/// SNAC audio codec tokens from text. Supports multiple voices and emotive tags for expressive
+/// speech synthesis.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
+/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
+/// instance per thread.
+/// </remarks>
 public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 {
     private readonly Model _model;
@@ -162,13 +164,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         return text.Insert(position, emotiveTag + " ");
     }
 
-    #endregion
+    #endregion Prompt Formatting
 
     #region Synchronous Token Generation
 
     /// <summary>
-    /// Generates audio tokens from text using the Orpheus TTS model.
-    /// Returns an array of generated tokens.
+    /// Generates audio tokens from text using the Orpheus TTS model. Returns an array of generated tokens.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -213,7 +214,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                     long lastToken = generatedSequence[^1];
                     allTokens.Add(lastToken);
 
-                    // genai_config.json lists only <|eot_id|>, which the model emits 16-45 tokens after this one.
+                    // genai_config.json lists only <|eot_id|>, which the model emits 16-45 tokens
+                    // after this one.
                     if (lastToken == options.StopTokenId)
                         break;
                 }
@@ -227,13 +229,13 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Synchronous Token Generation
 
     #region Async Token Generation
 
     /// <summary>
-    /// Generates audio tokens asynchronously, yielding each token as it's produced.
-    /// Enables real-time processing and streaming scenarios.
+    /// Generates audio tokens asynchronously, yielding each token as it's produced. Enables
+    /// real-time processing and streaming scenarios.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -293,13 +295,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Async Token Generation
 
     #region Audio Token Extraction
 
     /// <summary>
-    /// Extracts only audio tokens from a sequence of tokens.
-    /// Audio tokens are those >= 128266 (OrpheusTokenConverter.CODE_TOKEN_OFFSET).
+    /// Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;= 128266 (OrpheusTokenConverter.CODE_TOKEN_OFFSET).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
@@ -326,13 +327,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         return ExtractAudioTokens(allTokens.AsSpan());
     }
 
-    #endregion
+    #endregion Audio Token Extraction
 
     #region Speech Generation
 
     /// <summary>
-    /// Generates speech from text and returns audio samples.
-    /// This is the primary speech generation method.
+    /// Generates speech from text and returns audio samples. This is the primary speech generation method.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
@@ -423,14 +423,18 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Speech Generation
 
     #region ITextToSpeech
 
-    /// <summary>Sample rate of the generated audio.</summary>
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => _config.SampleRate;
 
-    /// <summary>Synthesizes speech. The voice is <see cref="GenerationOptions.Voice"/>.</summary>
+    /// <summary>
+    /// Synthesizes speech. The voice is <see cref="GenerationOptions.Voice"/>.
+    /// </summary>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -438,8 +442,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC frames,
-    /// about 2 s). The voice is <see cref="GenerationOptions.Voice"/>.
+    /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC
+    /// frames, about 2 s). The voice is <see cref="GenerationOptions.Voice"/>.
     /// </summary>
     public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
         string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -452,10 +456,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
     }
 
-    /// <summary>Tokens decoded per streamed chunk: 24 frames of 7 SNAC tokens.</summary>
+    /// <summary>
+    /// Tokens decoded per streamed chunk: 24 frames of 7 SNAC tokens.
+    /// </summary>
     public const int StreamChunkTokens = 7 * 24;
 
-    #endregion
+    #endregion ITextToSpeech
 
     #region Utility Methods
 
@@ -510,7 +516,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
             null;
     }
 
-    #endregion
+    #endregion Utility Methods
 
     #region Private Methods
 
@@ -555,7 +561,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Private Methods
 
     #region Supporting Types
 
@@ -565,7 +571,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         return sequence.Length > 0 ? sequence[^1] : null;
     }
 
-    #endregion
+    #endregion Supporting Types
 
     #region IDisposable
 
@@ -595,5 +601,5 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         GC.SuppressFinalize(this);
     }
 
-    #endregion
+    #endregion IDisposable
 }

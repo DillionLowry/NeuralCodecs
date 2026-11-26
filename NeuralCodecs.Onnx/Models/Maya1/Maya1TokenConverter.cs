@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using Microsoft.ML.OnnxRuntime.Tensors;
 using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
@@ -8,9 +7,8 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Models.Maya1;
 
 /// <summary>
-/// Converts Maya1 TTS model tokens to SNAC audio codes.
-/// Maya1 generates audio tokens in groups of 7 that must be redistributed 
-/// into SNAC's 3-layer hierarchical structure.
+/// Converts Maya1 TTS model tokens to SNAC audio codes. Maya1 generates audio tokens in groups of 7
+/// that must be redistributed into SNAC's 3-layer hierarchical structure.
 /// </summary>
 public static class Maya1TokenConverter
 {
@@ -153,21 +151,27 @@ public static class Maya1TokenConverter
                     case 0:
                         Unsafe.Add(ref c0Ref, frameIdx) = code;
                         break;
+
                     case 1:
                         Unsafe.Add(ref c1Ref, frameIdx << 1) = code;
                         break;
+
                     case 2:
                         Unsafe.Add(ref c2Ref, frameIdx << 2) = code;
                         break;
+
                     case 3:
                         Unsafe.Add(ref c2Ref, (frameIdx << 2) + 1) = code;
                         break;
+
                     case 4:
                         Unsafe.Add(ref c1Ref, (frameIdx << 1) + 1) = code;
                         break;
+
                     case 5:
                         Unsafe.Add(ref c2Ref, (frameIdx << 2) + 2) = code;
                         break;
+
                     case 6:
                         Unsafe.Add(ref c2Ref, (frameIdx << 2) + 3) = code;
                         frameIdx++;

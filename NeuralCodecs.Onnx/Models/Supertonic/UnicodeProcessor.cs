@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models.Supertonic;
 
 /// <summary>
-/// Unicode-based text processor for Supertonic TTS.
-/// Handles text preprocessing, normalization, and conversion to unicode indices.
+/// Unicode-based text processor for Supertonic TTS. Handles text preprocessing, normalization, and
+/// conversion to unicode indices.
 /// </summary>
 public class UnicodeProcessor
 {
@@ -18,9 +18,9 @@ public class UnicodeProcessor
     public UnicodeProcessor(string unicodeIndexerPath)
     {
         var json = File.ReadAllText(unicodeIndexerPath);
-        var indexerArray = System.Text.Json.JsonSerializer.Deserialize<long[]>(json) 
+        var indexerArray = System.Text.Json.JsonSerializer.Deserialize<long[]>(json)
             ?? throw new InvalidOperationException("Failed to load unicode indexer");
-        
+
         _indexer = new Dictionary<int, long>();
         for (int i = 0; i < indexerArray.Length; i++)
         {
