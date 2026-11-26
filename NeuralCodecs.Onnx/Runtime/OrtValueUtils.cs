@@ -11,8 +11,7 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
-/// High-performance utilities for OrtValue operations with zero-copy tensor creation,
-/// buffer reuse, and efficient memory management patterns.
+/// Utilities for OrtValue tensor creation, buffer reuse, and memory management.
 /// </summary>
 public static class OrtValueUtils
 {
@@ -21,7 +20,7 @@ public static class OrtValueUtils
     /// The array is pinned until the OrtValue is disposed.
     /// </summary>
     /// <typeparam name="T">Element type (float, int64, etc.)</typeparam>
-    /// <param name="data">Source data array - MUST remain alive and unmodified while OrtValue is in use</param>
+    /// <param name="data">Source array. Keep it alive and unmodified while the OrtValue is in use.</param>
     /// <param name="shape">Tensor shape</param>
     /// <returns>OrtValue that pins the managed array</returns>
     /// <remarks>
@@ -77,7 +76,7 @@ public static class OrtValueUtils
 
     /// <summary>
     /// Extracts data from an OrtValue tensor as a Memory&lt;T&gt;.
-    /// WARNING: This method COPIES the data. For zero-copy access, use GetTensorSpan instead.
+    /// This method copies the data. For zero-copy access, use GetTensorSpan instead.
     /// </summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
@@ -294,7 +293,7 @@ public sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
 /// <typeparam name="T">Element type</typeparam>
 public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
 {
-    private readonly ConcurrentBag<OrtValue> _pool = new();
+    private readonly ConcurrentBag<OrtValue> _pool = [];
     private readonly long[] _shape;
     private readonly int _maxPoolSize;
     private int _totalAllocated;
@@ -346,7 +345,6 @@ public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
         if (ortValue == null)
             return;
 
-        // Validate shape matches pool shape
         var shape = ortValue.GetTensorShape();
         if (!shape.SequenceEqual(_shape))
         {
@@ -354,11 +352,9 @@ public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
             return;
         }
 
-        // Only pool if we haven't exceeded max size
         if (_pool.Count < _maxPoolSize)
         {
-            // Note: We don't clear the tensor data as it will be overwritten before next use.
-            // If security is a concern (e.g., sensitive data), add span.Clear() here.
+            // Pooled data is overwritten before reuse. Call span.Clear() before Return when the data is sensitive.
             _pool.Add(ortValue);
         }
         else

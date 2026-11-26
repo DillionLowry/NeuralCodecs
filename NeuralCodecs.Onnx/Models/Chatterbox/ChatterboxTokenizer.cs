@@ -17,7 +17,6 @@ public partial class ChatterboxTokenizer
         Turbo      // GPT-2 tokenizer for Chatterbox Turbo
     }
 
-    // Special tokens for Standard model
     public const string StartToken = "[START]";
 
     public const string StopToken = "[STOP]";
@@ -28,7 +27,6 @@ public partial class ChatterboxTokenizer
     public const string ClsToken = "[CLS]";
     public const string MaskToken = "[MASK]";
 
-    // Token IDs for Standard model
     public const int StandardStartTokenId = 255;
 
     public const int StandardStopTokenId = 0;
@@ -38,8 +36,7 @@ public partial class ChatterboxTokenizer
     public const int StandardStartSpeechTokenId = 6561;
     public const int StandardExaggerationTokenId = 6563;
 
-    // Token IDs for Turbo model (GPT-2 based)
-    public const int TurboBosTokenId = 50256;  // <|endoftext|>
+    public const int TurboBosTokenId = 50256;
 
     public const int TurboEosTokenId = 50256;
     public const int TurboPadTokenId = 50256;
@@ -89,7 +86,6 @@ public partial class ChatterboxTokenizer
         LoadAddedTokens(tokenizerData);
         LoadMergeRules(tokenizerData);
 
-        // Auto-detect tokenizer type based on vocab size
         if (VocabSize > 40000)
         {
             Type = TokenizerType.Turbo;
@@ -99,7 +95,6 @@ public partial class ChatterboxTokenizer
             PadTokenId = TurboPadTokenId;
             UnkToken = TurboBosTokenId; // GPT-2 uses same token
 
-            // Turbo uses GPT-2 style regex
             _preTokenizeRegex = TurboPreTokenizer();
         }
         else
@@ -111,7 +106,6 @@ public partial class ChatterboxTokenizer
             PadTokenId = StandardBosTokenId;
             UnkToken = StandardUnknownTokenId;
 
-            // Standard uses simpler regex
             _preTokenizeRegex = StandardPreTokenizer();
         }
     }
@@ -168,12 +162,10 @@ public partial class ChatterboxTokenizer
 
                 if (merge.ValueKind == JsonValueKind.String)
                 {
-                    // Standard format: "t h", "i n", "th e", ...
                     mergeRule = merge.GetString();
                 }
                 else if (merge.ValueKind == JsonValueKind.Array)
                 {
-                    // Turbo format: ["Ġ", "t"], ["Ġ", "a"], ["h", "e"], ...
                     var parts = merge.EnumerateArray().ToArray();
                     if (parts.Length == 2)
                     {
@@ -202,10 +194,9 @@ public partial class ChatterboxTokenizer
         if (string.IsNullOrEmpty(text))
             return "You need to add some text for me to talk.";
 
-        // Apply punctuation normalization
         text = ApplyPunctuationNormalization(text);
 
-        // Both vocabularies are case-sensitive; tokenizer.json defines no lowercase or NFKD step.
+        // Both vocabularies are case-sensitive. The tokenizer JSON defines no lowercase or NFKD step.
         return text;
     }
 
@@ -214,16 +205,13 @@ public partial class ChatterboxTokenizer
     /// </summary>
     private static string ApplyPunctuationNormalization(string text)
     {
-        // Capitalize first letter
         if (text.Length > 0 && char.IsLower(text[0]))
         {
             text = char.ToUpper(text[0]) + text[1..];
         }
 
-        // Remove multiple space characters
         text = MultipleSpaces().Replace(text, " ");
 
-        // Replace uncommon/LLM punctuation
         var punctuationReplacements = new Dictionary<string, string>
         {
             ["..."] = ", ",
@@ -234,10 +222,10 @@ public partial class ChatterboxTokenizer
             ["—"] = "-",
             ["–"] = "-",
             [" ,"] = ",",
-            ["\u201c"] = "\"",  // Left double quotation mark
-            ["\u201d"] = "\"",  // Right double quotation mark
-            ["\u2018"] = "'",   // Left single quotation mark
-            ["\u2019"] = "'"    // Right single quotation mark
+            ["\u201c"] = "\"",
+            ["\u201d"] = "\"",
+            ["\u2018"] = "'",
+            ["\u2019"] = "'"
         };
 
         foreach (var (oldPunc, newPunc) in punctuationReplacements)
@@ -245,10 +233,8 @@ public partial class ChatterboxTokenizer
             text = text.Replace(oldPunc, newPunc);
         }
 
-        // Trim trailing spaces
         text = text.TrimEnd();
 
-        // Add full stop if no ending punctuation
         var sentenceEnders = new[] { ".", "!", "?", "-", "," };
         if (!sentenceEnders.Any(text.EndsWith))
         {
@@ -526,17 +512,14 @@ public partial class ChatterboxTokenizer
 
         if (Type == TokenizerType.Standard)
         {
-            // Standard: Replace SPACE tokens with actual spaces
             text = text.Replace(SpaceToken, " ");
 
-            // Remove special tokens
             text = text.Replace(StopToken, "");
             text = text.Replace(UnknownToken, "");
             text = text.Replace(StartToken, "");
         }
         else
         {
-            // Turbo: Decode GPT-2 style byte tokens
             text = DecodeGpt2Bytes(text);
         }
 
@@ -566,17 +549,14 @@ public partial class ChatterboxTokenizer
         }
         catch
         {
-            return text; // Fallback if decoding fails
+            return text;
         }
     }
 
     /// <summary>
-    /// Encodes text to a 2D tensor format suitable for the model.
-    /// </summary>
-    /// <summary>
-    /// Encodes text with the post-processing template from the model's tokenizer.json, as required
-    /// for generation. Standard: [EXAGGERATION] [START] text [STOP] [START_SPEECH] [START_SPEECH].
-    /// Turbo: text &lt;|endoftext|&gt; &lt;|endoftext|&gt;.
+    /// Encodes text with the post-processing template from the model's tokenizer JSON.
+    /// Standard uses [EXAGGERATION] [START] text [STOP] [START_SPEECH] [START_SPEECH].
+    /// Turbo uses text &lt;|endoftext|&gt; &lt;|endoftext|&gt;.
     /// </summary>
     public long[] EncodeForGeneration(string text)
     {

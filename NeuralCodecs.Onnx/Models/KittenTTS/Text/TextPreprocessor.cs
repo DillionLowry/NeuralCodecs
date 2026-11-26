@@ -54,15 +54,15 @@ public sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
         [@"\bit's\b"] = "it is",
     };
 
-    private static readonly HashSet<string> DefaultStopwords = new()
-    {
+    private static readonly HashSet<string> DefaultStopwords =
+    [
         "a", "an", "the", "and", "or", "but", "in", "on", "at", "to",
         "for", "of", "with", "by", "from", "is", "was", "are", "were",
         "be", "been", "being", "have", "has", "had", "do", "does", "did",
         "will", "would", "could", "should", "may", "might", "this", "that",
         "these", "those", "it", "its", "i", "me", "my", "we", "our",
         "you", "your", "he", "she", "him", "her", "they", "them", "their",
-    };
+    ];
 
     private readonly TextPreprocessorOptions _options = options ?? new TextPreprocessorOptions();
 
@@ -121,12 +121,12 @@ public sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
 
 public static class ChunkTextUtil
 {
-    private static readonly HashSet<string> NonBoundaryAbbreviations = new()
-    {
+    private static readonly HashSet<string> NonBoundaryAbbreviations =
+    [
         "dr", "prof", "mr", "mrs", "ms", "fig", "figs", "pp", "p", "ch", "sec",
         "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct",
         "nov", "dec", "al"
-    };
+    ];
 
     public static string EnsurePunctuation(string text)
     {

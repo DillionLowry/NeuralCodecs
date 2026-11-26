@@ -5,16 +5,13 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Runtime
 {
     /// <summary>
-    /// Helper methods for creating and manipulating OrtValue tensors.
-    /// Provides efficient wrappers for both managed array binding and ORT-allocated buffers.
-    /// All shape parameters use long[] to match ONNX Runtime conventions.
+    /// Methods for creating and manipulating OrtValue tensors.
+    /// Shape parameters use long[] to match ONNX Runtime conventions.
     /// </summary>
     public static class OrtTensor
     {
         /// <summary>Default CPU allocator for ORT tensor allocation.</summary>
         public static readonly OrtAllocator CpuAllocator = OrtAllocator.DefaultInstance;
-
-        // Wrap existing managed arrays (pins the array)
 
         /// <summary>
         /// Creates an OrtValue from a float array with specified shape.
@@ -49,20 +46,18 @@ namespace NeuralCodecs.Onnx.Runtime
 
         /// <summary>
         /// Creates a scalar OrtValue containing a single long value.
-        /// Allocates on ORT side for efficiency (cheaper than pinning managed scalar).
+        /// Allocates on the ORT side for this scalar.
         /// </summary>
         /// <param name="value">Scalar value.</param>
         /// <returns>Scalar OrtValue [1].</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue ScalarLong(long value)
         {
-            // Allocate ORT-side; cheaper than pinning a managed long[] for a scalar.
+            // Allocating an ORT tensor avoids pinning a managed long[] for a scalar.
             var v = OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int64, [1]);
             v.GetTensorMutableDataAsSpan<long>()[0] = value;
             return v;
         }
-
-        // ORT-allocated buffers (no managed heap)
 
         /// <summary>
         /// Allocates a float tensor via ORT allocator.
@@ -81,8 +76,6 @@ namespace NeuralCodecs.Onnx.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue AllocLong(long[] shape)
             => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int64, shape);
-
-        // Shape helpers
 
         /// <summary>
         /// Gets tensor shape, disposing the type-info wrapper immediately.
@@ -150,14 +143,12 @@ namespace NeuralCodecs.Onnx.Runtime
 
         /// <summary>
         /// Copies float data from OrtValue to a new managed array.
-        /// Use only when a float[] is truly needed; prefer span methods otherwise.
+        /// Use this method only when a float[] is needed. Prefer span methods otherwise.
         /// </summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>New float array with copied data.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Span<long> MutableLongSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<long>();
-
-        // Managed-array copies - only use when a float[]/long[] is truly needed
 
         public static float[] CopyFloatData(OrtValue v)
         {
@@ -175,11 +166,9 @@ namespace NeuralCodecs.Onnx.Runtime
             return arr;
         }
 
-        // OrtValue-to-OrtValue clone (stays in native/ORT memory)
-
         /// <summary>
         /// Allocates a new ORT-owned buffer of the same shape and copies src into it.
-        /// Reads shape once, copies via mutable span - no managed array.
+        /// Reads shape once and copies through a mutable span. This creates no managed array.
         /// </summary>
         public static OrtValue CloneFloat(OrtValue src)
         {
@@ -206,8 +195,6 @@ namespace NeuralCodecs.Onnx.Runtime
                .CopyTo(dst.GetTensorMutableDataAsSpan<long>());
             return dst;
         }
-
-        // Stride helpers
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int Idx2(int b, int v, int V) => b * V + v;

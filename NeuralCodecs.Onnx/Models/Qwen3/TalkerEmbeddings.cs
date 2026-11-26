@@ -6,9 +6,8 @@ using System.Buffers;
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
     /// <summary>
-    /// Text and codec embeddings for the Talker model. Manages encoding of text tokens and codec
-    /// codes into embedding vectors. Supports both standard and hot-loop (pre-allocated output)
-    /// inference paths for reduced allocation overhead.
+    /// Text and codec embeddings for the Talker model. It encodes text tokens and codec codes as
+    /// embedding vectors. It supports standard inference and a hot-loop path with pre-allocated output.
     /// </summary>
     public class TalkerEmbeddings : ITalkerEmbeddings
     {
@@ -17,8 +16,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly OrtSession _codePredictorEmbed;
         private readonly RunOptions _runOpts = new RunOptions();
 
-        // Reusable single-entry dict per session - avoids allocating a new
-        // Dictionary<string,OrtValue> on every embed call.
+        // Reuse the per-session dictionaries instead of allocating one for every embed call.
         private readonly Dictionary<string, OrtValue> _textDict = new(1);
 
         private readonly Dictionary<string, OrtValue> _codecDict = new(1);
@@ -29,8 +27,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         private readonly string[] _cpEmbedInNames, _cpEmbedOutNames;
 
-        // Hot-loop state - created by InitHotLoop, released by CleanupHotLoop/Dispose. Avoids
-        // per-call alloc+clone in CodecEmbed/CodePredictorEmbed during the decode loop.
+        // InitHotLoop creates this state. CleanupHotLoop and Dispose release it.
+        // The state avoids per-call allocation and cloning during the decode loop.
         private HotLoopState? _hot;
 
         /// <summary>
@@ -43,7 +41,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             public required OrtValue CpStep { get; init; }        // [1] long scalar for generation_step
             public required OrtValue CodecInput { get; init; }    // [B, 1] caller-owned codec IDs, mutated in place
             public required OrtValue CpInput { get; init; }       // [B, 1] caller-owned sub-code IDs, mutated in place
-            // Cached value arrays — avoid per-call array allocation
+            // Cached value arrays avoid allocating arrays for every call.
             public required OrtValue[] CodecInputArr { get; init; }
             public required OrtValue[] CodecOutputArr { get; init; }
             public required OrtValue[] CpInputArr { get; init; }
@@ -65,7 +63,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 CodecOutput.Dispose();
                 CpOutput.Dispose();
                 CpStep.Dispose();
-                // CodecInput and CpInput are caller-owned; do not dispose.
+                // The caller owns CodecInput and CpInput, so Dispose does not release them.
             }
         }
 
@@ -89,8 +87,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _cpEmbedInNames = _codePredictorEmbed.InputNames;
             _cpEmbedOutNames = _codePredictorEmbed.OutputNames;
         }
-
-        // Public embedding calls
 
         /// <summary>
         /// Projects text token IDs to embeddings.
@@ -124,7 +120,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <returns>Code predictor embeddings [B,S,D] (float).</returns>
         public OrtValue CodePredictorEmbed(OrtValue inputIds, int generationStep)
         {
-            // ScalarLong is ORT-allocated; use using so it's freed immediately after Run.
+            // Release the ORT-allocated scalar immediately after Run.
             using var stepVal = OrtTensor.ScalarLong(generationStep);
             _cpDict["input_ids"] = inputIds;
             _cpDict["generation_step"] = stepVal;
@@ -170,11 +166,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         /// <summary>
         /// Initializes pre-allocated buffers for hot-loop embed calls. The caller mutates <paramref
-        /// name="codecInput"/> / <paramref name="cpInput"/> in place each step. When <paramref
+        /// name="codecInput"/> and <paramref name="cpInput"/> in place each step. When <paramref
         /// name="useIoBinding"/> is true, creates IO bindings for GPU use. Outputs stay bound, but
         /// inputs are re-bound before each run because ONNX Runtime copies a CPU input to the
-        /// device during <c>BindInput</c>; later buffer changes would otherwise be ignored.
-        /// Otherwise uses the pre-allocated-output <c>Run()</c> overload (CPU path). Call once per
+        /// device during <c>BindInput</c>. Later buffer changes would otherwise be ignored.
+        /// Otherwise, use the pre-allocated-output <c>Run()</c> overload (CPU path). Call once per
         /// generation after batch size and hidden dim are known.
         /// </summary>
         public void InitHotLoop(int batch, int hidDim, bool useIoBinding, OrtValue codecInput, OrtValue cpInput)
@@ -225,8 +221,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         /// <summary>
         /// Hot-loop codec embed: reads the [B,1] int64 input buffer (set via <see
-        /// cref="InitHotLoop"/>, mutated in-place by the caller) → writes into pre-allocated
-        /// [B,1,D]. Returns the shared output buffer - caller must NOT dispose it.
+        /// cref="InitHotLoop"/>, mutated in place by the caller). It writes to pre-allocated
+        /// [B,1,D]. It returns the shared output buffer. The caller must not dispose it.
         /// </summary>
         public OrtValue CodecEmbedHot()
         {
@@ -247,8 +243,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Hot-loop code predictor embed: reads the [B,1] int64 input buffer + step → writes into
-        /// pre-allocated [B,1,D]. Returns the shared output buffer - caller must NOT dispose it.
+        /// Hot-loop code predictor embed: reads the [B,1] int64 input buffer and generation step.
+        /// It writes to pre-allocated [B,1,D]. It returns the shared output buffer.
+        /// The caller must not dispose it.
         /// </summary>
         public OrtValue CodePredictorEmbedHot(int generationStep)
         {
@@ -283,15 +280,14 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         #endregion Hot-loop embed (IO binding / pre-allocated output)
 
-        // OrtValue arithmetic helpers All return a new ORT-allocated OrtValue. Shape queries are
-        // done once.
+        // Arithmetic helpers return new ORT-allocated OrtValue instances.
 
         /// <summary>
         /// Element-wise add of two identically-shaped float OrtValues.
         /// </summary>
         public static OrtValue AddOrt(OrtValue a, OrtValue b)
         {
-            // Get shape from 'a' only; 'b' must match (caller's responsibility).
+            // Get the shape from a only. b must match it.
             var info = a.GetTensorTypeAndShape();
             var dst = OrtTensor.AllocFloat(info.Shape);
             var aSpan = a.GetTensorDataAsSpan<float>();
@@ -310,8 +306,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             if (parts.Length == 1) return OrtTensor.CloneFloat(parts[0]);
 
-            // Stackalloc covers the sub-group loop case (parts.Length ≤ ~10). Fall through to heap
-            // for pathological inputs.
+            // Use stackalloc for typical sub-group counts. Use heap allocation for larger inputs.
             const int StackThreshold = 16;
             int n = parts.Length;
 
@@ -327,6 +322,17 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             }
             return dst;
         }
+
+        /// <inheritdoc cref="ConcatSeqOrt(ReadOnlySpan{OrtValue})"/>
+        public static OrtValue ConcatSeqOrt(IReadOnlyList<OrtValue> parts)
+        {
+            if (parts.Count == 1)
+                return OrtTensor.CloneFloat(parts[0]);
+
+            var array = parts as OrtValue[] ?? [.. parts];
+            return ConcatSeqOrt(new ReadOnlySpan<OrtValue>(array));
+        }
+
 
         /// <summary>
         /// Reads the [B, S, D] shape of each part into <paramref name="seqLens"/> and checks that B
@@ -360,18 +366,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 src.Slice(b * rowLen, rowLen).CopyTo(dst.Slice((b * totalS + seqOff) * D, rowLen));
         }
 
-        // IReadOnlyList overload kept for callers that build a List<OrtValue>
-        public static OrtValue ConcatSeqOrt(IReadOnlyList<OrtValue> parts)
-        {
-            if (parts.Count == 1) return OrtTensor.CloneFloat(parts[0]);
-
-            var array = parts as OrtValue[] ?? [.. parts];
-            return ConcatSeqOrt(new ReadOnlySpan<OrtValue>(array));
-        }
 
         /// <summary>
-        /// Slices rows [startSeq, endSeq) from a [B, totalS, D] OrtValue. Shape is read once;
-        /// single copy per batch item.
+        /// Slices rows [startSeq, endSeq) from a [B, totalS, D] OrtValue.
+        /// It reads the shape once and copies once per batch item.
         /// </summary>
         public static OrtValue SliceSeqOrt(OrtValue src, int startSeq, int endSeq)
         {
@@ -392,8 +390,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Repeats a [B, 1, D] OrtValue `times` times along axis=1 -&gt; [B, times, D]. Shape is
-        /// read once; inner loop uses a fixed-size source slice.
+        /// Repeats a [B, 1, D] OrtValue along axis 1 to produce [B, times, D].
+        /// It reads the shape once and uses a fixed-size source slice in the inner loop.
         /// </summary>
         public static OrtValue RepeatSeqOrt(OrtValue frame, int times)
         {

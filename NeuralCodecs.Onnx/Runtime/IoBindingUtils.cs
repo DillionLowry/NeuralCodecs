@@ -7,8 +7,7 @@ using System.Linq;
 namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
-/// High-performance utilities for OrtIoBinding to enable zero-copy inference,
-/// GPU memory binding, and efficient model chaining.
+/// Utilities for OrtIoBinding, GPU memory binding, and model chaining.
 /// </summary>
 public static class IoBindingUtils
 {
@@ -30,13 +29,11 @@ public static class IoBindingUtils
         
         try
         {
-            // Bind inputs
             foreach (var (name, value) in inputs)
             {
                 binding.BindInput(name, value);
             }
 
-            // Bind outputs
             memoryInfo ??= OrtMemoryInfo.DefaultInstance;
             foreach (var outputName in outputNames)
             {
@@ -122,13 +119,11 @@ public static class IoBindingUtils
         
         try
         {
-            // Bind inputs
             foreach (var (name, value) in inputs)
             {
                 binding.BindInput(name, value);
             }
 
-            // Bind pre-allocated outputs
             foreach (var (name, value) in outputs)
             {
                 binding.BindOutput(name, value);
@@ -156,7 +151,6 @@ public static class IoBindingUtils
         OrtIoBinding binding,
         RunOptions? runOptions = null)
     {
-        // Synchronize inputs before running (ensures data is on device for GPU providers)
         binding.SynchronizeBoundInputs();
 
         if (runOptions != null)
@@ -169,7 +163,6 @@ public static class IoBindingUtils
             session.RunWithBinding(defaultRunOptions, binding);
         }
 
-        // Synchronize outputs after running (ensures data is available for reading)
         binding.SynchronizeBoundOutputs();
 
         return binding.GetOutputValues();
@@ -177,13 +170,13 @@ public static class IoBindingUtils
 
     /// <summary>
     /// Extracts outputs from IoBinding as a dictionary by output name.
-    /// IMPORTANT: Caller is responsible for disposing both the returned dictionary values
-    /// and the IDisposableReadOnlyCollection returned as the out parameter.
+    /// The caller must dispose both the returned dictionary values and the
+    /// IDisposableReadOnlyCollection returned as the out parameter.
     /// </summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">IoBinding after inference</param>
-    /// <param name="outputCollection">The disposable output collection - caller must dispose this</param>
-    /// <returns>Dictionary mapping output names to OrtValues (do not dispose individually, dispose outputCollection)</returns>
+    /// <param name="outputCollection">The disposable output collection. Caller must dispose this.</param>
+    /// <returns>Dictionary mapping output names to OrtValues. Dispose outputCollection instead of each OrtValue individually.</returns>
     public static Dictionary<string, OrtValue> GetOutputDict(
         InferenceSession session,
         OrtIoBinding binding,
@@ -224,7 +217,6 @@ public static class IoBindingUtils
             var shape = typeAndShape.Shape;
             var elementType = typeAndShape.ElementDataType;
             
-            // Copy data based on element type
             Array data = elementType switch
             {
                 TensorElementType.Float => output.GetTensorDataAsSpan<float>().ToArray(),
@@ -287,15 +279,14 @@ public static class IoBindingUtils
 }
 
 /// <summary>
-/// Reusable IoBinding wrapper that manages binding lifecycle and provides convenient methods
-/// for high-performance inference with pre-allocated buffers.
+/// Reusable IoBinding wrapper that manages binding lifecycle and pre-allocated buffers.
 /// </summary>
 public sealed class ReusableIoBinding : IDisposable
 {
     private readonly InferenceSession _session;
     private OrtIoBinding? _binding;
-    private readonly Dictionary<string, OrtValue> _inputBuffers = new();
-    private readonly Dictionary<string, OrtValue> _outputBuffers = new();
+    private readonly Dictionary<string, OrtValue> _inputBuffers = [];
+    private readonly Dictionary<string, OrtValue> _outputBuffers = [];
     private bool _disposed;
 
     /// <summary>
@@ -451,7 +442,6 @@ public sealed class ReusableIoBinding : IDisposable
             throw new InvalidOperationException("IoBinding not configured. Call UpdateBindings first.");
         }
 
-        // Synchronize inputs before running (ensures data is on device for GPU providers)
         _binding.SynchronizeBoundInputs();
 
         if (runOptions != null)
@@ -464,7 +454,6 @@ public sealed class ReusableIoBinding : IDisposable
             _session.RunWithBinding(defaultRunOptions, _binding);
         }
 
-        // Synchronize outputs after running (ensures data is available for reading)
         _binding.SynchronizeBoundOutputs();
     }
 
@@ -513,12 +502,12 @@ public sealed class ReusableIoBinding : IDisposable
 
 /// <summary>
 /// Helper for chaining models together by feeding outputs from one model as inputs to another.
-/// Enables efficient multi-model pipelines (e.g., Encoder → Decoder, ASR → TTS).
+/// Supports multi-model pipelines, such as encoder to decoder or ASR to TTS.
 /// </summary>
 public sealed class ModelChain : IDisposable
 {
-    private readonly List<(InferenceSession session, string name)> _stages = new();
-    private readonly Dictionary<string, Dictionary<string, OrtValue>> _intermediateOutputs = new();
+    private readonly List<(InferenceSession session, string name)> _stages = [];
+    private readonly Dictionary<string, Dictionary<string, OrtValue>> _intermediateOutputs = [];
     private bool _disposed;
 
     /// <summary>
@@ -555,7 +544,6 @@ public sealed class ModelChain : IDisposable
             throw new InvalidOperationException("No stages added to model chain");
         }
 
-        // Clear previous intermediate outputs
         foreach (var outputs in _intermediateOutputs.Values)
         {
             foreach (var value in outputs.Values)
@@ -573,13 +561,11 @@ public sealed class ModelChain : IDisposable
         {
             var (session, stageName) = _stages[i];
 
-            // Run current stage
             finalOutputs?.Dispose();
             
             using var defaultRO = runOptions ?? new RunOptions();
             finalOutputs = session.Run(defaultRO, currentInputs, session.OutputNames);
 
-            // Store intermediate outputs
             if (i < _stages.Count - 1)
             {
                 var stageOutputs = new Dictionary<string, OrtValue>();
@@ -589,7 +575,6 @@ public sealed class ModelChain : IDisposable
                 }
                 _intermediateOutputs[stageName] = stageOutputs;
 
-                // Prepare inputs for next stage (by default, use outputs as inputs with same names)
                 currentInputs = stageOutputs;
             }
         }

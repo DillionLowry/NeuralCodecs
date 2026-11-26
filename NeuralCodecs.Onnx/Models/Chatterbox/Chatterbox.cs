@@ -253,7 +253,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        options ??= IsTurbo ? GenerationOptions.Turbo : GenerationOptions.Default;
+        options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
 
         return GenerateSpeechCore(text, targetVoicePath, options, cancellationToken);
     }
@@ -342,7 +342,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        options ??= IsTurbo ? GenerationOptions.Turbo : GenerationOptions.Default;
+        options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
 
         try
         {
@@ -366,7 +366,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="targetVoicePath">
     /// Path to the reference audio file. If null or empty, uses default_voice.wav.
     /// </param>
-    /// <param name="options">Generation options (currently unused but available for future expansion).</param>
+    /// <param name="options">Generation options for loudness normalization and target voice selection.</param>
     /// <returns>A 2D array of shape [1, sampleCount] containing normalized audio samples.</returns>
     /// <remarks>
     /// Performs the following preprocessing:
@@ -395,12 +395,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}");
         }
 
-        // Mono at the model rate, equivalent to librosa.load(path, sr=24000).
         var samples = AudioFile.Load(targetVoicePath, _config.SampleRate);
         if (options.NormalizeLoudness)
             Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs);
 
-        // Shape [1, samples], equivalent to audio_values[np.newaxis, :].
         var audioValues = new float[1, samples.Length];
         Buffer.BlockCopy(samples, 0, audioValues, 0, samples.Length * sizeof(float));
         if (audioValues.GetLength(1) == 0)
@@ -421,7 +419,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             throw new InvalidOperationException(
                 "Chatterbox has no tokenizer: tokenizer.json was not in the model directory and none was passed to the constructor.");
 
-        // Prepare text input
         var inputIds = _tokenizer.EncodeForGenerationToTensor(text);
 
         var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
@@ -442,16 +439,13 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Get embeddings for current input_ids
             float[,,] inputsEmbeds;
             if (IsTurbo)
             {
-                // Turbo: simple embedding lookup
                 inputsEmbeds = RunEmbedTokens(inputIds);
             }
             else
             {
-                // Standard: embedding with position_ids and exaggeration
                 var posIds = i == 0 ? CalculatePositionIds(inputIds) : new long[,] { { i + 1 } };
                 inputsEmbeds = RunEmbedTokensStandard(inputIds, posIds, options.Exaggeration);
             }
@@ -459,7 +453,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             long[]? positionIds = null;
             if (i == 0)
             {
-                // First iteration: encode speech and concatenate
                 var (condEmb, prompt, embed, feat) = RunSpeechEncoder(audioValues);
                 promptToken = prompt;
                 speakerEmbeddings = embed;
@@ -496,7 +489,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             long nextToken;
             if (IsTurbo)
             {
-                // Turbo: apply temperature/top-k/top-p/min-p sampling
                 ApplyTemperature(logits, options.Temperature);
                 ApplyTopK(logits, options.TopK, sampling);
                 ApplyTopP(logits, options.TopP, sampling);
@@ -505,7 +497,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             }
             else
             {
-                // Standard: greedy
                 nextToken = TensorPrimitives.IndexOfMax(logits);
             }
 
@@ -518,10 +509,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             attentionLength++;
         }
 
-        // Extract speech tokens
         var speechTokens = ExtractSpeechTokens(CollectionsMarshal.AsSpan(generatedTokens), promptToken!);
 
-        // Post-process for Turbo
         if (IsTurbo)
         {
             speechTokens = FilterOutOfVocabTokens(speechTokens);
@@ -673,7 +662,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     {
         lock (_lockObject)
         {
-            // Keep RunOptions rooted for the whole native call; a temporary can be finalized mid-run.
+            // Keep RunOptions rooted for the native call. A temporary object can be finalized mid-run.
             using var runOptions = new RunOptions();
             var results = session.Run(runOptions, inputs, outputNames: session.OutputNames);
             return [.. results];
@@ -835,7 +824,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         {
             for (int j = 0; j < seqLen; j++)
             {
-                // Matches the reference: np.where(input_ids >= START_SPEECH, 0, np.arange(n) - 1)
                 result[i, j] = inputIds[i, j] >= _config.StartSpeechToken ? 0 : j - 1;
             }
         }
@@ -953,7 +941,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         if (topK <= 0)
             return;
 
-        // The k-th largest value is the threshold, so sorting a copy of the values is enough.
+        // Sorting a copy is enough to find the k-th largest value.
         var sorted = scratch.Values(logits.Length);
         logits.CopyTo(sorted);
         Array.Sort(sorted);
@@ -985,7 +973,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var vocabSize = logits.Length;
         float maxLogit = TensorPrimitives.Max(logits);
 
-        // The sum is accumulated in double, as before, so seeded runs keep the same nucleus.
+        // Accumulate the sum in double precision to keep seeded runs consistent.
         double expSum = 0;
         var probs = scratch.Probabilities(vocabSize);
         for (int i = 0; i < vocabSize; i++)
@@ -995,11 +983,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         }
         TensorPrimitives.Divide(probs, (float)expSum, probs);
 
-        // Sort by probability descending
         var indices = scratch.Indices(vocabSize);
         Array.Sort(indices, (a, b) => probs[b].CompareTo(probs[a]));
 
-        // Find cutoff
         float cumProb = 0f;
         int cutoffIdx = vocabSize - 1;
         for (int i = 0; i < vocabSize; i++)
@@ -1095,13 +1081,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </remarks>
     private long[,] ExtractSpeechTokens(ReadOnlySpan<long> generatedTokens, long[,] promptToken)
     {
-        // Python: speech_tokens = generate_tokens[:, 1:-1]
         var speech = generatedTokens[1..];
         var stop = speech.IndexOf(_config.StopSpeechToken);
         if (stop >= 0)
             speech = speech[..stop];
 
-        // Python: speech_tokens = np.concatenate([prompt_token, speech_tokens], axis=1)
         var promptLen = promptToken.GetLength(1);
         var result = new long[1, promptLen + speech.Length];
         var target = MemoryMarshal.CreateSpan(ref Unsafe.As<byte, long>(ref MemoryMarshal.GetArrayDataReference(result)), result.Length);
@@ -1285,7 +1269,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         }
         else if (shape.Length == 2)
         {
-            // Expand to 3D: [batch, seq] -> [1, batch, seq]
             var result = new float[1, shape[0], shape[1]];
             CopyToArray(data, result);
             return result;
@@ -1311,7 +1294,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         {
             1 => new float[1, shape[0]],
             2 => new float[shape[0], shape[1]],
-            // Flatten first two dimensions
             3 => new float[shape[0] * shape[1], shape[2]],
             _ => throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]")
         };
@@ -1383,7 +1365,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Releases the unmanaged resources and optionally releases managed resources.
     /// </summary>
     /// <param name="disposing">
-    /// True to release both managed and unmanaged resources; false to release only unmanaged resources.
+    /// True to release both managed and unmanaged resources. False to release only unmanaged resources.
     /// </param>
     private void Dispose(bool disposing)
     {
@@ -1399,12 +1381,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
                     _conditionalDecoderSession?.Dispose();
                     _sessionManager?.Dispose();
                 }
-
-                // Current implementation does not need disposal
-                //if (_ownsTokenizer)
-                //{
-                //    _tokenizer?.Dispose();
-                //}
 
                 _speechEncoderSession = null;
                 _embedTokensSession = null;

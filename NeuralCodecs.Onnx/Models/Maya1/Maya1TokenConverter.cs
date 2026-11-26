@@ -57,13 +57,11 @@ public static class Maya1TokenConverter
 
         if (!stopTokenId.HasValue)
         {
-            // Fast path: no stop token, just count
             return CountValidTokens(tokenIds, length);
         }
 
         long stopToken = stopTokenId.Value;
 
-        // Find stop token first (single scan)
         for (int i = 0; i < length; i++)
         {
             if (Unsafe.Add(ref tokenRef, i) == stopToken)
@@ -73,7 +71,6 @@ public static class Maya1TokenConverter
             }
         }
 
-        // Count valid tokens up to stop
         return CountValidTokens(tokenIds, stopIndex);
     }
 
@@ -93,7 +90,7 @@ public static class Maya1TokenConverter
             long t2 = Unsafe.Add(ref tokenRef, i + 2);
             long t3 = Unsafe.Add(ref tokenRef, i + 3);
 
-            // Branchless: unsigned comparison trick for range check
+            // Branchless unsigned comparison trick for range check
             count += ((uint)(t0 - SNAC_MIN_ID) <= (SNAC_MAX_ID - SNAC_MIN_ID)) ? 1 : 0;
             count += ((uint)(t1 - SNAC_MIN_ID) <= (SNAC_MAX_ID - SNAC_MIN_ID)) ? 1 : 0;
             count += ((uint)(t2 - SNAC_MIN_ID) <= (SNAC_MAX_ID - SNAC_MIN_ID)) ? 1 : 0;

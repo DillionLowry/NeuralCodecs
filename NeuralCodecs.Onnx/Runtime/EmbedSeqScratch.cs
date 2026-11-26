@@ -4,9 +4,9 @@ namespace NeuralCodecs.Onnx.Runtime
 {
     /// <summary>
     /// Reusable scratch for the sub-group embed sequence built each decode step.
-    /// Uses a managed <c>float[]</c> backing store for allocation-free views:
+    /// Uses a managed <c>float[]</c> backing store for allocation-free views.
     /// <list type="bullet">
-    /// <item>B=1: zero-copy - <see cref="ViewUpTo"/> wraps the managed array directly via
+    /// <item>B=1: zero-copy. <see cref="ViewUpTo"/> wraps the managed array directly via
     /// <c>CreateTensorValueFromMemory</c> (pins, no data copy).</item>
     /// <item>B&gt;1: copies strided data into a pre-allocated compaction buffer, then wraps it
     /// (one copy, but no ORT-level allocation per call).</item>
@@ -28,14 +28,14 @@ namespace NeuralCodecs.Onnx.Runtime
 
         /// <summary>
         /// Writes one [B, 1, D] frame into slot <paramref name="slotIndex"/>.
-        /// The caller owns <paramref name="frame"/>; this method does not dispose it.
+        /// The caller owns <paramref name="frame"/>. This method does not dispose it.
         /// </summary>
         public void WriteSlot(int slotIndex, OrtValue frame)
         {
             var src = frame.GetTensorDataAsSpan<float>();
             for (int b = 0; b < _B; b++)
             {
-                int srcOff = b * _D;                           // frame is [B,1,D]
+                int srcOff = b * _D;
                 int dstOff = (b * _maxSlots + slotIndex) * _D;
                 src.Slice(srcOff, _D).CopyTo(_buf.AsSpan(dstOff, _D));
             }
@@ -43,8 +43,8 @@ namespace NeuralCodecs.Onnx.Runtime
 
         /// <summary>
         /// Returns an OrtValue view of shape [B, slotCount, D] covering slots [0, slotCount).
-        /// <para>B=1: zero-copy - pins the managed backing array. O(1).</para>
-        /// <para>B&gt;1: compacts strided data into pre-allocated buffer. O(B*slotCount*D). No ORT allocation.</para>
+        /// <para>B=1: zero-copy view that pins the managed backing array. O(1).</para>
+        /// <para>B&gt;1: compacts strided data into the pre-allocated buffer. O(B*slotCount*D). No ORT allocation.</para>
         /// Caller must dispose the returned value before the next <see cref="WriteSlot"/>
         /// on the same slot range or <see cref="ViewUpTo"/> call (to release the pin).
         /// </summary>
@@ -53,14 +53,12 @@ namespace NeuralCodecs.Onnx.Runtime
             int rowLen = slotCount * _D;
             if (_B == 1)
             {
-                // Zero-copy: wrap the managed array directly - pins it for the OrtValue's lifetime
                 return OrtValue.CreateTensorValueFromMemory<float>(
                     OrtMemoryInfo.DefaultInstance,
                     _buf.AsMemory(0, rowLen),
                     [1, slotCount, _D]);
             }
 
-            // B>1: compact strided layout into contiguous _viewBuf
             for (int b = 0; b < _B; b++)
                 Array.Copy(_buf, b * _maxSlots * _D, _viewBuf, b * rowLen, rowLen);
 
@@ -75,7 +73,6 @@ namespace NeuralCodecs.Onnx.Runtime
         /// Always updates <c>_B</c>, <c>_D</c>, and <c>_maxSlots</c> so that
         /// <see cref="WriteSlot"/> and <see cref="ViewUpTo"/> iterate correctly even when
         /// batch size shrinks between successive generation calls.
-        /// Called once per GenerateCodes invocation after shapes are known.
         /// </summary>
         public void EnsureCapacity(int batch, int hidDim, int maxSlots)
         {

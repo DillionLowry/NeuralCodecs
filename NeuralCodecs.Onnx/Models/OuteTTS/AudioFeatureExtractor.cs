@@ -18,9 +18,6 @@ public class AudioFeatureExtractor
         return (int)Math.Round(Math.Clamp(value, 0f, 1f) * 100f);
     }
 
-    /// <summary>
-    /// Validates audio data before processing.
-    /// </summary>
     private static bool ValidateAudio(float[] audio)
     {
         if (audio == null || audio.Length == 0)
@@ -48,10 +45,7 @@ public class AudioFeatureExtractor
         if (!ValidateAudio(audio))
             return GetDefaultFeatures();
 
-        // Convert to mono if needed (average all channels)
         var monoAudio = audio;
-
-        // Extract features
         var energy = CalculateEnergy(monoAudio);
         var spectralCentroid = CalculateSpectralCentroid(monoAudio, sampleRate);
         var pitch = CalculatePitch(monoAudio, sampleRate);
@@ -175,8 +169,7 @@ public class AudioFeatureExtractor
     }
 
     /// <summary>
-    /// Simple DFT implementation (Discrete Fourier Transform). For production, consider using a
-    /// proper FFT library.
+    /// Simple DFT implementation (Discrete Fourier Transform)
     /// </summary>
     private static Complex[] ComputeDFT(Complex[] input)
     {

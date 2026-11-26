@@ -25,8 +25,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// - Dynamic input/output shapes
 /// - Finite Scalar Quantization (FSQ)
 ///
-/// IMPORTANT: This implementation requires EXTERNAL PADDING of audio to complete frames. Audio must
-/// be padded to multiples of samplesPerFrame before encoding.
+/// Pad audio to a multiple of samplesPerFrame before encoding.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -38,13 +37,11 @@ public class NeMoNano : INeuralCodec
     private readonly NeMoNanoConfig _config;
     public IModelConfig Config => _config;
 
-    // Model parameters (set from config)
     private readonly int _samplesPerFrame;
 
     private readonly int _numCodebooks;
-    private const int SAMPLE_RATE = 22050; // All variants use 22050 Hz
+    private const int SAMPLE_RATE = 22050;
 
-    // Input/Output names for the ONNX models (with bypassed padding)
     private const string ENCODER_INPUT_AUDIO = "audio";
 
     private const string ENCODER_INPUT_AUDIO_LEN = "audio_len";
@@ -163,8 +160,8 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Pads audio to complete frames (multiples of _samplesPerFrame). This is REQUIRED before
-    /// encoding since the model has bypassed internal padding.
+    /// Pads audio to complete frames, using multiples of <c>_samplesPerFrame</c>.
+    /// The encoder requires external padding because its internal padding is bypassed.
     /// </summary>
     /// <param name="audio">Input audio samples</param>
     /// <returns>Tuple of (padded audio, original length, number of frames)</returns>
@@ -173,16 +170,14 @@ public class NeMoNano : INeuralCodec
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int originalLength = audio.Length;
-        int numFrames = (originalLength + _samplesPerFrame - 1) / _samplesPerFrame; // Round up
+        int numFrames = (originalLength + _samplesPerFrame - 1) / _samplesPerFrame;
         int paddedLength = numFrames * _samplesPerFrame;
 
         if (paddedLength == originalLength)
         {
-            // Already aligned to frame boundaries
             return (audio, originalLength, numFrames);
         }
 
-        // Pad with zeros
         var paddedAudio = new float[paddedLength];
         Array.Copy(audio, paddedAudio, originalLength);
 
@@ -218,7 +213,6 @@ public class NeMoNano : INeuralCodec
 
         ArgumentNullException.ThrowIfNull(audio);
 
-        // Pad audio to complete frames
         var (paddedAudio, _, _) = PadAudioToFrames(audio);
 
         // audio: [batch=1, samples], audio_len: [batch=1]

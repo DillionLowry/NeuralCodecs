@@ -34,7 +34,8 @@ public sealed record TranscribedWord(string Text, double Start, double End, floa
 public sealed record TranscriptionHypothesis(string Text, double LogProbability);
 
 /// <summary>
-/// Detailed result of a Parakeet transcription. Which members are filled depends on <see cref="Config.ParakeetConfig.InferenceOptions"/>.
+/// Contains the text and the optional confidence, timing, alignment, and alternative hypotheses
+/// selected by <see cref="Config.ParakeetConfig.InferenceOptions"/>.
 /// </summary>
 public sealed record ParakeetTranscription
 {

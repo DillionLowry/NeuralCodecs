@@ -296,7 +296,6 @@ internal static class ParakeetCtcDecoder
                 continue;
             }
 
-            // Replace the weakest kept candidate when this token is stronger.
             int weakest = 0;
             for (int i = 1; i < count; i++)
                 if (row[destination[i]] < row[destination[weakest]]) weakest = i;

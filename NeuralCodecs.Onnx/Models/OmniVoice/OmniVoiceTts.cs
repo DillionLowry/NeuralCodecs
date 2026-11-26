@@ -112,7 +112,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             cancellationToken);
     }
 
-    // About one or two sentences, which keeps the first chunk's latency low.
+    // This size covers about one or two sentences and keeps the first chunk's latency low.
     private const int StreamChunkCharacters = 300;
 
     private static OmniVoiceRequest SingleRequest(string text, OmniVoiceOptions? options) => new()
@@ -612,9 +612,6 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         }, static _ => { });
     }
 
-    /// <summary>
-    /// Fills the guided log probabilities for one position and returns the most likely class.
-    /// </summary>
     private static int ComputeLogProbs(
         ReadOnlySpan<float> logits,
         int conditionalRow,

@@ -19,7 +19,7 @@ public static class OnnxSessionFactory
 
     // The device each session actually runs on, after any CPU fallback. Sessions from a named
     // provider are not recorded.
-    private static readonly ConditionalWeakTable<InferenceSession, DeviceConfiguration> SessionDevices = new();
+    private static readonly ConditionalWeakTable<InferenceSession, DeviceConfiguration> SessionDevices = [];
 
     /// <summary>Gets whether the loaded ONNX Runtime includes the CUDA provider.</summary>
     public static bool IsCudaAvailable => OrtEnv.Instance().GetAvailableProviders().Contains(CudaProvider);

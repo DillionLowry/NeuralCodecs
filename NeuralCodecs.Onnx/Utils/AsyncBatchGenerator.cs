@@ -13,9 +13,6 @@ namespace NeuralCodecs.Onnx.Utils;
 /// <typeparam name="TOutput">The output type.</typeparam>
 public class BatchGenerationResult<TOutput>
 {
-    /// <summary>
-    /// The generated output.
-    /// </summary>
     public required TOutput Output { get; init; }
 
     /// <summary>
@@ -23,15 +20,11 @@ public class BatchGenerationResult<TOutput>
     /// </summary>
     public required int Id { get; init; }
 
-    /// <summary>
-    /// Generation time in milliseconds.
-    /// </summary>
     public long GenerationTimeMs { get; init; }
 }
 
 /// <summary>
-/// Async batch generator for processing multiple prompts in parallel with progress tracking.
-/// Based on Python implementations: EXL2Async, VLLM, and LlamaCPP async server.
+/// Processes prompts in parallel and reports batch progress.
 /// </summary>
 /// <typeparam name="TInput">Input prompt type (typically string).</typeparam>
 /// <typeparam name="TOutput">Output type (typically string tokens or audio codes).</typeparam>
@@ -42,8 +35,7 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     private bool _disposed = false;
 
     /// <summary>
-    /// Progress callback for monitoring batch generation.
-    /// Parameters: (completedItems, totalItems, currentRTF)
+    /// Receives the completed item count, total item count, and current RTF.
     /// </summary>
     public Action<int, int, double>? ProgressCallback { get; set; }
 
@@ -77,12 +69,10 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         int completedCount = 0;
         var lockObject = new object();
 
-        // Create tasks for all inputs
         var tasks = inputs.Select((input, index) =>
             GenerateWithTrackingAsync(input, index, completedCount, inputs.Length, lockObject, cancellationToken)
         ).ToArray();
 
-        // Wait for all tasks to complete
         var results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
         stopwatch.Stop();
@@ -110,14 +100,13 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
 
             itemStopwatch.Stop();
 
-            // Update progress
             int currentCompleted;
             lock (lockObject)
             {
                 currentCompleted = Interlocked.Increment(ref completedCount);
             }
 
-            // Calculate RTF (Real-Time Factor) - assuming ~150 tokens/second for audio
+            // Estimate RTF using an assumed audio rate of 150 tokens per second.
             double rtf = itemStopwatch.ElapsedMilliseconds > 0
                 ? 1.0 / (itemStopwatch.ElapsedMilliseconds / 1000.0 * 150.0)
                 : 0.0;
@@ -166,8 +155,7 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
 }
 
 /// <summary>
-/// Batch generation result containing text output.
-/// Used for intermediate text results before audio decoding.
+/// Intermediate text result that precedes audio decoding.
 /// </summary>
 public class TextBatchResult
 {
@@ -176,8 +164,5 @@ public class TextBatchResult
     /// </summary>
     public required string Text { get; init; }
 
-    /// <summary>
-    /// The batch item ID.
-    /// </summary>
     public required int Id { get; init; }
 }

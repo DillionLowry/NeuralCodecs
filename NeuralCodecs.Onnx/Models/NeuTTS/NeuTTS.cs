@@ -780,7 +780,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options, int promptLength)
     {
-        // As in the reference implementation, max_length is the whole context, including the prompt.
+        // max_length includes the prompt and all generated tokens.
         if (promptLength >= options.MaxLength)
             throw new ArgumentException(
                 $"Prompt has {promptLength} tokens, which leaves no room to generate within MaxLength {options.MaxLength}. " +

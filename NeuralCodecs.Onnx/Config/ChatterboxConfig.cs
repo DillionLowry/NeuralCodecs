@@ -673,7 +673,7 @@ public class ChatterboxConfig : IModelConfig
         /// <summary>
         /// Options optimized for Turbo model (fewer CFM timesteps).
         /// </summary>
-        public static GenerationOptions Turbo => new()
+        public static GenerationOptions TurboDefault => new()
         {
             NumCfmTimesteps = 2,
             Temperature = 0.8f,

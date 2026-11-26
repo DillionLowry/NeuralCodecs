@@ -73,8 +73,8 @@ public static class AudioResampler
     }
 
     /// <summary>
-    /// Resamples with linear interpolation. This is fast but does not low-pass filter, so
-    /// downsampling can alias. Qwen3-TTS uses it to keep its verified reference-audio path unchanged.
+    /// Resamples with linear interpolation without low-pass filtering, so downsampling can alias.
+    /// This preserves the Qwen3-TTS reference-audio path.
     /// </summary>
     /// <param name="input">Mono samples.</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz.</param>

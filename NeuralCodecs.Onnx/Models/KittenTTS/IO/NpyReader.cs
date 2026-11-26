@@ -15,7 +15,7 @@ public sealed class NpyArray
     }
 }
 
-public static class NpyReader
+public static partial class NpyReader
 {
     public static NpyArray ReadNpy(Stream stream)
     {
@@ -26,18 +26,18 @@ public static class NpyReader
             throw new InvalidDataException("Not a valid .npy file.");
 
         byte major = reader.ReadByte();
-        reader.ReadByte(); // minor
+        reader.ReadByte();
 
         int headerLen = major == 1 ? reader.ReadUInt16() : (int)reader.ReadUInt32();
         string header = Encoding.ASCII.GetString(reader.ReadBytes(headerLen));
 
-        var shapeMatch = System.Text.RegularExpressions.Regex.Match(header, @"'shape':\s*\(([^)]*)\)");
+        var shapeMatch = NpyShapeRegex().Match(header);
         int[] shape = [.. shapeMatch.Groups[1].Value
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(int.Parse)];
         if (shape.Length == 0) shape = [1];
 
-        var descrMatch = System.Text.RegularExpressions.Regex.Match(header, @"'descr':\s*'([^']*)'");
+        var descrMatch = NpyDescrRegex().Match(header);
         string descr = descrMatch.Groups[1].Value;
 
         int count = shape.Aggregate(1, (a, b) => a * b);
@@ -74,4 +74,9 @@ public static class NpyReader
         }
         return result;
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"'shape':\s*\(([^)]*)\)")]
+    private static partial System.Text.RegularExpressions.Regex NpyShapeRegex();
+    [System.Text.RegularExpressions.GeneratedRegex(@"'descr':\s*'([^']*)'")]
+    private static partial System.Text.RegularExpressions.Regex NpyDescrRegex();
 }

@@ -53,7 +53,7 @@ public sealed class OmniVoiceLanguageMap
 }
 
 /// <summary>
-/// Validates and normalizes voice-design instructions, matching _resolve_instruct.
+/// Validates and normalizes voice-design instructions.
 /// </summary>
 public sealed class VoiceDesignResolver
 {

@@ -47,7 +47,6 @@ public static partial class TextChunker
         if (string.IsNullOrWhiteSpace(text))
             return [];
 
-        // Normalize whitespace
         text = NormalizeWhitespace(text);
 
         if (text.Length <= maxChunkSize)
@@ -55,40 +54,33 @@ public static partial class TextChunker
 
         var chunks = new List<string>();
         
-        // Split into sentences first
         var sentences = SplitIntoSentences(text);
 
         var currentChunk = new StringBuilder();
 
         foreach (var sentence in sentences)
         {
-            // If a single sentence is too long, split it further
             if (sentence.Length > maxChunkSize)
             {
-                // Save current chunk if it has content
                 if (currentChunk.Length > 0)
                 {
                     chunks.Add(currentChunk.ToString().Trim());
                     currentChunk.Clear();
                 }
 
-                // Split long sentence by clauses
                 var subChunks = SplitLongSentence(sentence, maxChunkSize);
                 chunks.AddRange(subChunks);
                 continue;
             }
 
-            // Check if adding this sentence would exceed max size
             if (currentChunk.Length + sentence.Length > maxChunkSize && currentChunk.Length > MinChunkSize)
             {
-                // Save current chunk and start new one
                 chunks.Add(currentChunk.ToString().Trim());
                 currentChunk.Clear();
             }
 
             currentChunk.Append(sentence);
             
-            // Add space if not at end and sentence doesn't end with whitespace
             if (!string.IsNullOrWhiteSpace(sentence) && 
                 !char.IsWhiteSpace(sentence[^1]))
             {
@@ -96,7 +88,6 @@ public static partial class TextChunker
             }
         }
 
-        // Add remaining chunk
         if (currentChunk.Length > 0)
         {
             chunks.Add(currentChunk.ToString().Trim());
@@ -110,10 +101,8 @@ public static partial class TextChunker
     /// </summary>
     private static string[] SplitIntoSentences(string text)
     {
-        // Build regex pattern for sentence splitting
         var pattern = string.Join("|", SentenceEnders.Select(c => Regex.Escape(c.ToString())));
         
-        // Split on sentence enders followed by whitespace or end of string
         var regex = new Regex($"([{pattern}])\\s+|([{pattern}])$", RegexOptions.Multiline);
         
         var sentences = new List<string>();
@@ -127,7 +116,6 @@ public static partial class TextChunker
             lastIndex = sentenceEnd;
         }
 
-        // Add remaining text
         if (lastIndex < text.Length)
         {
             sentences.Add(text[lastIndex..]);
@@ -143,7 +131,6 @@ public static partial class TextChunker
     {
         var chunks = new List<string>();
         
-        // Try to split on commas, semicolons, colons, or conjunctions
         var delimiters = new[] { ", ", "; ", ": ", " and ", " but ", " or ", " - " };
         
         var parts = new List<string> { sentence };
@@ -165,7 +152,6 @@ public static partial class TextChunker
             parts = newParts;
         }
 
-        // Recombine parts into chunks
         var currentChunk = new StringBuilder();
         
         foreach (var part in parts)
@@ -192,10 +178,8 @@ public static partial class TextChunker
     /// </summary>
     private static string NormalizeWhitespace(string text)
     {
-        // Replace multiple whitespace with single space
         text = Whitespace().Replace(text, " ");
         
-        // Trim
         return text.Trim();
     }
 
@@ -207,7 +191,6 @@ public static partial class TextChunker
         if (string.IsNullOrWhiteSpace(text))
             return [];
 
-        // Split on whitespace and punctuation, keeping the words
         var words = WhitespaceOrPunctuation().Split(text)
             .Where(w => !string.IsNullOrWhiteSpace(w) && !Regex.IsMatch(w, @"^\s+$"))
             .ToArray();

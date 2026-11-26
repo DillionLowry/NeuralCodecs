@@ -42,7 +42,6 @@ public class RepetitionPenaltyLogitsProcessor
 
         var processedScores = new float[batchSize, vocabSize];
 
-        // Copy original scores
         for (int i = 0; i < batchSize; i++)
         {
             for (int j = 0; j < vocabSize; j++)
@@ -51,17 +50,14 @@ public class RepetitionPenaltyLogitsProcessor
             }
         }
 
-        // Apply repetition penalty
         for (int batchIdx = 0; batchIdx < batchSize; batchIdx++)
         {
-            // Track which tokens have been seen to avoid applying penalty multiple times
             var seenTokens = new HashSet<long>();
 
             for (int seqIdx = 0; seqIdx < sequenceLength; seqIdx++)
             {
                 var tokenId = inputIds[batchIdx, seqIdx];
 
-                // Skip invalid token IDs and tokens already processed
                 if (tokenId < 0 || tokenId >= vocabSize || seenTokens.Contains(tokenId))
                     continue;
 
@@ -69,11 +65,9 @@ public class RepetitionPenaltyLogitsProcessor
 
                 var originalScore = processedScores[batchIdx, tokenId];
 
-                // Skip if score is NaN or infinite
                 if (float.IsNaN(originalScore) || float.IsInfinity(originalScore))
                     continue;
 
-                // Apply penalty: if score < 0, multiply by penalty; otherwise divide by penalty
                 var penalizedScore = originalScore < 0 ? originalScore * _penalty : originalScore / _penalty;
 
                 processedScores[batchIdx, tokenId] = penalizedScore;
@@ -94,16 +88,12 @@ public class RepetitionPenaltyLogitsProcessor
         var vocabSize = scores.Length;
         var processedScores = new float[vocabSize];
 
-        // Copy original scores
         Array.Copy(scores, processedScores, vocabSize);
 
-        // Track which tokens have been seen to avoid applying penalty multiple times
         var seenTokens = new HashSet<long>();
 
-        // Apply repetition penalty
         foreach (var tokenId in inputIds)
         {
-            // Skip invalid token IDs and tokens already processed
             if (tokenId < 0 || tokenId >= vocabSize || seenTokens.Contains(tokenId))
                 continue;
 
@@ -111,11 +101,9 @@ public class RepetitionPenaltyLogitsProcessor
 
             var originalScore = processedScores[tokenId];
 
-            // Skip if score is NaN or infinite
             if (float.IsNaN(originalScore) || float.IsInfinity(originalScore))
                 continue;
 
-            // Apply penalty: if score < 0, multiply by penalty; otherwise divide by penalty
             var penalizedScore = originalScore < 0 ? originalScore * _penalty : originalScore / _penalty;
 
             processedScores[tokenId] = penalizedScore;

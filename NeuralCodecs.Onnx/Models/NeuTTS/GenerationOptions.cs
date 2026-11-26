@@ -63,15 +63,10 @@ public partial class NeuTTS
         /// </summary>
         public float OutputGain { get; set; } = 1.0f;
 
-        /// <summary>
-        /// Default options optimized for quality.
-        /// </summary>
         public static GenerationOptions Default => new();
 
         public static GenerationOptions Fp16Default => new()
         {
-            //DoSample = true,
-            //Temperature = 0.7f,
             TopK = 50,
             TopP = 0.8f,
             RepetitionPenalty = 1.1f,
@@ -79,7 +74,7 @@ public partial class NeuTTS
         };
 
         /// <summary>
-        /// Options for fast generation.
+        /// Max length 1024, min new tokens 25, temperature 1.2
         /// </summary>
         public static GenerationOptions Fast => new()
         {
@@ -89,7 +84,7 @@ public partial class NeuTTS
         };
 
         /// <summary>
-        /// Options for high-quality generation.
+        /// Max length 4096, min new tokens 100, temperature 0.8, topK 100
         /// </summary>
         public static GenerationOptions HighQuality => new()
         {

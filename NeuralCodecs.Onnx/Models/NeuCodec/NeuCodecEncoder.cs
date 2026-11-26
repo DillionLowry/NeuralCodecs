@@ -58,7 +58,7 @@ public sealed class NeuCodecEncoder : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        // Matches NeuCodec._prepare_audio, which always adds 1 to 320 samples of padding.
+        // Pad to a multiple of 320 samples, matching NeuCodec._prepare_audio.
         var padded = new float[audio.Length + PadMultiple - audio.Length % PadMultiple];
         audio.CopyTo(padded);
 

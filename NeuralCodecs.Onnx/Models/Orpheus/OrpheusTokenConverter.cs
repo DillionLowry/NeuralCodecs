@@ -62,8 +62,7 @@ public static class OrpheusTokenConverter
         => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds));
 
     /// <summary>
-    /// Filters tokens to only include valid audio tokens using vectorized operations where
-    /// possible. Returns a rented array from ArrayPool - caller must return it.
+    /// Filters tokens to valid audio tokens. Returns an ArrayPool buffer that the caller must return.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static long[] FilterAudioTokensOptimized(ReadOnlySpan<long> tokenIds, out int validCount)
@@ -100,8 +99,7 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Redistributes Orpheus tokens into SNAC's 3-layer hierarchical code structure. Uses direct
-    /// memory operations for maximum performance.
+    /// Redistributes Orpheus tokens into SNAC's 3-layer hierarchical code structure.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static OrtValue[] RedistributeCodesOptimized(ReadOnlySpan<long> audioTokens, int numFrames)
@@ -139,7 +137,7 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Creates OrtValues directly from arrays without intermediate DenseTensor allocation.
+    /// Creates OrtValues directly from arrays.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static OrtValue[] CreateOrtValuesDirect(long[] codes0, long[] codes1, long[] codes2, int numFrames)
@@ -208,7 +206,7 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Batch conversion optimized for multiple token sequences.
+    /// Batch converts multiple token sequences.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static OrtValue[][] ConvertTokensToSnacCodesBatch(ReadOnlySpan<long[]> tokenSequences)
@@ -224,7 +222,7 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Pre-allocates and reuses filtering buffer for repeated conversions. Use for high-throughput scenarios.
+    /// Pre-allocates and reuses a filtering buffer across repeated conversions.
     /// </summary>
     public sealed class ReusableConverter : IDisposable
     {

@@ -9,7 +9,7 @@ public sealed class VoiceBank
 
     private VoiceBank(Dictionary<string, NpyArray> voices) => _voices = voices;
 
-    public IReadOnlyList<string> Names => _voices.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+    public IReadOnlyList<string> Names => [.. _voices.Keys.OrderBy(k => k, StringComparer.Ordinal)];
 
     public NpyArray GetStyleBank(string name) =>
         _voices.TryGetValue(name, out var arr)

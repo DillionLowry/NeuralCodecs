@@ -28,7 +28,7 @@ namespace NeuralCodecs.Onnx.Sampling
                 float sum = 0f;
                 for (int i = 0; i < V; i++) { row[i] = MathF.Exp(row[i] - max); sum += row[i]; }
 
-                // Vectorised scale pass - avoids scalar multiply loop over full vocab
+                // Vectorised scale pass
                 float inv = 1f / sum;
                 var vInv = new Vector<float>(inv);
                 int vi = 0;
@@ -117,7 +117,7 @@ namespace NeuralCodecs.Onnx.Sampling
 
                 if (topK > 0 && topK < V)
                 {
-                    // Selection instead of full sort: O(V) avg vs O(V log V)
+                    // Quickselect uses average O(V) time instead of sorting in O(V log V) time.
                     row.CopyTo(rowCopy);
                     float thresh = KthLargest(rowCopy, V, topK);
                     for (int v = 0; v < V; v++)
@@ -131,7 +131,7 @@ namespace NeuralCodecs.Onnx.Sampling
                     row.CopyTo(rowCopy);
                     var rowArr = scratch.RowCopy;
 
-                    // Static comparer - avoids Comparer<int>.Create lambda alloc each call
+                    // The cached comparer avoids allocating a lambda on each top-p call.
                     Array.Sort(indices, 0, V, scratch.DescendingByRowCopy);
 
                     float max = rowArr[indices[0]];
@@ -158,15 +158,13 @@ namespace NeuralCodecs.Onnx.Sampling
         }
 
         /// <summary>
-        /// Returns the k-th largest value in <paramref name="buf"/> using
-        /// Floyd-Rivest / introselect-style partition. Average O(n), worst O(n²)
-        /// (acceptable for vocab-sized arrays where full sort was used before).
-        /// <paramref name="buf"/> is mutated (partially partitioned).
+        /// Returns the k-th largest value in <paramref name="buf"/>.
+        /// Uses an introselect-style partition and mutates <paramref name="buf"/>.
+        /// The average complexity is O(n). The worst-case complexity is O(n²).
         /// </summary>
         private static float KthLargest(Span<float> buf, int n, int k)
         {
-            // We want the element that would sit at index n-k in ascending order,
-            // i.e. the k-th largest. Use quickselect.
+            // The k-th largest value is at index n-k in ascending order.
             int lo = 0, hi = n - 1, target = n - k;
             while (lo < hi)
             {
@@ -222,7 +220,6 @@ namespace NeuralCodecs.Onnx.Sampling
                 ApplyRepetitionPenalty(scaled, B, V,
                     histOrt.GetTensorDataAsSpan<long>(), T, repetitionPenalty);
 
-            // Write into pre-allocated result buffer - no new long[B] per call
             var result = scratch.EnsureTokenResult(B);
 
             if (!doSample)
