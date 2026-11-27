@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// <summary>
 /// Reads the Qwen byte-level BPE tokenizer from a Hugging Face tokenizer.json file.
 /// </summary>
-public sealed class OmniVoiceTextTokenizer
+internal sealed class OmniVoiceTextTokenizer
 {
     private const char AstralLetter = '一';
     private const char AstralNumber = '٠';

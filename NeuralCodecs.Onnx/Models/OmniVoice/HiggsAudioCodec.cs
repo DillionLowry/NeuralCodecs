@@ -14,7 +14,7 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public sealed class HiggsAudioCodec : IDisposable
+internal sealed class HiggsAudioCodec : IDisposable
 {
     public const int SampleRate = 24000;
     public const int SemanticSampleRate = 16000;

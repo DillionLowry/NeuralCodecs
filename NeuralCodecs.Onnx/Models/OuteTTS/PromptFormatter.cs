@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Models.OuteTTS;
 /// <summary>
 /// Special tokens used by OuteTTS prompt formatting.
 /// </summary>
-public static class SpecialTokens
+internal static class SpecialTokens
 {
     public const string BOS = "<|im_start|>";
     public const string EOS = "<|im_end|>";
@@ -53,7 +53,7 @@ public static class SpecialTokens
 /// <summary>
 /// Formats prompts for OuteTTS model generation.
 /// </summary>
-public partial class PromptFormatter
+internal partial class PromptFormatter
 {
     /// <summary>
     /// Creates a basic prompt for text-only generation (no speaker).
