@@ -38,31 +38,31 @@ public static class ChatterboxExample
             using var chatterbox = new Chatterbox(modelDirectory, runtimeOptions: OnnxRuntimeOptions.Cuda());
             Console.WriteLine("Chatterbox model initialized successfully");
 
-            // Configure generation options
-            //var options = new ChatterboxConfig.GenerationOptions
-            //{
-            //    MaxNewTokens = 256,
-            //    Exaggeration = 0.5f,
-            //    Temperature = 0.8f,
-            //    RepetitionPenalty = 1.2f,
-            //    ApplyWatermark = false
-            //};
+            // Generation options: the model's defaults, with the common settings written out.
+            // Exaggeration (Standard models only) sets emotion intensity: 0.5 is neutral, and the
+            // reference demo offers 0.25 to 2.
+            var options = chatterbox.IsTurbo
+                ? ChatterboxConfig.GenerationOptions.TurboDefault
+                : ChatterboxConfig.GenerationOptions.Default;
+            options.Exaggeration = 0.5f;
+            options.Temperature = 0.8f;
+            options.RepetitionPenalty = 1.2f;
 
             // Text to synthesize (from the Python example)
             var text = "Hello, this is a test of the Chatterbox text to speech system.";
 
             // Generate speech
             Console.WriteLine($"Generating speech for: \"{text}\"");
-            var audioSamples = chatterbox.GenerateSpeech(text, targetVoicePath: ExampleSettings.Current.Chatterbox.DefaultVoicePath);
+            var audioSamples = chatterbox.GenerateSpeech(text, ExampleSettings.Current.Chatterbox.DefaultVoicePath, options);
 
-            // Save to WAV file (this would require implementing audio file saving)
+            // Save to a WAV file
             var outputPath = Path.Combine(outputDirectory, "chatterbox_output.wav");
 
             SaveAudioToWav(audioSamples, outputPath);
 
             Console.WriteLine($"Audio generated: {audioSamples.Length} samples");
             Console.WriteLine($"Duration: {audioSamples.Length / (double)24000:F2} seconds");
-            Console.WriteLine($"Output would be saved to: {outputPath}");
+            Console.WriteLine($"Saved to: {outputPath}");
         }
         catch (Exception ex)
         {
@@ -217,8 +217,7 @@ public static class ChatterboxExample
 
             Console.WriteLine("\n=== Examples completed successfully! ===");
 
-            // Note: Voice cloning example requires a target voice file await
-            // RunVoiceCloningAsync(modelDir, "path/to/target/voice.wav");
+            // Voice cloning needs a target voice file: RunVoiceCloningAsync(modelDir, "path/to/voice.wav").
         }
         catch (Exception ex)
         {
@@ -226,11 +225,4 @@ public static class ChatterboxExample
             Console.WriteLine($"Stack trace: {ex.StackTrace}");
         }
     }
-
-    // TODO: Implement audio file saving private static async Task SaveAudioToWavAsync(float[]
-    // samples, string outputPath, int sampleRate) { // Use NAudio or similar library to save WAV
-    // file // Example with NAudio: // using var writer = new WaveFileWriter(outputPath, new
-    // WaveFormat(sampleRate, 1)); // var buffer = new byte[samples.Length * sizeof(float)]; //
-    // Buffer.BlockCopy(samples, 0, buffer, 0, buffer.Length); // await writer.WriteAsync(buffer, 0,
-    // buffer.Length); throw new NotImplementedException("Audio file saving not yet implemented"); }
 }
