@@ -41,7 +41,7 @@ public class StreamingChunk
 /// A single chunk of codec codes emitted by the Talker during streaming generation. Carries the
 /// flat code buffer and shape info for one batch element.
 /// </summary>
-public readonly struct CodeChunk
+internal readonly struct CodeChunk
 {
     /// <summary>
     /// Flat codec codes for this chunk: length = <see cref="Frames"/> * <see cref="Groups"/>.

@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 /// <summary>
 /// Learned embedding lookups used to build the talker prompt.
 /// </summary>
-public interface ITalkerEmbeddings : IDisposable
+internal interface ITalkerEmbeddings : IDisposable
 {
     /// <summary>
     /// Projects text token IDs [B,S] to embeddings [B,S,D].
@@ -26,7 +26,7 @@ public interface ITalkerEmbeddings : IDisposable
 /// <summary>
 /// Autoregressive code generator.
 /// </summary>
-public interface IQwen3Talker : IDisposable
+internal interface IQwen3Talker : IDisposable
 {
     /// <summary>
     /// Gets the embedding lookups that belong to this talker.
@@ -69,7 +69,7 @@ public interface IQwen3Talker : IDisposable
 /// <summary>
 /// Audio codec that converts between waveforms and code frames.
 /// </summary>
-public interface IQwen3Codec : IDisposable
+internal interface IQwen3Codec : IDisposable
 {
     /// <summary>
     /// Gets the number of output samples per code frame.

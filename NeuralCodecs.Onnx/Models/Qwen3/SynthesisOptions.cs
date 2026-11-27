@@ -13,6 +13,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
     /// </summary>
     public class SynthesisOptions : SamplingOptions
     {
+        /// <summary>
+        /// Creates options with the defaults for this model: temperature 0.9, top-k 50, top-p 1.0
+        /// and repetition penalty 1.05.
+        /// </summary>
         public SynthesisOptions() : base(temperature: 0.9f, topK: 50, topP: 1.0f, repetitionPenalty: 1.05f)
         {
         }

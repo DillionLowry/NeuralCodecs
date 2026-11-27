@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// Text and codec embeddings for the Talker model. It encodes text tokens and codec codes as
     /// embedding vectors. It supports standard inference and a hot-loop path with pre-allocated output.
     /// </summary>
-    public class TalkerEmbeddings : ITalkerEmbeddings
+    internal class TalkerEmbeddings : ITalkerEmbeddings
     {
         private readonly OrtSession _textProject;
         private readonly OrtSession _codecEmbed;
@@ -288,139 +288,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         #endregion Hot-loop embed (IO binding / pre-allocated output)
-
-        // Arithmetic helpers return new ORT-allocated OrtValue instances.
-
-        /// <summary>
-        /// Element-wise add of two identically-shaped float OrtValues.
-        /// </summary>
-        public static OrtValue AddOrt(OrtValue a, OrtValue b)
-        {
-            // Get the shape from a only. b must match it.
-            var info = a.GetTensorTypeAndShape();
-            var dst = OrtTensor.AllocFloat(info.Shape);
-            var aSpan = a.GetTensorDataAsSpan<float>();
-            var bSpan = b.GetTensorDataAsSpan<float>();
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-            for (int i = 0; i < dstSpan.Length; i++)
-                dstSpan[i] = aSpan[i] + bSpan[i];
-            return dst;
-        }
-
-        /// <summary>
-        /// Concatenates OrtValues along axis=1. For N ≤ 16 uses stackalloc to avoid heap allocation
-        /// of the metadata array. The caller is responsible for disposing the returned OrtValue.
-        /// </summary>
-        public static OrtValue ConcatSeqOrt(ReadOnlySpan<OrtValue> parts)
-        {
-            if (parts.Length == 1) return OrtTensor.CloneFloat(parts[0]);
-
-            // Use stackalloc for typical sub-group counts. Use heap allocation for larger inputs.
-            const int StackThreshold = 16;
-            int n = parts.Length;
-
-            Span<int> seqLens = n <= StackThreshold ? stackalloc int[n] : new int[n];
-            var (B, totalS, D) = ReadConcatShapes(parts, seqLens);
-            var dst = OrtTensor.AllocFloat([B, totalS, D]);
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-            int seqOff = 0;
-            for (int p = 0; p < n; p++)
-            {
-                CopyAlongSeq(parts[p].GetTensorDataAsSpan<float>(), dstSpan, B, seqLens[p], seqOff, totalS, D);
-                seqOff += seqLens[p];
-            }
-            return dst;
-        }
-
-        /// <inheritdoc cref="ConcatSeqOrt(ReadOnlySpan{OrtValue})"/>
-        public static OrtValue ConcatSeqOrt(IReadOnlyList<OrtValue> parts)
-        {
-            if (parts.Count == 1)
-                return OrtTensor.CloneFloat(parts[0]);
-
-            var array = parts as OrtValue[] ?? [.. parts];
-            return ConcatSeqOrt(new ReadOnlySpan<OrtValue>(array));
-        }
-
-
-        /// <summary>
-        /// Reads the [B, S, D] shape of each part into <paramref name="seqLens"/> and checks that B
-        /// and D agree.
-        /// </summary>
-        private static (int B, int TotalS, int D) ReadConcatShapes(ReadOnlySpan<OrtValue> parts, Span<int> seqLens)
-        {
-            int totalS = 0, B = 0, D = 0;
-            for (int p = 0; p < parts.Length; p++)
-            {
-                var shape = parts[p].GetTensorTypeAndShape().Shape;
-                if (shape.Length != 3)
-                    throw new ArgumentException($"Part {p} has rank {shape.Length}; expected [B, S, D].", nameof(parts));
-                if (p == 0) { B = (int)shape[0]; D = (int)shape[2]; }
-                else if (shape[0] != B || shape[2] != D)
-                    throw new ArgumentException(
-                        $"Part {p} has shape [{string.Join(", ", shape)}], which does not match batch {B} and width {D}.", nameof(parts));
-                seqLens[p] = (int)shape[1];
-                totalS += seqLens[p];
-            }
-            return (B, totalS, D);
-        }
-
-        /// <summary>
-        /// Copies a [B, S, D] source into rows [seqOff, seqOff + S) of a [B, totalS, D] destination.
-        /// </summary>
-        private static void CopyAlongSeq(ReadOnlySpan<float> src, Span<float> dst, int B, int S, int seqOff, int totalS, int D)
-        {
-            int rowLen = S * D;
-            for (int b = 0; b < B; b++)
-                src.Slice(b * rowLen, rowLen).CopyTo(dst.Slice((b * totalS + seqOff) * D, rowLen));
-        }
-
-
-        /// <summary>
-        /// Slices rows [startSeq, endSeq) from a [B, totalS, D] OrtValue.
-        /// It reads the shape once and copies once per batch item.
-        /// </summary>
-        public static OrtValue SliceSeqOrt(OrtValue src, int startSeq, int endSeq)
-        {
-            var info = src.GetTensorTypeAndShape();
-            var shape = info.Shape;
-            int B = (int)shape[0], totalS = (int)shape[1], D = (int)shape[2];
-            int outS = endSeq - startSeq;
-            int rowLen = outS * D;
-
-            var dst = OrtTensor.AllocFloat([B, outS, D]);
-            var srcSpan = src.GetTensorDataAsSpan<float>();
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-
-            for (int b = 0; b < B; b++)
-                srcSpan.Slice(b * totalS * D + startSeq * D, rowLen)
-                       .CopyTo(dstSpan.Slice(b * rowLen, rowLen));
-            return dst;
-        }
-
-        /// <summary>
-        /// Repeats a [B, 1, D] OrtValue along axis 1 to produce [B, times, D].
-        /// It reads the shape once and uses a fixed-size source slice in the inner loop.
-        /// </summary>
-        public static OrtValue RepeatSeqOrt(OrtValue frame, int times)
-        {
-            var info = frame.GetTensorTypeAndShape();
-            var shape = info.Shape;
-            int B = (int)shape[0], D = (int)shape[2];
-
-            var dst = OrtTensor.AllocFloat([B, times, D]);
-            var srcSpan = frame.GetTensorDataAsSpan<float>();
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-
-            for (int b = 0; b < B; b++)
-            {
-                var srcRow = srcSpan.Slice(b * D, D);
-                int baseOff = b * times * D;
-                for (int t = 0; t < times; t++)
-                    srcRow.CopyTo(dstSpan.Slice(baseOff + t * D, D));
-            }
-            return dst;
-        }
 
         /// <summary>
         /// Releases the embedding sessions and any hot-loop buffers.

@@ -2,7 +2,6 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
 {
@@ -10,13 +9,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// Codec tokenizer for encoding and decoding audio at 12 Hz. It handles resampling,
     /// padding, and codec operations.
     /// </summary>
-    public class Tokenizer12Hz : IQwen3Codec
+    internal class Tokenizer12Hz : IQwen3Codec
     {
         private readonly OrtSession _encode;
-        private readonly OrtSession _decode;
-        private readonly string _decodePath;
-        private readonly bool _decodeOnGpu;
-        private OrtSession? _cpuDecode;
+        private readonly CpuFallbackSession _decode;
         private readonly RunOptions _runOpts = new RunOptions();
         private readonly int _inputSr;
         private readonly int _outputSr;
@@ -33,8 +29,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private readonly Dictionary<string, OrtValue> _decodeFeeds = new(1);
 
         public int DecodeUpsampleRate => _decodeUpsampleRate;
-
-        private readonly OnnxRuntimeOptions _runtimeOptions;
 
         /// <summary>
         /// Initializes tokenizer with configurable sample rates and quantizers.
@@ -65,13 +59,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _decodeUpsampleRate = decodeUpsampleRate;
             _paddingValue = paddingValue;
             _padLeft = string.Equals(paddingSide, "left", StringComparison.OrdinalIgnoreCase);
-            _runtimeOptions = Qwen3Runtime.Resolve(runtimeOptions);
-            _decodePath = $"{onnxDir}/tokenizer12hz_decode.onnx";
-            _decodeOnGpu = Qwen3Runtime.UsesCuda(_runtimeOptions);
+            var options = Qwen3Runtime.Resolve(runtimeOptions);
             try
             {
-                _encode = new OrtSession($"{onnxDir}/tokenizer12hz_encode.onnx", _runtimeOptions);
-                _decode = new OrtSession(_decodePath, _runtimeOptions);
+                _encode = new OrtSession($"{onnxDir}/tokenizer12hz_encode.onnx", options);
+                _decode = new CpuFallbackSession($"{onnxDir}/tokenizer12hz_decode.onnx", options, "Qwen3 decoder");
             }
             catch
             {
@@ -219,24 +211,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// Runs the decoder, retrying on CPU if the GPU cannot fit it. The exported graph always
         /// synthesizes its full fixed-length buffer, so GPU memory use does not shrink with short audio.
         /// </summary>
-        private IDisposableReadOnlyCollection<OrtValue> RunDecode()
-        {
-            if (_cpuDecode is not null)
-                return _cpuDecode.Run(_runOpts, _decodeFeeds);
-
-            try
-            {
-                return _decode.Run(_runOpts, _decodeFeeds);
-            }
-            catch (OnnxRuntimeException ex) when (
-                _decodeOnGpu && (ex.Message.Contains("BFCArena::AllocateRawInternal", StringComparison.Ordinal)
-                    || ex.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase)))
-            {
-                Trace.TraceWarning("Qwen3 decoder ran out of GPU memory. Decoding on CPU for this model instance.");
-                _cpuDecode = new OrtSession(_decodePath, Qwen3Runtime.ForCpu(_runtimeOptions));
-                return _cpuDecode.Run(_runOpts, _decodeFeeds);
-            }
-        }
+        private IDisposableReadOnlyCollection<OrtValue> RunDecode() => _decode.Run(_runOpts, _decodeFeeds);
 
         private List<float[]> Resample(List<float[]> wavs, List<int> sampleRates)
         {
@@ -252,7 +227,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             _encode?.Dispose();
             _decode?.Dispose();
-            _cpuDecode?.Dispose();
             _runOpts?.Dispose();
         }
     }

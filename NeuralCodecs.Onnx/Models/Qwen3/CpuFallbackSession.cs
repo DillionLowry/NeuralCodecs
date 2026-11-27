@@ -1,0 +1,67 @@
+using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
+using System.Diagnostics;
+
+namespace NeuralCodecs.Onnx.Models.Qwen3;
+
+/// <summary>
+/// A session that reopens its model on CPU, for the rest of its lifetime, the first time a run on
+/// the GPU fails because the GPU is out of memory. The Qwen3 codec decoders use it because their
+/// exports synthesize a fixed-length buffer whose memory use does not shrink with short audio.
+/// </summary>
+internal sealed class CpuFallbackSession : IDisposable
+{
+    private readonly string _path;
+    private readonly string _description;
+    private readonly OnnxRuntimeOptions _runtimeOptions;
+    private readonly bool _onGpu;
+    private readonly OrtSession _session;
+    private OrtSession? _cpuSession;
+
+    /// <param name="path">Model file.</param>
+    /// <param name="runtimeOptions">Resolved runtime options for the GPU session.</param>
+    /// <param name="description">Model name used in the fallback warning, such as "Qwen3 decoder".</param>
+    public CpuFallbackSession(string path, OnnxRuntimeOptions runtimeOptions, string description)
+    {
+        _path = path;
+        _description = description;
+        _runtimeOptions = runtimeOptions;
+        _onGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
+        _session = new OrtSession(path, runtimeOptions);
+    }
+
+    /// <summary>Gets the input metadata of the model.</summary>
+    public IReadOnlyDictionary<string, NodeMetadata> InputMetadata => _session.InputMetadata;
+
+    /// <summary>
+    /// Runs the model and returns every output, moving to CPU first if the GPU is out of memory.
+    /// </summary>
+    public IDisposableReadOnlyCollection<OrtValue> Run(RunOptions runOptions, IReadOnlyDictionary<string, OrtValue> feeds)
+    {
+        if (_cpuSession is not null)
+            return _cpuSession.Run(runOptions, feeds);
+
+        try
+        {
+            return _session.Run(runOptions, feeds);
+        }
+        catch (OnnxRuntimeException ex) when (_onGpu && IsOutOfMemory(ex))
+        {
+            Trace.TraceWarning($"{_description} ran out of GPU memory. Decoding on CPU for this model instance.");
+            _cpuSession = new OrtSession(_path, Qwen3Runtime.ForCpu(_runtimeOptions));
+            return _cpuSession.Run(runOptions, feeds);
+        }
+    }
+
+    // The CUDA arena reports a failed allocation from BFCArena; other CUDA paths say "out of memory".
+    private static bool IsOutOfMemory(OnnxRuntimeException ex) =>
+        ex.Message.Contains("BFCArena::AllocateRawInternal", StringComparison.Ordinal)
+        || ex.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase);
+
+    public void Dispose()
+    {
+        _session.Dispose();
+        _cpuSession?.Dispose();
+    }
+}

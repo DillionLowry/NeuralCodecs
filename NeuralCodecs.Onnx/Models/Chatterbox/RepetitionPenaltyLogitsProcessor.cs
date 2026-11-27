@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models.Chatterbox;
 /// score is negative, it's multiplied by the penalty (making it more negative). If positive, it's
 /// divided by the penalty (making it smaller).
 /// </summary>
-public class RepetitionPenaltyLogitsProcessor
+internal class RepetitionPenaltyLogitsProcessor
 {
     private readonly float _penalty;
 

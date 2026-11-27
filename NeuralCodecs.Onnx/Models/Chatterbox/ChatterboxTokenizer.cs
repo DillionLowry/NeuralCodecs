@@ -11,34 +11,74 @@ namespace NeuralCodecs.Onnx.Models.Chatterbox;
 /// </summary>
 public partial class ChatterboxTokenizer
 {
+    /// <summary>
+    /// Tokenizer family, detected from the vocabulary size.
+    /// </summary>
     public enum TokenizerType
     {
-        Standard,  // Custom BPE tokenizer for standard Chatterbox
-        Turbo      // GPT-2 tokenizer for Chatterbox Turbo
+        /// <summary>
+        /// BPE tokenizer of the original Chatterbox model, with a vocabulary of about 6500 tokens.
+        /// </summary>
+        Standard,
+
+        /// <summary>
+        /// GPT-2 tokenizer of Chatterbox Turbo.
+        /// </summary>
+        Turbo
     }
 
+    /// <summary>Standard text start token.</summary>
     public const string StartToken = "[START]";
 
+    /// <summary>Standard text stop token.</summary>
     public const string StopToken = "[STOP]";
+
+    /// <summary>Standard unknown token.</summary>
     public const string UnknownToken = "[UNK]";
+
+    /// <summary>Standard token for a space. <see cref="Decode"/> turns it back into a space.</summary>
     public const string SpaceToken = "[SPACE]";
+
+    /// <summary>Standard padding token.</summary>
     public const string PadToken = "[PAD]";
+
+    /// <summary>Standard separator token.</summary>
     public const string SepToken = "[SEP]";
+
+    /// <summary>Standard classification token.</summary>
     public const string ClsToken = "[CLS]";
+
+    /// <summary>Standard mask token.</summary>
     public const string MaskToken = "[MASK]";
 
+    /// <summary>ID of <see cref="StartToken"/> in the Standard vocabulary.</summary>
     public const int StandardStartTokenId = 255;
 
+    /// <summary>ID of <see cref="StopToken"/> in the Standard vocabulary.</summary>
     public const int StandardStopTokenId = 0;
+
+    /// <summary>ID of <see cref="UnknownToken"/> in the Standard vocabulary.</summary>
     public const int StandardUnknownTokenId = 1;
+
+    /// <summary>Beginning-of-sequence ID that <see cref="Encode"/> adds for the Standard tokenizer.</summary>
     public const int StandardBosTokenId = 1;
+
+    /// <summary>End-of-sequence ID that <see cref="Encode"/> adds for the Standard tokenizer.</summary>
     public const int StandardEosTokenId = 2;
+
+    /// <summary>Start-of-speech ID that ends the Standard generation prompt.</summary>
     public const int StandardStartSpeechTokenId = 6561;
+
+    /// <summary>Exaggeration ID that begins the Standard generation prompt.</summary>
     public const int StandardExaggerationTokenId = 6563;
 
+    /// <summary>GPT-2 &lt;|endoftext|&gt; ID, used as the Turbo beginning-of-sequence token.</summary>
     public const int TurboBosTokenId = 50256;
 
+    /// <summary>GPT-2 &lt;|endoftext|&gt; ID, used as the Turbo end-of-sequence token.</summary>
     public const int TurboEosTokenId = 50256;
+
+    /// <summary>GPT-2 &lt;|endoftext|&gt; ID, used as the Turbo padding token.</summary>
     public const int TurboPadTokenId = 50256;
 
     private readonly Dictionary<string, int> _vocab;
@@ -48,13 +88,40 @@ public partial class ChatterboxTokenizer
     private Regex? _addedTokenRegex;
     private readonly Regex _preTokenizeRegex;
 
+    /// <summary>
+    /// Tokenizer family. Vocabularies above 40000 tokens are Turbo.
+    /// </summary>
     public TokenizerType Type { get; }
+
+    /// <summary>
+    /// Number of tokens in the vocabulary.
+    /// </summary>
     public int VocabSize => _vocab.Count;
+
+    /// <summary>
+    /// Maximum sequence length from the model's tokenizer config: 8196 for Turbo and 131072 for
+    /// Standard.
+    /// </summary>
     public int ModelMaxLength { get; }
 
+    /// <summary>
+    /// Beginning-of-sequence token ID.
+    /// </summary>
     public int BosToken { get; }
+
+    /// <summary>
+    /// End-of-sequence token ID.
+    /// </summary>
     public int EosToken { get; }
+
+    /// <summary>
+    /// Padding token ID.
+    /// </summary>
     public int PadTokenId { get; }
+
+    /// <summary>
+    /// Unknown token ID. Turbo uses &lt;|endoftext|&gt;.
+    /// </summary>
     public int UnkToken { get; }
 
     [GeneratedRegex(@"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+", RegexOptions.Compiled)]
@@ -594,6 +661,9 @@ public partial class ChatterboxTokenizer
         return result;
     }
 
+    /// <summary>
+    /// Encodes text as <see cref="Encode"/> does and returns a tensor of shape [1, tokenCount].
+    /// </summary>
     public long[,] EncodeToTensor(string text, bool addBosToken = true, bool addEosToken = true)
     {
         var tokens = Encode(text, addBosToken, addEosToken);
@@ -625,16 +695,26 @@ public partial class ChatterboxTokenizer
         return (tokenIds.Length, specialTokenCounts);
     }
 
+    /// <summary>
+    /// Returns whether <paramref name="tokenId"/> is in the vocabulary.
+    /// </summary>
     public bool IsValidTokenId(int tokenId)
     {
         return _reverseVocab.ContainsKey(tokenId);
     }
 
+    /// <summary>
+    /// Returns the token string for <paramref name="tokenId"/>, or null when it is not in the
+    /// vocabulary.
+    /// </summary>
     public string? GetTokenString(int tokenId)
     {
         return _reverseVocab.GetValueOrDefault(tokenId);
     }
 
+    /// <summary>
+    /// Returns the ID of <paramref name="token"/>, or null when it is not in the vocabulary.
+    /// </summary>
     public int? GetTokenId(string token)
     {
         return _vocab.TryGetValue(token, out var id) ? id : null;

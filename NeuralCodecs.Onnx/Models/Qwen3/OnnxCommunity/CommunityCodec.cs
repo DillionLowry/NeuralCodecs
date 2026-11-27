@@ -2,7 +2,6 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
 
@@ -32,34 +31,25 @@ internal sealed class CommunityCodec : IQwen3Codec
     private const int DecoderFadeSamples = 480;
 
     private readonly OrtSession _encoder;
-    private readonly OrtSession _decoder;
-    private readonly string _decoderPath;
-    private readonly bool _decoderOnGpu;
+    private readonly CpuFallbackSession _decoder;
     private readonly bool _variableEncoder;
     private readonly bool _variableDecoder;
     private readonly RunOptions _runOptions = new();
-    private OrtSession? _cpuDecoder;
-
-    private readonly OnnxRuntimeOptions _runtimeOptions;
 
     public CommunityCodec(CommunityManifest manifest, string? codecDirectory, OnnxRuntimeOptions runtimeOptions)
     {
-        _runtimeOptions = runtimeOptions;
         var variable = FindVariableCodec(manifest.Directory, codecDirectory);
-        _decoderPath = variable is not null
-            ? Path.Combine(variable, "tok_decoder.onnx")
-            : Path.Combine(manifest.Directory, "tok_decoder.onnx");
         try
         {
             if (variable is not null)
             {
                 _encoder = CommunityManifest.OpenFile(Path.Combine(variable, "tok_encoder.onnx"), runtimeOptions);
-                _decoder = CommunityManifest.OpenFile(_decoderPath, runtimeOptions);
+                _decoder = new CpuFallbackSession(Path.Combine(variable, "tok_decoder.onnx"), runtimeOptions, "Qwen3 decoder");
             }
             else
             {
                 _encoder = manifest.Open("tok_encoder", runtimeOptions);
-                _decoder = manifest.Open("tok_decoder", runtimeOptions);
+                _decoder = new CpuFallbackSession(manifest.PathOf("tok_decoder"), runtimeOptions, "Qwen3 decoder");
             }
 
             _variableEncoder = _encoder.InputMetadata["audio"].Dimensions[2] <= 0;
@@ -71,7 +61,6 @@ internal sealed class CommunityCodec : IQwen3Codec
             Dispose();
             throw;
         }
-        _decoderOnGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
     }
 
     /// <summary>
@@ -250,31 +239,13 @@ internal sealed class CommunityCodec : IQwen3Codec
     /// <summary>
     /// Runs the decoder, moving it to CPU for this instance if the GPU is out of memory.
     /// </summary>
-    private IDisposableReadOnlyCollection<OrtValue> RunDecoder(OrtValue codes)
-    {
-        var feeds = new Dictionary<string, OrtValue>(1) { ["audio_codes"] = codes };
-        if (_cpuDecoder is not null)
-            return _cpuDecoder.Run(_runOptions, feeds);
-
-        try
-        {
-            return _decoder.Run(_runOptions, feeds);
-        }
-        catch (OnnxRuntimeException ex) when (
-            _decoderOnGpu && (ex.Message.Contains("BFCArena::AllocateRawInternal", StringComparison.Ordinal)
-                || ex.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase)))
-        {
-            Trace.TraceWarning("Qwen3 decoder ran out of GPU memory. Decoding on CPU for this model instance.");
-            _cpuDecoder = CommunityManifest.OpenFile(_decoderPath, Qwen3Runtime.ForCpu(_runtimeOptions));
-            return _cpuDecoder.Run(_runOptions, feeds);
-        }
-    }
+    private IDisposableReadOnlyCollection<OrtValue> RunDecoder(OrtValue codes) =>
+        _decoder.Run(_runOptions, new Dictionary<string, OrtValue>(1) { ["audio_codes"] = codes });
 
     public void Dispose()
     {
         _encoder?.Dispose();
         _decoder?.Dispose();
-        _cpuDecoder?.Dispose();
         _runOptions.Dispose();
     }
 }
