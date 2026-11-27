@@ -31,9 +31,12 @@ public class ParakeetConfig : IModelConfig
     /// </summary>
     public static class ModelSizes
     {
+        /// <summary>The 0.6B parameter model.</summary>
         public const string Small_0_6B = "parakeet-ctc-0.6b";
+        /// <summary>The 1.1B parameter model.</summary>
         public const string Large_1_1B = "parakeet-ctc-1.1b";
 
+        /// <summary>Every model size.</summary>
         public static readonly string[] All = [Small_0_6B, Large_1_1B];
     }
 

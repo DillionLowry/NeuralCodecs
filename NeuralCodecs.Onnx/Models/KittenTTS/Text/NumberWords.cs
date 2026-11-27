@@ -1,6 +1,6 @@
 namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
 
-public static class NumberWords
+internal static class NumberWords
 {
     private static readonly string[] Ones =
     [

@@ -33,6 +33,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 
     public IModelConfig Config => _config;
 
+    /// <inheritdoc/>
     public int SampleRate => _config.SampleRate;
 
     /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and config files</param>
@@ -290,8 +291,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     public IMemoryOwner<float> GenerateSpeechPooled(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         if (voiceStyle == null)
             throw new ArgumentNullException(nameof(voiceStyle));
@@ -311,6 +311,10 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         return new PooledFloatMemoryOwner(buffer, wavCat.Count);
     }
 
+    /// <summary>
+    /// Loads the voice style JSON at <paramref name="voiceStylePath"/> and generates speech with it
+    /// into a pooled buffer. The caller disposes the result.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IMemoryOwner<float> GenerateSpeechPooled(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
     {
@@ -476,8 +480,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         string text, SupertonicConfig.GenerationOptions? options)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         options ??= SupertonicConfig.GenerationOptions.Default;
         options.Validate();
@@ -695,6 +698,10 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 
     #region IDisposable
 
+    /// <summary>
+    /// Releases the managed resources when <paramref name="disposing"/> is true.
+    /// </summary>
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
         if (!_disposed)
@@ -712,6 +719,9 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         }
     }
 
+    /// <summary>
+    /// Releases the model sessions.
+    /// </summary>
     public void Dispose()
     {
         Dispose(true);

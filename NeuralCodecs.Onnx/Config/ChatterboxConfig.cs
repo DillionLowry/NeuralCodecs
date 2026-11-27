@@ -99,12 +99,21 @@ public class ChatterboxConfig : IModelConfig
 
     #region Core Properties
 
+    /// <inheritdoc/>
     public DeviceConfiguration Device { get; set; } = new DeviceConfiguration();
+    /// <inheritdoc/>
     public int SampleRate { get; set; } = 24000; // S3GEN_SR
+    /// <inheritdoc/>
     public string Architecture { get; set; } = "Chatterbox";
+    /// <inheritdoc/>
     public string Version { get; set; } = "1.0";
+    /// <inheritdoc/>
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+    /// <inheritdoc/>
     public string? ModelPath { get; set; } = "onnx-community/chatterbox-ONNX";
+    /// <summary>
+    /// Model variant these settings describe.
+    /// </summary>
     public ModelVersion MVersion { get; set; } = ModelVersion.Standard;
 
     #endregion Core Properties
@@ -538,9 +547,14 @@ public class ChatterboxConfig : IModelConfig
 
     #region Nested Types
 
+    /// <summary>
+    /// Chatterbox model variant.
+    /// </summary>
     public enum ModelVersion
     {
+        /// <summary>The original Chatterbox model.</summary>
         Standard,
+        /// <summary>Chatterbox Turbo, which uses a GPT-2 tokenizer.</summary>
         Turbo
     }
 
@@ -549,6 +563,10 @@ public class ChatterboxConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
+        /// <summary>
+        /// Creates options with the defaults for this model: temperature 0.8, top-k 50, top-p 0.9
+        /// and repetition penalty 1.2.
+        /// </summary>
         public GenerationOptions() : base(temperature: 0.8f, topK: 50, topP: 0.9f, repetitionPenalty: 1.2f)
         {
         }
@@ -685,10 +703,15 @@ public class ChatterboxConfig : IModelConfig
     /// </summary>
     public class RopeScalingConfig
     {
+        /// <summary>Divisor for low frequencies (Llama 3 RoPE scaling).</summary>
         public float Factor { get; set; } = 8.0f;
+        /// <summary>Frequencies with a wavelength below the original context length divided by this are not scaled.</summary>
         public float HighFreqFactor { get; set; } = 4.0f;
+        /// <summary>Frequencies with a wavelength above the original context length divided by this are divided by <see cref="Factor"/>.</summary>
         public float LowFreqFactor { get; set; } = 1.0f;
+        /// <summary>Context length the base model was trained with.</summary>
         public int OriginalMaxPositionEmbeddings { get; set; } = 8192;
+        /// <summary>RoPE scaling type.</summary>
         public string RopeType { get; set; } = "llama3";
     }
 

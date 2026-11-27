@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Models.Supertonic;
 /// <summary>
 /// Processes text for Supertonic synthesis and converts characters to Unicode indices.
 /// </summary>
-public class UnicodeProcessor
+internal class UnicodeProcessor
 {
     private readonly Dictionary<int, long> _indexer;
 

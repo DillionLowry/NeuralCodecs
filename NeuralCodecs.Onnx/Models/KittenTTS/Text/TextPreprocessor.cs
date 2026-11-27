@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
 
-public sealed class TextPreprocessorOptions
+internal sealed class TextPreprocessorOptions
 {
     public bool Lowercase { get; init; } = true;
     public bool ReplaceNumbers { get; init; } = true;
@@ -36,7 +36,7 @@ public sealed class TextPreprocessorOptions
     public bool RemoveExtraWhitespace { get; init; } = true;
 }
 
-public sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
+internal sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
 {
     private static readonly Dictionary<string, string> ContractionPatterns = new()
     {
@@ -119,7 +119,7 @@ public sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
     public string this[string text] => Process(text);
 }
 
-public static class ChunkTextUtil
+internal static class ChunkTextUtil
 {
     private static readonly HashSet<string> NonBoundaryAbbreviations =
     [

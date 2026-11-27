@@ -55,15 +55,26 @@ public class OrpheusConfig : IModelConfig
     /// </summary>
     public static class Voices
     {
+        /// <summary>The "tara" voice.</summary>
         public const string Tara = "tara";
+        /// <summary>The "leah" voice.</summary>
         public const string Leah = "leah";
+        /// <summary>The "jess" voice.</summary>
         public const string Jess = "jess";
+        /// <summary>The "leo" voice.</summary>
         public const string Leo = "leo";
+        /// <summary>The "dan" voice.</summary>
         public const string Dan = "dan";
+        /// <summary>The "mia" voice.</summary>
         public const string Mia = "mia";
+        /// <summary>The "zac" voice.</summary>
         public const string Zac = "zac";
+        /// <summary>The "zoe" voice.</summary>
         public const string Zoe = "zoe";
 
+        /// <summary>
+        /// Every voice name, in the order of the model card.
+        /// </summary>
         public static readonly string[] All = [Tara, Leah, Jess, Leo, Dan, Mia, Zac, Zoe];
     }
 
@@ -72,15 +83,26 @@ public class OrpheusConfig : IModelConfig
     /// </summary>
     public static class EmotiveTags
     {
+        /// <summary>The &lt;laugh&gt; tag.</summary>
         public const string Laugh = "<laugh>";
+        /// <summary>The &lt;chuckle&gt; tag.</summary>
         public const string Chuckle = "<chuckle>";
+        /// <summary>The &lt;sigh&gt; tag.</summary>
         public const string Sigh = "<sigh>";
+        /// <summary>The &lt;cough&gt; tag.</summary>
         public const string Cough = "<cough>";
+        /// <summary>The &lt;sniffle&gt; tag.</summary>
         public const string Sniffle = "<sniffle>";
+        /// <summary>The &lt;groan&gt; tag.</summary>
         public const string Groan = "<groan>";
+        /// <summary>The &lt;yawn&gt; tag.</summary>
         public const string Yawn = "<yawn>";
+        /// <summary>The &lt;gasp&gt; tag.</summary>
         public const string Gasp = "<gasp>";
 
+        /// <summary>
+        /// Every emotive tag.
+        /// </summary>
         public static readonly string[] All = [Laugh, Chuckle, Sigh, Cough, Sniffle, Groan, Yawn, Gasp];
     }
 
@@ -89,7 +111,10 @@ public class OrpheusConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
-        // Use a repetition penalty of 1.1 or higher.
+        /// <summary>
+        /// Creates options with the defaults for this model: temperature 0.6, top-k 50, top-p 0.9
+        /// and repetition penalty 1.15. Use a repetition penalty of 1.1 or higher.
+        /// </summary>
         public GenerationOptions() : base(temperature: 0.6f, topK: 50, topP: 0.9f, repetitionPenalty: 1.15f)
         {
         }
@@ -118,15 +143,43 @@ public class OrpheusConfig : IModelConfig
         /// </summary>
         public bool UseSpecialTokens { get; set; } = true;
 
+        /// <summary>
+        /// Whether beam search stops when every beam has finished. Default: true.
+        /// </summary>
         public bool EarlyStopping { get; set; } = true;
+        /// <summary>
+        /// Length penalty for beam search. Default: 1.0 (no penalty).
+        /// </summary>
         public float LengthPenalty { get; set; } = 1.0f;
         /// <summary>
         /// Minimum sequence length in tokens, prompt included (GenAI <c>min_length</c>). Must be
         /// between 0 and <see cref="MaxLength"/>. Default: 0.
         /// </summary>
         public int MinLength { get; set; } = 0;
+        /// <summary>
+        /// Number of beams for beam search. Default: 1 (no beam search).
+        /// </summary>
         public int NumBeams { get; set; } = 1;
+        /// <summary>
+        /// Number of sequences GenAI returns. Only the first is used. Default: 1.
+        /// </summary>
         public int NumReturnSequences { get; set; } = 1;
+
+        /// <summary>
+        /// Checks the sampling settings, then the length and beam settings. The length settings
+        /// are checked against the prompt again when generation starts.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate()
+        {
+            base.Validate();
+            OptionChecks.Positive(MaxLength, nameof(MaxLength));
+            OptionChecks.InRange(MinLength, 0, MaxLength, nameof(MinLength));
+            OptionChecks.Positive(NumBeams, nameof(NumBeams));
+            OptionChecks.Positive(NumReturnSequences, nameof(NumReturnSequences));
+            if (Voice is null || !Voices.All.Contains(Voice.ToLowerInvariant()))
+                throw new ArgumentOutOfRangeException(nameof(Voice), Voice, $"Voice must be one of: {string.Join(", ", Voices.All)}.");
+        }
 
         /// <summary>
         /// Whether to share the past and present KV cache buffers. Default: null, which uses the

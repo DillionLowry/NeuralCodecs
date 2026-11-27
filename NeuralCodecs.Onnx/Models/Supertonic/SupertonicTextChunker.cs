@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Models.Supertonic;
 /// <summary>
 /// Splits Supertonic text with abbreviation-aware sentence and paragraph handling.
 /// </summary>
-public static partial class SupertonicTextChunker
+internal static partial class SupertonicTextChunker
 {
     [GeneratedRegex(@"\n\s*\n+")]
     private static partial Regex ParagraphRegex();

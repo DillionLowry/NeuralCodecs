@@ -7,8 +7,17 @@ namespace NeuralCodecs.Onnx.Models.Piper;
 /// </summary>
 public readonly ref struct PiperAudioChunk
 {
+    /// <summary>
+    /// Audio of one sentence.
+    /// </summary>
     public required ReadOnlySpan<float> Samples { get; init; }
+    /// <summary>
+    /// Sample rate of <see cref="Samples"/>, in Hz.
+    /// </summary>
     public required int SampleRate { get; init; }
+    /// <summary>
+    /// Whether this is the last sentence of the text.
+    /// </summary>
     public required bool IsLast { get; init; }
 
     /// <summary>
@@ -17,6 +26,13 @@ public readonly ref struct PiperAudioChunk
     /// </summary>
     public required ReadOnlySpan<int> Phonemes { get; init; }
 
+    /// <summary>
+    /// Phoneme IDs the model received for this sentence.
+    /// </summary>
     public required ReadOnlySpan<int> PhonemeIds { get; init; }
+    /// <summary>
+    /// Number of audio samples for each phoneme ID. Empty when the voice model does not output
+    /// alignments.
+    /// </summary>
     public required ReadOnlySpan<int> Alignments { get; init; }
 }

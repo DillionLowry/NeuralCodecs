@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
 
-public sealed record NormalizedSpan(
+internal sealed record NormalizedSpan(
     int OriginalStartChar, int OriginalEndChar,
     int NormalizedStartChar, int NormalizedEndChar, string Reason)
 {
@@ -12,9 +12,9 @@ public sealed record NormalizedSpan(
     public int NormalizedEndChar { get; set; } = NormalizedEndChar;
 }
 
-public sealed record NormalizedTextResult(string Text, List<NormalizedSpan> Spans);
+internal sealed record NormalizedTextResult(string Text, List<NormalizedSpan> Spans);
 
-public static partial class TextNormalizer
+internal static partial class TextNormalizer
 {
     private static readonly Dictionary<string, string> CurrencySymbols = new()
     {
