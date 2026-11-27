@@ -12,12 +12,15 @@ namespace NeuralCodecs.Onnx.Runtime
     /// (one copy, but no ORT-level allocation per call).</item>
     /// </list>
     /// </summary>
-    public sealed class EmbedSeqScratch : IDisposable
+    internal sealed class EmbedSeqScratch : IDisposable
     {
         private float[] _buf;           // [B * _maxSlots * D] managed backing store
         private float[] _viewBuf = [];  // [B * _maxSlots * D] compaction buffer for B>1
         private int _B, _D, _maxSlots;
 
+        /// <summary>
+        /// Allocates room for <paramref name="maxSlots"/> frames of shape [batch, 1, hidDim].
+        /// </summary>
         public EmbedSeqScratch(int batch, int hidDim, int maxSlots)
         {
             _B = batch; _D = hidDim; _maxSlots = maxSlots;

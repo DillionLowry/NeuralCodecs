@@ -132,6 +132,10 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     /// <returns>Generated output.</returns>
     protected abstract Task<TOutput> GenerateSingleAsync(TInput input, int id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Releases the managed resources when <paramref name="disposing"/> is true.
+    /// </summary>
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
         if (!_disposed)
@@ -144,6 +148,9 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         }
     }
 
+    /// <summary>
+    /// Releases the concurrency limiter.
+    /// </summary>
     public void Dispose()
     {
         Dispose(true);
@@ -161,5 +168,8 @@ public class TextBatchResult
     /// </summary>
     public required string Text { get; init; }
 
+    /// <summary>
+    /// The batch item ID for tracking.
+    /// </summary>
     public required int Id { get; init; }
 }

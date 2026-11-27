@@ -146,11 +146,13 @@ public sealed class OnnxSessionManager : IDisposable
     /// </summary>
     public class ModelMetadataInfo
     {
+        /// <summary>Name of the tool that produced the model.</summary>
         public string ProducerName { get; init; } = string.Empty;
         public long Version { get; init; }
         public string Description { get; init; } = string.Empty;
         public string[] InputNames { get; init; } = [];
         public string[] OutputNames { get; init; } = [];
+        /// <summary>Custom metadata entries stored in the model.</summary>
         public IDictionary<string, string> CustomMetadata { get; init; } = new Dictionary<string, string>();
     }
 

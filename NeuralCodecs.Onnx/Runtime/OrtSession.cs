@@ -59,8 +59,10 @@ namespace NeuralCodecs.Onnx.Runtime
             IReadOnlyDictionary<string, OrtValue> inputs)
             => _session.Run(runOptions, inputs, OutputNames);
 
+        /// <summary>Creates an I/O binding for this session. The caller disposes it.</summary>
         public OrtIoBinding CreateIoBinding() => _session.CreateIoBinding();
 
+        /// <summary>Runs with IO binding and returns the bound outputs. The caller disposes them.</summary>
         public IDisposableReadOnlyCollection<OrtValue> RunWithBoundResults(RunOptions opts, OrtIoBinding binding)
             => _session.RunWithBoundResults(opts, binding);
 
@@ -74,28 +76,39 @@ namespace NeuralCodecs.Onnx.Runtime
             IReadOnlyCollection<string> outputNames, IReadOnlyCollection<OrtValue> outputValues)
             => _session.Run(runOptions, inputNames, inputValues, outputNames, outputValues);
 
+        /// <summary>Releases the session.</summary>
         public void Dispose() => _session?.Dispose();
     }
-}
 
-public static class InferenceSessionExtensions
-{
-    public static IDisposableReadOnlyCollection<OrtValue> Run(
-        this InferenceSession session,
-        IReadOnlyDictionary<string, OrtValue> inputs,
-        IReadOnlyCollection<string>? outputNames = null)
+    /// <summary>
+    /// Run overloads that compute every output when no output names are given.
+    /// </summary>
+    internal static class InferenceSessionExtensions
     {
-        var runOptions = new RunOptions();
-        return session.Run(runOptions, inputs, outputNames ?? [.. session.OutputMetadata.Keys]);
-    }
-    public static IDisposableReadOnlyCollection<OrtValue> Run(
-        this InferenceSession session,
-        RunOptions runOptions,
-        IReadOnlyDictionary<string, OrtValue> inputs,
-        IReadOnlyCollection<string>? outputNames = null)
-    {
-        return session.Run(runOptions, inputs, outputNames ?? [.. session.OutputMetadata.Keys]);
-    }
+        /// <summary>
+        /// Runs with default run options and returns the requested outputs, or all of them when
+        /// <paramref name="outputNames"/> is null. The caller disposes the result.
+        /// </summary>
+        public static IDisposableReadOnlyCollection<OrtValue> Run(
+            this InferenceSession session,
+            IReadOnlyDictionary<string, OrtValue> inputs,
+            IReadOnlyCollection<string>? outputNames = null)
+        {
+            using var runOptions = new RunOptions();
+            return session.Run(runOptions, inputs, outputNames ?? [.. session.OutputMetadata.Keys]);
+        }
 
-
+        /// <summary>
+        /// Runs and returns the requested outputs, or all of them when <paramref name="outputNames"/>
+        /// is null. The caller disposes the result.
+        /// </summary>
+        public static IDisposableReadOnlyCollection<OrtValue> Run(
+            this InferenceSession session,
+            RunOptions runOptions,
+            IReadOnlyDictionary<string, OrtValue> inputs,
+            IReadOnlyCollection<string>? outputNames = null)
+        {
+            return session.Run(runOptions, inputs, outputNames ?? [.. session.OutputMetadata.Keys]);
+        }
+    }
 }

@@ -272,6 +272,9 @@ public sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
     /// </summary>
     public static implicit operator OrtValue(PooledOrtValue<T> pooled) => pooled.Value;
 
+    /// <summary>
+    /// Releases the OrtValue and returns its buffer to the pool.
+    /// </summary>
     public void Dispose()
     {
         _ortValue?.Dispose();
@@ -371,6 +374,9 @@ public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
         return (_pool.Count, _totalAllocated);
     }
 
+    /// <summary>
+    /// Releases every pooled OrtValue.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -423,6 +429,9 @@ public sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
     /// </summary>
     public static implicit operator OrtValue(RentedOrtValue<T> rented) => rented.Value;
 
+    /// <summary>
+    /// Returns the OrtValue to its pool.
+    /// </summary>
     public void Dispose()
     {
         if (_ortValue != null)
