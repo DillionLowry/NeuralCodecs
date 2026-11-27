@@ -189,15 +189,15 @@ public static class OuteTTSTokenConverter
         var longArray = new long[totalSize];
         var dest = longArray.AsSpan();
 
-        // Interleave codebooks directly into long array
-        int writeIdx = 0;
+        // Row-major [1, 2, timeSteps]: every c1 code, then every c2 code.
+        var c1Dest = dest[..timeSteps];
+        var c2Dest = dest[timeSteps..];
         for (int t = 0; t < timeSteps; t++)
         {
-            dest[writeIdx++] = c1Codes[t];
-            dest[writeIdx++] = c2Codes[t];
+            c1Dest[t] = c1Codes[t];
+            c2Dest[t] = c2Codes[t];
         }
 
-        // Reshape to [1, 2, timeSteps] for DAC decoder
         var ortValue = OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance,
             longArray.AsMemory(),

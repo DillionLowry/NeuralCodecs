@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
@@ -109,38 +108,26 @@ public class SpeakerProfile
         return Words.Sum(w => Math.Min(w.C1.Count, w.C2.Count));
     }
 
-    private static SpeakerProfile? _default;
-    private const string DefaultProfileResourceName = "NeuralCodecs.Onnx.Modules.OuteTTS.default-speaker.json";
+    private const string DefaultProfileResourceName = "NeuralCodecs.Onnx.Models.OuteTTS.default-speaker.json";
+    private static readonly Lazy<SpeakerProfile> _default = new(LoadDefault, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>
-    /// Gets the default speaker profile. Loaded lazily from embedded resource on first access.
+    /// Gets the default speaker profile. Loaded from the embedded resource on first access.
     /// </summary>
-    public static SpeakerProfile Default
+    public static SpeakerProfile Default => _default.Value;
+
+    private static SpeakerProfile LoadDefault()
     {
-        get
+        try
         {
-            if (_default == null)
-            {
-                try
-                {
-                    var assembly = Assembly.GetExecutingAssembly();
-                    using var stream = assembly.GetManifestResourceStream(DefaultProfileResourceName);
-
-                    if (stream == null)
-                    {
-                        throw new InvalidOperationException($"Embedded resource '{DefaultProfileResourceName}' not found in assembly");
-                    }
-
-                    using var reader = new StreamReader(stream);
-                    var json = reader.ReadToEnd();
-                    _default = FromJson(json);
-                }
-                catch (Exception ex) when (ex is not InvalidOperationException)
-                {
-                    throw new InvalidOperationException("Failed to load default speaker profile from embedded resource", ex);
-                }
-            }
-            return _default;
+            using var stream = typeof(SpeakerProfile).Assembly.GetManifestResourceStream(DefaultProfileResourceName)
+                ?? throw new InvalidOperationException($"Embedded resource '{DefaultProfileResourceName}' not found in assembly");
+            using var reader = new StreamReader(stream);
+            return FromJson(reader.ReadToEnd());
+        }
+        catch (Exception ex) when (ex is not InvalidOperationException)
+        {
+            throw new InvalidOperationException("Failed to load default speaker profile from embedded resource", ex);
         }
     }
 

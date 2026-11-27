@@ -10,6 +10,7 @@ using NeuralCodecs.Onnx.Text;
 using NeuralCodecs.Onnx.Utils;
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
 
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
@@ -634,14 +635,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
                     CodecOperation.Encoding);
             }
 
-            var dacCodes = new int[1, 2, allC1.Count];
-            for (int i = 0; i < allC1.Count; i++)
-            {
-                dacCodes[0, 0, i] = allC1[i];
-                dacCodes[0, 1, i] = allC2[i];
-            }
-
-            var ortCodes = OuteTTSTokenConverter.ConvertIntArrayToDacCodes(dacCodes);
+            var ortCodes = OuteTTSTokenConverter.ConvertSeparatedCodebooksToDacCodes(
+                CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2));
             float[] audioSamples;
             try
             {
