@@ -554,13 +554,13 @@ public class ChatterboxConfig : IModelConfig
         }
 
         /// <summary>
-        /// Maximum number of new tokens to generate. Default: 256.
+        /// Maximum number of new tokens to generate. Default: 2048.
         /// </summary>
         public int MaxNewTokens { get; set; } = 2048;
 
         /// <summary>
-        /// Exaggeration factor for voice cloning (0.0 to 1.0). Default: 0.5. Higher values make the
-        /// cloned voice more expressive but less stable.
+        /// Emotion exaggeration for the cloned voice, 0 or more. Default: 0.5 (neutral). Higher
+        /// values make the voice more expressive but less stable. Used by Standard only.
         /// </summary>
         public float Exaggeration { get; set; } = 0.5f;
 
@@ -602,38 +602,35 @@ public class ChatterboxConfig : IModelConfig
         public string? TargetVoicePath { get; set; }
 
         /// <summary>
-        /// Validates the generation options against model constraints.
+        /// Validates the generation options without a model's limits.
         /// </summary>
-        public void Validate(ChatterboxConfig? config = null)
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate() => Validate(null);
+
+        /// <summary>
+        /// Validates the generation options against model constraints. Chatterbox calls this
+        /// before every generation.
+        /// </summary>
+        /// <param name="config">
+        /// The model's configuration, whose <see cref="MaxPositionEmbeddings"/> limits
+        /// <see cref="MaxNewTokens"/>. Null uses 131072.
+        /// </param>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public void Validate(ChatterboxConfig? config)
         {
+            base.Validate();
+
             var maxPositions = config?.MaxPositionEmbeddings ?? 131072;
-
-            if (MaxNewTokens <= 0)
-                throw new ArgumentException($"MaxNewTokens must be positive, but is {MaxNewTokens}");
-
+            OptionChecks.Positive(MaxNewTokens, nameof(MaxNewTokens));
             if (MaxNewTokens > maxPositions)
-                throw new ArgumentException($"MaxNewTokens ({MaxNewTokens}) exceeds model limit ({maxPositions})");
+                throw new ArgumentOutOfRangeException(nameof(MaxNewTokens), MaxNewTokens, $"MaxNewTokens ({MaxNewTokens}) exceeds the model limit ({maxPositions}).");
 
-            if (Temperature <= 0)
-                throw new ArgumentException($"Temperature must be positive, but is {Temperature}");
-
-            if (TopP <= 0 || TopP > 1)
-                throw new ArgumentException($"TopP must be between 0 and 1, but is {TopP}");
-
-            if (TopK <= 0)
-                throw new ArgumentException($"TopK must be positive, but is {TopK}");
-
-            if (Exaggeration < 0 || Exaggeration > 1)
-                throw new ArgumentException($"Exaggeration must be between 0 and 1, but is {Exaggeration}");
-
-            if (RepetitionPenalty <= 0)
-                throw new ArgumentException($"RepetitionPenalty must be positive, but is {RepetitionPenalty}");
-
-            if (MinP < 0 || MinP > 1)
-                throw new ArgumentException($"MinP must be between 0 and 1, but is {MinP}");
-
+            OptionChecks.NonNegative(Exaggeration, nameof(Exaggeration));
+            OptionChecks.InRange(MinP, 0, 1, nameof(MinP));
             if (MinLength < 0 || MinLength > MaxNewTokens)
-                throw new ArgumentException($"MinLength must be between 0 and MaxNewTokens ({MaxNewTokens}), but is {MinLength}");
+                throw new ArgumentOutOfRangeException(nameof(MinLength), MinLength, $"MinLength must be between 0 and MaxNewTokens ({MaxNewTokens}).");
+            OptionChecks.Positive(NumCfmTimesteps, nameof(NumCfmTimesteps));
+            OptionChecks.Finite(TargetLoudnessLufs, nameof(TargetLoudnessLufs));
         }
 
         /// <summary>

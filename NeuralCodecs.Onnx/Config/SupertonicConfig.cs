@@ -115,6 +115,20 @@ public class SupertonicConfig : IModelConfig
         public int? Seed { get; set; }
 
         /// <summary>
+        /// Checks the settings: <see cref="TotalSteps"/>, <see cref="Speed"/> and
+        /// <see cref="MaxChunkLength"/> must be greater than 0, and <see cref="SilenceDuration"/>
+        /// 0 or more. Supertonic calls this before every synthesis.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public void Validate()
+        {
+            OptionChecks.Positive(TotalSteps, nameof(TotalSteps));
+            OptionChecks.Positive(Speed, nameof(Speed));
+            OptionChecks.NonNegative(SilenceDuration, nameof(SilenceDuration));
+            OptionChecks.Positive(MaxChunkLength, nameof(MaxChunkLength));
+        }
+
+        /// <summary>
         /// Uses the default generation settings.
         /// </summary>
         public static GenerationOptions Default => new();

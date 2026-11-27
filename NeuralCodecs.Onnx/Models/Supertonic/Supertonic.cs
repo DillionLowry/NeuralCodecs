@@ -300,6 +300,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             throw new ArgumentException("Single speaker synthesis only supports single voice style", nameof(voiceStyle));
 
         options ??= SupertonicConfig.GenerationOptions.Default;
+        options.Validate();
 
         var wavCat = new List<float>();
         foreach (var part in GenerateChunks(text, voiceStyle, options, CancellationToken.None))
@@ -405,6 +406,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             throw new ArgumentException($"Number of texts ({textList.Count}) must match voice style batch size ({voiceStyle.TtlShape[0]})");
 
         options ??= SupertonicConfig.GenerationOptions.Default;
+        options.Validate();
 
         return InferSingle(textList, voiceStyle, options.TotalSteps, options.Speed, CreateRandom(options));
     }
@@ -434,7 +436,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             if (!float.IsFinite(durations[b]) || durations[b] < 0)
                 throw new ArgumentException($"Duration {b} is {durations[b]}; it must be a non-negative number.", nameof(durations));
 
-            // A duration can round past the padded row; the row holds all the audio there is.
+            // A duration can round past the padded row, the row holds all the audio there is.
             int wavLen = (int)Math.Min((long)(SampleRate * durations[b]), segmentSize);
             segments[b] = new float[wavLen];
             Array.Copy(batchWav, b * segmentSize, segments[b], 0, wavLen);
@@ -478,6 +480,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
         options ??= SupertonicConfig.GenerationOptions.Default;
+        options.Validate();
         var voiceStyle = options.VoiceStyle
             ?? (options.VoiceStylePath is { Length: > 0 } path ? LoadVoiceStyle(path) : GetDefaultVoiceStyle());
         if (voiceStyle.TtlShape[0] != 1)

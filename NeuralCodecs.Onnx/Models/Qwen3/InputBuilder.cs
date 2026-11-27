@@ -437,7 +437,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             }
             catch
             {
-                // Release every intermediate; values already disposed are skipped.
                 scope.DisposeAll();
                 throw;
             }

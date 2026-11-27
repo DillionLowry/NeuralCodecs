@@ -40,14 +40,15 @@ public class NeuCodecConfig() : IModelConfig
     };
 
     /// <summary>
-    /// Gets or sets the audio sampling rate in Hz. NeuCodec operates at 24kHz.
+    /// Output sample rate in Hz. The published decoders produce 24 kHz audio, and
+    /// <see cref="Models.NeuCodec.NeuCodecDecoder"/> rejects any other value.
     /// </summary>
     [JsonPropertyName("sample_rate")]
     public int SampleRate { get; set; } = 24000;
 
     /// <summary>
-    /// Gets or sets the hop length between frames (in samples). NeuCodec uses 480 samples per hop
-    /// at 24kHz = 50Hz frame rate.
+    /// Samples per code at <see cref="SampleRate"/>. The published decoders use 480 (50 Hz codes at
+    /// 24 kHz), and <see cref="Models.NeuCodec.NeuCodecDecoder"/> rejects any other value.
     /// </summary>
     [JsonPropertyName("hop_length")]
     public int HopLength { get; set; } = 480;
@@ -72,13 +73,14 @@ public class NeuCodecConfig() : IModelConfig
     public int TotalCodes => FSQLevels.Aggregate(1, (acc, level) => acc * level);
 
     /// <summary>
-    /// Gets or sets the minimum valid FSQ code value.
+    /// Smallest code the decoder accepts. Must be 0 or more. Default: 0.
     /// </summary>
     [JsonPropertyName("min_code")]
     public int MinCode { get; set; } = 0;
 
     /// <summary>
-    /// Gets or sets the maximum valid FSQ code value.
+    /// Largest code the decoder accepts. Must be at most 65535 (<see cref="TotalCodes"/> - 1 for
+    /// the default levels). Default: 65535.
     /// </summary>
     [JsonPropertyName("max_code")]
     public int MaxCode { get; set; } = 65535;
@@ -102,39 +104,91 @@ public class NeuCodecConfig() : IModelConfig
     };
 
     /// <summary>
-    /// Validates FSQ codes to ensure they are within the expected range.
+    /// Returns whether <paramref name="codes"/> is non-empty and every code is between
+    /// <see cref="MinCode"/> and <see cref="MaxCode"/>.
     /// </summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if all codes are valid</returns>
-    public bool ValidateCodes(int[] codes)
-    {
-        if (codes == null || codes.Length == 0)
-            return false;
-
-        return codes.All(code => code >= MinCode && code <= MaxCode);
-    }
+    public bool ValidateCodes(int[] codes) => codes is not null && ValidateCodes(codes.AsSpan());
 
     /// <summary>
-    /// Validates FSQ codes to ensure they are within the expected range.
+    /// Returns whether <paramref name="codes"/> is non-empty and every code is between
+    /// <see cref="MinCode"/> and <see cref="MaxCode"/>.
     /// </summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if all codes are valid</returns>
-    public bool ValidateCodes(long[] codes)
-    {
-        if (codes == null || codes.Length == 0)
-            return false;
+    public bool ValidateCodes(long[] codes) => codes is not null && ValidateCodes(codes.AsSpan());
 
-        return codes.All(code => code >= MinCode && code <= MaxCode);
+    /// <summary>
+    /// Returns whether <paramref name="codes"/> is non-empty and every code is between
+    /// <see cref="MinCode"/> and <see cref="MaxCode"/>.
+    /// </summary>
+    public bool ValidateCodes(ReadOnlySpan<int> codes) => !codes.IsEmpty && IndexOfInvalidCode(codes) < 0;
+
+    /// <summary>
+    /// Returns whether <paramref name="codes"/> is non-empty and every code is between
+    /// <see cref="MinCode"/> and <see cref="MaxCode"/>.
+    /// </summary>
+    public bool ValidateCodes(ReadOnlySpan<long> codes) => !codes.IsEmpty && IndexOfInvalidCode(codes) < 0;
+
+    /// <summary>
+    /// Returns the index of the first code outside <see cref="MinCode"/>..<see cref="MaxCode"/>,
+    /// or -1.
+    /// </summary>
+    internal int IndexOfInvalidCode(ReadOnlySpan<int> codes)
+    {
+        for (var i = 0; i < codes.Length; i++)
+        {
+            if (codes[i] < MinCode || codes[i] > MaxCode)
+                return i;
+        }
+        return -1;
+    }
+
+    /// <inheritdoc cref="IndexOfInvalidCode(ReadOnlySpan{int})"/>
+    internal int IndexOfInvalidCode(ReadOnlySpan<long> codes)
+    {
+        for (var i = 0; i < codes.Length; i++)
+        {
+            if (codes[i] < MinCode || codes[i] > MaxCode)
+                return i;
+        }
+        return -1;
     }
 
     /// <summary>
-    /// Calculates the expected audio length from the number of FSQ codes.
+    /// Checks that this configuration matches what the published NeuCodec decoders support: 24 kHz
+    /// output, a 480-sample hop and a code range within 0..65535.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is not supported.</exception>
+    public void Validate()
+    {
+        if (SampleRate != Models.NeuCodec.NeuCodecDecoder.SampleRate)
+            throw new ArgumentOutOfRangeException(nameof(SampleRate), SampleRate,
+                $"The NeuCodec decoder produces {Models.NeuCodec.NeuCodecDecoder.SampleRate} Hz audio.");
+        if (HopLength != Models.NeuCodec.NeuCodecDecoder.HopLength)
+            throw new ArgumentOutOfRangeException(nameof(HopLength), HopLength,
+                $"The NeuCodec decoder uses {Models.NeuCodec.NeuCodecDecoder.HopLength} samples per code.");
+        if (MinCode < 0 || MinCode > MaxCode)
+            throw new ArgumentOutOfRangeException(nameof(MinCode), MinCode, $"MinCode must be between 0 and MaxCode ({MaxCode}).");
+        if (MaxCode > MaxSupportedCode)
+            throw new ArgumentOutOfRangeException(nameof(MaxCode), MaxCode, $"MaxCode must be at most {MaxSupportedCode}.");
+    }
+
+    // FSQ levels [4,4,4,4,4,4,4,4] give 4^8 = 65536 codes.
+    private const int MaxSupportedCode = 65535;
+
+    /// <summary>
+    /// Returns the number of samples the published NeuCodec ONNX decoders produce for
+    /// <paramref name="codeLength"/> codes: (codes - 1) * <see cref="HopLength"/>, and none for a
+    /// single code.
     /// </summary>
     /// <param name="codeLength">Number of FSQ codes</param>
-    /// <returns>Expected audio sample length</returns>
+    /// <returns>Audio length in samples</returns>
     public int CalculateAudioLength(int codeLength)
     {
-        return codeLength * HopLength;
+        ArgumentOutOfRangeException.ThrowIfNegative(codeLength);
+        return Math.Max(codeLength - 1, 0) * HopLength;
     }
 
     /// <summary>

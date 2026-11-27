@@ -157,11 +157,17 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         _phonemeQueue.Clear();
 
         PiperSynthesizeOptions resolved = options ?? GetDefaultOptions();
-        if (_numSpeakers > 1 && (resolved.SpeakerId < 0 || resolved.SpeakerId >= _numSpeakers))
+        int speakers = Math.Max(_numSpeakers, 1);
+        if (resolved.SpeakerId < 0 || resolved.SpeakerId >= speakers)
         {
             throw new ArgumentOutOfRangeException(nameof(options),
-                $"Speaker ID {resolved.SpeakerId} is out of range for this voice, which has {_numSpeakers} speakers.");
+                $"Speaker ID {resolved.SpeakerId} is out of range for this voice, which has {speakers} speaker(s).");
         }
+
+        // A default-constructed options struct has LengthScale 0, which would produce no audio.
+        OptionChecks.Positive(resolved.LengthScale, nameof(PiperSynthesizeOptions.LengthScale));
+        OptionChecks.NonNegative(resolved.NoiseScale, nameof(PiperSynthesizeOptions.NoiseScale));
+        OptionChecks.NonNegative(resolved.NoiseWScale, nameof(PiperSynthesizeOptions.NoiseWScale));
 
         _lengthScale = resolved.LengthScale;
         _noiseScale = resolved.NoiseScale;

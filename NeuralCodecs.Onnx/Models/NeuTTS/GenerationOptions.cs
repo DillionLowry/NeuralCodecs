@@ -27,7 +27,10 @@ public partial class NeuTTS
         public string? ReferenceText { get; set; }
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 2048.
+        /// Maximum sequence length in tokens, prompt included (GenAI <c>max_length</c>). The prompt
+        /// holds the reference codes and both texts, so it is usually several hundred tokens.
+        /// Generation stops when the prompt plus the generated tokens reach it. Must be larger
+        /// than the prompt. Default: 2048, the context length of the reference implementation.
         /// </summary>
         public int MaxLength { get; set; } = 2048;
 
@@ -36,7 +39,16 @@ public partial class NeuTTS
         /// </summary>
         public int MinNewTokens { get; set; } = 50;
 
+        /// <summary>
+        /// Minimum sequence length in tokens, prompt included (GenAI <c>min_length</c>). Must be
+        /// between 0 and <see cref="MaxLength"/>. The prompt length plus <see cref="MinNewTokens"/>
+        /// is used when larger. Default: 0.
+        /// </summary>
         public int MinLength { get; set; } = 0;
+
+        /// <summary>
+        /// Ends generation when one token repeats 20 times in a row (mode collapse). Default: false.
+        /// </summary>
         public bool Fp16Mode { get; set; } = false;
 
         /// <summary>
@@ -48,7 +60,9 @@ public partial class NeuTTS
         public bool PastPresentShareBuffer { get; set; } = false;
 
         /// <summary>
-        /// Checks that speech codes are in the valid FSQ range before decoding. Default: true.
+        /// Checks that speech codes are in the valid FSQ range before decoding and reports one
+        /// outside it with <see cref="InvalidOperationException"/>. Default: true. When false, the
+        /// NeuCodec decoder still rejects such codes, with <see cref="ArgumentOutOfRangeException"/>.
         /// </summary>
         public bool ValidateCodes { get; set; } = true;
 
@@ -63,8 +77,14 @@ public partial class NeuTTS
         /// </summary>
         public float OutputGain { get; set; } = 1.0f;
 
+        /// <summary>
+        /// The default sampling and length settings.
+        /// </summary>
         public static GenerationOptions Default => new();
 
+        /// <summary>
+        /// Top-k 50, top-p 0.8, repetition penalty 1.1 and <see cref="Fp16Mode"/> on.
+        /// </summary>
         public static GenerationOptions Fp16Default => new()
         {
             TopK = 50,

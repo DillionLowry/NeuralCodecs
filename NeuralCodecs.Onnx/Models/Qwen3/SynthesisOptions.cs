@@ -56,6 +56,21 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// <summary>Temperature for sub-talker.</summary>
         public float SubtalkerTemperature { get; set; } = 0.9f;
 
+        /// <summary>
+        /// Checks the sampling settings of the talker and the sub-talker,
+        /// <see cref="MaxNewTokens"/> (greater than 0), and <see cref="ReferenceSampleRate"/>
+        /// (greater than 0 when <see cref="ReferenceAudio"/> is set).
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate()
+        {
+            base.Validate();
+            OptionChecks.Positive(MaxNewTokens, nameof(MaxNewTokens));
+            OptionChecks.Sampling(SubtalkerDoSample, SubtalkerTemperature, SubtalkerTopK, SubtalkerTopP, "Subtalker");
+            if (ReferenceAudio?.Length > 0)
+                OptionChecks.Positive(ReferenceSampleRate, nameof(ReferenceSampleRate));
+        }
+
         /// <summary>Returns a copy of these options with <see cref="Text"/> replaced.</summary>
         internal SynthesisOptions WithText(string text)
         {
@@ -107,13 +122,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
     /// </summary>
     public class StreamingOptions : SynthesisOptions
     {
-        /// <summary>
-        /// Number of codec frames per streaming chunk.
-        /// Lower values reduce latency but increase overhead.
-        /// At 12 Hz, each frame is ~83 ms; a chunk size of 10 gives ~830 ms chunks.
-        /// Default: 10 frames.
-        /// </summary>
-        public int ChunkSizeFrames { get; set; } = 10;
+    /// <summary>
+    /// Number of codec frames per streaming chunk. Lower values reduce latency
+    /// but increase overhead. At 12 Hz, each frame is ~83 ms. Default: 10 frames.
+    /// </summary>
+    public int ChunkSizeFrames { get; set; } = 10;
 
         /// <summary>
         /// If true, each <see cref="StreamingChunk"/> includes decoded audio.
@@ -135,6 +148,20 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// Default: 3 frames.
         /// </summary>
         public int OverlapFrames { get; set; } = 3;
+
+        /// <summary>
+        /// Checks the synthesis settings, that <see cref="ChunkSizeFrames"/> is greater than 0,
+        /// and that <see cref="OverlapFrames"/> is 0 or more and less than <see cref="ChunkSizeFrames"/>.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate()
+        {
+            base.Validate();
+            OptionChecks.Positive(ChunkSizeFrames, nameof(ChunkSizeFrames));
+            if (OverlapFrames < 0 || OverlapFrames >= ChunkSizeFrames)
+                throw new ArgumentOutOfRangeException(nameof(OverlapFrames), OverlapFrames,
+                    $"OverlapFrames must be 0 or more and less than ChunkSizeFrames ({ChunkSizeFrames}).");
+        }
     }
 
     /// <summary>
