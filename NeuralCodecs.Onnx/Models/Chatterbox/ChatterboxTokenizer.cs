@@ -75,7 +75,7 @@ public partial class ChatterboxTokenizer
         if (!File.Exists(tokenizerJsonPath))
             throw new FileNotFoundException($"Tokenizer file not found: {tokenizerJsonPath}");
 
-        var tokenizerData = LoadTokenizerJson(tokenizerJsonPath);
+        using var tokenizerData = LoadTokenizerJson(tokenizerJsonPath);
 
         _vocab = [];
         _reverseVocab = [];

@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -113,84 +112,72 @@ public static class Maya1TokenConverter
         int numFrames,
         int tokensToUse)
     {
-        long[] codes0 = ArrayPool<long>.Shared.Rent(numFrames);
-        long[] codes1 = ArrayPool<long>.Shared.Rent(numFrames * 2);
-        long[] codes2 = ArrayPool<long>.Shared.Rent(numFrames * 4);
+        // The OrtValues pin these arrays for their lifetime, so they are allocated at their exact
+        // size rather than rented from the pool.
+        long[] codes0 = new long[numFrames];
+        long[] codes1 = new long[numFrames * 2];
+        long[] codes2 = new long[numFrames * 4];
 
-        try
+        ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
+        ref long c0Ref = ref MemoryMarshal.GetArrayDataReference(codes0);
+        ref long c1Ref = ref MemoryMarshal.GetArrayDataReference(codes1);
+        ref long c2Ref = ref MemoryMarshal.GetArrayDataReference(codes2);
+
+        int audioTokensProcessed = 0;
+        int frameIdx = 0;
+
+        for (int i = 0; i < stopIndex && audioTokensProcessed < tokensToUse; i++)
         {
-            Span<long> codes0Span = codes0.AsSpan(0, numFrames);
-            Span<long> codes1Span = codes1.AsSpan(0, numFrames * 2);
-            Span<long> codes2Span = codes2.AsSpan(0, numFrames * 4);
+            long token = Unsafe.Add(ref tokenRef, i);
 
-            ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
-            ref long c0Ref = ref MemoryMarshal.GetReference(codes0Span);
-            ref long c1Ref = ref MemoryMarshal.GetReference(codes1Span);
-            ref long c2Ref = ref MemoryMarshal.GetReference(codes2Span);
+            // Skip non-SNAC tokens using branchless check
+            if ((uint)(token - SNAC_MIN_ID) > (SNAC_MAX_ID - SNAC_MIN_ID))
+                continue;
 
-            int audioTokensProcessed = 0;
-            int frameIdx = 0;
+            long code = (token - CODE_TOKEN_OFFSET) % CODEBOOK_SIZE;
+            int posInFrame = audioTokensProcessed % TOKENS_PER_FRAME;
 
-            for (int i = 0; i < stopIndex && audioTokensProcessed < tokensToUse; i++)
+            // Compiler generates jump table for dense switch
+            switch (posInFrame)
             {
-                long token = Unsafe.Add(ref tokenRef, i);
+                case 0:
+                    Unsafe.Add(ref c0Ref, frameIdx) = code;
+                    break;
 
-                // Skip non-SNAC tokens using branchless check
-                if ((uint)(token - SNAC_MIN_ID) > (SNAC_MAX_ID - SNAC_MIN_ID))
-                    continue;
+                case 1:
+                    Unsafe.Add(ref c1Ref, frameIdx << 1) = code;
+                    break;
 
-                long code = (token - CODE_TOKEN_OFFSET) % CODEBOOK_SIZE;
-                int posInFrame = audioTokensProcessed % TOKENS_PER_FRAME;
+                case 2:
+                    Unsafe.Add(ref c2Ref, frameIdx << 2) = code;
+                    break;
 
-                // Compiler generates jump table for dense switch
-                switch (posInFrame)
-                {
-                    case 0:
-                        Unsafe.Add(ref c0Ref, frameIdx) = code;
-                        break;
+                case 3:
+                    Unsafe.Add(ref c2Ref, (frameIdx << 2) + 1) = code;
+                    break;
 
-                    case 1:
-                        Unsafe.Add(ref c1Ref, frameIdx << 1) = code;
-                        break;
+                case 4:
+                    Unsafe.Add(ref c1Ref, (frameIdx << 1) + 1) = code;
+                    break;
 
-                    case 2:
-                        Unsafe.Add(ref c2Ref, frameIdx << 2) = code;
-                        break;
+                case 5:
+                    Unsafe.Add(ref c2Ref, (frameIdx << 2) + 2) = code;
+                    break;
 
-                    case 3:
-                        Unsafe.Add(ref c2Ref, (frameIdx << 2) + 1) = code;
-                        break;
-
-                    case 4:
-                        Unsafe.Add(ref c1Ref, (frameIdx << 1) + 1) = code;
-                        break;
-
-                    case 5:
-                        Unsafe.Add(ref c2Ref, (frameIdx << 2) + 2) = code;
-                        break;
-
-                    case 6:
-                        Unsafe.Add(ref c2Ref, (frameIdx << 2) + 3) = code;
-                        frameIdx++;
-                        break;
-                }
-
-                audioTokensProcessed++;
+                case 6:
+                    Unsafe.Add(ref c2Ref, (frameIdx << 2) + 3) = code;
+                    frameIdx++;
+                    break;
             }
 
-            // The OrtValues pin these arrays, so they must not come from the pool.
-            var ortValue0 = OrtValue.CreateTensorValueFromMemory(codes0Span.ToArray(), [1, numFrames]);
-            var ortValue1 = OrtValue.CreateTensorValueFromMemory(codes1Span.ToArray(), [1, numFrames * 2]);
-            var ortValue2 = OrtValue.CreateTensorValueFromMemory(codes2Span.ToArray(), [1, numFrames * 4]);
+            audioTokensProcessed++;
+        }
 
-            return new ReadOnlyCollection<OrtValue>([ortValue0, ortValue1, ortValue2]);
-        }
-        finally
-        {
-            ArrayPool<long>.Shared.Return(codes0);
-            ArrayPool<long>.Shared.Return(codes1);
-            ArrayPool<long>.Shared.Return(codes2);
-        }
+        var ortValue0 = OrtValue.CreateTensorValueFromMemory(codes0, [1, numFrames]);
+        var ortValue1 = OrtValue.CreateTensorValueFromMemory(codes1, [1, numFrames * 2]);
+        var ortValue2 = OrtValue.CreateTensorValueFromMemory(codes2, [1, numFrames * 4]);
+
+        return new ReadOnlyCollection<OrtValue>([ortValue0, ortValue1, ortValue2]);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]

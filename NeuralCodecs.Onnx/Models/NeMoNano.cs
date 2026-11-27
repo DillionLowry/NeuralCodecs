@@ -89,9 +89,9 @@ public class NeMoNano : INeuralCodec
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
-        InitializeSessions();
         try
         {
+            InitializeSessions();
             _config = ResolveConfig(config);
         }
         catch
@@ -126,9 +126,9 @@ public class NeMoNano : INeuralCodec
 
         _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
 
-        InitializeSessions();
         try
         {
+            InitializeSessions();
             _config = ResolveConfig(config);
         }
         catch
@@ -390,7 +390,7 @@ public class NeMoNano : INeuralCodec
     public async Task<float[]> ProcessAudioFileAsync(
         string inputPath,
         string outputPath,
-        int targetSampleRate = 22050)
+        int targetSampleRate = SAMPLE_RATE)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoderSession == null)
