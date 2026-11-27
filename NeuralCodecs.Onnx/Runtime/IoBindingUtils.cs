@@ -476,6 +476,9 @@ public sealed class ReusableIoBinding : IDisposable
         return (_inputBuffers.Count, _outputBuffers.Count);
     }
 
+    /// <summary>
+    /// Releases the binding and the buffers it allocated.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -504,10 +507,17 @@ public sealed class ReusableIoBinding : IDisposable
 /// Helper for chaining models together by feeding outputs from one model as inputs to another.
 /// Supports multi-model pipelines, such as encoder to decoder or ASR to TTS.
 /// </summary>
+/// <remarks>
+/// Each stage after the first receives the outputs of the previous stage whose names match its own
+/// input names. An output mapping adds or replaces inputs with outputs of any earlier stage. The
+/// chain owns the outputs of every stage except the last until the next <see cref="Run"/> or
+/// <see cref="Dispose"/>. The caller owns the collection that <see cref="Run"/> returns.
+/// </remarks>
 public sealed class ModelChain : IDisposable
 {
     private readonly List<(InferenceSession session, string name)> _stages = [];
     private readonly Dictionary<string, Dictionary<string, OrtValue>> _intermediateOutputs = [];
+    private readonly List<IDisposableReadOnlyCollection<OrtValue>> _intermediateResults = [];
     private bool _disposed;
 
     /// <summary>
@@ -516,9 +526,14 @@ public sealed class ModelChain : IDisposable
     /// <param name="session">Inference session for this stage</param>
     /// <param name="stageName">Unique name for this stage</param>
     /// <returns>This ModelChain for fluent API</returns>
+    /// <exception cref="ArgumentException">Another stage already has <paramref name="stageName"/>.</exception>
     public ModelChain AddStage(InferenceSession session, string stageName)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentException.ThrowIfNullOrEmpty(stageName);
+        if (_stages.Exists(stage => stage.name == stageName))
+            throw new ArgumentException($"A stage named '{stageName}' was already added.", nameof(stageName));
 
         _stages.Add((session, stageName));
         return this;
@@ -528,65 +543,126 @@ public sealed class ModelChain : IDisposable
     /// Runs the model chain with the specified initial inputs.
     /// </summary>
     /// <param name="initialInputs">Inputs for the first stage</param>
-    /// <param name="outputMapping">Optional mapping of output names between stages. 
-    /// Format: ["stage1:output1->stage2:input1", "stage1:output2->stage2:input2"]</param>
-    /// <param name="runOptions">Optional run options</param>
-    /// <returns>Outputs from the final stage</returns>
+    /// <param name="outputMapping">Optional mapping of outputs of earlier stages to inputs of
+    /// later stages. Format: ["stage1:output1->stage2:input1", "stage1:output2->stage3:input2"]</param>
+    /// <param name="runOptions">Optional run options. The chain does not dispose them.</param>
+    /// <returns>Outputs from the final stage. The caller disposes them.</returns>
+    /// <exception cref="InvalidOperationException">No stages were added.</exception>
+    /// <exception cref="ArgumentException">A mapping is malformed, names an unknown stage, output or
+    /// input, or reads from a stage that does not run before its target stage.</exception>
     public IDisposableReadOnlyCollection<OrtValue> Run(
         Dictionary<string, OrtValue> initialInputs,
         string[]? outputMapping = null,
         RunOptions? runOptions = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(initialInputs);
 
         if (_stages.Count == 0)
         {
             throw new InvalidOperationException("No stages added to model chain");
         }
 
-        foreach (var outputs in _intermediateOutputs.Values)
+        var mappings = ParseMappings(outputMapping);
+        ReleaseIntermediates();
+
+        RunOptions? ownedRunOptions = runOptions is null ? new RunOptions() : null;
+        var effectiveRunOptions = runOptions ?? ownedRunOptions!;
+        try
         {
-            foreach (var value in outputs.Values)
+            IReadOnlyDictionary<string, OrtValue> currentInputs = initialInputs;
+            for (int i = 0; i < _stages.Count; i++)
             {
-                value.Dispose();
-            }
-            outputs.Clear();
-        }
-        _intermediateOutputs.Clear();
+                var (session, stageName) = _stages[i];
+                if (i > 0)
+                    currentInputs = BuildStageInputs(i, mappings);
 
-        var currentInputs = initialInputs;
-        IDisposableReadOnlyCollection<OrtValue>? finalOutputs = null;
+                var results = session.Run(effectiveRunOptions, currentInputs, session.OutputNames);
+                if (i == _stages.Count - 1)
+                    return results;
 
-        for (int i = 0; i < _stages.Count; i++)
-        {
-            var (session, stageName) = _stages[i];
-
-            finalOutputs?.Dispose();
-            
-            using var defaultRO = runOptions ?? new RunOptions();
-            finalOutputs = session.Run(defaultRO, currentInputs, session.OutputNames);
-
-            if (i < _stages.Count - 1)
-            {
-                var stageOutputs = new Dictionary<string, OrtValue>();
+                _intermediateResults.Add(results);
+                var stageOutputs = new Dictionary<string, OrtValue>(session.OutputNames.Count);
                 for (int j = 0; j < session.OutputNames.Count; j++)
                 {
-                    stageOutputs[session.OutputNames[j]] = finalOutputs[j];
+                    stageOutputs[session.OutputNames[j]] = results[j];
                 }
                 _intermediateOutputs[stageName] = stageOutputs;
-
-                currentInputs = stageOutputs;
             }
+
+            throw new InvalidOperationException("Chain execution failed");
+        }
+        finally
+        {
+            ownedRunOptions?.Dispose();
+        }
+    }
+
+    private Dictionary<string, OrtValue> BuildStageInputs(
+        int stageIndex, List<(string SourceStage, string Output, string TargetStage, string Input)> mappings)
+    {
+        var (session, stageName) = _stages[stageIndex];
+        var previousOutputs = _intermediateOutputs[_stages[stageIndex - 1].name];
+
+        var inputs = new Dictionary<string, OrtValue>();
+        foreach (var inputName in session.InputMetadata.Keys)
+        {
+            if (previousOutputs.TryGetValue(inputName, out var value))
+                inputs[inputName] = value;
         }
 
-        return finalOutputs ?? throw new InvalidOperationException("Chain execution failed");
+        foreach (var mapping in mappings)
+        {
+            if (mapping.TargetStage == stageName)
+                inputs[mapping.Input] = _intermediateOutputs[mapping.SourceStage][mapping.Output];
+        }
+
+        return inputs;
+    }
+
+    private List<(string SourceStage, string Output, string TargetStage, string Input)> ParseMappings(string[]? outputMapping)
+    {
+        var mappings = new List<(string, string, string, string)>();
+        if (outputMapping is null)
+            return mappings;
+
+        foreach (var entry in outputMapping)
+        {
+            var sides = entry?.Split("->") ?? [];
+            var source = sides.Length == 2 ? sides[0].Split(':') : [];
+            var target = sides.Length == 2 ? sides[1].Split(':') : [];
+            if (source.Length != 2 || target.Length != 2 ||
+                Array.Exists(source, string.IsNullOrWhiteSpace) || Array.Exists(target, string.IsNullOrWhiteSpace))
+                throw new ArgumentException(
+                    $"Mapping '{entry}' must have the form 'stage:output->stage:input'.", nameof(outputMapping));
+
+            var (sourceStage, output) = (source[0].Trim(), source[1].Trim());
+            var (targetStage, input) = (target[0].Trim(), target[1].Trim());
+            int sourceIndex = _stages.FindIndex(stage => stage.name == sourceStage);
+            int targetIndex = _stages.FindIndex(stage => stage.name == targetStage);
+            if (sourceIndex < 0 || targetIndex < 0)
+                throw new ArgumentException($"Mapping '{entry}' names a stage that was not added.", nameof(outputMapping));
+            if (sourceIndex >= targetIndex)
+                throw new ArgumentException(
+                    $"Mapping '{entry}' must read from a stage that runs before '{targetStage}'.", nameof(outputMapping));
+            if (!_stages[sourceIndex].session.OutputMetadata.ContainsKey(output))
+                throw new ArgumentException($"Stage '{sourceStage}' has no output '{output}'.", nameof(outputMapping));
+            if (!_stages[targetIndex].session.InputMetadata.ContainsKey(input))
+                throw new ArgumentException($"Stage '{targetStage}' has no input '{input}'.", nameof(outputMapping));
+
+            mappings.Add((sourceStage, output, targetStage, input));
+        }
+
+        return mappings;
     }
 
     /// <summary>
-    /// Gets intermediate outputs from a specific stage.
+    /// Gets intermediate outputs from a specific stage. They stay valid until the next
+    /// <see cref="Run"/> or <see cref="Dispose"/>. The last stage's outputs are not kept here.
     /// </summary>
     /// <param name="stageName">Name of the stage</param>
     /// <returns>Outputs from that stage</returns>
+    /// <exception cref="KeyNotFoundException">The stage does not exist, has not run, or is the last stage.</exception>
     public Dictionary<string, OrtValue> GetStageOutputs(string stageName)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -596,20 +672,25 @@ public sealed class ModelChain : IDisposable
             : throw new KeyNotFoundException($"Stage '{stageName}' not found or not yet executed");
     }
 
+    private void ReleaseIntermediates()
+    {
+        foreach (var results in _intermediateResults)
+        {
+            results.Dispose();
+        }
+        _intermediateResults.Clear();
+        _intermediateOutputs.Clear();
+    }
+
+    /// <summary>
+    /// Releases the intermediate outputs. The sessions belong to the caller and are not disposed.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
             return;
 
         _disposed = true;
-
-        foreach (var outputs in _intermediateOutputs.Values)
-        {
-            foreach (var value in outputs.Values)
-            {
-                value.Dispose();
-            }
-        }
-        _intermediateOutputs.Clear();
+        ReleaseIntermediates();
     }
 }

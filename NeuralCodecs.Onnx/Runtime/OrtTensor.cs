@@ -142,14 +142,19 @@ namespace NeuralCodecs.Onnx.Runtime
         public static Span<float> MutableFloatSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<float>();
 
         /// <summary>
+        /// Gets mutable long span from OrtValue.
+        /// </summary>
+        /// <param name="v">OrtValue.</param>
+        /// <returns>Mutable long span.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Span<long> MutableLongSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<long>();
+
+        /// <summary>
         /// Copies float data from OrtValue to a new managed array.
         /// Use this method only when a float[] is needed. Prefer span methods otherwise.
         /// </summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>New float array with copied data.</returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Span<long> MutableLongSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<long>();
-
         public static float[] CopyFloatData(OrtValue v)
         {
             var span = v.GetTensorDataAsSpan<float>();
@@ -158,6 +163,11 @@ namespace NeuralCodecs.Onnx.Runtime
             return arr;
         }
 
+        /// <summary>
+        /// Copies long data from OrtValue to a new managed array.
+        /// </summary>
+        /// <param name="v">OrtValue.</param>
+        /// <returns>New long array with copied data.</returns>
         public static long[] CopyLongData(OrtValue v)
         {
             var span = v.GetTensorDataAsSpan<long>();
@@ -179,6 +189,10 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
+        /// <summary>
+        /// Allocates a new ORT-owned buffer with <paramref name="shape"/> and copies src into it.
+        /// The shape must hold the same number of elements as src.
+        /// </summary>
         public static OrtValue CloneFloat(OrtValue src, long[] shape)
         {
             var dst = AllocFloat(shape);
@@ -187,6 +201,9 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
+        /// <summary>
+        /// Allocates a new ORT-owned buffer of the same shape and copies src into it.
+        /// </summary>
         public static OrtValue CloneLong(OrtValue src)
         {
             var info = src.GetTensorTypeAndShape();
@@ -196,9 +213,148 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
+        /// <summary>
+        /// Element-wise add of two identically-shaped float OrtValues into a new ORT-allocated value.
+        /// </summary>
+        /// <exception cref="ArgumentException">The shapes differ.</exception>
+        public static OrtValue Add(OrtValue a, OrtValue b)
+        {
+            var shape = a.GetTensorTypeAndShape().Shape;
+            var otherShape = b.GetTensorTypeAndShape().Shape;
+            if (!shape.AsSpan().SequenceEqual(otherShape))
+                throw new ArgumentException(
+                    $"Cannot add tensors of shape [{string.Join(", ", shape)}] and [{string.Join(", ", otherShape)}].", nameof(b));
+            var dst = AllocFloat(shape);
+            var aSpan = a.GetTensorDataAsSpan<float>();
+            var bSpan = b.GetTensorDataAsSpan<float>();
+            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
+            for (int i = 0; i < dstSpan.Length; i++)
+                dstSpan[i] = aSpan[i] + bSpan[i];
+            return dst;
+        }
+
+        /// <summary>
+        /// Concatenates [B, S, D] float OrtValues along axis 1 into a new ORT-allocated value. For
+        /// N ≤ 16 uses stackalloc to avoid heap allocation of the metadata array. The caller is
+        /// responsible for disposing the returned OrtValue.
+        /// </summary>
+        /// <exception cref="ArgumentException">A part is not rank 3, or its batch or width differs from the first part.</exception>
+        public static OrtValue ConcatSeq(ReadOnlySpan<OrtValue> parts)
+        {
+            if (parts.Length == 1) return CloneFloat(parts[0]);
+
+            // Use stackalloc for typical sub-group counts. Use heap allocation for larger inputs.
+            const int StackThreshold = 16;
+            int n = parts.Length;
+
+            Span<int> seqLens = n <= StackThreshold ? stackalloc int[n] : new int[n];
+            var (B, totalS, D) = ReadConcatShapes(parts, seqLens);
+            var dst = AllocFloat([B, totalS, D]);
+            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
+            int seqOff = 0;
+            for (int p = 0; p < n; p++)
+            {
+                CopyAlongSeq(parts[p].GetTensorDataAsSpan<float>(), dstSpan, B, seqLens[p], seqOff, totalS, D);
+                seqOff += seqLens[p];
+            }
+            return dst;
+        }
+
+        /// <inheritdoc cref="ConcatSeq(ReadOnlySpan{OrtValue})"/>
+        public static OrtValue ConcatSeq(IReadOnlyList<OrtValue> parts)
+        {
+            if (parts.Count == 1)
+                return CloneFloat(parts[0]);
+
+            var array = parts as OrtValue[] ?? [.. parts];
+            return ConcatSeq(new ReadOnlySpan<OrtValue>(array));
+        }
+
+
+        /// <summary>
+        /// Reads the [B, S, D] shape of each part into <paramref name="seqLens"/> and checks that B
+        /// and D agree.
+        /// </summary>
+        private static (int B, int TotalS, int D) ReadConcatShapes(ReadOnlySpan<OrtValue> parts, Span<int> seqLens)
+        {
+            int totalS = 0, B = 0, D = 0;
+            for (int p = 0; p < parts.Length; p++)
+            {
+                var shape = parts[p].GetTensorTypeAndShape().Shape;
+                if (shape.Length != 3)
+                    throw new ArgumentException($"Part {p} has rank {shape.Length}; expected [B, S, D].", nameof(parts));
+                if (p == 0) { B = (int)shape[0]; D = (int)shape[2]; }
+                else if (shape[0] != B || shape[2] != D)
+                    throw new ArgumentException(
+                        $"Part {p} has shape [{string.Join(", ", shape)}], which does not match batch {B} and width {D}.", nameof(parts));
+                seqLens[p] = (int)shape[1];
+                totalS += seqLens[p];
+            }
+            return (B, totalS, D);
+        }
+
+        /// <summary>
+        /// Copies a [B, S, D] source into rows [seqOff, seqOff + S) of a [B, totalS, D] destination.
+        /// </summary>
+        private static void CopyAlongSeq(ReadOnlySpan<float> src, Span<float> dst, int B, int S, int seqOff, int totalS, int D)
+        {
+            int rowLen = S * D;
+            for (int b = 0; b < B; b++)
+                src.Slice(b * rowLen, rowLen).CopyTo(dst.Slice((b * totalS + seqOff) * D, rowLen));
+        }
+
+
+        /// <summary>
+        /// Slices rows [startSeq, endSeq) from a [B, totalS, D] OrtValue.
+        /// It reads the shape once and copies once per batch item.
+        /// </summary>
+        public static OrtValue SliceSeq(OrtValue src, int startSeq, int endSeq)
+        {
+            var info = src.GetTensorTypeAndShape();
+            var shape = info.Shape;
+            int B = (int)shape[0], totalS = (int)shape[1], D = (int)shape[2];
+            int outS = endSeq - startSeq;
+            int rowLen = outS * D;
+
+            var dst = AllocFloat([B, outS, D]);
+            var srcSpan = src.GetTensorDataAsSpan<float>();
+            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
+
+            for (int b = 0; b < B; b++)
+                srcSpan.Slice(b * totalS * D + startSeq * D, rowLen)
+                       .CopyTo(dstSpan.Slice(b * rowLen, rowLen));
+            return dst;
+        }
+
+        /// <summary>
+        /// Repeats a [B, 1, D] OrtValue along axis 1 to produce [B, times, D].
+        /// It reads the shape once and uses a fixed-size source slice in the inner loop.
+        /// </summary>
+        public static OrtValue RepeatSeq(OrtValue frame, int times)
+        {
+            var info = frame.GetTensorTypeAndShape();
+            var shape = info.Shape;
+            int B = (int)shape[0], D = (int)shape[2];
+
+            var dst = AllocFloat([B, times, D]);
+            var srcSpan = frame.GetTensorDataAsSpan<float>();
+            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
+
+            for (int b = 0; b < B; b++)
+            {
+                var srcRow = srcSpan.Slice(b * D, D);
+                int baseOff = b * times * D;
+                for (int t = 0; t < times; t++)
+                    srcRow.CopyTo(dstSpan.Slice(baseOff + t * D, D));
+            }
+            return dst;
+        }
+
+        /// <summary>Flat index of [b, v] in a row-major [B, V] tensor.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int Idx2(int b, int v, int V) => b * V + v;
 
+        /// <summary>Flat index of [b, s, d] in a row-major [B, S, D] tensor.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int Idx3(int b, int s, int d, int S, int D) => b * S * D + s * D + d;
     }
