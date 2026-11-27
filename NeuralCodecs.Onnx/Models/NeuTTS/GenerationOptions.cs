@@ -9,6 +9,10 @@ public partial class NeuTTS
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
+        /// <summary>
+        /// Creates options with the defaults for this model: temperature 1, top-k 50, top-p 0.8 and
+        /// repetition penalty 1.1.
+        /// </summary>
         public GenerationOptions() : base(temperature: 1f, topK: 50, topP: 0.8f, repetitionPenalty: 1.1f)
         {
         }
@@ -76,6 +80,20 @@ public partial class NeuTTS
         /// Output gain used by post-processing (0.0 to 2.0). Default: 1.0.
         /// </summary>
         public float OutputGain { get; set; } = 1.0f;
+
+        /// <summary>
+        /// Checks the sampling settings, then the length and gain settings. The length settings
+        /// are checked against the prompt again when generation starts.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate()
+        {
+            base.Validate();
+            OptionChecks.Positive(MaxLength, nameof(MaxLength));
+            OptionChecks.InRange(MinLength, 0, MaxLength, nameof(MinLength));
+            OptionChecks.NonNegative(MinNewTokens, nameof(MinNewTokens));
+            OptionChecks.InRange(OutputGain, 0, 2, nameof(OutputGain));
+        }
 
         /// <summary>
         /// The default sampling and length settings.

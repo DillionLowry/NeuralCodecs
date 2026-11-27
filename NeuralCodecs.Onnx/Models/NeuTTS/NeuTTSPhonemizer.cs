@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <c>EspeakBackend(language="en-us", preserve_punctuation=True, with_stress=True)</c> followed by
 /// <c>" ".join(phones.split())</c>. Results are cached.
 /// </summary>
-public class NeuTTSPhonemizer : IDisposable
+internal class NeuTTSPhonemizer : IDisposable
 {
     private readonly EspeakPhonemizer _espeak;
     private readonly Dictionary<string, string> _phonemizationCache;
