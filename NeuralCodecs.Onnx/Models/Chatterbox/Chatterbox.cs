@@ -338,7 +338,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             var (speechTokens, _, _) = ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
             return [.. speechTokens.Cast<long>()];
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
         {
             throw new CodecException($"Error during token generation: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
         }

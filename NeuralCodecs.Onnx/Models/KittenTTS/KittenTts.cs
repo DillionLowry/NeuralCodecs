@@ -33,7 +33,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     private static readonly Regex PunctuationSplit = new("([;:,.!?¡¿—…\"«»“”]+)", RegexOptions.Compiled);
 
     private readonly InferenceSession _session;
-    private readonly RunOptions _runOptions = new();
+    private readonly RunOptions _runOptions;
     private readonly Dictionary<string, NpyArray> _voices;
     private readonly Dictionary<string, string> _aliases;
     private readonly Dictionary<string, double> _speedPriors;
@@ -67,6 +67,17 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
             Device = DeviceConfiguration.CPU,
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         }));
+
+        // Native handles are created last so a failure above leaves nothing to dispose.
+        try
+        {
+            _runOptions = new RunOptions();
+        }
+        catch
+        {
+            _session.Dispose();
+            throw;
+        }
     }
 
     public int SampleRate => OutputSampleRate;

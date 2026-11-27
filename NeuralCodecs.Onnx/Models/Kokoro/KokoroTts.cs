@@ -30,14 +30,16 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, vocabConfigPath ?? FindVocabPath(modelPath), ownsSession: true)
+        // Arguments are evaluated left to right: the vocabulary is located before the session is built,
+        // so a malformed JSON file near the model cannot leak a session.
+        : this(vocabConfigPath ?? FindVocabPath(modelPath), BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, ownsSession: true)
     {
     }
 
     public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null) =>
-        new(session, voicesPath, espeakConfig, vocabConfigPath, ownsSession: false);
+        new(vocabConfigPath, session, voicesPath, espeakConfig, ownsSession: false);
 
-    private KokoroTts(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, string? vocabConfigPath, bool ownsSession)
+    private KokoroTts(string? vocabConfigPath, InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, bool ownsSession)
     {
         _session = session;
         _ownsSession = ownsSession;

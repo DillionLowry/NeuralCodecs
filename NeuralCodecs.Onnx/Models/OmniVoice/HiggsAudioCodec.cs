@@ -35,10 +35,23 @@ public sealed class HiggsAudioCodec : IDisposable
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         });
 
-        _acoustic = OnnxSessionFactory.Create(Path.Combine(directory, "acoustic_encoder.onnx"), options);
-        _semantic = OnnxSessionFactory.Create(Path.Combine(directory, "semantic_encoder.onnx"), options);
-        _quantizer = OnnxSessionFactory.Create(Path.Combine(directory, "quantizer_encoder.onnx"), options);
-        _decoder = OnnxSessionFactory.Create(Path.Combine(directory, "higgs_decoder.onnx"), options);
+        try
+        {
+            _acoustic = OnnxSessionFactory.Create(Path.Combine(directory, "acoustic_encoder.onnx"), options);
+            _semantic = OnnxSessionFactory.Create(Path.Combine(directory, "semantic_encoder.onnx"), options);
+            _quantizer = OnnxSessionFactory.Create(Path.Combine(directory, "quantizer_encoder.onnx"), options);
+            _decoder = OnnxSessionFactory.Create(Path.Combine(directory, "higgs_decoder.onnx"), options);
+        }
+        catch
+        {
+            // Release whatever loaded before the failure; the fields are still null for the rest.
+            _acoustic?.Dispose();
+            _semantic?.Dispose();
+            _quantizer?.Dispose();
+            _decoder?.Dispose();
+            _runOptions.Dispose();
+            throw;
+        }
     }
 
     /// <summary>

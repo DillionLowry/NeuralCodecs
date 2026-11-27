@@ -70,26 +70,32 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         if (!File.Exists(dacDecoderPath))
             throw new LoadException($"DAC decoder not found: {dacDecoderPath}", "OuteTTS-DAC", dacDecoderPath);
 
-        _config = new OuteTTSConfig { ModelPath = modelPath };
         _hasEncoder = !string.IsNullOrEmpty(dacEncoderPath);
+        if (_hasEncoder && !File.Exists(dacEncoderPath))
+            throw new LoadException($"DAC encoder not found: {dacEncoderPath}", "OuteTTS-DAC", dacEncoderPath!);
+
+        _config = new OuteTTSConfig { ModelPath = modelPath };
+        var dacOptions = OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda());
 
         try
         {
             _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
+            _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DACSpeech, runtimeOptions: dacOptions);
 
-            _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DAC24kHz, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
-
-            if (_hasEncoder && !string.IsNullOrEmpty(dacEncoderPath))
-            {
-                if (!File.Exists(dacEncoderPath))
-                    throw new LoadException($"DAC encoder not found: {dacEncoderPath}", "OuteTTS-DAC", dacEncoderPath);
-
-                _dacEncoder = new DAC(dacEncoderPath, dacDecoderPath, config: DACConfig.DAC24kHz, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
-            }
+            if (_hasEncoder)
+                _dacEncoder = new DAC(dacEncoderPath!, dacDecoderPath, config: DACConfig.DACSpeech, runtimeOptions: dacOptions);
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            // Release whatever loaded before the failure; the remaining fields are still null.
+            _dacEncoder?.Dispose();
+            _dacDecoder?.Dispose();
+            _tokenizer?.Dispose();
+            _model?.Dispose();
+
+            if (ex is LoadException)
+                throw;
             throw new LoadException($"Failed to load OuteTTS model: {ex.Message}", ex, "OuteTTS", modelPath);
         }
     }
@@ -195,24 +201,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options)
+    private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options)
     {
-        generatorParams.SetSearchOption("max_length", options.MaxLength);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("do_sample", options.DoSample);
-        generatorParams.SetSearchOption("early_stopping", options.EarlyStopping);
-        generatorParams.SetSearchOption("length_penalty", options.LengthPenalty);
-        generatorParams.SetSearchOption("min_length", options.MinLength);
-        generatorParams.SetSearchOption("num_beams", options.NumBeams);
-        generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
-        if (options.PastPresentShareBuffer is bool share)
-            generatorParams.SetSearchOption("past_present_share_buffer", share);
-
-        if (options.Seed is int seed)
-            generatorParams.SetSearchOption("random_seed", seed);
+        GenAiSearchOptions.ApplyLengthAndBeams(
+            generatorParams, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
+            options.NumBeams, options.NumReturnSequences, options.PastPresentShareBuffer);
+        GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -395,7 +389,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
                 _ => throw new ArgumentOutOfRangeException(nameof(options.GenerationType))
             };
         }
-        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not ArgumentException)
+        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not ArgumentException
+                                       and not OperationCanceledException)
         {
             throw new CodecException(
                 $"Error generating speech: {ex.Message}",
@@ -652,7 +647,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
             return audioSamples;
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
             throw new CodecException(
                 $"Error in batch speech generation: {ex.Message}",

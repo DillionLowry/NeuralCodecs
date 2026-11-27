@@ -122,19 +122,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         var sessionOptions = _usesCommunityExport
             ? Qwen3Runtime.ResolveCommunity(runtimeOptions)
             : Qwen3Runtime.Resolve(runtimeOptions);
-        if (_usesCommunityExport)
-        {
-            var manifest = CommunityManifest.Load(onnxDir);
-            _talker = new CommunityTalker(cfg.Talker, manifest, sessionOptions);
-            _tokenizer = new CommunityCodec(manifest, codecDir, sessionOptions);
-            _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", sessionOptions) : null;
-        }
-        else
-        {
-            _talker = new Talker(cfg.Talker, onnxDir, sessionOptions);
-            _tokenizer = new Tokenizer12Hz(onnxDir, sessionOptions);
-            _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), sessionOptions);
-        }
+        // Managed state first: the text tokenizer and cached tables need no cleanup if they throw.
         _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
         {
             VocabPath = Path.Combine(modelDir, "vocab.json"),
@@ -148,11 +136,31 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         // Speaker encoder dimensions and pre-allocated output
         _speakerEmbedDim = cfg.SpeakerEncoder?.EncoderDimension ?? 0;
         _speakerGpuAvailable = Qwen3Runtime.UsesCuda(sessionOptions);
-        if (!_usesCommunityExport)
+
+        try
         {
-            _speakerInputNames = _speakerSession!.InputNames;
-            _speakerOutputNames = _speakerSession.OutputNames;
-            InitSpeakerHotPath(_speakerSession);
+            if (_usesCommunityExport)
+            {
+                var manifest = CommunityManifest.Load(onnxDir);
+                _talker = new CommunityTalker(cfg.Talker, manifest, sessionOptions);
+                _tokenizer = new CommunityCodec(manifest, codecDir, sessionOptions);
+                _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", sessionOptions) : null;
+            }
+            else
+            {
+                _talker = new Talker(cfg.Talker, onnxDir, sessionOptions);
+                _tokenizer = new Tokenizer12Hz(onnxDir, sessionOptions);
+                _speakerSession = new OrtSession(Path.Combine(onnxDir, "speaker_encoder.onnx"), sessionOptions);
+                _speakerInputNames = _speakerSession.InputNames;
+                _speakerOutputNames = _speakerSession.OutputNames;
+                InitSpeakerHotPath(_speakerSession);
+            }
+        }
+        catch
+        {
+            // Release whatever loaded before the failure; the remaining fields are still null.
+            ReleaseNativeResources();
+            throw;
         }
     }
 
@@ -757,6 +765,14 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
         int B = items.Count;
 
+        // Validate every item before any reference audio is encoded.
+        for (int i = 0; i < B; i++)
+        {
+            if (string.IsNullOrWhiteSpace(items[i].Text))
+                throw new ArgumentException($"Item {i}: Text must not be empty.", nameof(batchOpts));
+            ValidateModelFeatures(items[i]);
+        }
+
         // Process reference audio for each item
         var spkEmbs = new List<OrtValue?>(B);
         var refCodes = new List<(long[] Data, int Frames, int Groups)>(B);
@@ -764,26 +780,36 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         var iclModes = new List<bool>(B);
         var hasRefs = new bool[B];
 
-        for (int i = 0; i < B; i++)
+        try
         {
-            var opts = items[i];
-            if (opts.ReferenceAudio?.Length > 0)
+            for (int i = 0; i < B; i++)
             {
-                var (spkEmb, refCode, hasRef) = ProcessReferenceAudio(
-                    opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
-                spkEmbs.Add(spkEmb);
-                refCodes.Add(hasRef ? refCode : default);
-                xVectorModes.Add(opts.XVectorOnly);
-                iclModes.Add(!opts.XVectorOnly && hasRef);
-                hasRefs[i] = hasRef;
+                var opts = items[i];
+                if (opts.ReferenceAudio?.Length > 0)
+                {
+                    var (spkEmb, refCode, hasRef) = ProcessReferenceAudio(
+                        opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+                    spkEmbs.Add(spkEmb);
+                    refCodes.Add(hasRef ? refCode : default);
+                    xVectorModes.Add(opts.XVectorOnly);
+                    iclModes.Add(!opts.XVectorOnly && hasRef);
+                    hasRefs[i] = hasRef;
+                }
+                else
+                {
+                    spkEmbs.Add(null);
+                    refCodes.Add(default);
+                    xVectorModes.Add(false);
+                    iclModes.Add(false);
+                }
             }
-            else
-            {
-                spkEmbs.Add(null);
-                refCodes.Add(default);
-                xVectorModes.Add(false);
-                iclModes.Add(false);
-            }
+        }
+        catch
+        {
+            // The VoiceClonePrompt that would own these does not exist yet.
+            foreach (var embedding in spkEmbs)
+                embedding?.Dispose();
+            throw;
         }
 
         using var voiceClone = new VoiceClonePrompt
@@ -804,10 +830,6 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         for (int i = 0; i < B; i++)
         {
             var opts = items[i];
-            if (string.IsNullOrWhiteSpace(opts.Text))
-                throw new ArgumentException($"Item {i}: Text must not be empty.");
-            ValidateModelFeatures(opts);
-
             var inputText = PromptBuilder.BuildAssistantText(opts.Text);
             inputIdsFlat.Add(_bpeTokenizer.Encode(inputText));
             languages.Add(opts.Language);
@@ -933,8 +955,16 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         if (xVectorOnly)
             return (spkEmb, default, false);
 
-        var refCode = _tokenizer.Encode([wav], [sampleRate])[0];
-        return (spkEmb, refCode, true);
+        try
+        {
+            var refCode = _tokenizer.Encode([wav], [sampleRate])[0];
+            return (spkEmb, refCode, true);
+        }
+        catch
+        {
+            spkEmb.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -975,6 +1005,11 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
         if (_usesCommunityExport && opts.ReferenceAudio?.Length > 0 && type != "base")
             throw new ArgumentException($"Voice cloning requires a Base model, but this model is '{type}'.", nameof(opts));
+
+        if (opts.ReferenceAudio?.Length > 0 && !opts.XVectorOnly && string.IsNullOrEmpty(opts.ReferenceText))
+            throw new ArgumentException(
+                "ReferenceText is required for in-context voice cloning. Set XVectorOnly to clone from the speaker embedding alone.",
+                nameof(opts));
     }
 
     private List<long[]>? BuildInstructIds(SynthesisOptions opts) =>
@@ -1118,14 +1153,17 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     {
         if (_disposed) return;
         if (disposing)
-        {
-            _talker?.Dispose();
-            _tokenizer?.Dispose();
-            CleanupSpeakerHotPath();
-            _speakerSession?.Dispose();
-            _runOpts?.Dispose();
-        }
+            ReleaseNativeResources();
         _disposed = true;
+    }
+
+    private void ReleaseNativeResources()
+    {
+        _talker?.Dispose();
+        _tokenizer?.Dispose();
+        CleanupSpeakerHotPath();
+        _speakerSession?.Dispose();
+        _runOpts?.Dispose();
     }
 
     #endregion IDisposable

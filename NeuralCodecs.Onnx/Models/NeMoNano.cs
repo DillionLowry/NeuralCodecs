@@ -242,10 +242,15 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     /// <param name="audio">Input audio samples</param>
     /// <returns>Tuple of (padded audio, original length, number of frames)</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(audio);
+        if (audio.Length == 0)
+            throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         int originalLength = audio.Length;
         int numFrames = (originalLength + _samplesPerFrame - 1) / _samplesPerFrame;
         int paddedLength = numFrames * _samplesPerFrame;
@@ -314,6 +319,10 @@ public class NeMoNano : INeuralCodec
     /// Decodes discrete tokens back to audio using the NeMo Nano decoder. This is the primary
     /// decoding method for NeMoNano.
     /// </summary>
+    /// <remarks>
+    /// The result covers whole frames. Audio encoded with <see cref="EncodeAudio"/> was padded to a
+    /// frame multiple, so trim the result to the original sample count, or use <see cref="Run"/>.
+    /// </remarks>
     /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
     /// <param name="frameCount">Number of frames to decode</param>
     /// <returns>Reconstructed audio waveform</returns>
@@ -355,11 +364,10 @@ public class NeMoNano : INeuralCodec
     }
 
     /// <summary>
-    /// Processes audio through the complete encode-decode pipeline. Returns the reconstructed audio
-    /// with frame metadata.
+    /// Processes audio through the complete encode-decode pipeline.
     /// </summary>
     /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform</returns>
+    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/>.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
@@ -371,7 +379,10 @@ public class NeMoNano : INeuralCodec
                 CodecOperation.Encoding);
 
         var (tokens, frameCount) = EncodeAudio(audio);
-        return DecodeAudio(tokens, frameCount);
+        var decoded = DecodeAudio(tokens, frameCount);
+
+        // The encoder input was padded to whole frames; drop the reconstruction of that padding.
+        return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
     }
 
     #endregion Primary API - Standard Tensor-based (NeMoNano's natural format)
@@ -405,8 +416,7 @@ public class NeMoNano : INeuralCodec
         try
         {
             var audio = await LoadAudioAsync(inputPath, targetSampleRate).ConfigureAwait(false);
-            var (tokens, frameCount) = EncodeAudio(audio);
-            var reconstructedAudio = DecodeAudio(tokens, frameCount);
+            var reconstructedAudio = Run(audio);
             await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate).ConfigureAwait(false);
             return reconstructedAudio;
         }

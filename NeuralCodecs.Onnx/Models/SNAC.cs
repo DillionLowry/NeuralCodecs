@@ -14,7 +14,8 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Implements the SNAC (Specialized Neural Audio Codec) model for audio compression and reconstruction.
-/// SNAC uses hierarchical vector quantization with three levels of audio codes.
+/// SNAC uses hierarchical vector quantization: three code levels for the 24 kHz model and four for
+/// the 32 and 44 kHz models. The level count is read from the loaded decoder.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -28,13 +29,11 @@ public partial class SNAC : INeuralCodec
 
     private const string ENCODER_INPUT_NAME = "input_values";
 
-    private const string ENCODER_OUTPUT_CODE0 = "audio_codes.0";
-    private const string ENCODER_OUTPUT_CODE1 = "audio_codes.1";
-    private const string ENCODER_OUTPUT_CODE2 = "audio_codes.2";
+    private const string CodeNamePrefix = "audio_codes.";
     private const string DECODER_OUTPUT_NAME = "audio_values";
 
-    private readonly ReadOnlyCollection<string> _encoderOutputNames =
-        new([ENCODER_OUTPUT_CODE0, ENCODER_OUTPUT_CODE1, ENCODER_OUTPUT_CODE2]);
+    // Code level names in level order, read from the decoder inputs ("audio_codes.0", ...).
+    private readonly ReadOnlyCollection<string> _codeNames = new([]);
 
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
@@ -49,13 +48,20 @@ public partial class SNAC : INeuralCodec
     /// </summary>
     /// <param name="encoderPath">Path to the SNAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
-    /// <param name="config">Optional SNAC configuration. If null, uses default configuration.</param>
+    /// <param name="config">
+    /// Optional SNAC configuration. If null, <see cref="SNACConfig.SNAC24kHz"/> is used for a
+    /// three-level model and <see cref="SNACConfig.SNAC44kHz"/> for a four-level model; pass
+    /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="LoadException">
+    /// A model file is missing, or <paramref name="config"/> has a different number of levels than the model.
+    /// </exception>
     public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = config ?? SNACConfig.SNAC44kHz;
+        _config = null!; // Set from the loaded model below.
 
         if (!File.Exists(_encoderPath))
             throw new LoadException($"Encoder model not found at: {_encoderPath}", "SNAC-Encoder", _encoderPath);
@@ -73,6 +79,8 @@ public partial class SNAC : INeuralCodec
         try
         {
             InitializeSessions();
+            _codeNames = ReadCodeNames();
+            _config = ResolveConfig(config, _codeNames.Count);
         }
         catch
         {
@@ -85,13 +93,20 @@ public partial class SNAC : INeuralCodec
     /// Initializes a new instance of the SNAC codec with decoder only.
     /// </summary>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
-    /// <param name="config">Optional SNAC configuration. If null, uses default configuration.</param>
+    /// <param name="config">
+    /// Optional SNAC configuration. If null, <see cref="SNACConfig.SNAC24kHz"/> is used for a
+    /// three-level model and <see cref="SNACConfig.SNAC44kHz"/> for a four-level model; pass
+    /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
+    /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="LoadException">
+    /// The model file is missing, or <paramref name="config"/> has a different number of levels than the model.
+    /// </exception>
     public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         _encoderPath = null;
         _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = config ?? SNACConfig.SNAC44kHz;
+        _config = null!; // Set from the loaded model below.
 
         if (!File.Exists(_decoderPath))
             throw new LoadException($"Decoder model not found at: {_decoderPath}", "SNAC-Decoder", _decoderPath);
@@ -106,12 +121,68 @@ public partial class SNAC : INeuralCodec
         try
         {
             InitializeSessions();
+            _codeNames = ReadCodeNames();
+            _config = ResolveConfig(config, _codeNames.Count);
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reads the code level names from the decoder inputs and checks that the encoder, if loaded,
+    /// produces the same levels.
+    /// </summary>
+    private ReadOnlyCollection<string> ReadCodeNames()
+    {
+        static string[] CodeNames(IEnumerable<string> names) =>
+            [.. names
+                .Select(name => (name, ok: name.StartsWith(CodeNamePrefix, StringComparison.Ordinal) &&
+                    int.TryParse(name.AsSpan(CodeNamePrefix.Length), System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out _)))
+                .Where(entry => entry.ok)
+                .Select(entry => entry.name)
+                .OrderBy(name => int.Parse(name.AsSpan(CodeNamePrefix.Length), System.Globalization.CultureInfo.InvariantCulture))];
+
+        var decoderNames = CodeNames(_decoderSession!.InputNames);
+        if (decoderNames.Length == 0)
+            throw new LoadException(
+                $"The SNAC decoder has no '{CodeNamePrefix}N' inputs.", "SNAC-Decoder", _decoderPath);
+
+        if (_encoderSession is not null)
+        {
+            var encoderNames = CodeNames(_encoderSession.OutputNames);
+            if (!encoderNames.SequenceEqual(decoderNames))
+                throw new LoadException(
+                    $"The SNAC encoder produces {encoderNames.Length} code levels, but the decoder takes {decoderNames.Length}.",
+                    "SNAC", _encoderPath!);
+        }
+
+        return new(decoderNames);
+    }
+
+    /// <summary>
+    /// Picks the preset that matches the model's level count, or checks an explicit config against it.
+    /// </summary>
+    private SNACConfig ResolveConfig(SNACConfig? config, int levels)
+    {
+        if (config is null)
+        {
+            var preset = levels == SNACConfig.SNAC24kHz.VQStrides.Length ? SNACConfig.SNAC24kHz : SNACConfig.SNAC44kHz;
+            if (preset.VQStrides.Length != levels)
+                throw new LoadException(
+                    $"The SNAC model has {levels} code levels, which matches no preset. Pass a config.", "SNAC", _decoderPath);
+            return preset;
+        }
+
+        if (config.VQStrides.Length != levels)
+            throw new LoadException(
+                $"The SNAC config has {config.VQStrides.Length} VQ levels, but the model uses {levels}. " +
+                "Use SNACConfig.SNAC24kHz for the 24 kHz model.",
+                "SNAC", _decoderPath);
+        return config;
     }
 
     /// <summary>
@@ -155,7 +226,7 @@ public partial class SNAC : INeuralCodec
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>
-    /// OrtValue collection containing the three SNAC codebook levels. The caller disposes it.
+    /// OrtValue collection containing one entry per SNAC code level. The caller disposes it.
     /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -166,10 +237,10 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from the three codebook levels produced by <see cref="Encode"/>, in host or
-    /// device memory. This is the recommended decoding method.
+    /// Decodes audio from the code levels produced by <see cref="Encode"/>, in host or device
+    /// memory. This is the recommended decoding method.
     /// </summary>
-    /// <param name="codes">OrtValue collection containing the three SNAC codebook levels</param>
+    /// <param name="codes">OrtValue collection containing one entry per SNAC code level</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
     /// <exception cref="CodecException">Thrown when the decoder is not initialized</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -178,8 +249,8 @@ public partial class SNAC : INeuralCodec
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
-        if (codes.Count != _encoderOutputNames.Count)
-            throw new ArgumentException($"SNAC requires exactly {_encoderOutputNames.Count} code levels, got {codes.Count}", nameof(codes));
+        if (codes.Count != _codeNames.Count)
+            throw new ArgumentException($"SNAC requires exactly {_codeNames.Count} code levels, got {codes.Count}", nameof(codes));
 
         var decoder = _decoderSession ?? throw new CodecException(
             "Decoder session not initialized",
@@ -190,7 +261,7 @@ public partial class SNAC : INeuralCodec
         var i = 0;
         foreach (var code in codes)
         {
-            inputs[i] = new(_encoderOutputNames[i], code);
+            inputs[i] = new(_codeNames[i], code);
             i++;
         }
 
@@ -234,7 +305,7 @@ public partial class SNAC : INeuralCodec
         // SNAC expects [batch, channels, samples]
         using var input = OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, 1, audio.Length]);
-        return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], _encoderOutputNames, outputMemory);
+        return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], _codeNames, outputMemory);
     }
 
     #endregion OrtValue-based inference
@@ -256,8 +327,9 @@ public partial class SNAC : INeuralCodec
         try
         {
             using var codes = EncodeCore(audio, _cpuMemoryInfo);
-            if (codes.Count != _encoderOutputNames.Count)
-                throw new CodecException("Encoder returned no results", "SNAC", CodecOperation.Encoding);
+            if (codes.Count != _codeNames.Count)
+                throw new CodecException(
+                    $"Encoder returned {codes.Count} code levels, expected {_codeNames.Count}", "SNAC", CodecOperation.Encoding);
 
             var levels = new List<Tensor<long>>(codes.Count);
             foreach (var code in codes)
@@ -276,7 +348,7 @@ public partial class SNAC : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes audio from the three codebook levels in tensors. Consider using <see cref="Decode"/>
+    /// Decodes audio from the code levels in tensors. Consider using <see cref="Decode"/>
     /// with the output of <see cref="Encode"/> to avoid copies.
     /// </summary>
     /// <param name="codes">List of encoded representations from the encoder</param>
@@ -288,8 +360,8 @@ public partial class SNAC : INeuralCodec
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
-        if (codes.Count != 3)
-            throw new ArgumentException($"SNAC requires exactly 3 code levels, got {codes.Count}", nameof(codes));
+        if (codes.Count != _codeNames.Count)
+            throw new ArgumentException($"SNAC requires exactly {_codeNames.Count} code levels, got {codes.Count}", nameof(codes));
 
         var inputs = new List<OrtValue>(codes.Count);
         try
@@ -325,8 +397,8 @@ public partial class SNAC : INeuralCodec
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
 
-        var levels = new List<Tensor<long>>(_encoderOutputNames.Count);
-        foreach (var name in _encoderOutputNames)
+        var levels = new List<Tensor<long>>(_codeNames.Count);
+        foreach (var name in _codeNames)
         {
             var value = codes.FirstOrDefault(c => c.Name == name)
                 ?? throw new ArgumentException($"Codes are missing level '{name}'.", nameof(codes));
@@ -363,24 +435,25 @@ public partial class SNAC : INeuralCodec
     /// </summary>
     /// <param name="inputPath">Path to input audio file</param>
     /// <param name="outputPath">Path to save reconstructed audio</param>
-    /// <param name="targetSampleRate">Target sample rate for processing</param>
+    /// <param name="targetSampleRate">Target sample rate for processing. Null uses the config's rate.</param>
     /// <returns>Reconstructed audio as float array</returns>
     public async Task<float[]> ProcessAudioFileAsync(
-        string inputPath, string outputPath, int targetSampleRate = 24000)
+        string inputPath, string outputPath, int? targetSampleRate = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        var sampleRate = targetSampleRate ?? _config.SampleRate;
         if (!File.Exists(inputPath))
             throw new LoadException($"Input audio file not found: {inputPath}", "SNAC-Input", inputPath);
 
         try
         {
-            var audio = await LoadAudioAsync(inputPath, targetSampleRate).ConfigureAwait(false);
+            var audio = await LoadAudioAsync(inputPath, sampleRate).ConfigureAwait(false);
 
             var codes = Encode(audio);
             try
             {
                 var reconstructedAudio = Decode(codes);
-                await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate).ConfigureAwait(false);
+                await SaveAudioAsync(outputPath, reconstructedAudio, sampleRate).ConfigureAwait(false);
                 return reconstructedAudio;
             }
             finally

@@ -173,7 +173,7 @@ public class DACConfig() : IModelConfig
         HopLength = 512,
         DownsamplingRatios = [2, 4, 5, 8],
         UpsamplingRatios = [8, 5, 4, 2],
-        NumCodebooks = 12,
+        NumCodebooks = 32,
         CodebookSize = 1024,
         CodebookDim = 8,
         CodebookLossWeight = 1.0,
@@ -195,9 +195,9 @@ public class DACConfig() : IModelConfig
         DecoderHiddenSize = 1536,
         HiddenSize = 1024,
         HopLength = 512,
-        DownsamplingRatios = [2, 4, 5, 8],
-        UpsamplingRatios = [8, 5, 4, 2],
-        NumCodebooks = 12,
+        DownsamplingRatios = [2, 4, 8, 8],
+        UpsamplingRatios = [8, 8, 4, 2],
+        NumCodebooks = 9,
         CodebookSize = 1024,
         CodebookDim = 8,
         CodebookLossWeight = 1.0,
@@ -208,6 +208,9 @@ public class DACConfig() : IModelConfig
         ModelPath = "onnx-community/dac_44khz-ONNX"
     };
 
+    /// <summary>
+    /// Gets the configuration of OuteAI's 24kHz, 2-codebook DAC speech codec used by OuteTTS.
+    /// </summary>
     [JsonIgnore]
     public static DACConfig DACSpeech => new()
     {
@@ -218,7 +221,7 @@ public class DACConfig() : IModelConfig
         HopLength = 512,
         DownsamplingRatios = [2, 4, 5, 8],
         UpsamplingRatios = [8, 5, 4, 2],
-        NumCodebooks = 12,
+        NumCodebooks = 2,
         CodebookSize = 1024,
         CodebookDim = 8,
         CodebookLossWeight = 1.0,

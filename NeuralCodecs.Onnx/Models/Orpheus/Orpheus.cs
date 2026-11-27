@@ -4,6 +4,7 @@ using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.CompilerServices;
 using System.Text;
 using static NeuralCodecs.Onnx.Config.OrpheusConfig;
@@ -85,7 +86,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         try
         {
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
+            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex)
         {
@@ -533,30 +534,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 
     private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, GenerationOptions options)
     {
-        try
-        {
-            generatorParams.SetSearchOption("max_length", options.MaxLength);
-        }
-        catch (OnnxRuntimeGenAIException)
-        {
-            // Some runtimes don't accept max_length
-        }
-
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("do_sample", options.DoSample);
-        generatorParams.SetSearchOption("early_stopping", options.EarlyStopping);
-        generatorParams.SetSearchOption("length_penalty", options.LengthPenalty);
-        generatorParams.SetSearchOption("min_length", options.MinLength);
-        generatorParams.SetSearchOption("num_beams", options.NumBeams);
-        generatorParams.SetSearchOption("num_return_sequences", options.NumReturnSequences);
-        if (options.PastPresentShareBuffer is bool share)
-            generatorParams.SetSearchOption("past_present_share_buffer", share);
-
-        if (options.Seed is int seed)
-            generatorParams.SetSearchOption("random_seed", seed);
+        GenAiSearchOptions.ApplyLengthAndBeams(
+            generatorParams, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
+            options.NumBeams, options.NumReturnSequences, options.PastPresentShareBuffer);
+        GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
 
     private float[] DecodeAndDispose(IReadOnlyCollection<Microsoft.ML.OnnxRuntime.OrtValue> codes)

@@ -66,10 +66,19 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _paddingValue = paddingValue;
             _padLeft = string.Equals(paddingSide, "left", StringComparison.OrdinalIgnoreCase);
             _runtimeOptions = Qwen3Runtime.Resolve(runtimeOptions);
-            _encode = new OrtSession($"{onnxDir}/tokenizer12hz_encode.onnx", _runtimeOptions);
             _decodePath = $"{onnxDir}/tokenizer12hz_decode.onnx";
             _decodeOnGpu = Qwen3Runtime.UsesCuda(_runtimeOptions);
-            _decode = new OrtSession(_decodePath, _runtimeOptions);
+            try
+            {
+                _encode = new OrtSession($"{onnxDir}/tokenizer12hz_encode.onnx", _runtimeOptions);
+                _decode = new OrtSession(_decodePath, _runtimeOptions);
+            }
+            catch
+            {
+                // Dispose tolerates the fields that were never assigned.
+                Dispose();
+                throw;
+            }
         }
 
         /// <summary>
