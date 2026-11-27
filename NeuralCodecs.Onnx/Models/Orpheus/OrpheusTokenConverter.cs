@@ -16,7 +16,7 @@ namespace NeuralCodecs.Onnx.Models.Orpheus;
 /// <c>token - CODE_TOKEN_OFFSET - slot * 4096</c>. A frame with a code outside 0 to 4095 (a token
 /// generated for the wrong slot) is skipped as a whole, so the frames after it keep their slots.
 /// </remarks>
-public static class OrpheusTokenConverter
+internal static class OrpheusTokenConverter
 {
     public const int CODE_TOKEN_OFFSET = 128266;
     private const int TOKENS_PER_FRAME = SnacFrames.CodesPerFrame;
@@ -174,7 +174,7 @@ public static class OrpheusTokenConverter
     /// Instance form of <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/>, with the same
     /// results. The conversion no longer needs a filtering buffer, so there is nothing to reuse.
     /// </summary>
-    public sealed class ReusableConverter : IDisposable
+    internal sealed class ReusableConverter : IDisposable
     {
         private bool _disposed;
 

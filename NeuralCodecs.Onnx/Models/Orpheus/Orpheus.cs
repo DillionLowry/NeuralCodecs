@@ -154,8 +154,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     public string FormatPrompt(string text, string voice = "tara", bool useSpecialTokens = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrEmpty(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrEmpty(text);
 
         if (voice is null || !Voices.All.Contains(voice.ToLowerInvariant()))
             throw new ArgumentException($"Invalid voice '{voice}'. Valid options: {string.Join(", ", Voices.All)}", nameof(voice));
@@ -394,7 +393,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
             var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
             return DecodeAndDispose(snacCodes);
         }
-        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
             throw new CodecException(
                 $"Failed to generate speech: {ex.Message}",
@@ -479,6 +478,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 
     #region ITextToSpeech
 
+    /// <inheritdoc/>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
@@ -486,23 +486,42 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+        var resolved = CheckRequest(text, options);
+        return new(GenerateSpeech(text, resolved, cancellationToken), SampleRate);
     }
 
     /// <summary>
     /// Streams audio decoded every <see cref="StreamChunkTokens"/> generated tokens (24 SNAC
     /// frames, about 2 s). The voice is <see cref="GenerationOptions.Voice"/>.
     /// </summary>
-    public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
-        string text, GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
+        string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        var resolved = CheckRequest(text, options);
+        return StreamResults(text, resolved, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<AudioResult> StreamResults(
+        string text, GenerationOptions options, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         await foreach (var chunk in GenerateSpeechAsync(text, options, StreamChunkTokens, cancellationToken).ConfigureAwait(false))
         {
             if (chunk.Length > 0)
                 yield return new AudioResult(chunk, SampleRate);
         }
+    }
+
+    /// <summary>
+    /// Checks the arguments of a synthesis call before any work starts, so the streaming call
+    /// reports them when it is called rather than when it is first enumerated.
+    /// </summary>
+    private GenerationOptions CheckRequest(string text, GenerationOptions? options)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        options ??= GenerationOptions.Default;
+        options.Validate();
+        return options;
     }
 
     /// <summary>
@@ -614,6 +633,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         }
     }
 
+    /// <summary>
+    /// Releases the tokenizer, and the model and SNAC decoder when this instance created them.
+    /// </summary>
     public void Dispose()
     {
         Dispose(true);
