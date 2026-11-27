@@ -22,9 +22,17 @@ public readonly record struct AudioResult(ReadOnlyMemory<float> Samples, int Sam
 /// including its default voice.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A model whose voice has no sensible default, such as a voice-cloning model that needs reference
 /// audio, throws <see cref="InvalidOperationException"/> from these overloads. Pass the voice through
 /// <see cref="ITextToSpeech{TOptions}"/> instead. Implementations are not thread-safe unless they say so.
+/// </para>
+/// <para>
+/// Every synthesis method checks its arguments when it is called, including the streaming methods,
+/// which do not wait for the first <c>MoveNextAsync</c>: null text throws <see cref="ArgumentNullException"/>,
+/// empty or whitespace-only text throws <see cref="ArgumentException"/>, invalid options throw
+/// <see cref="ArgumentOutOfRangeException"/>, and a disposed model throws <see cref="ObjectDisposedException"/>.
+/// </para>
 /// </remarks>
 public interface ITextToSpeech : IDisposable
 {
