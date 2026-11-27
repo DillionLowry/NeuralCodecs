@@ -65,6 +65,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private long _speakerId;
     private bool _disposed;
 
+    /// <inheritdoc/>
     public int SampleRate { get; }
 
     private PiperSynthesizer(InferenceSession session, PiperVoiceConfigDto config, int sampleRate, EspeakPhonemizer phonemizer)
@@ -140,6 +141,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
     }
 
+    /// <summary>
+    /// Returns speaker 0 and the length and noise scales from the voice config.
+    /// </summary>
     public PiperSynthesizeOptions GetDefaultOptions()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -150,12 +154,34 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         NoiseWScale: _defaultNoiseWScale);
     }
 
+    /// <summary>
+    /// Phonemizes <paramref name="text"/> and queues its sentences for <see cref="SynthesizeNext"/>,
+    /// replacing any queued sentences. Null options use <see cref="GetDefaultOptions"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The speaker ID or a scale is out of range.</exception>
     public void StartSynthesis(string text, PiperSynthesizeOptions? options = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         _phonemeQueue.Clear();
 
+        PiperSynthesizeOptions resolved = CheckOptions(options);
+
+        _lengthScale = resolved.LengthScale;
+        _noiseScale = resolved.NoiseScale;
+        _noiseWScale = resolved.NoiseWScale;
+        _speakerId = resolved.SpeakerId;
+
+        List<string> sentencePhonemes = PhonemizeSentences(text);
+        BuildPhonemeIdQueue(sentencePhonemes);
+    }
+
+    /// <summary>
+    /// Checks the speaker and scale settings and returns the options, or the defaults when null.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    private PiperSynthesizeOptions CheckOptions(PiperSynthesizeOptions? options)
+    {
         PiperSynthesizeOptions resolved = options ?? GetDefaultOptions();
         int speakers = Math.Max(_numSpeakers, 1);
         if (resolved.SpeakerId < 0 || resolved.SpeakerId >= speakers)
@@ -168,14 +194,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         OptionChecks.Positive(resolved.LengthScale, nameof(PiperSynthesizeOptions.LengthScale));
         OptionChecks.NonNegative(resolved.NoiseScale, nameof(PiperSynthesizeOptions.NoiseScale));
         OptionChecks.NonNegative(resolved.NoiseWScale, nameof(PiperSynthesizeOptions.NoiseWScale));
-
-        _lengthScale = resolved.LengthScale;
-        _noiseScale = resolved.NoiseScale;
-        _noiseWScale = resolved.NoiseWScale;
-        _speakerId = resolved.SpeakerId;
-
-        List<string> sentencePhonemes = PhonemizeSentences(text);
-        BuildPhonemeIdQueue(sentencePhonemes);
+        return resolved;
     }
 
     /// <summary>
@@ -185,6 +204,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     public AudioResult Synthesize(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var audio = new List<float>();
         foreach (var sentence in SynthesizeSentences(text, options, cancellationToken))
             audio.AddRange(sentence);
@@ -198,7 +218,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        // SynthesizeSentences is an iterator, so StartSynthesis runs only when it is enumerated.
+        CheckOptions(options);
         return TtsStreaming.FromSynchronous(() => SynthesizeSentences(text, options, cancellationToken), SampleRate, cancellationToken);
     }
 
@@ -218,6 +240,10 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private float[]? NextSentence() =>
         SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok ? chunk.Samples.ToArray() : null;
 
+    /// <summary>
+    /// Synthesizes the next queued sentence. The chunk is valid until the next call. Returns <see
+    /// cref="PiperSynthesisStatus.Done"/> with an empty chunk when no sentences remain.
+    /// </summary>
     public PiperSynthesisStatus SynthesizeNext(out PiperAudioChunk chunk)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -398,6 +424,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private static int? GetCodepoint(string s) =>
         string.IsNullOrEmpty(s) ? null : Rune.GetRuneAt(s, 0).Value;
 
+    /// <summary>
+    /// Releases the session and run options.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

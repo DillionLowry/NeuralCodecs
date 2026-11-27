@@ -96,6 +96,10 @@ public class Maya1Config : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
+        /// <summary>
+        /// Creates options with the defaults for this model: temperature 0.4, top-k 50, top-p 0.9
+        /// and repetition penalty 1.1.
+        /// </summary>
         public GenerationOptions() : base(temperature: 0.4f, topK: 50, topP: 0.9f, repetitionPenalty: 1.1f)
         {
         }
@@ -144,6 +148,20 @@ public class Maya1Config : IModelConfig
         public int NumReturnSequences { get; set; } = 1;
 
         /// <summary>
+        /// Checks the sampling settings, then the length and beam settings. The length settings
+        /// are checked against the prompt again when generation starts.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate()
+        {
+            base.Validate();
+            OptionChecks.Positive(MaxLength, nameof(MaxLength));
+            OptionChecks.InRange(MinLength, 0, MaxLength, nameof(MinLength));
+            OptionChecks.Positive(NumBeams, nameof(NumBeams));
+            OptionChecks.Positive(NumReturnSequences, nameof(NumReturnSequences));
+        }
+
+        /// <summary>
         /// Whether to share the past and present KV cache buffers. Default: null, which uses the
         /// export's genai_config.json value.
         /// </summary>
@@ -189,13 +207,22 @@ public class Maya1Config : IModelConfig
     /// </summary>
     public static class VoiceDescriptions
     {
+        /// <summary>"Young female voice with friendly tone".</summary>
         public const string FriendlyFemale = "Young female voice with friendly tone";
+        /// <summary>"Deep male voice with British accent".</summary>
         public const string BritishMale = "Deep male voice with British accent";
+        /// <summary>"Calm female voice with neutral tone".</summary>
         public const string NeutralFemale = "Calm female voice with neutral tone";
+        /// <summary>"Energetic male voice with American accent".</summary>
         public const string EnergeticMale = "Energetic male voice with American accent";
+        /// <summary>"Soft female voice with warm timbre".</summary>
         public const string WarmFemale = "Soft female voice with warm timbre";
+        /// <summary>"Professional male voice with clear pronunciation".</summary>
         public const string ProfessionalMale = "Professional male voice with clear pronunciation";
 
+        /// <summary>
+        /// Every example description.
+        /// </summary>
         public static readonly string[] All =
         [
             FriendlyFemale,

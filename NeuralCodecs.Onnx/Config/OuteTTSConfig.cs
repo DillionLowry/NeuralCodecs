@@ -103,43 +103,77 @@ public class OuteTTSConfig : IModelConfig
     /// </summary>
     public static class Languages
     {
+        /// <summary>English (en).</summary>
         public const string English = "en";
 
+        /// <summary>Arabic (ar).</summary>
         public const string Arabic = "ar";
+        /// <summary>Chinese (zh).</summary>
         public const string Chinese = "zh";
+        /// <summary>Dutch (nl).</summary>
         public const string Dutch = "nl";
+        /// <summary>French (fr).</summary>
         public const string French = "fr";
+        /// <summary>German (de).</summary>
         public const string German = "de";
+        /// <summary>Italian (it).</summary>
         public const string Italian = "it";
+        /// <summary>Japanese (ja).</summary>
         public const string Japanese = "ja";
+        /// <summary>Korean (ko).</summary>
         public const string Korean = "ko";
+        /// <summary>Lithuanian (lt).</summary>
         public const string Lithuanian = "lt";
+        /// <summary>Russian (ru).</summary>
         public const string Russian = "ru";
+        /// <summary>Spanish (es).</summary>
         public const string Spanish = "es";
 
+        /// <summary>Portuguese (pt).</summary>
         public const string Portuguese = "pt";
 
+        /// <summary>Belarusian (be).</summary>
         public const string Belarusian = "be";
+        /// <summary>Bengali (bn).</summary>
         public const string Bengali = "bn";
+        /// <summary>Georgian (ka).</summary>
         public const string Georgian = "ka";
+        /// <summary>Hungarian (hu).</summary>
         public const string Hungarian = "hu";
+        /// <summary>Latvian (lv).</summary>
         public const string Latvian = "lv";
+        /// <summary>Persian (fa).</summary>
         public const string Persian = "fa";
+        /// <summary>Polish (pl).</summary>
         public const string Polish = "pl";
+        /// <summary>Swahili (sw).</summary>
         public const string Swahili = "sw";
+        /// <summary>Tamil (ta).</summary>
         public const string Tamil = "ta";
+        /// <summary>Ukrainian (uk).</summary>
         public const string Ukrainian = "uk";
 
+        /// <summary>
+        /// Languages with the most training data, which the OuteTTS model card lists as high
+        /// quality.
+        /// </summary>
         public static readonly string[] HighQuality = [
             English, Arabic, Chinese, Dutch, French, German, Italian,
             Japanese, Korean, Lithuanian, Russian, Spanish
         ];
 
+        /// <summary>
+        /// Languages with less training data, which the OuteTTS model card lists as moderate
+        /// quality.
+        /// </summary>
         public static readonly string[] Moderate = [
             Portuguese, Belarusian, Bengali, Georgian, Hungarian,
             Latvian, Persian, Polish, Swahili, Tamil, Ukrainian
         ];
 
+        /// <summary>
+        /// Every language in <see cref="HighQuality"/> and <see cref="Moderate"/>.
+        /// </summary>
         public static readonly string[] All = [.. HighQuality, .. Moderate];
     }
 
@@ -172,7 +206,11 @@ public class OuteTTSConfig : IModelConfig
     /// </summary>
     public class GenerationOptions : SamplingOptions
     {
-        // The repetition penalty applies to the recent RepetitionPenaltyRange tokens.
+        /// <summary>
+        /// Creates options with the defaults for this model: temperature 0.4, top-k 40, top-p 0.9
+        /// and repetition penalty 1.1. The repetition penalty applies to the most recent <see
+        /// cref="RepetitionPenaltyRange"/> tokens.
+        /// </summary>
         public GenerationOptions() : base(temperature: 0.4f, topK: 40, topP: 0.9f, repetitionPenalty: 1.1f)
         {
         }
@@ -257,6 +295,24 @@ public class OuteTTSConfig : IModelConfig
         /// Number of independent sequence candidates to return. Default: 1.
         /// </summary>
         public int NumReturnSequences { get; set; } = 1;
+
+        /// <summary>
+        /// Checks the sampling settings, then the length and beam settings. The length settings
+        /// are checked against the prompt again when generation starts.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+        public override void Validate()
+        {
+            base.Validate();
+            OptionChecks.Positive(MaxLength, nameof(MaxLength));
+            OptionChecks.InRange(MinLength, 0, MaxLength, nameof(MinLength));
+            OptionChecks.Positive(NumBeams, nameof(NumBeams));
+            OptionChecks.Positive(NumReturnSequences, nameof(NumReturnSequences));
+            OptionChecks.InRange(MinP, 0, 1, nameof(MinP));
+            OptionChecks.Positive(MaxBatchSize, nameof(MaxBatchSize));
+            if (!Enum.IsDefined(GenerationType))
+                throw new ArgumentOutOfRangeException(nameof(GenerationType), GenerationType, "GenerationType is not a defined value.");
+        }
 
         /// <summary>
         /// Whether to share the past and present KV cache buffers. Default: null, which uses the

@@ -21,6 +21,9 @@ namespace NeuralCodecs.Onnx.Models.Nemotron;
 /// </remarks>
 public sealed partial class NemotronStreamingAsr : IDisposable
 {
+    /// <summary>
+    /// Sample rate the model expects, in Hz.
+    /// </summary>
     public const int SampleRate = 16000;
 
     private readonly GenAiModel _model;
@@ -86,6 +89,9 @@ public sealed partial class NemotronStreamingAsr : IDisposable
         return Transcribe(AudioFile.Load(audioFilePath, SampleRate));
     }
 
+    /// <summary>
+    /// Releases the model and tokenizer.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -202,6 +208,9 @@ public sealed partial class NemotronAsrStream : IDisposable
         }
     }
 
+    /// <summary>
+    /// Releases the generator, processor and tokenizer stream of this stream.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

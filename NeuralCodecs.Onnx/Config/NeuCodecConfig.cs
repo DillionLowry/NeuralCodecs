@@ -97,6 +97,9 @@ public class NeuCodecConfig() : IModelConfig
     [JsonIgnore]
     public static NeuCodecConfig Default => new();
 
+    /// <summary>
+    /// Configuration for the int8 quantized NeuCodec decoder.
+    /// </summary>
     [JsonIgnore]
     public static NeuCodecConfig Int8 => new()
     {

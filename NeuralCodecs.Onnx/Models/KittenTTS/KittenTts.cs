@@ -2,11 +2,11 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.KittenTTS.IO;
 using NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
 using NeuralCodecs.Onnx.Models.KittenTTS.Text;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
+using NeuralCodecs.Onnx.Utils;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -23,6 +23,9 @@ namespace NeuralCodecs.Onnx.Models.KittenTTS;
 /// </remarks>
 public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 {
+    /// <summary>
+    /// Sample rate of the generated audio, in Hz.
+    /// </summary>
     public const int OutputSampleRate = 24000;
 
     private const int TrailingSamplesToTrim = 5000;
@@ -59,6 +62,12 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 
         var voicesFile = root.TryGetProperty("voices", out var voicesName) ? voicesName.GetString()! : "voices.npz";
         _voices = NpyReader.ReadNpz(Path.Combine(modelDirectory, voicesFile));
+        foreach (var (name, voice) in _voices)
+        {
+            // Each voice is a [rows, style] table indexed by the chunk's character count.
+            if (voice.Shape is not [> 0, > 0])
+                throw new InvalidDataException($"Voice '{name}' in {voicesFile} has shape [{string.Join(", ", voice.Shape)}], expected [rows, style] with both above 0.");
+        }
         _phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, _cleaner.ToVocabulary());
 
         var modelPath = ResolveModelPath(modelDirectory, root);
@@ -80,6 +89,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         }
     }
 
+    /// <inheritdoc/>
     public int SampleRate => OutputSampleRate;
 
     /// <summary>
@@ -114,7 +124,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     /// </summary>
     private IEnumerable<float[]> PrepareChunks(string text, KittenTtsOptions? options, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         options ??= new KittenTtsOptions();
         // ThrowIfNegativeOrZero lets NaN through
         OptionChecks.Positive(options.Speed, nameof(KittenTtsOptions.Speed));
@@ -214,6 +224,9 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
             ? element.EnumerateObject().ToDictionary(property => property.Name, property => read(property.Value))
             : [];
 
+    /// <summary>
+    /// Releases the inference session and run options.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

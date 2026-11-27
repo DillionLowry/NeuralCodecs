@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
 
-public static partial class BasicEnglishTokenizer
+internal static partial class BasicEnglishTokenizer
 {
     // Python's \w excludes combining marks, which .NET's \w includes. Syllabic IPA depends on this.
     [GeneratedRegex(@"[\p{L}\p{N}_]+|[^\p{L}\p{N}_\s]", RegexOptions.Compiled)]
@@ -12,7 +12,7 @@ public static partial class BasicEnglishTokenizer
         [.. TokenRegex().Matches(text).Select(m => m.Value)];
 }
 
-public sealed class TextCleaner
+internal sealed class TextCleaner
 {
     private readonly Dictionary<char, int> _wordIndexDictionary;
 
