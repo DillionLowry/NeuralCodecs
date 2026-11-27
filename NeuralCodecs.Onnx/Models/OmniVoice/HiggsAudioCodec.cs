@@ -44,7 +44,6 @@ public sealed class HiggsAudioCodec : IDisposable
         }
         catch
         {
-            // Release whatever loaded before the failure; the fields are still null for the rest.
             _acoustic?.Dispose();
             _semantic?.Dispose();
             _quantizer?.Dispose();

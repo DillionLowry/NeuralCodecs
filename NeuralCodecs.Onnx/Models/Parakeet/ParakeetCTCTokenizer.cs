@@ -34,7 +34,7 @@ public class ParakeetCTCTokenizer : IDisposable
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
     private readonly (string, string)[] _merges;
-    // Merge pair -> priority (index in _merges; lower merges first).
+    // Merge pair -> priority (index in _merges, lower merges first).
     private readonly Dictionary<(string, string), int> _mergeRanks;
     private readonly Regex _preTokenizeRegex;
     private readonly Regex _whitespaceRegex;

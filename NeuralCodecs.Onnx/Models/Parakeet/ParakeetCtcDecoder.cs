@@ -340,7 +340,7 @@ internal static class ParakeetCtcDecoder
         int state = states == 1 || score[states - 1] >= score[states - 2] ? states - 1 : states - 2;
         if (double.IsNegativeInfinity(score[state]))
         {
-            // More tokens than frames cannot be aligned; fall back to the greedy path.
+            // More tokens than frames cannot be aligned, fall back to the greedy path.
             return GreedyPath(logProbs, frames, vocabSize);
         }
 

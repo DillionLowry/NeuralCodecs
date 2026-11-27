@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Config;
+
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
 /// <summary>
@@ -23,6 +25,27 @@ public class OmniVoiceGenerationConfig
     /// Seeds position and class sampling. Null uses a shared random source.
     /// </summary>
     public int? Seed { get; init; }
+
+    /// <summary>
+    /// Checks the settings. <see cref="NumStep"/>, <see cref="TShift"/> and
+    /// <see cref="AudioChunkThreshold"/> must be greater than 0. <see cref="GuidanceScale"/>,
+    /// the temperatures (0 picks greedily), <see cref="AudioChunkDuration"/> (0 turns chunking
+    /// off), <see cref="PadDuration"/> and <see cref="FadeDuration"/> must be 0 or more.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    public virtual void Validate()
+    {
+        OptionChecks.Positive(NumStep, nameof(NumStep));
+        OptionChecks.NonNegative(GuidanceScale, nameof(GuidanceScale));
+        OptionChecks.Positive(TShift, nameof(TShift));
+        OptionChecks.Finite(LayerPenaltyFactor, nameof(LayerPenaltyFactor));
+        OptionChecks.NonNegative(PositionTemperature, nameof(PositionTemperature));
+        OptionChecks.NonNegative(ClassTemperature, nameof(ClassTemperature));
+        OptionChecks.NonNegative(AudioChunkDuration, nameof(AudioChunkDuration));
+        OptionChecks.Positive(AudioChunkThreshold, nameof(AudioChunkThreshold));
+        OptionChecks.NonNegative(PadDuration, nameof(PadDuration));
+        OptionChecks.NonNegative(FadeDuration, nameof(FadeDuration));
+    }
 }
 
 /// <summary>
@@ -48,14 +71,28 @@ public sealed class OmniVoiceOptions : OmniVoiceGenerationConfig
     public VoiceClonePrompt? VoiceClonePrompt { get; init; }
 
     /// <summary>
-    /// Fixed output duration in seconds. Overrides <see cref="Speed"/>.
+    /// Fixed output duration in seconds, greater than 0. Overrides <see cref="Speed"/>.
     /// </summary>
     public double? Duration { get; init; }
 
     /// <summary>
-    /// Speech rate multiplier used to estimate the output length.
+    /// Speech rate multiplier used to estimate the output length. Must be greater than 0.
     /// </summary>
     public double? Speed { get; init; }
+
+    /// <summary>
+    /// Checks the decoding settings (see <see cref="OmniVoiceGenerationConfig.Validate"/>) and
+    /// that <see cref="Duration"/> and <see cref="Speed"/>, when set, are greater than 0.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    public override void Validate()
+    {
+        base.Validate();
+        if (Duration is { } duration)
+            OptionChecks.Positive(duration, nameof(Duration));
+        if (Speed is { } speed)
+            OptionChecks.Positive(speed, nameof(Speed));
+    }
 }
 
 /// <summary>
