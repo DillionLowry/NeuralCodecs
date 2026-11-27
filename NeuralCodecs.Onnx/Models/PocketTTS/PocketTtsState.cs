@@ -96,6 +96,11 @@ internal sealed class PocketTtsState : IDisposable
         for (var i = 0; i < _entries.Length; i++)
         {
             var index = outputOffset + _entries[i].Index;
+            if ((uint)index >= (uint)outputs.Length)
+            { 
+                throw new InvalidOperationException(
+                    $"State output {index} is missing: the run returned {outputs.Length} outputs.");
+            }
             var next = outputs[index] ?? throw new InvalidOperationException(
                 $"The model did not return state output {index}.");
             if (_owned[i])

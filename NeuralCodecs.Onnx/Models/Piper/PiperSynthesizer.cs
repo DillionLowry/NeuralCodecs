@@ -118,7 +118,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
                 ?? throw new InvalidDataException($"Failed to parse voice config '{configPath}'.");
         }
 
-        var symbols = (config.PhonemeIdMap ?? []).ToDictionary(pair => pair.Key, pair => (int)pair.Value[0]);
+        var symbols = (config.PhonemeIdMap ?? [])
+            .Where(pair => pair.Value is { Length: > 0 })
+            .ToDictionary(pair => pair.Key, pair => (int)pair.Value[0]);
         var phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, symbols);
 
         var sessionOptions = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
@@ -155,6 +157,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         _phonemeQueue.Clear();
 
         PiperSynthesizeOptions resolved = options ?? GetDefaultOptions();
+        if (_numSpeakers > 1 && (resolved.SpeakerId < 0 || resolved.SpeakerId >= _numSpeakers))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options),
+                $"Speaker ID {resolved.SpeakerId} is out of range for this voice, which has {_numSpeakers} speakers.");
+        }
+
         _lengthScale = resolved.LengthScale;
         _noiseScale = resolved.NoiseScale;
         _noiseWScale = resolved.NoiseWScale;

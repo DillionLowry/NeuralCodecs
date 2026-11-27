@@ -636,12 +636,20 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return result;
     }
 
+    /// <summary>
+    /// Adds a batch dimension to [tokens, dim] text embeddings. Returns null when the conditioner
+    /// already returned [1, tokens, dim], so the caller uses the original value.
+    /// </summary>
     private static OrtValue? WithBatchDimension(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
-        return shape.Length == 2
-            ? OrtValue.CreateTensorValueFromMemory(value.GetTensorDataAsSpan<float>().ToArray(), [1, shape[0], shape[1]])
-            : null;
+        return shape.Length switch
+        {
+            2 => OrtValue.CreateTensorValueFromMemory(value.GetTensorDataAsSpan<float>().ToArray(), [1, shape[0], shape[1]]),
+            3 when shape[0] == 1 => null,
+            _ => throw new InvalidOperationException(
+                $"The text conditioner returned shape [{string.Join(", ", shape)}]; expected [tokens, dim] or [1, tokens, dim].")
+        };
     }
 
     private static OrtValue EmptyTensor(int depth) =>

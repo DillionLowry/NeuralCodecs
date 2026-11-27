@@ -1123,7 +1123,6 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             _tokenizer?.Dispose();
             CleanupSpeakerHotPath();
             _speakerSession?.Dispose();
-            //_bpeTokenizer?.Dispose();
             _runOpts?.Dispose();
         }
         _disposed = true;

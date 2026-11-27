@@ -70,7 +70,15 @@ public partial class SNAC : INeuralCodec
             0,
             OrtMemType.Default);
 
-        InitializeSessions();
+        try
+        {
+            InitializeSessions();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -95,7 +103,15 @@ public partial class SNAC : INeuralCodec
             0,
             OrtMemType.Default);
 
-        _decoderSession = _sessionManager.CreateSession(_decoderPath);
+        try
+        {
+            InitializeSessions();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
