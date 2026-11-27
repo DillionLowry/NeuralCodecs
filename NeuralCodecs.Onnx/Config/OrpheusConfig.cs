@@ -100,7 +100,9 @@ public class OrpheusConfig : IModelConfig
         public string Voice { get; set; } = Voices.Tara;
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 2048.
+        /// Maximum sequence length in tokens, prompt included (GenAI <c>max_length</c>).
+        /// Generation stops when the prompt plus the generated tokens reach it. Must be larger
+        /// than the prompt and no larger than the export's context length. Default: 2048.
         /// </summary>
         public int MaxLength { get; set; } = 2048;
 
@@ -118,6 +120,10 @@ public class OrpheusConfig : IModelConfig
 
         public bool EarlyStopping { get; set; } = true;
         public float LengthPenalty { get; set; } = 1.0f;
+        /// <summary>
+        /// Minimum sequence length in tokens, prompt included (GenAI <c>min_length</c>). Must be
+        /// between 0 and <see cref="MaxLength"/>. Default: 0.
+        /// </summary>
         public int MinLength { get; set; } = 0;
         public int NumBeams { get; set; } = 1;
         public int NumReturnSequences { get; set; } = 1;

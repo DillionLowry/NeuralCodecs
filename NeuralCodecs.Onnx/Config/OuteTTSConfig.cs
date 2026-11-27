@@ -188,8 +188,10 @@ public class OuteTTSConfig : IModelConfig
         public SpeakerProfile? Speaker { get; set; } = SpeakerProfile.None;
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 8192 (OuteTTS max context). Recommended
-        /// to stay under 7000 tokens for best results.
+        /// Maximum sequence length in tokens, prompt included (GenAI <c>max_length</c>).
+        /// Generation stops when the prompt plus the generated tokens reach it. Must be larger
+        /// than the prompt. Default: 7000. OuteTTS was trained with an 8192-token context, and
+        /// the model card recommends staying under 7000 tokens.
         /// </summary>
         public int MaxLength { get; set; } = 7000;
 
@@ -241,7 +243,8 @@ public class OuteTTSConfig : IModelConfig
         public float LengthPenalty { get; set; } = 1.0f;
 
         /// <summary>
-        /// Minimum number of tokens to generate. Default: 0.
+        /// Minimum sequence length in tokens, prompt included (GenAI <c>min_length</c>). Must be
+        /// between 0 and <see cref="MaxLength"/>. Default: 0.
         /// </summary>
         public int MinLength { get; set; } = 0;
 
