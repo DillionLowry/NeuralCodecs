@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models.NeuCodec;
@@ -9,7 +10,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -22,6 +22,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
+    private readonly int[] _endTokenIds;
     private readonly NeuTTSPhonemizer _phonemizer;
     private readonly NeuCodecDecoder? _neuCodecDecoder;
     private readonly string _modelPath;
@@ -30,7 +31,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     private readonly bool _ownsDecoder;
     private bool _disposed;
 
-    private const string SPEECH_GENERATION_END_TAG = "<|SPEECH_GENERATION_END|>";
     private const string TEXT_PROMPT_START_TAG = "<|TEXT_PROMPT_START|>";
     private const string TEXT_PROMPT_END_TAG = "<|TEXT_PROMPT_END|>";
     private const string SPEECH_GENERATION_START_TAG = "<|SPEECH_GENERATION_START|>";
@@ -42,9 +42,18 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// </summary>
     public int SampleRate => NeuCodecDecoder.SampleRate;
 
-    [GeneratedRegex(@"<\|speech_(\d+)\|>", RegexOptions.Compiled | RegexOptions.CultureInvariant)]
-    private static partial Regex SpeechCodeRegex();
-
+    /// <summary>
+    /// Loads NeuTTS from a GenAI model directory and a NeuCodec decoder file.
+    /// </summary>
+    /// <param name="modelPath">GenAI model directory (with genai_config.json). Use an FP32 export.</param>
+    /// <param name="codecModelPath">NeuCodec ONNX decoder file.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults (CUDA for the language model).
+    /// The codec decoder takes the other settings but keeps its own device, CPU, where it is about
+    /// 12x faster than on CUDA.
+    /// </param>
+    /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults.</param>
+    /// <exception cref="LoadException">The model, tokenizer, phonemizer or codec cannot be loaded.</exception>
     public NeuTTS(string modelPath, string codecModelPath, OnnxRuntimeOptions? runtimeOptions = null, EspeakConfig? espeakConfig = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -63,18 +72,36 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         try
         {
             _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
+            VerifySpeechTokenLayout(_tokenizer);
             _phonemizer = CreatePhonemizer(espeakConfig);
-            _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
+            // The codec keeps its own device (NeuCodecConfig.Device, CPU), where it is about 12x
+            // faster than on CUDA but the other runtime settings carry over.
+            _neuCodecDecoder = new NeuCodecDecoder(codecModelPath,
+                runtimeOptions: runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null });
         }
-        catch
+        catch (Exception ex)
         {
             _phonemizer?.Dispose();
             _tokenizer?.Dispose();
             _model.Dispose();
-            throw;
+            if (ex is LoadException)
+                throw;
+            throw new LoadException($"Failed to initialize NeuTTS: {ex.Message}", ex, "NeuTTS", modelPath);
         }
     }
 
+    /// <summary>
+    /// Creates NeuTTS from a loaded GenAI model and a NeuCodec decoder file.
+    /// </summary>
+    /// <param name="model">The GenAI model. Use an FP32 export.</param>
+    /// <param name="codecModelPath">NeuCodec ONNX decoder file. The decoder runs on CPU.</param>
+    /// <param name="ownsModel">
+    /// Whether this instance disposes <paramref name="model"/>. Ownership passes only when the
+    /// constructor succeeds: if it throws, the model is not disposed and the caller still owns it.
+    /// </param>
+    /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults.</param>
+    /// <exception cref="LoadException">The tokenizer, phonemizer or codec cannot be loaded.</exception>
     public NeuTTS(Model model, string codecModelPath, bool ownsModel = true, EspeakConfig? espeakConfig = null)
     {
         if (model is null)
@@ -91,18 +118,35 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         try
         {
             _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
+            VerifySpeechTokenLayout(_tokenizer);
             _phonemizer = CreatePhonemizer(espeakConfig);
             _neuCodecDecoder = new NeuCodecDecoder(codecModelPath);
         }
-        catch
+        catch (Exception ex)
         {
             // The caller keeps ownership of the model when construction fails.
             _phonemizer?.Dispose();
             _tokenizer?.Dispose();
-            throw;
+            if (ex is LoadException)
+                throw;
+            throw new LoadException($"Failed to initialize NeuTTS: {ex.Message}", ex, "NeuTTS", "");
         }
     }
 
+    /// <summary>
+    /// Creates NeuTTS from a loaded GenAI model and NeuCodec decoder.
+    /// </summary>
+    /// <param name="model">The GenAI model. Use an FP32 export.</param>
+    /// <param name="decoder">The NeuCodec decoder.</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>.</param>
+    /// <param name="ownsDecoder">Whether this instance disposes <paramref name="decoder"/>.</param>
+    /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults.</param>
+    /// <remarks>
+    /// Ownership passes only when the constructor succeeds: if it throws, neither the model nor
+    /// the decoder is disposed, and the caller still owns both.
+    /// </remarks>
+    /// <exception cref="LoadException">The tokenizer or phonemizer cannot be created.</exception>
     public NeuTTS(Model model, NeuCodecDecoder decoder, bool ownsModel = true, bool ownsDecoder = true, EspeakConfig? espeakConfig = null)
     {
         if (model is null)
@@ -116,15 +160,19 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsModel = ownsModel;
         _ownsDecoder = ownsDecoder;
         _model = model;
-        _tokenizer = new Tokenizer(_model);
         try
         {
+            _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
+            VerifySpeechTokenLayout(_tokenizer);
             _phonemizer = CreatePhonemizer(espeakConfig);
         }
-        catch
+        catch (Exception ex)
         {
-            _tokenizer.Dispose();
-            throw;
+            _tokenizer?.Dispose();
+            if (ex is LoadException)
+                throw;
+            throw new LoadException($"Failed to initialize NeuTTS: {ex.Message}", ex, "NeuTTS", "");
         }
         _neuCodecDecoder = decoder;
     }
@@ -174,10 +222,14 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
                $"assistant:{SPEECH_GENERATION_START_TAG}{codesString}";
     }
 
-    private long GetTokenId(string token)
+    /// <summary>
+    /// Number of prompt tokens generation sends for these arguments.
+    /// <see cref="GenerationOptions.MaxLength"/> must be larger.
+    /// </summary>
+    internal int CountPromptTokens(string text, ReadOnlySpan<long> refCodes, string refText)
     {
-        int tokenId = NeuTTSPhonemizer.GetSpecialTokenId(token);
-        return tokenId >= 0 ? tokenId : 0;
+        using var sequences = _tokenizer.Encode(ApplyChatTemplate(refCodes, refText, text));
+        return sequences[0].Length;
     }
 
     private const int FirstSpeechTokenId = 151671;
@@ -191,9 +243,41 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     private static bool IsSpeechToken(long token) => token is >= FirstSpeechTokenId and <= LastSpeechTokenId;
 
     /// <summary>
+    /// Speech code <c>n</c> is token <c>&lt;|speech_n|&gt;</c>, and the 65536 speech tokens have
+    /// consecutive ids, so codes are read from token ids without detokenizing. Checks that the
+    /// export's tokenizer has that layout.
+    /// </summary>
+    /// <exception cref="LoadException">The tokenizer has a different speech token layout.</exception>
+    private static void VerifySpeechTokenLayout(Tokenizer tokenizer)
+    {
+        foreach (var (id, expected) in new[] { (FirstSpeechTokenId, "<|speech_0|>"), (LastSpeechTokenId, "<|speech_65535|>") })
+        {
+            using var stream = tokenizer.CreateStream();
+            var actual = stream.Decode(id);
+            if (actual != expected)
+                throw new LoadException(
+                    $"Token {id} decodes to '{actual}', not '{expected}'. This tokenizer does not match NeuTTS Air.",
+                    "NeuTTS", "");
+        }
+    }
+
+    /// <summary>
     /// A healthy model begins emitting speech immediately. Exports that produce NaN logits instead
     /// sample arbitrary non-speech tokens until the context is exhausted, so fail early and clearly.
     /// </summary>
+    /// <summary>
+    /// Generation stopped at <see cref="GenerationOptions.MaxLength"/>, which cuts the speech off
+    /// before its end.
+    /// </summary>
+    private static void WarnTruncated(int promptLength, GenerationOptions options) =>
+        Trace.TraceWarning(
+            $"NeuTTS reached MaxLength ({options.MaxLength} tokens, {promptLength} of them prompt) before the end of speech, so the audio is cut off. " +
+            "Increase MaxLength or shorten the text.");
+
+    // genai_config.json lists this as an end token, so GenAI stops on it. The loops also stop on
+    // it in case an export does not list it.
+    private const int SpeechGenerationEndTokenId = NeuTTSPhonemizer.SPEECH_GENERATION_END_TOKEN_ID;
+
     private void ThrowIfSpeechNeverStarted(List<long> tokens)
     {
         if (tokens.Count != MaxLeadingNonSpeechTokens || tokens.Exists(IsSpeechToken))
@@ -230,59 +314,57 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
         var generator = new Generator(_model, generatorParams);
 
-        var eosTokenId = GetTokenId(SPEECH_GENERATION_END_TAG);
+        const long eosTokenId = SpeechGenerationEndTokenId;
 
         try
         {
             generator.AppendTokenSequences(sequences);
 
             int promptLength = generator.GetSequence(0).Length;
-            var tokenList = new List<long>(options.MaxLength);
+            int sequenceLength = promptLength;
+            bool reachedMaxLength = false;
+            var tokenList = new List<long>(options.MaxLength - promptLength);
 
             long lastToken = -1;
             int duplicateCount = 0;
 
+            // GenAI stops at max_length (prompt included) or on an end token. The token that
+            // fills max_length is kept, end tokens are not returned.
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 generator.GenerateNextToken();
 
-                if (generator.IsDone())
-                    break;
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long currentToken))
+                    continue;
 
-                var generatedSequence = generator.GetSequence(0);
-                if (generatedSequence.Length > promptLength)
+                // A real token that leaves the generator done filled MaxLength.
+                reachedMaxLength = generator.IsDone();
+
+                if (currentToken == lastToken)
                 {
-                    long currentToken = generatedSequence[^1];
-
-                    if (currentToken == lastToken)
+                    duplicateCount++;
+                    if (duplicateCount >= MaxConsecutiveDuplicates && options.Fp16Mode)
                     {
-                        duplicateCount++;
-                        if (duplicateCount >= MaxConsecutiveDuplicates && options.Fp16Mode)
-                        {
-                            Trace.TraceWarning($"NeuTTS mode collapse: {duplicateCount} consecutive duplicates of token {currentToken}.");
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        duplicateCount = 0;
-                        lastToken = currentToken;
-                    }
-
-                    tokenList.Add(currentToken);
-                    ThrowIfSpeechNeverStarted(tokenList);
-
-                    if (currentToken == eosTokenId)
-                        break;
-
-                    if (tokenList.Count >= options.MaxLength)
-                    {
-                        Trace.TraceWarning("NeuTTS reached MaxLength before the end-of-speech token.");
+                        Trace.TraceWarning($"NeuTTS mode collapse: {duplicateCount} consecutive duplicates of token {currentToken}.");
                         break;
                     }
                 }
+                else
+                {
+                    duplicateCount = 0;
+                    lastToken = currentToken;
+                }
+
+                tokenList.Add(currentToken);
+                ThrowIfSpeechNeverStarted(tokenList);
+
+                if (currentToken == eosTokenId)
+                    break;
             }
+
+            if (reachedMaxLength)
+                WarnTruncated(promptLength, options);
 
             if (tokenList.Count < 5)
                 Trace.TraceWarning($"NeuTTS generated only {tokenList.Count} tokens (prompt {promptLength} tokens), which usually means fp16 numerical problems.");
@@ -316,111 +398,68 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
         var generator = new Generator(_model, generatorParams);
 
-        var eosTokenId = GetTokenId(SPEECH_GENERATION_END_TAG);
+        const long eosTokenId = SpeechGenerationEndTokenId;
 
         try
         {
             generator.AppendTokenSequences(sequences);
 
             int promptLength = generator.GetSequence(0).Length;
-            var tokenList = new List<long>(options.MaxLength);
-
-            const long MaxFSQCode = 65535;
-            int lastExtractedCount = 0;
+            int sequenceLength = promptLength;
+            bool reachedMaxLength = false;
+            var tokenList = new List<long>(options.MaxLength - promptLength);
             int streamedCount = 0;
 
             long lastToken = -1;
             int duplicateCount = 0;
 
+            // Same loop as GenerateSpeechCodes. Each speech token is yielded as its code as soon
+            // as it is generated.
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // GenerateNextToken blocks for a full model step. Yielding first keeps each step
+                // off the caller's synchronization context.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 generator.GenerateNextToken();
 
-                if (generator.IsDone())
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long currentToken))
+                    continue;
+
+                // A real token that leaves the generator done filled MaxLength.
+                reachedMaxLength = generator.IsDone();
+
+                if (currentToken == lastToken)
+                {
+                    duplicateCount++;
+                    if (duplicateCount >= MaxConsecutiveDuplicates && options.Fp16Mode)
+                    {
+                        Trace.TraceWarning($"NeuTTS mode collapse at token {tokenList.Count}.");
+                        break;
+                    }
+                }
+                else
+                {
+                    duplicateCount = 0;
+                    lastToken = currentToken;
+                }
+
+                tokenList.Add(currentToken);
+                ThrowIfSpeechNeverStarted(tokenList);
+
+                if (IsSpeechToken(currentToken))
+                {
+                    streamedCount++;
+                    yield return currentToken - FirstSpeechTokenId;
+                }
+
+                if (currentToken == eosTokenId)
                     break;
-
-                var generatedSequence = generator.GetSequence(0);
-                if (generatedSequence.Length > promptLength)
-                {
-                    long currentToken = generatedSequence[^1];
-
-                    if (currentToken == lastToken)
-                    {
-                        duplicateCount++;
-                        if (duplicateCount >= MaxConsecutiveDuplicates && options.Fp16Mode)
-                        {
-                            Trace.TraceWarning($"NeuTTS mode collapse at token {tokenList.Count}.");
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        duplicateCount = 0;
-                        lastToken = currentToken;
-                    }
-
-                    tokenList.Add(currentToken);
-                    ThrowIfSpeechNeverStarted(tokenList);
-
-                    int extractInterval = options.Fp16Mode ? 5 : 10;
-
-                    if (tokenList.Count % extractInterval == 0 || currentToken == eosTokenId)
-                    {
-                        var decodedText = DecodeTokens([.. tokenList]);
-                        var matches = SpeechCodeRegex().Matches(decodedText);
-
-                        for (int i = lastExtractedCount; i < matches.Count; i++)
-                        {
-                            var match = matches[i];
-                            if (match.Success && match.Groups.Count > 1)
-                            {
-                                ReadOnlySpan<char> codeStr = match.Groups[1].ValueSpan;
-                                if (long.TryParse(codeStr, out long code))
-                                {
-                                    if (code >= 0 && code <= MaxFSQCode)
-                                    {
-                                        streamedCount++;
-                                        yield return code;
-                                    }
-                                }
-                            }
-                        }
-
-                        lastExtractedCount = matches.Count;
-                    }
-
-                    if (currentToken == eosTokenId)
-                        break;
-
-                    if (tokenList.Count >= options.MaxLength)
-                    {
-                        Trace.TraceWarning("NeuTTS reached MaxLength before the end-of-speech token.");
-                        break;
-                    }
-                }
             }
 
-            if (tokenList.Count > 0)
-            {
-                var decodedText = DecodeTokens([.. tokenList]);
-                var matches = SpeechCodeRegex().Matches(decodedText);
-
-                for (int i = lastExtractedCount; i < matches.Count; i++)
-                {
-                    var match = matches[i];
-                    if (match.Success && match.Groups.Count > 1)
-                    {
-                        ReadOnlySpan<char> codeStr = match.Groups[1].ValueSpan;
-                        if (long.TryParse(codeStr, out long code) && code >= 0 && code <= MaxFSQCode)
-                        {
-                            streamedCount++;
-                            yield return code;
-                        }
-                    }
-                }
-            }
+            if (reachedMaxLength)
+                WarnTruncated(promptLength, options);
 
             if (streamedCount == 0)
                 Trace.TraceWarning($"NeuTTS streamed no speech codes from {tokenList.Count} tokens, which usually means fp16 numerical problems.");
@@ -469,25 +508,32 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureDecoderInitialized();
         options ??= GenerationOptions.Default;
-        const int ChunkSize = 25;
 
-        var codeBuffer = new List<long>(ChunkSize);
+        // The reference codes are decoded as lookback context, so they are checked like the
+        // generated ones.
+        if (options.ValidateCodes)
+            ValidateSpeechCodes(refCodes.Span);
+
+        var stream = new NeuTTSStreamDecoder(_neuCodecDecoder!, refCodes.Span);
 
         await foreach (var code in GenerateSpeechCodesStreamAsync(text, refCodes, refText, options, cancellationToken).ConfigureAwait(false))
         {
-            codeBuffer.Add(code);
+            stream.Add(code);
 
-            if (codeBuffer.Count >= ChunkSize)
-            {
-                yield return DecodeSpeechCodes([.. codeBuffer], options, postProcessByDefault: true);
-                codeBuffer.Clear();
-            }
+            if (stream.TryDecodeChunk() is { } chunk)
+                yield return PostProcessStreamed(chunk, options);
         }
 
-        if (codeBuffer.Count > 0)
-        {
-            yield return DecodeSpeechCodes([.. codeBuffer], options, postProcessByDefault: true);
-        }
+        var rest = stream.Flush();
+        if (rest.Length > 0)
+            yield return PostProcessStreamed(rest, options);
+    }
+
+    private static float[] PostProcessStreamed(float[] audio, GenerationOptions options)
+    {
+        if (options.ApplyPostProcessing ?? true)
+            PostProcessAudioInPlace(audio.AsSpan(), options.OutputGain);
+        return audio;
     }
 
     #endregion Async Token Generation
@@ -568,7 +614,9 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     }
 
     /// <summary>
-    /// Streams audio decoded every 25 speech codes (0.5 s). The voice is chosen as in <see
+    /// Streams audio in chunks of 25 speech codes (0.5 s). Each chunk is decoded with the codes
+    /// around it and crossfaded into the next, as the upstream NeuTTS streaming does, so a chunk
+    /// is returned once six more codes have been generated. The voice is chosen as in <see
     /// cref="Synthesize(string, GenerationOptions?, CancellationToken)"/>.
     /// </summary>
     public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
@@ -602,32 +650,30 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         return ExtractSpeechCodes(generatedTokens.AsSpan());
     }
 
+    /// <summary>
+    /// Returns the speech code of every <c>&lt;|speech_n|&gt;</c> token in
+    /// <paramref name="generatedTokens"/>, in order. Other tokens are skipped.
+    /// </summary>
     public long[] ExtractSpeechCodes(ReadOnlySpan<long> generatedTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var decodedText = DecodeTokens(generatedTokens);
-        var matches = SpeechCodeRegex().Matches(decodedText);
 
-        const long MaxFSQCode = 65535;
-
-        var result = new List<long>(matches.Count);
-
-        foreach (Match match in matches)
+        int count = 0;
+        foreach (var token in generatedTokens)
         {
-            if (match.Success && match.Groups.Count > 1)
-            {
-                ReadOnlySpan<char> codeStr = match.Groups[1].ValueSpan;
-                if (long.TryParse(codeStr, out long code))
-                {
-                    if (code >= 0 && code <= MaxFSQCode)
-                    {
-                        result.Add(code);
-                    }
-                }
-            }
+            if (IsSpeechToken(token))
+                count++;
         }
 
-        return [.. result];
+        var result = new long[count];
+        int index = 0;
+        foreach (var token in generatedTokens)
+        {
+            if (IsSpeechToken(token))
+                result[index++] = token - FirstSpeechTokenId;
+        }
+
+        return result;
     }
 
     #endregion Speech Code Extraction
@@ -657,8 +703,12 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     public (int totalTokens, int speechTokens, int textTokens) GetTokenStats(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var decodedText = DecodeTokens(tokens);
-        int speechTokens = SpeechCodeRegex().Count(decodedText);
+        int speechTokens = 0;
+        foreach (var token in tokens)
+        {
+            if (IsSpeechToken(token))
+                speechTokens++;
+        }
         int textTokens = tokens.Length - speechTokens;
         return (tokens.Length, speechTokens, textTokens);
     }
@@ -672,21 +722,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         return ToPhones(text);
     }
 
-    public object? GetService(Type serviceType, object? serviceKey = null)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return
-            serviceKey is not null ? null :
-            serviceType == typeof(Model) ? _model :
-            serviceType == typeof(Tokenizer) ? _tokenizer :
-            serviceType == typeof(NeuCodecDecoder) ? _neuCodecDecoder :
-            serviceType?.IsInstanceOfType(this) is true ? this :
-            null;
-    }
 
-    #endregion Utility Methods
-
-    #region Static Utility Methods
 
     public static long[] LoadReferenceCodes(string codesFilePath)
     {
@@ -781,21 +817,24 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         File.WriteAllBytes(filePath, bytes);
     }
 
-    #endregion Static Utility Methods
+    #endregion Utility Methods
 
     #region Private Methods
+
+    private static void ValidateSpeechCodes(ReadOnlySpan<long> codes)
+    {
+        const long MaxFSQCode = 65535;
+        foreach (var code in codes)
+        {
+            if (code is < 0 or > MaxFSQCode)
+                throw new InvalidOperationException($"Speech code {code} is outside the valid range 0 to {MaxFSQCode}.");
+        }
+    }
 
     private float[] DecodeSpeechCodes(long[] codes, GenerationOptions options, bool postProcessByDefault)
     {
         if (options.ValidateCodes)
-        {
-            const long MaxFSQCode = 65535;
-            foreach (var code in codes)
-            {
-                if (code is < 0 or > MaxFSQCode)
-                    throw new InvalidOperationException($"Speech code {code} is outside the valid range 0 to {MaxFSQCode}.");
-            }
-        }
+            ValidateSpeechCodes(codes);
 
         var audio = _neuCodecDecoder!.DecodeToMonoAudio(codes.AsSpan());
 
@@ -808,10 +847,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options, int promptLength)
     {
         // max_length includes the prompt and all generated tokens.
-        if (promptLength >= options.MaxLength)
-            throw new ArgumentException(
-                $"Prompt has {promptLength} tokens, which leaves no room to generate within MaxLength {options.MaxLength}. " +
-                "Use shorter reference audio or text, or increase MaxLength.");
+        GenAiSearchOptions.ValidateLength(options.MaxLength, options.MinLength, promptLength);
 
         var minLength = Math.Min(Math.Max(options.MinLength, promptLength + options.MinNewTokens), options.MaxLength);
 
