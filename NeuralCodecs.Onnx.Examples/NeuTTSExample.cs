@@ -65,7 +65,7 @@ namespace NeuralCodecs.Onnx.Examples
                 //{
                 //    try
                 //    {
-                //        await BasicTTSExampleFp16(path, codecModelPath, targetText, referenceCodes, referenceText, tag: path?.Split(Path.DirectorySeparatorChar).Last() ?? "");
+                //        await CompareExportExample(path, codecModelPath, targetText, referenceCodes, referenceText, tag: path?.Split(Path.DirectorySeparatorChar).Last() ?? "");
                 //    }
                 //    catch (Exception ex)
                 //    {
@@ -143,12 +143,17 @@ namespace NeuralCodecs.Onnx.Examples
             //Console.WriteLine("  Saved to: basic_synthesis.wav");
         }
 
-        private static async Task BasicTTSExampleFp16(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
+        /// <summary>
+        /// Synthesizes the same text with one export at several top-k values, for comparing the
+        /// exports in <c>NeuTTS:ComparisonModelDirectories</c>. Use FP32 exports: every local FP16
+        /// NeuTTS export tested produces NaN logits, and NeuTTS stops such a run after 32 tokens.
+        /// </summary>
+        private static async Task CompareExportExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
-            //var stopwatch = Stopwatch.StartNew();
-            var options = NeuTTS.GenerationOptions.Fp16Default;
+            var options = NeuTTS.GenerationOptions.Default;
+            var suffix = string.IsNullOrEmpty(tag) ? "" : $"_{tag}";
 
             var topKOptions = new[] { 5, 10, 15, 25, 35, 50 };
 
@@ -160,13 +165,7 @@ namespace NeuralCodecs.Onnx.Examples
                 var rtf = result.DurationSeconds > 0 ? timer.Elapsed.TotalSeconds / result.DurationSeconds : 0;
                 Console.WriteLine($"  [TopK={topK}] RTF: {rtf:F2}x, Duration: {result.DurationSeconds:F2}s, Codes: {result.CodeCount}");
                 if (result.Audio is not null && result.Audio.Length > 0)
-                {
-                    if (!string.IsNullOrEmpty(tag))
-                    {
-                        tag = $"_{tag}";
-                    }
-                    await SaveAudioToWav(result.Audio, $"basic_synthesis{tag}_topk{topK}_{Guid.NewGuid()}.wav");
-                }
+                    await SaveAudioToWav(result.Audio, $"basic_synthesis{suffix}_topk{topK}_{Guid.NewGuid()}.wav");
             }
         }
 

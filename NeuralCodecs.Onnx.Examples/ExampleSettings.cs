@@ -151,9 +151,6 @@ public sealed class ParakeetSettings
     /// <summary>Parakeet CTC 1.1B model file.</summary>
     public string LargeModelPath { get; set; } = "";
 
-    /// <summary>Model used by the enhanced test program.</summary>
-    public string EnhancedTestModelPath { get; set; } = "";
-
     /// <summary>Single audio file for the basic transcription example.</summary>
     public string SampleAudioPath { get; set; } = "";
 
