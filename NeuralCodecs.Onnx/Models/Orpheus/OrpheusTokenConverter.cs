@@ -1,5 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
-using System.Buffers;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -10,49 +10,83 @@ namespace NeuralCodecs.Onnx.Models.Orpheus;
 /// that generates audio tokens in groups of 7. These tokens must be redistributed into SNAC's
 /// 3-layer hierarchical structure.
 /// </summary>
+/// <remarks>
+/// Audio tokens are those at or above <see cref="CODE_TOKEN_OFFSET"/>. The n-th audio token is
+/// slot <c>n % 7</c> of frame <c>n / 7</c>, and its code is
+/// <c>token - CODE_TOKEN_OFFSET - slot * 4096</c>. A frame with a code outside 0 to 4095 (a token
+/// generated for the wrong slot) is skipped as a whole, so the frames after it keep their slots.
+/// </remarks>
 public static class OrpheusTokenConverter
 {
     public const int CODE_TOKEN_OFFSET = 128266;
-    private const int TOKENS_PER_FRAME = 7;
-    private const int CODEBOOK_SIZE = 4096;
+    private const int TOKENS_PER_FRAME = SnacFrames.CodesPerFrame;
+    private const int CODEBOOK_SIZE = SnacFrames.CodebookSize;
 
     /// <summary>
-    /// Converts Orpheus TTS token IDs to SNAC audio codes. Automatically filters out invalid tokens
-    /// (stop tokens, padding) and truncates to nearest multiple of 7.
+    /// Converts Orpheus TTS token IDs to SNAC audio codes. Tokens below
+    /// <see cref="CODE_TOKEN_OFFSET"/> (stop tokens, padding) are ignored, an incomplete last
+    /// frame is dropped, and frames with an invalid code are skipped.
     /// </summary>
-    /// <param name="tokenIds">Token IDs from Orpheus TTS model (must be &gt;= CODE_TOKEN_OFFSET)</param>
+    /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
     /// <returns>Array of 3 OrtValue objects representing SNAC codes at hierarchical levels</returns>
+    /// <exception cref="ArgumentException">
+    /// The tokens contain no complete frame, or no frame with valid codes.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static OrtValue[] ConvertTokensToSnacCodes(ReadOnlySpan<long> tokenIds)
     {
-        var audioTokens = FilterAudioTokensOptimized(tokenIds, out int validCount);
-
-        if (validCount == 0)
+        int audioCount = 0;
+        foreach (var token in tokenIds)
         {
-            ArrayPool<long>.Shared.Return(audioTokens);
-            throw new ArgumentException("No audio tokens found in input", nameof(tokenIds));
+            if (token >= CODE_TOKEN_OFFSET)
+                audioCount++;
         }
 
-        int numFrames = validCount / TOKENS_PER_FRAME;
+        if (audioCount == 0)
+            throw new ArgumentException("No audio tokens found in input", nameof(tokenIds));
+
+        int numFrames = audioCount / TOKENS_PER_FRAME;
 
         if (numFrames == 0)
-        {
-            ArrayPool<long>.Shared.Return(audioTokens);
             throw new ArgumentException(
-                $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {validCount}.",
+                $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {audioCount}.",
                 nameof(tokenIds));
+
+        // The OrtValues pin these arrays, so they are allocated rather than rented.
+        var codes0 = new long[numFrames];
+        var codes1 = new long[numFrames * 2];
+        var codes2 = new long[numFrames * 4];
+
+        Span<long> frameTokens = stackalloc long[TOKENS_PER_FRAME];
+        Span<long> frameCodes = stackalloc long[TOKENS_PER_FRAME];
+        int filled = 0;
+        int framesRead = 0;
+        int validFrames = 0;
+
+        foreach (var token in tokenIds)
+        {
+            if (token < CODE_TOKEN_OFFSET)
+                continue;
+
+            frameTokens[filled++] = token;
+            if (filled < TOKENS_PER_FRAME)
+                continue;
+
+            filled = 0;
+            if (TryMapFrame(frameTokens, frameCodes))
+                SnacFrames.Write(frameCodes, validFrames++, codes0, codes1, codes2);
+
+            if (++framesRead == numFrames)
+                break;
         }
 
-        int tokensToUse = numFrames * TOKENS_PER_FRAME;
+        if (validFrames == 0)
+            throw new ArgumentException($"None of the {numFrames} frames has valid SNAC codes.", nameof(tokenIds));
 
-        try
-        {
-            return RedistributeCodesOptimized(audioTokens.AsSpan(0, tokensToUse), numFrames);
-        }
-        finally
-        {
-            ArrayPool<long>.Shared.Return(audioTokens);
-        }
+        if (validFrames < numFrames)
+            Trace.TraceWarning($"Orpheus: skipped {numFrames - validFrames} of {numFrames} frames that contain a token for the wrong slot.");
+
+        return SnacFrames.CreateOrtValues(codes0, codes1, codes2, validFrames);
     }
 
     public static OrtValue[] ConvertTokensToSnacCodes(long[] tokenIds)
@@ -62,102 +96,17 @@ public static class OrpheusTokenConverter
         => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds));
 
     /// <summary>
-    /// Filters tokens to valid audio tokens. Returns an ArrayPool buffer that the caller must return.
+    /// Maps the seven audio tokens of one frame to SNAC codes.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static long[] FilterAudioTokensOptimized(ReadOnlySpan<long> tokenIds, out int validCount)
+    /// <param name="frameTokens">Seven consecutive audio tokens, starting at slot 0.</param>
+    /// <param name="frameCodes">Receives the seven codes.</param>
+    /// <returns>False when a token's code is outside its slot's 0 to 4095 range.</returns>
+    internal static bool TryMapFrame(ReadOnlySpan<long> frameTokens, Span<long> frameCodes)
     {
-        var buffer = ArrayPool<long>.Shared.Rent(tokenIds.Length);
-        int writeIdx = 0;
-        int audioTokenIndex = 0;
+        for (int slot = 0; slot < TOKENS_PER_FRAME; slot++)
+            frameCodes[slot] = frameTokens[slot] - CODE_TOKEN_OFFSET - (long)slot * CODEBOOK_SIZE;
 
-        ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
-        ref long bufferRef = ref MemoryMarshal.GetArrayDataReference(buffer);
-
-        for (int i = 0; i < tokenIds.Length; i++)
-        {
-            long token = Unsafe.Add(ref tokenRef, i);
-
-            if (token >= CODE_TOKEN_OFFSET)
-            {
-                long codeValue = token - CODE_TOKEN_OFFSET;
-                int positionOffset = audioTokenIndex % TOKENS_PER_FRAME * CODEBOOK_SIZE;
-                long finalValue = codeValue - positionOffset;
-
-                // Code 0 is valid. Dropping it would shift every later token out of its frame slot.
-                if (finalValue >= 0)
-                {
-                    Unsafe.Add(ref bufferRef, writeIdx++) = finalValue;
-                }
-
-                audioTokenIndex++;
-            }
-        }
-
-        validCount = writeIdx;
-        return buffer;
-    }
-
-    /// <summary>
-    /// Redistributes Orpheus tokens into SNAC's 3-layer hierarchical code structure.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static OrtValue[] RedistributeCodesOptimized(ReadOnlySpan<long> audioTokens, int numFrames)
-    {
-        var codes0 = GC.AllocateUninitializedArray<long>(numFrames);
-        var codes1 = GC.AllocateUninitializedArray<long>(numFrames * 2);
-        var codes2 = GC.AllocateUninitializedArray<long>(numFrames * 4);
-
-        ref long srcRef = ref MemoryMarshal.GetReference(audioTokens);
-        ref long dst0Ref = ref MemoryMarshal.GetArrayDataReference(codes0);
-        ref long dst1Ref = ref MemoryMarshal.GetArrayDataReference(codes1);
-        ref long dst2Ref = ref MemoryMarshal.GetArrayDataReference(codes2);
-
-        for (int frame = 0; frame < numFrames; frame++)
-        {
-            int baseIdx = frame * TOKENS_PER_FRAME;
-
-            // Layer 0: token 0
-            Unsafe.Add(ref dst0Ref, frame) = Unsafe.Add(ref srcRef, baseIdx);
-
-            // Layer 1: tokens 1 and 4
-            int l1Base = frame * 2;
-            Unsafe.Add(ref dst1Ref, l1Base) = Unsafe.Add(ref srcRef, baseIdx + 1);
-            Unsafe.Add(ref dst1Ref, l1Base + 1) = Unsafe.Add(ref srcRef, baseIdx + 4);
-
-            // Layer 2: tokens 2, 3, 5, 6
-            int l2Base = frame * 4;
-            Unsafe.Add(ref dst2Ref, l2Base) = Unsafe.Add(ref srcRef, baseIdx + 2);
-            Unsafe.Add(ref dst2Ref, l2Base + 1) = Unsafe.Add(ref srcRef, baseIdx + 3);
-            Unsafe.Add(ref dst2Ref, l2Base + 2) = Unsafe.Add(ref srcRef, baseIdx + 5);
-            Unsafe.Add(ref dst2Ref, l2Base + 3) = Unsafe.Add(ref srcRef, baseIdx + 6);
-        }
-
-        return CreateOrtValuesDirect(codes0, codes1, codes2, numFrames);
-    }
-
-    /// <summary>
-    /// Creates OrtValues directly from arrays.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static OrtValue[] CreateOrtValuesDirect(long[] codes0, long[] codes1, long[] codes2, int numFrames)
-    {
-        var ortValue0 = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            codes0.AsMemory(),
-            [1, numFrames]);
-
-        var ortValue1 = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            codes1.AsMemory(),
-            [1, numFrames * 2]);
-
-        var ortValue2 = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            codes2.AsMemory(),
-            [1, numFrames * 4]);
-
-        return [ortValue0, ortValue1, ortValue2];
+        return SnacFrames.IsValid(frameCodes[..TOKENS_PER_FRAME]);
     }
 
     /// <summary>
@@ -222,81 +171,26 @@ public static class OrpheusTokenConverter
     }
 
     /// <summary>
-    /// Pre-allocates and reuses a filtering buffer across repeated conversions.
+    /// Instance form of <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/>, with the same
+    /// results. The conversion no longer needs a filtering buffer, so there is nothing to reuse.
     /// </summary>
     public sealed class ReusableConverter : IDisposable
     {
-        private long[]? _filterBuffer;
         private bool _disposed;
 
+        /// <param name="maxTokens">Unused. Kept for source compatibility.</param>
         public ReusableConverter(int maxTokens = 4096)
         {
-            _filterBuffer = ArrayPool<long>.Shared.Rent(maxTokens);
+            ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        /// <inheritdoc cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/>
         public OrtValue[] Convert(ReadOnlySpan<long> tokenIds)
         {
-            if (_disposed || _filterBuffer is null)
-                throw new ObjectDisposedException(nameof(ReusableConverter));
-
-            if (tokenIds.Length > _filterBuffer.Length)
-            {
-                ArrayPool<long>.Shared.Return(_filterBuffer);
-                _filterBuffer = ArrayPool<long>.Shared.Rent(tokenIds.Length);
-            }
-
-            int writeIdx = 0;
-            int audioTokenIndex = 0;
-
-            ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
-            ref long bufferRef = ref MemoryMarshal.GetArrayDataReference(_filterBuffer);
-
-            for (int i = 0; i < tokenIds.Length; i++)
-            {
-                long token = Unsafe.Add(ref tokenRef, i);
-
-                if (token >= CODE_TOKEN_OFFSET)
-                {
-                    long codeValue = token - CODE_TOKEN_OFFSET;
-                    int positionOffset = audioTokenIndex % TOKENS_PER_FRAME * CODEBOOK_SIZE;
-                    long finalValue = codeValue - positionOffset;
-
-                    // Code 0 is valid (see FilterAudioTokensOptimized).
-                    if (finalValue >= 0)
-                    {
-                        Unsafe.Add(ref bufferRef, writeIdx++) = finalValue;
-                    }
-
-                    audioTokenIndex++;
-                }
-            }
-
-            if (writeIdx == 0)
-                throw new ArgumentException("No audio tokens found in input", nameof(tokenIds));
-
-            int numFrames = writeIdx / TOKENS_PER_FRAME;
-
-            if (numFrames == 0)
-                throw new ArgumentException(
-                    $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {writeIdx}.",
-                    nameof(tokenIds));
-
-            int tokensToUse = numFrames * TOKENS_PER_FRAME;
-
-            return RedistributeCodesOptimized(
-                new ReadOnlySpan<long>(_filterBuffer, 0, tokensToUse),
-                numFrames);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return ConvertTokensToSnacCodes(tokenIds);
         }
 
-        public void Dispose()
-        {
-            if (!_disposed && _filterBuffer != null)
-            {
-                ArrayPool<long>.Shared.Return(_filterBuffer);
-                _filterBuffer = null;
-                _disposed = true;
-            }
-        }
+        public void Dispose() => _disposed = true;
     }
 }
