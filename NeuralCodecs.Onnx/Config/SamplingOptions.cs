@@ -18,22 +18,23 @@ public abstract class SamplingOptions
     }
 
     /// <summary>
-    /// Sampling temperature. Higher values produce more varied output.
+    /// Sampling temperature. Higher values produce more varied output. Must be greater than 0
+    /// when <see cref="DoSample"/> is true.
     /// </summary>
     public float Temperature { get; set; }
 
     /// <summary>
-    /// Number of highest-probability tokens considered when sampling.
+    /// Number of highest-probability tokens considered when sampling. 0 turns the filter off.
     /// </summary>
     public int TopK { get; set; }
 
     /// <summary>
-    /// Nucleus sampling threshold.
+    /// Nucleus sampling threshold, greater than 0 and at most 1. 1 turns the filter off.
     /// </summary>
     public float TopP { get; set; }
 
     /// <summary>
-    /// Penalty applied to previously generated tokens.
+    /// Penalty applied to previously generated tokens. Must be greater than 0. 1 turns it off.
     /// </summary>
     public float RepetitionPenalty { get; set; }
 
@@ -46,4 +47,15 @@ public abstract class SamplingOptions
     /// Seed for reproducible sampling. Null uses non-deterministic sampling.
     /// </summary>
     public int? Seed { get; set; }
+
+    /// <summary>
+    /// Checks the sampling settings. Models call this before generating; subclasses add their
+    /// own settings.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    public virtual void Validate()
+    {
+        OptionChecks.Sampling(DoSample, Temperature, TopK, TopP);
+        OptionChecks.Positive(RepetitionPenalty, nameof(RepetitionPenalty));
+    }
 }

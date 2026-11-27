@@ -158,7 +158,6 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         }
         catch
         {
-            // Release whatever loaded before the failure; the remaining fields are still null.
             ReleaseNativeResources();
             throw;
         }
@@ -279,6 +278,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
     private SynthesisResult Generate(SynthesisOptions opts, int maxNewTokens, CancellationToken cancellationToken)
     {
+        OptionChecks.Positive(maxNewTokens, nameof(maxNewTokens));
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
         ValidateModelFeatures(opts);
@@ -516,13 +516,10 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
+        // Also checks ChunkSizeFrames and OverlapFrames (StreamingOptions.Validate).
         ValidateModelFeatures(opts);
 
-        int overlapFrames = Math.Max(0, opts.OverlapFrames);
-        if (overlapFrames >= opts.ChunkSizeFrames)
-            throw new ArgumentException(
-                $"OverlapFrames ({overlapFrames}) must be less than ChunkSizeFrames ({opts.ChunkSizeFrames}).",
-                nameof(opts));
+        int overlapFrames = opts.OverlapFrames;
 
         (OrtValue? spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
 
@@ -744,7 +741,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <summary>
     /// Batch generation: synthesizes multiple texts in parallel within the model. All items share
     /// the same autoregressive loop but can have different reference audio, languages, and sampling
-    /// parameters (the first item's sampling params are used for the shared loop; per-item params
+    /// parameters (the first item's sampling params are used for the shared loop. Per-item params
     /// affect only input construction).
     /// </summary>
     public List<SynthesisResult> GenerateBatch(BatchSynthesisOptions batchOpts)
@@ -753,6 +750,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         var items = batchOpts.Items;
         if (items == null || items.Count == 0)
             throw new ArgumentException("Batch must contain at least one item.", nameof(batchOpts));
+        if (batchOpts.MaxNewTokens is int batchMax)
+            OptionChecks.Positive(batchMax, nameof(BatchSynthesisOptions.MaxNewTokens));
 
         if (!_talker.SupportsBatch)
         {
@@ -989,6 +988,8 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// </summary>
     private void ValidateModelFeatures(SynthesisOptions opts)
     {
+        opts.Validate();
+
         var type = _config.TtsModelType;
         if (!string.IsNullOrEmpty(opts.Speaker))
         {

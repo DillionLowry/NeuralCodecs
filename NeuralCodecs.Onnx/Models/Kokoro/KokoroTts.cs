@@ -219,7 +219,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
 
     private static void ValidateSpeed(float speed)
     {
-        if (speed is < 0.5f or > 2.0f)
+        // Written as a negated range so NaN is rejected too.
+        if (!(speed >= 0.5f && speed <= 2.0f))
             throw new ArgumentOutOfRangeException(nameof(speed), speed, "KokoroOptions.Speed must be between 0.5 and 2.0.");
     }
 

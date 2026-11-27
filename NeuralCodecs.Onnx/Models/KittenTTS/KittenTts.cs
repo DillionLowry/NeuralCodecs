@@ -116,7 +116,8 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     {
         ArgumentNullException.ThrowIfNull(text);
         options ??= new KittenTtsOptions();
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Speed, nameof(options));
+        // ThrowIfNegativeOrZero lets NaN through
+        OptionChecks.Positive(options.Speed, nameof(KittenTtsOptions.Speed));
         var voiceId = ResolveVoice(options.Voice);
         return GenerateChunks(SplitText(text, options.CleanText), voiceId, options.Speed, cancellationToken);
     }

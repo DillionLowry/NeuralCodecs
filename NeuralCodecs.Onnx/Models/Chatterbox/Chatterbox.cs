@@ -245,6 +245,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
         options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
+        options.Validate(_config);
 
         return GenerateSpeechCore(text, targetVoicePath, options, cancellationToken);
     }
@@ -301,6 +302,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        (options ?? (IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default)).Validate(_config);
 
         return TtsStreaming.PerChunk(
             TextChunker.ChunkText(text, StreamChunkCharacters),
@@ -331,6 +333,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
         options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
+        options.Validate(_config);
 
         try
         {
