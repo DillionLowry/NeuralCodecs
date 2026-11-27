@@ -41,21 +41,26 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
+        ArgumentException.ThrowIfNullOrEmpty(snacDecoderPath);
 
         if (!Directory.Exists(modelPath))
             throw new LoadException($"Model directory not found: {modelPath}", "Orpheus", modelPath);
 
         _config = new OrpheusConfig { ModelPath = modelPath };
+        _ownsModel = true;
+        _ownsDecoder = true;
         try
         {
-            _ownsModel = true;
-            _ownsDecoder = true;
             _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            _tokenizer?.Dispose();
+            _model?.Dispose();
+            if (ex is LoadException)
+                throw;
             throw new LoadException($"Failed to load Orpheus model: {ex.Message}", ex, "Orpheus", modelPath);
         }
     }
@@ -71,19 +76,23 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         if (model is null)
             throw new ArgumentNullException(nameof(model));
+        ArgumentException.ThrowIfNullOrEmpty(snacDecoderPath);
 
         _config = new OrpheusConfig();
-
+        _ownsModel = ownsModel;
+        _ownsDecoder = true;
+        _model = model;
         try
         {
-            _ownsModel = ownsModel;
-            _ownsDecoder = true;
-            _model = model;
             _tokenizer = new Tokenizer(_model);
             _decoder = new SNAC(snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            // The caller keeps ownership of the model when construction fails.
+            _tokenizer?.Dispose();
+            if (ex is LoadException)
+                throw;
             throw new LoadException($"Failed to initialize Orpheus model: {ex.Message}", ex, "Orpheus", "");
         }
     }
@@ -213,8 +222,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                     long lastToken = generatedSequence[^1];
                     allTokens.Add(lastToken);
 
-                    // genai_config.json lists only <|eot_id|>, which the model emits 16-45 tokens
-                    // after this one.
+                    // StopTokenId defaults to the end-of-speech token (128258). genai_config.json
+                    // lists only <|eot_id|>, which the model emits 16-45 tokens later, so stopping
+                    // here skips that tail instead of waiting for GenAI's own stop.
                     if (lastToken == options.StopTokenId)
                         break;
                 }
@@ -304,15 +314,21 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var result = new List<long>(allTokens.Length);
+        int count = 0;
         foreach (var token in allTokens)
         {
             if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
-            {
-                result.Add(token);
-            }
+                count++;
         }
-        return [.. result];
+
+        var result = new long[count];
+        int index = 0;
+        foreach (var token in allTokens)
+        {
+            if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
+                result[index++] = token;
+        }
+        return result;
     }
 
     /// <summary>
