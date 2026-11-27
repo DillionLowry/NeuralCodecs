@@ -20,6 +20,13 @@ public sealed class NeuCodecEncoder : IDisposable
     public const int SampleRate = NeuCodecFeatureExtractor.SampleRate;
 
     private const int PadMultiple = 320;
+
+    /// <summary>
+    /// Fewest samples <see cref="Encode"/> accepts (20 ms at 16 kHz). The audio is padded to the
+    /// next multiple of 320 samples, and the padded audio must hold two feature frames.
+    /// </summary>
+    public const int MinSamples =
+        (NeuCodecFeatureExtractor.MinSamples + PadMultiple - 1) / PadMultiple * PadMultiple - PadMultiple;
     private static readonly string[] InputNames = ["audio", "input_features"];
 
     private readonly InferenceSession _session;
@@ -54,9 +61,17 @@ public sealed class NeuCodecEncoder : IDisposable
     /// <summary>
     /// Encodes mono 16 kHz audio to FSQ codes.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="audio"/> is shorter than <see cref="MinSamples"/>.
+    /// </exception>
+    /// <exception cref="CodecException">The encoder model failed.</exception>
     public int[] Encode(ReadOnlySpan<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (audio.Length < MinSamples)
+            throw new ArgumentException(
+                $"Audio must contain at least {MinSamples} samples ({MinSamples * 1000 / SampleRate} ms) at {SampleRate} Hz, but has {audio.Length}.",
+                nameof(audio));
 
         // Pad to a multiple of 320 samples, matching NeuCodec._prepare_audio.
         var padded = new float[audio.Length + PadMultiple - audio.Length % PadMultiple];
