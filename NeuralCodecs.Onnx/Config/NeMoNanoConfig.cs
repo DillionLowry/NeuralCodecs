@@ -110,17 +110,6 @@ public class NeMoNanoConfig : IModelConfig
     public double CompressionRatio { get; set; } = 1837.0;
 
     /// <summary>
-    /// Gets or sets whether to normalize audio before encoding. Default is true to ensure audio is
-    /// in the expected range.
-    /// </summary>
-    public bool NormalizeAudio { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets the maximum audio amplitude for normalization. Default is 1.0 (full scale).
-    /// </summary>
-    public float MaxAmplitude { get; set; } = 1.0f;
-
-    /// <summary>
     /// Gets a predefined configuration for the 0.6kbps @ 12.5fps variant. Designed for fine-tuning
     /// with limited speakers, not recommended for general use.
     /// </summary>
@@ -205,28 +194,20 @@ public class NeMoNanoConfig : IModelConfig
     };
 
     /// <summary>
-    /// Validates the configuration settings.
+    /// Checks the settings the codec uses. <see cref="Models.NeMoNano"/> calls this for a config
+    /// passed to its constructor.
     /// </summary>
-    /// <returns>True if configuration is valid</returns>
-    /// <exception cref="InvalidOperationException">Thrown when configuration is invalid</exception>
-    public bool Validate()
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    public void Validate()
     {
-        if (SampleRate <= 0)
-            throw new InvalidOperationException($"Invalid sample rate: {SampleRate}. Must be positive.");
-
+        OptionChecks.Positive(SampleRate, nameof(SampleRate));
         if (Channels != 1)
-            throw new InvalidOperationException($"Invalid channel count: {Channels}. NeMo Nano requires mono audio (1 channel).");
-
-        if (EmbeddingDim <= 0)
-            throw new InvalidOperationException($"Invalid embedding dimension: {EmbeddingDim}. Must be positive.");
-
-        if (FrameRate <= 0)
-            throw new InvalidOperationException($"Invalid frame rate: {FrameRate}. Must be positive.");
-
-        if (MaxAmplitude <= 0)
-            throw new InvalidOperationException($"Invalid max amplitude: {MaxAmplitude}. Must be positive.");
-
-        return true;
+            throw new ArgumentOutOfRangeException(nameof(Channels), Channels, "NeMo Nano takes mono audio (1 channel).");
+        OptionChecks.Positive(SamplesPerFrame, nameof(SamplesPerFrame));
+        OptionChecks.Positive(NumCodebooks, nameof(NumCodebooks));
+        OptionChecks.Positive(CodebookSize, nameof(CodebookSize));
+        OptionChecks.Positive(EmbeddingDim, nameof(EmbeddingDim));
+        OptionChecks.Positive(FrameRate, nameof(FrameRate));
     }
 
     /// <summary>
@@ -260,9 +241,7 @@ public class NeMoNanoConfig : IModelConfig
             CodebookSize = this.CodebookSize,
             FSQLevels = (int[])this.FSQLevels.Clone(),
             BitRate = this.BitRate,
-            CompressionRatio = this.CompressionRatio,
-            NormalizeAudio = this.NormalizeAudio,
-            MaxAmplitude = this.MaxAmplitude
+            CompressionRatio = this.CompressionRatio
         };
     }
 

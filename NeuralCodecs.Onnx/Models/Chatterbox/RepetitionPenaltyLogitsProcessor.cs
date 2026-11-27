@@ -112,26 +112,38 @@ internal class RepetitionPenaltyLogitsProcessor
         return processedScores;
     }
 
+    // Marks tokens already penalized in the current Apply call. All entries are false between calls.
+    private bool[] _seen = [];
+
     /// <summary>
-    /// Applies repetition penalty in place. Each distinct token is penalized once.
+    /// Applies repetition penalty in place. Each distinct token is penalized once. Reuses one
+    /// buffer between calls, so an instance must not be shared between threads.
     /// </summary>
     /// <param name="inputIds">Previously generated token IDs.</param>
     /// <param name="scores">Logits of one sequence, modified in place.</param>
     public void Apply(ReadOnlySpan<long> inputIds, Span<float> scores)
     {
         var vocabSize = scores.Length;
-        var seenTokens = new HashSet<long>();
+        if (_seen.Length < vocabSize)
+            _seen = new bool[vocabSize];
 
         foreach (var tokenId in inputIds)
         {
-            if (tokenId < 0 || tokenId >= vocabSize || !seenTokens.Add(tokenId))
+            if (tokenId < 0 || tokenId >= vocabSize || _seen[tokenId])
                 continue;
 
+            _seen[tokenId] = true;
             var originalScore = scores[(int)tokenId];
             if (!float.IsFinite(originalScore))
                 continue;
 
             scores[(int)tokenId] = originalScore < 0 ? originalScore * _penalty : originalScore / _penalty;
+        }
+
+        foreach (var tokenId in inputIds)
+        {
+            if (tokenId >= 0 && tokenId < vocabSize)
+                _seen[tokenId] = false;
         }
     }
 

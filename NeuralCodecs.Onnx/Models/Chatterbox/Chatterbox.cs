@@ -26,18 +26,27 @@ namespace NeuralCodecs.Onnx.Models.Chatterbox;
 /// - Conditional decoding to audio waveforms
 ///
 /// The model supports two modes:
-/// - Standard: Greedy token sampling with exaggeration control
-/// - Turbo: Faster inference with temperature, top-k, and top-p sampling
+/// - Standard: the Llama-based model, with exaggeration control
+/// - Turbo: the GPT-2-based model, with a two-step decoder
 ///
-/// Uses ONNX Runtime for cross-platform inference with optional GPU acceleration.
+/// Both modes sample with temperature, top-k, top-p and min-p when
+/// <see cref="SamplingOptions.DoSample"/> is true and decode greedily when it is false.
+/// <see cref="GenerationOptions.Default"/>, which Standard uses when no options are given, decodes
+/// greedily as the reference ONNX script does.
 /// <para>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is not safe for concurrent use. It shares a random number generator
+/// between calls, so call it from one thread at a time, or create one instance per thread.
+/// <see cref="Dispose"/> may be called while a generation runs on another thread: it waits for the
+/// current model step, and the generation then fails with <see cref="ObjectDisposedException"/>.
 /// </para>
 /// </remarks>
 public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 {
+    // Upstream keeps the first 10 s of the reference (DEC_COND_LEN) for the decoder conditioning.
+    // The exports cap their prompt tokens and features at 10 s themselves, but compute the speaker
+    // embedding from the whole input.
+    private const int MaxReferenceSeconds = 10;
+
     private InferenceSession? _speechEncoderSession;
     private InferenceSession? _embedTokensSession;
     private InferenceSession? _languageModelSession;
@@ -53,13 +62,18 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private readonly string _languageModelPath;
     private readonly string _conditionalDecoderPath;
 
-    private readonly object _lockObject = new();
+    // Every session run holds this lock and checks _disposed first, and Dispose takes it before it
+    // releases the sessions. A run that overlaps Dispose therefore ends with
+    // ObjectDisposedException instead of reaching a released session. It does not make the
+    // instance safe for concurrent use.
+    private readonly object _lifetimeLock = new();
     private readonly Random _random = new();
-    private bool _disposed = false;
+    private volatile bool _disposed;
 
     // Null when the instance was built from sessions, so there is no default voice to fall back to.
     private readonly string? _modelDirectory;
 
+    /// <inheritdoc/>
     public IModelConfig Config => _config;
 
     /// <summary>
@@ -219,7 +233,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="text">The text to synthesize into speech.</param>
     /// <param name="targetVoicePath">
-    /// Path to a reference audio file to clone the voice from. If null, uses default voice.
+    /// Path to a reference audio file to clone the voice from. If null, uses
+    /// <see cref="GenerationOptions.TargetVoicePath"/> or the default voice. Only the first 10
+    /// seconds are used, as upstream does.
     /// </param>
     /// <param name="options">
     /// Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode
@@ -228,8 +244,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <returns>An array of audio samples (float values, typically in the range [-1.0, 1.0]).</returns>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> is null or empty.
+    /// Thrown when <paramref name="text"/> is null or empty, or too long for the model's positions
+    /// together with <see cref="GenerationOptions.MaxNewTokens"/>.
     /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    /// <exception cref="FileNotFoundException">The reference voice file does not exist.</exception>
     /// <exception cref="ObjectDisposedException">Thrown if the instance has been disposed.</exception>
     /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     public float[] GenerateSpeech(
@@ -241,43 +260,16 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
-        options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
+        options ??= DefaultOptions;
         options.Validate(_config);
 
-        return GenerateSpeechCore(text, targetVoicePath, options, cancellationToken);
-    }
-
-    /// <summary>
-    /// Core implementation of speech generation that orchestrates the full TTS pipeline.
-    /// </summary>
-    /// <param name="text">The text to synthesize into speech.</param>
-    /// <param name="targetVoicePath">Path to a reference audio file for voice cloning.</param>
-    /// <param name="options">Generation options.</param>
-    /// <param name="cancellationToken">Cancellation token for early termination.</param>
-    /// <returns>An array of audio samples.</returns>
-    /// <remarks>
-    /// Performs the complete TTS pipeline:
-    /// 1. Loads and processes the target voice audio
-    /// 2. Runs text-to-audio inference to generate speech tokens
-    /// 3. Decodes speech tokens to audio waveform
-    /// </remarks>
-    private float[] GenerateSpeechCore(
-        string text,
-        string? targetVoicePath,
-        GenerationOptions options,
-        CancellationToken cancellationToken)
-    {
-        try
+        return Guard("speech generation", () =>
         {
-            var audioValues = LoadTargetVoice(targetVoicePath, options);
-            var (speechTokens, speakerEmbeddings, speakerFeatures) =
-                ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
-            return DecodeToAudio(speechTokens, speakerEmbeddings, speakerFeatures, options);
-        }
-        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
-        {
-            throw new CodecException($"Error during speech generation: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
-        }
+            var inputIds = EncodeText(text);
+            var voice = PrepareVoice(targetVoicePath, options);
+            var speechTokens = GenerateSpeechTokens(inputIds, voice, options, cancellationToken);
+            return DecodeToAudio(speechTokens, voice, options);
+        });
     }
 
     /// <summary>
@@ -292,17 +284,30 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
     /// <summary>
     /// Streams one result per sentence group. Chatterbox decodes whole utterances, so each group is
-    /// synthesized separately.
+    /// synthesized separately. The reference voice is encoded once, for the first group.
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        (options ?? (IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default)).Validate(_config);
+        var resolved = options ?? DefaultOptions;
+        resolved.Validate(_config);
 
+        // The chunks run one after another, so the lazily set conditioning needs no lock.
+        VoiceConditioning? voice = null;
         return TtsStreaming.PerChunk(
             TextChunker.ChunkText(text, StreamChunkCharacters),
-            (chunk, token) => GenerateSpeech(chunk, null, options, token),
+            (chunk, token) =>
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return Guard("speech generation", () =>
+                {
+                    var inputIds = EncodeText(chunk);
+                    voice ??= PrepareVoice(null, resolved);
+                    var speechTokens = GenerateSpeechTokens(inputIds, voice, resolved, token);
+                    return DecodeToAudio(speechTokens, voice, resolved);
+                });
+            },
             SampleRate,
             cancellationToken);
     }
@@ -317,7 +322,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="targetVoicePath">Path to a reference voice. If null, uses the default voice.</param>
     /// <param name="options">Generation options. If null, uses the defaults for this model.</param>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
-    /// <returns>The speech tokens that would be passed to the decoder.</returns>
+    /// <returns>
+    /// The tokens that would be passed to the decoder: the reference voice's prompt tokens, then
+    /// the generated speech tokens, then three silence tokens for Turbo.
+    /// </returns>
     public long[] GenerateTokens(
         string text,
         string? targetVoicePath = null,
@@ -327,18 +335,33 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
-        options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
+        options ??= DefaultOptions;
         options.Validate(_config);
 
+        return Guard("token generation", () =>
+        {
+            var inputIds = EncodeText(text);
+            var voice = PrepareVoice(targetVoicePath, options);
+            return GenerateSpeechTokens(inputIds, voice, options, cancellationToken);
+        });
+    }
+
+    private GenerationOptions DefaultOptions => IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
+
+    /// <summary>
+    /// Runs one generation step and wraps unexpected failures in <see cref="CodecException"/>.
+    /// Invalid arguments, a missing voice file, cancellation and disposal pass through.
+    /// </summary>
+    private static T Guard<T>(string operation, Func<T> run)
+    {
         try
         {
-            var audioValues = LoadTargetVoice(targetVoicePath, options);
-            var (speechTokens, _, _) = ExecuteTextToAudioInference(text, audioValues, options, cancellationToken);
-            return [.. speechTokens.Cast<long>()];
+            return run();
         }
-        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not (CodecException or OperationCanceledException or ArgumentException
+            or ObjectDisposedException or FileNotFoundException))
         {
-            throw new CodecException($"Error during token generation: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
+            throw new CodecException($"Error during {operation}: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
         }
     }
 
@@ -347,23 +370,38 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     #region Core Inference Pipeline
 
     /// <summary>
-    /// Loads and processes a target voice audio file for voice cloning.
+    /// Speech encoder outputs for one reference voice. They do not depend on the text, so a stream
+    /// reuses them for every chunk.
+    /// </summary>
+    private sealed record VoiceConditioning(
+        float[,,] ConditioningEmbeds,
+        long[] PromptTokens,
+        float[,] SpeakerEmbeddings,
+        float[,,] SpeakerFeatures);
+
+    private long[] EncodeText(string text)
+    {
+        if (_tokenizer == null)
+            throw new InvalidOperationException(
+                "Chatterbox has no tokenizer: tokenizer.json was not in the model directory and none was passed to the constructor.");
+
+        return _tokenizer.EncodeForGeneration(text);
+    }
+
+    /// <summary>
+    /// Loads a reference voice and runs the speech encoder on it.
     /// </summary>
     /// <param name="targetVoicePath">
-    /// Path to the reference audio file. If null or empty, uses default_voice.wav.
+    /// Path to the reference audio file. If null or empty, uses the options' voice or default_voice.wav.
     /// </param>
     /// <param name="options">Generation options for loudness normalization and target voice selection.</param>
-    /// <returns>A 2D array of shape [1, sampleCount] containing normalized audio samples.</returns>
     /// <remarks>
-    /// Performs the following preprocessing:
-    /// - Loads audio using NAudio (equivalent to librosa.load)
-    /// - Resamples to the model's sample rate if needed
-    /// - Converts to mono if the audio is stereo
-    /// - Returns as 2D array with shape [1, samples]
+    /// The audio is resampled to the model's sample rate and mixed to mono. Loudness is measured on
+    /// the whole file, then the first 10 seconds are kept, in the order upstream uses.
     /// </remarks>
     /// <exception cref="FileNotFoundException">Thrown when the target voice file is not found.</exception>
     /// <exception cref="CodecException">Thrown when the loaded audio is empty.</exception>
-    private float[,] LoadTargetVoice(string? targetVoicePath, GenerationOptions options)
+    private VoiceConditioning PrepareVoice(string? targetVoicePath, GenerationOptions options)
     {
         if (string.IsNullOrEmpty(targetVoicePath))
             targetVoicePath = options.TargetVoicePath;
@@ -378,102 +416,91 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
         if (!File.Exists(targetVoicePath))
         {
-            throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}");
+            throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}", targetVoicePath);
         }
 
         var samples = AudioFile.Load(targetVoicePath, _config.SampleRate);
-        if (options.NormalizeLoudness)
-            Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs);
-
-        var audioValues = new float[1, samples.Length];
-        Buffer.BlockCopy(samples, 0, audioValues, 0, samples.Length * sizeof(float));
-        if (audioValues.GetLength(1) == 0)
+        if (samples.Length == 0)
         {
             throw new CodecException("Loaded audio file is empty", "Chatterbox", CodecOperation.Encoding);
         }
-        return audioValues;
+
+        if (options.NormalizeLoudness)
+            Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs);
+
+        var length = (int)Math.Min(samples.Length, (long)MaxReferenceSeconds * _config.SampleRate);
+        var audioValues = new float[1, length];
+        Buffer.BlockCopy(samples, 0, audioValues, 0, length * sizeof(float));
+
+        return RunSpeechEncoder(audioValues);
     }
 
-    private (long[,] speechTokens, float[,] speakerEmbeddings, float[,,] speakerFeatures)
-        ExecuteTextToAudioInference(
-            string text,
-            float[,] audioValues,
-            GenerationOptions options,
-            CancellationToken cancellationToken)
+    /// <summary>
+    /// Generates speech tokens for a prompt and returns the tokens the decoder takes: the voice's
+    /// prompt tokens, the generated tokens without the stop token and anything outside the speech
+    /// vocabulary, and for Turbo three silence tokens.
+    /// </summary>
+    private long[] GenerateSpeechTokens(
+        long[] inputIds,
+        VoiceConditioning voice,
+        GenerationOptions options,
+        CancellationToken cancellationToken)
     {
-        if (_tokenizer == null)
-            throw new InvalidOperationException(
-                "Chatterbox has no tokenizer: tokenizer.json was not in the model directory and none was passed to the constructor.");
-
-        var inputIds = _tokenizer.EncodeForGenerationToTensor(text);
+        var conditioningLength = voice.ConditioningEmbeds.GetLength(1);
+        CheckContextLength(inputIds, conditioningLength, options.MaxNewTokens);
 
         var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
         var generatedTokens = new List<long>(options.MaxNewTokens + 1) { _config.StartSpeechToken };
         var random = options.Seed is int seed ? new Random(seed) : _random;
-
-        long[,]? promptToken = null;
-        float[,]? speakerEmbeddings = null;
-        float[,,]? speakerFeatures = null;
-
-        using var languageModel = new LanguageModelRunner(_languageModelSession!, _lockObject);
         var sampling = new RowBuffers();
-        long[] attentionMask = [];
-        int attentionLength = 0;
-        long nextPosition = 0;
+
+        using var embedder = new TokenEmbedder(this, options.Exaggeration);
+        using var languageModel = new LanguageModelRunner(this);
+
+        // The first step runs the voice conditioning followed by the whole prompt.
+        var promptEmbeds = embedder.EmbedPrompt(inputIds, IsTurbo ? null : CalculatePositionIds(inputIds));
+        using var firstEmbeds = CreateOrtValue(ConcatenateAlongDim1(voice.ConditioningEmbeds, promptEmbeds));
+        var attentionLength = conditioningLength + promptEmbeds.GetLength(1);
+
+        // The mask grows by one per step, so it is allocated once at its final length.
+        var attentionMask = new long[attentionLength + options.MaxNewTokens];
+        attentionMask.AsSpan().Fill(1);
+
+        // Turbo passes positions to the language model. Standard's embeddings carry them instead.
+        long[]? firstPositions = null;
+        if (IsTurbo)
+        {
+            firstPositions = new long[attentionLength];
+            for (int p = 0; p < firstPositions.Length; p++)
+                firstPositions[p] = p;
+        }
 
         for (int i = 0; i < options.MaxNewTokens; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            float[,,] inputsEmbeds;
-            if (IsTurbo)
+            float[] logits;
+            var mask = attentionMask.AsMemory(0, attentionLength);
+            if (i == 0)
             {
-                inputsEmbeds = RunEmbedTokens(inputIds);
+                logits = languageModel.RunPrompt(firstEmbeds, mask, firstPositions);
             }
             else
             {
-                var posIds = i == 0 ? CalculatePositionIds(inputIds) : new long[,] { { i + 1 } };
-                inputsEmbeds = RunEmbedTokensStandard(inputIds, posIds, options.Exaggeration);
+                // Standard embeds the token generated at step i - 1 at speech position i, as the
+                // reference does. Turbo positions continue after the prompt.
+                var embeds = embedder.EmbedToken(generatedTokens[^1], i);
+                logits = languageModel.RunStep(embeds, mask, IsTurbo ? attentionLength - 1 : null);
             }
 
-            long[]? positionIds = null;
-            if (i == 0)
-            {
-                var (condEmb, prompt, embed, feat) = RunSpeechEncoder(audioValues);
-                promptToken = prompt;
-                speakerEmbeddings = embed;
-                speakerFeatures = feat;
-
-                inputsEmbeds = ConcatenateAlongDim1(condEmb, inputsEmbeds);
-
-                // The mask grows by one per step, so it is allocated once at its final length.
-                attentionLength = inputsEmbeds.GetLength(1);
-                attentionMask = new long[attentionLength + options.MaxNewTokens];
-                attentionMask.AsSpan().Fill(1);
-
-                if (IsTurbo)
-                {
-                    positionIds = new long[attentionLength];
-                    for (int p = 0; p < positionIds.Length; p++)
-                        positionIds[p] = p;
-                    nextPosition = attentionLength;
-                }
-            }
-            else if (IsTurbo)
-            {
-                positionIds = [nextPosition++];
-            }
-
-            var logits = languageModel.Run(inputsEmbeds, attentionMask.AsMemory(0, attentionLength), positionIds);
-
-            ApplyRepetitionPenalty(repetitionPenaltyProcessor, CollectionsMarshal.AsSpan(generatedTokens), logits);
+            repetitionPenaltyProcessor.Apply(CollectionsMarshal.AsSpan(generatedTokens), logits);
 
             // MinLength: the stop token cannot be chosen before enough tokens exist.
             if (i < options.MinLength && (ulong)_config.StopSpeechToken < (ulong)logits.Length)
                 logits[(int)_config.StopSpeechToken] = float.NegativeInfinity;
 
             long nextToken;
-            if (IsTurbo)
+            if (options.DoSample)
             {
                 LogitsFilters.ApplyTemperature(logits, options.Temperature);
                 LogitsFilters.ApplyTopK(logits, options.TopK, sampling);
@@ -494,63 +521,72 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             if (nextToken == _config.StopSpeechToken)
                 break;
 
-            inputIds = new long[,] { { nextToken } };
             attentionLength++;
         }
 
-        var speechTokens = ExtractSpeechTokens(CollectionsMarshal.AsSpan(generatedTokens), promptToken!);
-
-        if (IsTurbo)
-        {
-            speechTokens = FilterOutOfVocabTokens(speechTokens);
-            speechTokens = AppendSilenceTokens(speechTokens);
-        }
-
-        return (speechTokens, speakerEmbeddings!, speakerFeatures!);
+        return BuildDecoderTokens(CollectionsMarshal.AsSpan(generatedTokens), voice.PromptTokens);
     }
 
     /// <summary>
-    /// Decodes generated speech tokens to audio waveform using the conditional decoder.
+    /// Rejects a prompt that does not leave room for <paramref name="maxNewTokens"/> steps.
     /// </summary>
-    /// <param name="speechTokens">The speech tokens from generation, shape [1, tokenCount].</param>
-    /// <param name="speakerEmbeddings">
-    /// The speaker embeddings extracted from reference voice, shape [1, embeddingDim].
-    /// </param>
-    /// <param name="speakerFeatures">
-    /// The speaker features from speech encoding, shape [1, seqLen, featureDim].
-    /// </param>
+    /// <remarks>
+    /// Step 0 takes the voice conditioning and the prompt; step i feeds one more token, so the last
+    /// step reaches position <c>conditioning + prompt + maxNewTokens - 2</c>. Standard's text
+    /// positions come from a learned table of <see cref="ChatterboxConfig.TextPositionEmbeddings"/>
+    /// rows; the speech table is checked by <see cref="GenerationOptions.Validate(ChatterboxConfig?)"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The text is too long.</exception>
+    private void CheckContextLength(long[] inputIds, int conditioningLength, int maxNewTokens)
+    {
+        if (!IsTurbo && _config.TextPositionEmbeddings > 0)
+        {
+            var maxTextPosition = MaxTextPosition(inputIds);
+            if (maxTextPosition >= _config.TextPositionEmbeddings)
+                throw new ArgumentException(
+                    $"The text is too long: it needs {maxTextPosition + 1} text positions, and the model has {_config.TextPositionEmbeddings}. " +
+                    "Split it into shorter requests.", "text");
+        }
+
+        var promptLength = (long)conditioningLength + inputIds.Length;
+        var needed = promptLength + maxNewTokens - 1;
+        if (needed > _config.MaxPositionEmbeddings)
+            throw new ArgumentException(
+                $"The prompt ({promptLength} positions, {conditioningLength} of them for the voice) and MaxNewTokens ({maxNewTokens}) " +
+                $"need {needed} positions, and the model has {_config.MaxPositionEmbeddings}. Shorten the text or lower MaxNewTokens.", "text");
+    }
+
+    /// <summary>
+    /// Decodes speech tokens to an audio waveform with the conditional decoder.
+    /// </summary>
+    /// <param name="speechTokens">The tokens from <see cref="GenerateSpeechTokens"/>.</param>
+    /// <param name="voice">The reference voice's speaker embeddings and features.</param>
     /// <param name="options">Generation options including CFM timesteps.</param>
     /// <returns>A 1D array of audio samples.</returns>
     /// <remarks>
-    /// Converts discrete speech tokens back to continuous audio waveform using the conditional flow
-    /// matching decoder. For models with Meanflow enabled, uses the specified number of CFM
-    /// timesteps for improved quality.
+    /// For exports that take <c>n_timesteps</c>, the decoder uses
+    /// <see cref="GenerationOptions.NumCfmTimesteps"/> steps. Published Turbo exports bake the
+    /// timestep schedule into the graph.
     /// </remarks>
-    private float[] DecodeToAudio(
-        long[,] speechTokens,
-        float[,] speakerEmbeddings,
-        float[,,] speakerFeatures,
-        GenerationOptions options)
+    private float[] DecodeToAudio(long[] speechTokens, VoiceConditioning voice, GenerationOptions options)
     {
-        var inputs = new Dictionary<string, OrtValue>
+        using var tokens = OrtValue.CreateTensorValueFromMemory(speechTokens, [1, speechTokens.Length]);
+        using var embeddings = CreateOrtValue(voice.SpeakerEmbeddings);
+        using var features = CreateOrtValue(voice.SpeakerFeatures);
+        using var timesteps = CreateOrtValue(options.NumCfmTimesteps);
+
+        return RunSession(() => _conditionalDecoderSession, session =>
         {
-            ["speech_tokens"] = CreateOrtValue(speechTokens),
-            ["speaker_embeddings"] = CreateOrtValue(speakerEmbeddings),
-            ["speaker_features"] = CreateOrtValue(speakerFeatures)
-        };
-
-        // Published Turbo exports bake the timestep schedule into the graph.
-        if (_config.UseMeanflow && _conditionalDecoderSession!.InputMetadata.ContainsKey("n_timesteps"))
-        {
-            inputs["n_timesteps"] = CreateOrtValue(options.NumCfmTimesteps);
-        }
-
-        var outputs = RunSession(_conditionalDecoderSession!, inputs);
-        var wav = ToFloat2D(outputs[0]);
-        DisposeOrtValues(inputs);
-        DisposeOrtValues(outputs);
-
-        return Squeeze(wav);
+            var inputs = new Dictionary<string, OrtValue>
+            {
+                ["speech_tokens"] = tokens,
+                ["speaker_embeddings"] = embeddings,
+                ["speaker_features"] = features
+            };
+            if (_config.UseMeanflow && session.InputMetadata.ContainsKey("n_timesteps"))
+                inputs["n_timesteps"] = timesteps;
+            return inputs;
+        }, outputs => Squeeze(ToFloat2D(outputs[0])));
     }
 
     #endregion Core Inference Pipeline
@@ -558,103 +594,142 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     #region ONNX Session Runners
 
     /// <summary>
-    /// Runs the embed_tokens session to get token embeddings (Turbo mode).
-    /// </summary>
-    /// <param name="inputIds">The input token IDs of shape [batch, seqLen].</param>
-    /// <returns>The token embeddings of shape [batch, seqLen, hiddenDim].</returns>
-    private float[,,] RunEmbedTokens(long[,] inputIds)
-    {
-        var inputs = new Dictionary<string, OrtValue>
-        {
-            ["input_ids"] = CreateOrtValue(inputIds)
-        };
-
-        var outputs = RunSession(_embedTokensSession!, inputs);
-        var result = ToFloat3D(outputs[0]);
-
-        DisposeOrtValues(inputs);
-        DisposeOrtValues(outputs);
-
-        return result;
-    }
-
-    /// <summary>
-    /// Runs the embed_tokens session with position IDs and exaggeration (Standard mode).
-    /// </summary>
-    /// <param name="inputIds">The input token IDs of shape [batch, seqLen].</param>
-    /// <param name="positionIds">
-    /// The position IDs for position-aware embeddings, shape [batch, seqLen].
-    /// </param>
-    /// <param name="exaggeration">Exaggeration factor for emphasis in the embeddings.</param>
-    /// <returns>The token embeddings of shape [batch, seqLen, hiddenDim].</returns>
-    private float[,,] RunEmbedTokensStandard(long[,] inputIds, long[,] positionIds, float exaggeration)
-    {
-        var inputs = new Dictionary<string, OrtValue>
-        {
-            ["input_ids"] = CreateOrtValue(inputIds),
-            ["position_ids"] = CreateOrtValue(positionIds),
-            ["exaggeration"] = CreateOrtValue([exaggeration])
-        };
-
-        var outputs = RunSession(_embedTokensSession!, inputs);
-        var result = ToFloat3D(outputs[0]);
-
-        DisposeOrtValues(inputs);
-        DisposeOrtValues(outputs);
-
-        return result;
-    }
-
-    /// <summary>
     /// Runs the speech_encoder session to extract speaker embeddings and conditioning from audio.
     /// </summary>
     /// <param name="audioValues">The input audio samples of shape [1, audioSamples].</param>
-    /// <returns>
-    /// A tuple containing:
-    /// - condEmb: Conditioning embeddings from speech encoding
-    /// - promptToken: The prompt token for initialization
-    /// - speakerEmbeddings: Speaker identity embeddings
-    /// - speakerFeatures: Frame-level speaker features
-    /// </returns>
-    private (float[,,] condEmb, long[,] promptToken, float[,] speakerEmbeddings, float[,,] speakerFeatures)
-        RunSpeechEncoder(float[,] audioValues)
+    private VoiceConditioning RunSpeechEncoder(float[,] audioValues)
     {
-        var inputs = new Dictionary<string, OrtValue>
-        {
-            ["audio_values"] = CreateOrtValue(audioValues)
-        };
-
-        var outputs = RunSession(_speechEncoderSession!, inputs);
-
-        var condEmb = ToFloat3D(outputs[0]);
-        var promptToken = ToLong2D(outputs[1]);
-        var speakerEmbeddings = ToFloat2D(outputs[2]);
-        var speakerFeatures = ToFloat3D(outputs[3]);
-
-        DisposeOrtValues(inputs);
-        DisposeOrtValues(outputs);
-
-        return (condEmb, promptToken, speakerEmbeddings, speakerFeatures);
+        using var audio = CreateOrtValue(audioValues);
+        return RunSession(() => _speechEncoderSession, _ => new Dictionary<string, OrtValue> { ["audio_values"] = audio },
+            outputs => new VoiceConditioning(
+                ToFloat3D(outputs[0]),
+                Flatten(ToLong2D(outputs[1])),
+                ToFloat2D(outputs[2]),
+                ToFloat3D(outputs[3])));
     }
 
     /// <summary>
-    /// Executes an ONNX session with thread-safe execution.
+    /// Runs a session under the lifetime lock and converts its outputs before they are disposed.
     /// </summary>
-    /// <param name="session">The ONNX inference session to run.</param>
-    /// <param name="inputs">Dictionary of input names to OrtValue tensors.</param>
-    /// <returns>A list of output OrtValue tensors in the session's output order.</returns>
-    /// <remarks>
-    /// Uses locking to ensure thread-safe session execution, as ONNX Runtime sessions may not be
-    /// safe for concurrent access.
-    /// </remarks>
-    private List<OrtValue> RunSession(InferenceSession session, Dictionary<string, OrtValue> inputs)
+    /// <param name="selectSession">Reads the session field. It is called after the disposal check.</param>
+    /// <param name="buildInputs">Builds the inputs, which stay owned by the caller.</param>
+    /// <param name="convert">Converts the outputs, in the session's output order.</param>
+    private T RunSession<T>(
+        Func<InferenceSession?> selectSession,
+        Func<InferenceSession, Dictionary<string, OrtValue>> buildInputs,
+        Func<IReadOnlyList<OrtValue>, T> convert)
     {
-        lock (_lockObject)
+        lock (_lifetimeLock)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var session = selectSession()!;
+
             // Keep RunOptions rooted for the native call. A temporary object can be finalized mid-run.
             using var runOptions = new RunOptions();
-            var results = session.Run(runOptions, inputs, outputNames: session.OutputNames);
-            return [.. results];
+            using var outputs = session.Run(runOptions, buildInputs(session), session.OutputNames);
+            return convert([.. outputs]);
+        }
+    }
+
+    /// <summary>
+    /// Runs the embed_tokens session: once for the prompt, then one token per step into buffers
+    /// that are reused for the whole generation.
+    /// </summary>
+    private sealed class TokenEmbedder : IDisposable
+    {
+        private readonly Chatterbox _owner;
+        private readonly bool _hasPositions;
+        private readonly string[] _outputNames;
+        private readonly long[] _token = new long[1];
+        private readonly long[] _position = new long[1];
+        private readonly float[] _exaggeration;
+        private readonly OrtValue _tokenValue;
+        private readonly OrtValue _positionValue;
+        private readonly OrtValue _exaggerationValue;
+        private readonly OrtValue _embeddingValue;
+        private readonly string[] _inputNames;
+        private readonly OrtValue[] _inputValues;
+        private readonly OrtValue[] _outputValues;
+        private readonly RunOptions _runOptions = new();
+
+        public TokenEmbedder(Chatterbox owner, float exaggeration)
+        {
+            _owner = owner;
+            // Standard's export takes positions and an exaggeration value. Turbo's takes only ids.
+            _hasPositions = !owner.IsTurbo;
+            _exaggeration = [exaggeration];
+
+            int hiddenSize;
+            lock (owner._lifetimeLock)
+            {
+                ObjectDisposedException.ThrowIf(owner._disposed, owner);
+                var session = owner._embedTokensSession!;
+                _outputNames = [session.OutputNames[0]];
+                var lastDimension = session.OutputMetadata[_outputNames[0]].Dimensions[^1];
+                hiddenSize = lastDimension > 0 ? lastDimension : owner._config.HiddenSize;
+            }
+
+            _tokenValue = OrtValue.CreateTensorValueFromMemory(_token, [1, 1]);
+            _positionValue = OrtValue.CreateTensorValueFromMemory(_position, [1, 1]);
+            _exaggerationValue = OrtValue.CreateTensorValueFromMemory(_exaggeration, [1]);
+            _embeddingValue = OrtValue.CreateTensorValueFromMemory(new float[hiddenSize], [1, 1, hiddenSize]);
+            _outputValues = [_embeddingValue];
+
+            if (_hasPositions)
+            {
+                _inputNames = ["input_ids", "position_ids", "exaggeration"];
+                _inputValues = [_tokenValue, _positionValue, _exaggerationValue];
+            }
+            else
+            {
+                _inputNames = ["input_ids"];
+                _inputValues = [_tokenValue];
+            }
+        }
+
+        /// <summary>Embeds the whole prompt, of shape [1, tokens, hidden].</summary>
+        public float[,,] EmbedPrompt(long[] inputIds, long[]? positionIds)
+        {
+            using var ids = OrtValue.CreateTensorValueFromMemory(inputIds, [1, inputIds.Length]);
+            using var positions = positionIds is null ? null : OrtValue.CreateTensorValueFromMemory(positionIds, [1, positionIds.Length]);
+
+            return _owner.RunSession(() => _owner._embedTokensSession, _ =>
+            {
+                var inputs = new Dictionary<string, OrtValue> { ["input_ids"] = ids };
+                if (_hasPositions)
+                {
+                    inputs["position_ids"] = positions!;
+                    inputs["exaggeration"] = _exaggerationValue;
+                }
+                return inputs;
+            }, outputs => ToFloat3D(outputs[0]));
+        }
+
+        /// <summary>
+        /// Embeds one token at a speech position (Standard; Turbo ignores it).
+        /// </summary>
+        /// <returns>A value owned by this embedder, overwritten by the next call.</returns>
+        public OrtValue EmbedToken(long token, long position)
+        {
+            _token[0] = token;
+            _position[0] = position;
+
+            lock (_owner._lifetimeLock)
+            {
+                ObjectDisposedException.ThrowIf(_owner._disposed, _owner);
+                _owner._embedTokensSession!.Run(_runOptions, _inputNames, _inputValues, _outputNames, _outputValues);
+            }
+
+            return _embeddingValue;
+        }
+
+        public void Dispose()
+        {
+            _tokenValue.Dispose();
+            _positionValue.Dispose();
+            _exaggerationValue.Dispose();
+            _embeddingValue.Dispose();
+            _runOptions.Dispose();
         }
     }
 
@@ -674,38 +749,46 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         private const string MaskInput = "attention_mask";
         private const string PositionInput = "position_ids";
 
-        private readonly InferenceSession _session;
-        private readonly object _sessionLock;
+        private readonly Chatterbox _owner;
         private readonly OrtIoBinding? _binding;
         private readonly RunOptions _runOptions = new();
         private readonly OrtMemoryInfo _cpuMemory = new("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
-        private readonly string _logitsOutput;
-        private readonly string[] _presentOutputs;
-        private readonly string[] _pastInputs;
-        private readonly OrtValue?[] _cache;
+        private readonly long[] _position = new long[1];
+        private readonly OrtValue _positionValue;
+        private readonly string _logitsOutput = string.Empty;
+        private readonly string[] _presentOutputs = [];
+        private readonly string[] _pastInputs = [];
+        private readonly OrtValue?[] _cache = [];
         private float[] _logits = [];
 
-        public LanguageModelRunner(InferenceSession session, object sessionLock)
+        public LanguageModelRunner(Chatterbox owner)
         {
-            _session = session;
-            _sessionLock = sessionLock;
-            _logitsOutput = session.OutputNames[0];
-            _presentOutputs = [.. session.OutputNames.Skip(1)];
-            _pastInputs = [.. _presentOutputs.Select(name => name.Replace("present", "past_key_values"))];
-            _cache = new OrtValue?[_pastInputs.Length];
+            _owner = owner;
+            _positionValue = OrtValue.CreateTensorValueFromMemory(_position, [1, 1]);
 
             try
             {
-                // The first step starts from an empty cache of shape [1, heads, 0, headDim].
-                for (int i = 0; i < _pastInputs.Length; i++)
+                lock (owner._lifetimeLock)
                 {
-                    var metadata = session.InputMetadata[_pastInputs[i]];
-                    var shape = metadata.Dimensions.Select(d => d < 0 ? 0L : d).ToArray();
-                    shape[0] = 1;
-                    _cache[i] = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, metadata.ElementDataType, shape);
-                }
+                    ObjectDisposedException.ThrowIf(owner._disposed, owner);
+                    var session = owner._languageModelSession!;
 
-                _binding = session.CreateIoBinding();
+                    _logitsOutput = session.OutputNames[0];
+                    _presentOutputs = [.. session.OutputNames.Skip(1)];
+                    _pastInputs = [.. _presentOutputs.Select(name => name.Replace("present", "past_key_values"))];
+                    _cache = new OrtValue?[_pastInputs.Length];
+
+                    // The first step starts from an empty cache of shape [1, heads, 0, headDim].
+                    for (int i = 0; i < _pastInputs.Length; i++)
+                    {
+                        var metadata = session.InputMetadata[_pastInputs[i]];
+                        var shape = metadata.Dimensions.Select(d => d < 0 ? 0L : d).ToArray();
+                        shape[0] = 1;
+                        _cache[i] = OrtValue.CreateAllocatedTensorValue(OrtAllocator.DefaultInstance, metadata.ElementDataType, shape);
+                    }
+
+                    _binding = session.CreateIoBinding();
+                }
             }
             catch
             {
@@ -715,34 +798,57 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         }
 
         /// <summary>
-        /// Runs one step and returns the logits of the last position.
+        /// Runs the first step over the conditioning and prompt embeddings.
         /// </summary>
+        /// <param name="inputsEmbeds">Embeddings of shape [1, length, hidden].</param>
+        /// <param name="attentionMask">Ones for every position so far, this step included.</param>
+        /// <param name="positionIds">Positions for exports that take them, or null.</param>
         /// <returns>A buffer owned by this runner, overwritten by the next call.</returns>
-        public float[] Run(float[,,] inputsEmbeds, Memory<long> attentionMask, long[]? positionIds)
+        public float[] RunPrompt(OrtValue inputsEmbeds, Memory<long> attentionMask, long[]? positionIds)
+        {
+            using var positions = positionIds is null ? null : OrtValue.CreateTensorValueFromMemory(positionIds, [1, positionIds.Length]);
+            return Run(inputsEmbeds, attentionMask, positions);
+        }
+
+        /// <summary>
+        /// Runs one step for a single token embedding.
+        /// </summary>
+        /// <param name="inputsEmbeds">The token's embedding, of shape [1, 1, hidden].</param>
+        /// <param name="attentionMask">Ones for every position so far, this step included.</param>
+        /// <param name="position">The token's position for exports that take positions, or null.</param>
+        /// <returns>A buffer owned by this runner, overwritten by the next call.</returns>
+        public float[] RunStep(OrtValue inputsEmbeds, Memory<long> attentionMask, long? position)
+        {
+            if (position is long value)
+                _position[0] = value;
+            return Run(inputsEmbeds, attentionMask, position is null ? null : _positionValue);
+        }
+
+        private float[] Run(OrtValue inputsEmbeds, Memory<long> attentionMask, OrtValue? positions)
         {
             var binding = _binding!;
-            using var embeds = CreateOrtValue(inputsEmbeds);
             using var mask = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, attentionMask, [1, attentionMask.Length]);
-            using var positions = positionIds is null ? null : OrtValue.CreateTensorValueFromMemory(positionIds, [1, positionIds.Length]);
-
-            binding.ClearBoundInputs();
-            binding.ClearBoundOutputs();
-            binding.BindInput(EmbedsInput, embeds);
-            binding.BindInput(MaskInput, mask);
-            if (positions is not null)
-                binding.BindInput(PositionInput, positions);
-            for (int i = 0; i < _pastInputs.Length; i++)
-                binding.BindInput(_pastInputs[i], _cache[i]!);
-
-            binding.BindOutputToDevice(_logitsOutput, _cpuMemory);
-            foreach (var name in _presentOutputs)
-                binding.BindOutputToDevice(name, _cpuMemory);
 
             IDisposableReadOnlyCollection<OrtValue> outputs;
-            lock (_sessionLock)
+            lock (_owner._lifetimeLock)
             {
+                ObjectDisposedException.ThrowIf(_owner._disposed, _owner);
+
+                binding.ClearBoundInputs();
+                binding.ClearBoundOutputs();
+                binding.BindInput(EmbedsInput, inputsEmbeds);
+                binding.BindInput(MaskInput, mask);
+                if (positions is not null)
+                    binding.BindInput(PositionInput, positions);
+                for (int i = 0; i < _pastInputs.Length; i++)
+                    binding.BindInput(_pastInputs[i], _cache[i]!);
+
+                binding.BindOutputToDevice(_logitsOutput, _cpuMemory);
+                foreach (var name in _presentOutputs)
+                    binding.BindOutputToDevice(name, _cpuMemory);
+
                 binding.SynchronizeBoundInputs();
-                outputs = _session.RunWithBoundResults(_runOptions, binding);
+                outputs = _owner._languageModelSession!.RunWithBoundResults(_runOptions, binding);
                 binding.SynchronizeBoundOutputs();
             }
 
@@ -781,6 +887,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             return _logits;
         }
 
+        // The binding and cache only hold tensors, so releasing them after the session is safe.
         public void Dispose()
         {
             for (int i = 0; i < _cache.Length; i++)
@@ -789,6 +896,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
                 _cache[i] = null;
             }
             _binding?.Dispose();
+            _positionValue.Dispose();
             _cpuMemory.Dispose();
             _runOptions.Dispose();
         }
@@ -799,25 +907,30 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     #region Tensor Operations
 
     /// <summary>
-    /// Calculates position IDs for position-aware embeddings, resetting at speech token start.
+    /// Calculates position IDs for position-aware embeddings: speech tokens take position 0 and
+    /// every other token its index minus one, as in the reference script.
     /// </summary>
-    /// <param name="inputIds">Input token IDs of shape [batch, seqLen].</param>
-    /// <returns>Position IDs of shape [batch, seqLen] where positions reset at speech tokens.</returns>
-    private long[,] CalculatePositionIds(long[,] inputIds)
+    private long[] CalculatePositionIds(long[] inputIds)
     {
-        var batchSize = inputIds.GetLength(0);
-        var seqLen = inputIds.GetLength(1);
-        var result = new long[batchSize, seqLen];
-
-        for (int i = 0; i < batchSize; i++)
-        {
-            for (int j = 0; j < seqLen; j++)
-            {
-                result[i, j] = inputIds[i, j] >= _config.StartSpeechToken ? 0 : j - 1;
-            }
-        }
-
+        var result = new long[inputIds.Length];
+        for (int j = 0; j < inputIds.Length; j++)
+            result[j] = inputIds[j] >= _config.StartSpeechToken ? 0 : j - 1;
         return result;
+    }
+
+    /// <summary>
+    /// Returns the largest text position <see cref="CalculatePositionIds"/> gives, or -1 when the
+    /// prompt has no text token.
+    /// </summary>
+    private long MaxTextPosition(long[] inputIds)
+    {
+        long max = -1;
+        for (int j = 0; j < inputIds.Length; j++)
+        {
+            if (inputIds[j] < _config.StartSpeechToken)
+                max = Math.Max(max, j - 1);
+        }
+        return max;
     }
 
     /// <summary>
@@ -856,93 +969,46 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Applies repetition penalty to the logits based on previously generated tokens.
-    /// </summary>
-    /// <param name="processor">The repetition penalty processor.</param>
-    /// <param name="generatedTokens">Previously generated tokens.</param>
-    /// <param name="logits">Last-position logits, modified in place.</param>
-    private static void ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, ReadOnlySpan<long> generatedTokens, Span<float> logits) =>
-        processor.Apply(generatedTokens, logits);
-
-    /// <summary>
-    /// Extracts speech tokens from the generated token sequence.
+    /// Builds the decoder input from the voice's prompt tokens and the generated tokens.
     /// </summary>
     /// <param name="generatedTokens">All generated tokens, starting with the start token.</param>
-    /// <param name="promptToken">The initial prompt token of shape [batch, seqLen].</param>
-    /// <returns>Extracted speech tokens (prompt + generated) of shape [1, totalLen].</returns>
+    /// <param name="promptTokens">The voice's prompt tokens.</param>
     /// <remarks>
-    /// Skips the start token at index 0, stops at the stop token, and concatenates the prompt token
-    /// with generated tokens.
+    /// Skips the start token at index 0 and stops at the stop token. Tokens outside the speech
+    /// vocabulary (StartSpeechToken and above, which the language model can still produce) are
+    /// dropped, as upstream does for both models, and Turbo gets three silence tokens at the end.
     /// </remarks>
-    private long[,] ExtractSpeechTokens(ReadOnlySpan<long> generatedTokens, long[,] promptToken)
+    private long[] BuildDecoderTokens(ReadOnlySpan<long> generatedTokens, long[] promptTokens)
     {
         var speech = generatedTokens[1..];
         var stop = speech.IndexOf(_config.StopSpeechToken);
         if (stop >= 0)
             speech = speech[..stop];
 
-        var promptLen = promptToken.GetLength(1);
-        var result = new long[1, promptLen + speech.Length];
-        var target = MemoryMarshal.CreateSpan(ref Unsafe.As<byte, long>(ref MemoryMarshal.GetArrayDataReference(result)), result.Length);
-
-        for (int i = 0; i < promptLen; i++)
-            target[i] = promptToken[0, i];
-        speech.CopyTo(target[promptLen..]);
-
-        return result;
-    }
-
-    /// <summary>
-    /// Filters out-of-vocabulary tokens from speech tokens (Turbo mode post-processing).
-    /// </summary>
-    /// <param name="speechTokens">Speech tokens of shape [1, seqLen].</param>
-    /// <returns>Filtered tokens containing only valid tokens.</returns>
-    private long[,] FilterOutOfVocabTokens(long[,] speechTokens)
-    {
-        var seqLen = speechTokens.GetLength(1);
-        var validTokens = new List<long>();
-
-        for (int i = 0; i < seqLen; i++)
+        var tokens = new List<long>(promptTokens.Length + speech.Length + 3);
+        foreach (var token in promptTokens)
         {
-            var token = speechTokens[0, i];
             if (token < _config.StartSpeechToken)
-            {
-                validTokens.Add(token);
-            }
+                tokens.Add(token);
         }
-
-        if (validTokens.Count == 0)
-            validTokens.Add(0);
-
-        var result = new long[1, validTokens.Count];
-        for (int i = 0; i < validTokens.Count; i++)
+        foreach (var token in speech)
         {
-            result[0, i] = validTokens[i];
+            if (token < _config.StartSpeechToken)
+                tokens.Add(token);
         }
 
-        return result;
-    }
+        // The decoder needs at least one token.
+        if (tokens.Count == 0)
+            tokens.Add(0);
 
-    /// <summary>
-    /// Appends silence tokens to the end of speech tokens (Turbo mode post-processing).
-    /// </summary>
-    /// <param name="speechTokens">Speech tokens of shape [1, seqLen].</param>
-    /// <returns>Extended tokens with 3 silence tokens appended, shape [1, seqLen + 3].</returns>
-    private long[,] AppendSilenceTokens(long[,] speechTokens)
-    {
-        var oldLen = speechTokens.GetLength(1);
-        var result = new long[1, oldLen + 3];
-
-        for (int i = 0; i < oldLen; i++)
+        if (IsTurbo)
         {
-            result[0, i] = speechTokens[0, i];
+            tokens.Add(_config.SilenceToken);
+            tokens.Add(_config.SilenceToken);
+            tokens.Add(_config.SilenceToken);
         }
 
-        result[0, oldLen] = _config.SilenceToken;
-        result[0, oldLen + 1] = _config.SilenceToken;
-        result[0, oldLen + 2] = _config.SilenceToken;
-
-        return result;
+        return [.. tokens];
     }
 
     /// <summary>
@@ -961,23 +1027,20 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         return result;
     }
 
+    /// <summary>
+    /// Returns the first row of a [1, length] array.
+    /// </summary>
+    private static long[] Flatten(long[,] array)
+    {
+        var result = new long[array.GetLength(1)];
+        for (int i = 0; i < result.Length; i++)
+            result[i] = array[0, i];
+        return result;
+    }
+
     #endregion Tensor Operations
 
     #region OrtValue Helpers
-
-    /// <summary>
-    /// Creates an OrtValue tensor from a 2D long array.
-    /// </summary>
-    /// <param name="array">2D array to convert.</param>
-    /// <returns>OrtValue tensor with shape [dim0, dim1].</returns>
-    private static OrtValue CreateOrtValue(long[,] array)
-    {
-        var dim0 = array.GetLength(0);
-        var dim1 = array.GetLength(1);
-        var flat = new long[dim0 * dim1];
-        Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(long));
-        return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1]);
-    }
 
     /// <summary>
     /// Creates an OrtValue tensor from a 2D float array.
@@ -1006,33 +1069,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var flat = new float[dim0 * dim1 * dim2];
         Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
         return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1, dim2]);
-    }
-
-    /// <summary>
-    /// Creates an OrtValue tensor from a 4D float array.
-    /// </summary>
-    /// <param name="array">4D array to convert.</param>
-    /// <returns>OrtValue tensor with shape [dim0, dim1, dim2, dim3].</returns>
-    private static OrtValue CreateOrtValue(float[,,,] array)
-    {
-        var dim0 = array.GetLength(0);
-        var dim1 = array.GetLength(1);
-        var dim2 = array.GetLength(2);
-        var dim3 = array.GetLength(3);
-        var flat = new float[dim0 * dim1 * dim2 * dim3];
-        Buffer.BlockCopy(array, 0, flat, 0, flat.Length * sizeof(float));
-
-        return OrtValue.CreateTensorValueFromMemory(flat, [dim0, dim1, dim2, dim3]);
-    }
-
-    /// <summary>
-    /// Creates an OrtValue tensor from a 1D float array.
-    /// </summary>
-    /// <param name="array">1D array to convert.</param>
-    /// <returns>OrtValue tensor with shape [length].</returns>
-    private static OrtValue CreateOrtValue(float[] array)
-    {
-        return OrtValue.CreateTensorValueFromMemory(array, [array.Length]);
     }
 
     /// <summary>
@@ -1069,7 +1105,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             return result;
         }
 
-        throw new ArgumentException($"Cannot convert shape [{string.Join(", ", shape)}] to 3D");
+        throw new InvalidOperationException($"Cannot convert an output of shape [{string.Join(", ", shape)}] to 3D.");
     }
 
     /// <summary>
@@ -1090,7 +1126,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             1 => new float[1, shape[0]],
             2 => new float[shape[0], shape[1]],
             3 => new float[shape[0] * shape[1], shape[2]],
-            _ => throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]")
+            _ => throw new InvalidOperationException($"Unsupported output shape: [{string.Join(", ", shape)}]")
         };
         CopyToArray(data, result);
         return result;
@@ -1111,7 +1147,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         {
             1 => new long[1, shape[0]],
             2 => new long[shape[0], shape[1]],
-            _ => throw new ArgumentException($"Unsupported shape: [{string.Join(", ", shape)}]")
+            _ => throw new InvalidOperationException($"Unsupported output shape: [{string.Join(", ", shape)}]")
         };
         CopyToArray(data, result);
         return result;
@@ -1123,7 +1159,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private static void CopyToArray<T>(ReadOnlySpan<T> source, Array destination) where T : unmanaged
     {
         if (source.Length != destination.Length)
-        { 
+        {
             throw new InvalidOperationException(
                 $"Tensor has {source.Length} elements, but the destination holds {destination.Length}.");
         }
@@ -1134,74 +1170,40 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         source.CopyTo(target);
     }
 
-    /// <summary>
-    /// Disposes all OrtValue tensors in a dictionary.
-    /// </summary>
-    /// <param name="values">Dictionary of OrtValue tensors to dispose.</param>
-    private static void DisposeOrtValues(Dictionary<string, OrtValue> values)
-    {
-        foreach (var value in values.Values)
-        {
-            value.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Disposes all OrtValue tensors in a list.
-    /// </summary>
-    /// <param name="values">List of OrtValue tensors to dispose.</param>
-    private static void DisposeOrtValues(List<OrtValue> values)
-    {
-        foreach (var value in values)
-        {
-            value.Dispose();
-        }
-    }
-
     #endregion OrtValue Helpers
 
     #region IDisposable
 
     /// <summary>
-    /// Releases the unmanaged resources and optionally releases managed resources.
-    /// </summary>
-    /// <param name="disposing">
-    /// True to release both managed and unmanaged resources. False to release only unmanaged resources.
-    /// </param>
-    private void Dispose(bool disposing)
-    {
-        if (!_disposed && disposing)
-        {
-            lock (_lockObject)
-            {
-                if (_ownsSessions)
-                {
-                    _speechEncoderSession?.Dispose();
-                    _embedTokensSession?.Dispose();
-                    _languageModelSession?.Dispose();
-                    _conditionalDecoderSession?.Dispose();
-                    _sessionManager?.Dispose();
-                }
-                _speechEncoderSession = null;
-                _embedTokensSession = null;
-                _languageModelSession = null;
-                _conditionalDecoderSession = null;
-            }
-
-            _disposed = true;
-        }
-    }
-
-    /// <summary>
     /// Releases all resources used by the <see cref="Chatterbox"/> instance.
     /// </summary>
     /// <remarks>
-    /// This method disposes all ONNX sessions (if owned), the tokenizer (if owned), and the session
-    /// manager. Call this method when the instance is no longer needed to free GPU and CPU resources.
+    /// Disposes the ONNX sessions (if owned) and the session manager. A generation running on
+    /// another thread finishes its current step first and then throws
+    /// <see cref="ObjectDisposedException"/>.
     /// </remarks>
     public void Dispose()
     {
-        Dispose(true);
+        lock (_lifetimeLock)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+
+            if (_ownsSessions)
+            {
+                _speechEncoderSession?.Dispose();
+                _embedTokensSession?.Dispose();
+                _languageModelSession?.Dispose();
+                _conditionalDecoderSession?.Dispose();
+                _sessionManager?.Dispose();
+            }
+            _speechEncoderSession = null;
+            _embedTokensSession = null;
+            _languageModelSession = null;
+            _conditionalDecoderSession = null;
+        }
+
         GC.SuppressFinalize(this);
     }
 

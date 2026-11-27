@@ -57,6 +57,10 @@ public partial class DAC : IOnnxCodec
     /// <summary>
     /// Initializes a decoder-only DAC instance for inference.
     /// </summary>
+    /// <remarks>
+    /// Pass a null config by name (<c>config: null</c>): a bare null second argument also matches
+    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// </remarks>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
@@ -82,6 +86,10 @@ public partial class DAC : IOnnxCodec
     /// Encodes audio. This is the recommended encoding method: on CUDA the codes stay in device
     /// memory and can be passed directly to <see cref="Decode"/>.
     /// </summary>
+    /// <remarks>
+    /// The audio is zero-padded to a whole number of <see cref="DACConfig.HopLength"/> frames, as
+    /// upstream DAC does, so a partial last frame is encoded instead of dropped.
+    /// </remarks>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>
     /// OrtValue collection containing codes of shape [batch, codebooks, frames]. The caller
@@ -119,7 +127,7 @@ public partial class DAC : IOnnxCodec
     /// Processes audio through the complete encode-decode pipeline.
     /// </summary>
     /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform</returns>
+    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/> as upstream does.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
@@ -127,7 +135,8 @@ public partial class DAC : IOnnxCodec
         var codes = Encode(audio);
         try
         {
-            return Decode(codes);
+            var decoded = Decode(codes);
+            return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
         }
         finally
         {
@@ -146,9 +155,27 @@ public partial class DAC : IOnnxCodec
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         var encoder = _sessions.RequireEncoder();
 
+        var padded = PadToFrames(audio);
         using var input = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, 1, audio.Length]);
+            OrtMemoryInfo.DefaultInstance, padded.AsMemory(), [1, 1, padded.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
+    }
+
+    /// <summary>
+    /// Zero-pads audio to a whole number of frames, as upstream DAC's preprocess does. The exports
+    /// do not pad: they drop a partial last frame and fail in a convolution for inputs shorter
+    /// than a few hundred samples.
+    /// </summary>
+    private float[] PadToFrames(float[] audio)
+    {
+        var hop = _config.HopLength;
+        var remainder = audio.Length % hop;
+        if (remainder == 0)
+            return audio;
+
+        var padded = new float[audio.Length + hop - remainder];
+        audio.CopyTo(padded, 0);
+        return padded;
     }
 
     #endregion OrtValue-based inference
@@ -234,7 +261,8 @@ public partial class DAC : IOnnxCodec
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         var encoder = _sessions.RequireEncoder();
 
-        var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
+        var padded = PadToFrames(audio);
+        var audioTensor = new DenseTensor<float>(padded.AsMemory<float>(), [1, 1, padded.Length]);
 
         return encoder.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }

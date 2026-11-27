@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -26,25 +27,35 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// <param name="voicesPath">A voices archive, or a directory of raw .bin voices.</param>
     /// <param name="espeakConfig">Optional espeak-ng library and data paths.</param>
     /// <param name="vocabConfigPath">
-    /// Config or tokenizer JSON with the vocabulary. Found near the model if null.
+    /// Config or tokenizer JSON with the vocabulary. If null, the first tokenizer.json or
+    /// config.json with a vocabulary in the model's directory or its parent is used.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="FileNotFoundException">
+    /// The model, the voices, or a vocabulary (when <paramref name="vocabConfigPath"/> is null) was not found.
+    /// </exception>
+    /// <exception cref="InvalidDataException">The vocabulary file is not valid.</exception>
+    /// <exception cref="LoadException">The warm-up run on the loaded model failed.</exception>
     public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
-        // Arguments are evaluated left to right: the vocabulary is located before the session is built,
-        // so a malformed JSON file near the model cannot leak a session.
-        : this(vocabConfigPath ?? FindVocabPath(modelPath), BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, ownsSession: true)
+        // Arguments are evaluated left to right: the vocabulary is loaded before the session is built,
+        // so a missing or malformed vocabulary cannot leak a session.
+        : this(LoadVocabulary(modelPath, vocabConfigPath), BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, ownsSession: true)
     {
     }
 
     /// <summary>
     /// Creates a model that runs an existing session. The caller keeps ownership of <paramref
     /// name="session"/>, and disposing the model does not dispose it. A null <paramref
-    /// name="vocabConfigPath"/> reads config.json from the application directory.
+    /// name="vocabConfigPath"/> reads config.json from the application directory
+    /// (<see cref="AppContext.BaseDirectory"/>), since there is no model path to search.
     /// </summary>
+    /// <exception cref="FileNotFoundException">The voices or the vocabulary file was not found.</exception>
+    /// <exception cref="InvalidDataException">The vocabulary file is not valid.</exception>
     public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null) =>
-        new(vocabConfigPath, session, voicesPath, espeakConfig, ownsSession: false);
+        new(VocabLoader.LoadFromFile(vocabConfigPath ?? Path.Combine(AppContext.BaseDirectory, "config.json")),
+            session, voicesPath, espeakConfig, ownsSession: false);
 
-    private KokoroTts(string? vocabConfigPath, InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, bool ownsSession)
+    private KokoroTts(Dictionary<string, int> vocab, InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, bool ownsSession)
     {
         _session = session;
         _ownsSession = ownsSession;
@@ -57,11 +68,6 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
                     "wget https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin");
 
             _voices = VoiceBank.Load(voicesPath);
-
-            var vocab = vocabConfigPath is not null
-                ? VocabLoader.LoadFromFile(vocabConfigPath)
-                : VocabLoader.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "config.json"));
-
             _tokenizer = new Tokenizer(espeakConfig, vocab);
             _usesInputIds = _session.InputMetadata.ContainsKey(InputIdsKey);
         }
@@ -73,30 +79,47 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
         }
     }
 
-    private static string? FindVocabPath(string modelPath)
+    /// <summary>
+    /// Loads the vocabulary for the public constructor. A missing model is reported first, so the
+    /// error names the model rather than the vocabulary that was looked for beside it.
+    /// </summary>
+    private static Dictionary<string, int> LoadVocabulary(string modelPath, string? vocabConfigPath)
     {
+        ThrowIfModelMissing(modelPath);
+        return vocabConfigPath is not null ? VocabLoader.LoadFromFile(vocabConfigPath) : FindVocabulary(modelPath);
+    }
+
+    private static void ThrowIfModelMissing(string modelPath)
+    {
+        if (!File.Exists(modelPath))
+            throw new FileNotFoundException(
+                $"Model file not found at {modelPath}\n" +
+                "Download it from https://github.com/thewh1teagle/kokoro-onnx/releases", modelPath);
+    }
+
+    /// <summary>
+    /// Loads the first tokenizer.json or config.json with a vocabulary from the model's directory
+    /// or its parent. Each candidate is parsed once.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">No candidate has a vocabulary.</exception>
+    private static Dictionary<string, int> FindVocabulary(string modelPath)
+    {
+        var searched = new List<string>();
         var directory = Path.GetDirectoryName(Path.GetFullPath(modelPath));
         for (var depth = 0; depth < 2 && directory is not null; depth++, directory = Path.GetDirectoryName(directory))
         {
             foreach (var name in new[] { "tokenizer.json", "config.json" })
             {
                 var candidate = Path.Combine(directory, name);
-                if (File.Exists(candidate) && HasVocabulary(candidate))
-                    return candidate;
+                searched.Add(candidate);
+                if (File.Exists(candidate) && VocabLoader.TryLoad(candidate, out var vocab))
+                    return vocab;
             }
         }
 
-        return null;
-    }
-
-    private static bool HasVocabulary(string path)
-    {
-        using var stream = File.OpenRead(path);
-        using var document = System.Text.Json.JsonDocument.Parse(stream);
-        var root = document.RootElement;
-        return root.TryGetProperty("vocab", out _) ||
-               (root.TryGetProperty("model", out var model) && model.ValueKind == System.Text.Json.JsonValueKind.Object &&
-                model.TryGetProperty("vocab", out _));
+        throw new FileNotFoundException(
+            $"No Kokoro vocabulary was found near {modelPath}. Looked for a \"vocab\" entry in: {string.Join(", ", searched)}. " +
+            "Pass vocabConfigPath.");
     }
 
     private static OrtValue CreateSpeedValue(InferenceSession session, float speed)
@@ -118,10 +141,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
 
     private static InferenceSession BuildSession(string modelPath, OnnxRuntimeOptions? runtimeOptions)
     {
-        if (!File.Exists(modelPath))
-            throw new FileNotFoundException(
-                $"Model file not found at {modelPath}\n" +
-                "Download it from https://github.com/thewh1teagle/kokoro-onnx/releases");
+        ThrowIfModelMissing(modelPath);
 
         var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
@@ -135,34 +155,38 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
         });
 
         var session = OnnxSessionFactory.Create(modelPath, options);
-
-        WarmUp(session);
+        try
+        {
+            WarmUp(session);
+        }
+        catch (Exception ex)
+        {
+            session.Dispose();
+            throw new LoadException($"The Kokoro warm-up run failed, so the model cannot synthesize: {ex.Message}", ex, "Kokoro", modelPath);
+        }
         return session;
     }
 
+    /// <summary>
+    /// Runs one three-token step so the first real call does not pay for allocation and kernel
+    /// selection. It takes the same inputs as synthesis, so a failure means the model is unusable.
+    /// </summary>
     private static void WarmUp(InferenceSession session)
     {
-        try
-        {
-            var dummyTokens = new long[] { 0, 1, 0 };
-            var dummyStyle = new float[256];
+        var dummyTokens = new long[] { 0, 1, 0 };
+        var dummyStyle = new float[256];
 
-            using var tokensValue = OrtValue.CreateTensorValueFromMemory(dummyTokens, [1, dummyTokens.Length]);
-            using var styleValue = OrtValue.CreateTensorValueFromMemory(dummyStyle, [1, dummyStyle.Length]);
-            using var speedValue = CreateSpeedValue(session, 1.0f);
+        using var tokensValue = OrtValue.CreateTensorValueFromMemory(dummyTokens, [1, dummyTokens.Length]);
+        using var styleValue = OrtValue.CreateTensorValueFromMemory(dummyStyle, [1, dummyStyle.Length]);
+        using var speedValue = CreateSpeedValue(session, 1.0f);
 
-            var tokensName = session.InputMetadata.ContainsKey(InputIdsKey) ? InputIdsKey : "tokens";
-            var inputNames = new[] { tokensName, "style", "speed" };
-            var inputs = new[] { tokensValue, styleValue, speedValue };
+        var tokensName = session.InputMetadata.ContainsKey(InputIdsKey) ? InputIdsKey : "tokens";
+        var inputNames = new[] { tokensName, "style", "speed" };
+        var inputs = new[] { tokensValue, styleValue, speedValue };
 
-            using var runOptions = new RunOptions();
-            using var results = session.Run(runOptions, inputNames, inputs, session.OutputNames);
-            _ = results[0].GetTensorDataAsSpan<float>();
-        }
-        catch
-        {
-            // warmup failure
-        }
+        using var runOptions = new RunOptions();
+        using var results = session.Run(runOptions, inputNames, inputs, session.OutputNames);
+        _ = results[0].GetTensorDataAsSpan<float>();
     }
 
     /// <summary>

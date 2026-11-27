@@ -151,6 +151,47 @@ internal static partial class TextNormalizer
     [GeneratedRegex(@"\b(M{0,4})(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})\b")]
     private static partial Regex RomanRegex();
 
+    [GeneratedRegex(@"(?<!\d)(-)\.([\d])")]
+    private static partial Regex NegativeLeadingDecimalRegex();
+
+    [GeneratedRegex(@"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")]
+    private static partial Regex IpAddressRegex();
+
+    [GeneratedRegex(@"(?<!\d-)(?<!\d)\b(\d{1,2})-(\d{3})-(\d{3})-(\d{4})\b(?!-\d)")]
+    private static partial Regex InternationalPhoneRegex();
+
+    [GeneratedRegex(@"(?<!\d-)(?<!\d)\b(\d{3})-(\d{3})-(\d{4})\b(?!-\d)")]
+    private static partial Regex TenDigitPhoneRegex();
+
+    [GeneratedRegex(@"(?<!\d-)\b(\d{3})-(\d{4})\b(?!-\d)")]
+    private static partial Regex SevenDigitPhoneRegex();
+
+    [GeneratedRegex("^https?://", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlSchemeRegex();
+
+    [GeneratedRegex(@"^www\.", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlWwwRegex();
+
+    private const string MonthAlternatives =
+        @"Jan\.?|January|Feb\.?|February|Mar\.?|March|Apr\.?|April|May|" +
+        @"Jun\.?|June|Jul\.?|July|Aug\.?|August|Sep\.?|Sept\.?|September|" +
+        @"Oct\.?|October|Nov\.?|November|Dec\.?|December";
+
+    [GeneratedRegex(@"\b(" + MonthAlternatives + @")\s+(\d{1,2})(?:st|nd|rd|th)?(?:,)?\s+(\d{4})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MonthDayYearRegex();
+
+    [GeneratedRegex(@"\b(" + MonthAlternatives + @")\s+(\d{4})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex MonthYearRegex();
+
+    [GeneratedRegex(@"\bet\s+al\.", RegexOptions.IgnoreCase)]
+    private static partial Regex EtAlRegex();
+
+    [GeneratedRegex(@"\b(Dr|Prof|Mr|Mrs|Ms|Fig|Figs|pp|p|ch|sec)\.", RegexOptions.IgnoreCase)]
+    private static partial Regex AbbreviationRegex();
+
+    [GeneratedRegex(@"\b[vV]?\d+(?:\.\d+){2,}\b")]
+    private static partial Regex DottedVersionRegex();
+
     [GeneratedRegex(
         @"\b(war|chapter|part|volume|act|scene|book|section|article|" +
         @"king|queen|pope|louis|henry|edward|george|william|james|" +
@@ -312,7 +353,7 @@ internal static partial class TextNormalizer
 
     public static string NormalizeLeadingDecimals(string text)
     {
-        text = Regex.Replace(text, @"(?<!\d)(-)\.([\d])", "${1}0.$2");
+        text = NegativeLeadingDecimalRegex().Replace(text, "${1}0.$2");
         return LeadingDecimalRegex().Replace(text, "0.$1");
     }
 
@@ -370,7 +411,7 @@ internal static partial class TextNormalizer
     public static string ExpandIpAddresses(string text)
     {
         string Octet(string s) => string.Join(" ", s.Select(c => DigitWords[c]));
-        return Regex.Replace(text, @"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b",
+        return IpAddressRegex().Replace(text,
             m => string.Join(" dot ", new[] { m.Groups[1], m.Groups[2], m.Groups[3], m.Groups[4] }
                 .Select(g => Octet(g.Value))));
     }
@@ -380,11 +421,11 @@ internal static partial class TextNormalizer
         string Digits(string s) => string.Join(" ", s.Select(c => DigitWords[c]));
         string Join(params string[] groups) => string.Join(" ", groups.Select(Digits));
 
-        text = Regex.Replace(text, @"(?<!\d-)(?<!\d)\b(\d{1,2})-(\d{3})-(\d{3})-(\d{4})\b(?!-\d)",
+        text = InternationalPhoneRegex().Replace(text,
             m => Join(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value));
-        text = Regex.Replace(text, @"(?<!\d-)(?<!\d)\b(\d{3})-(\d{3})-(\d{4})\b(?!-\d)",
+        text = TenDigitPhoneRegex().Replace(text,
             m => Join(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value));
-        text = Regex.Replace(text, @"(?<!\d-)\b(\d{3})-(\d{4})\b(?!-\d)",
+        text = SevenDigitPhoneRegex().Replace(text,
             m => Join(m.Groups[1].Value, m.Groups[2].Value));
         return text;
     }
@@ -439,8 +480,8 @@ internal static partial class TextNormalizer
 
     private static string UrlToWords(string raw)
     {
-        string text = Regex.Replace(raw, "^https?://", "", RegexOptions.IgnoreCase);
-        text = Regex.Replace(text, @"^www\.", "www dot ", RegexOptions.IgnoreCase);
+        string text = UrlSchemeRegex().Replace(raw, "");
+        text = UrlWwwRegex().Replace(text, "www dot ");
         return SpellCharacters(text);
     }
 
@@ -591,29 +632,25 @@ internal static partial class TextNormalizer
         var origins = Enumerable.Range(0, text.Length).Select(i => (int?)i).ToList();
         var spans = new List<NormalizedSpan>();
 
-        var monthAlt = @"Jan\.?|January|Feb\.?|February|Mar\.?|March|Apr\.?|April|May|" +
-                        @"Jun\.?|June|Jul\.?|July|Aug\.?|August|Sep\.?|Sept\.?|September|" +
-                        @"Oct\.?|October|Nov\.?|November|Dec\.?|December";
-
         var steps = new (Regex Pattern, Func<Match, string> Replace, string Reason)[]
         {
             (HtmlRegex(), _ => " ", "other"),
             (UrlRegex(), m => UrlToWords(m.Value), "url"),
             (EmailRegex(), m => EmailToWords(m.Value), "url"),
-            (new Regex($@"\b({monthAlt})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:,)?\s+(\d{{4}})\b", RegexOptions.IgnoreCase),
+            (MonthDayYearRegex(),
                 m => $"{MonthName(m.Groups[1].Value)} {NumberWords.OrdinalSuffix(int.Parse(m.Groups[2].Value))}, {YearToWords(int.Parse(m.Groups[3].Value))}",
                 "date"),
-            (new Regex($@"\b({monthAlt})\s+(\d{{4}})\b", RegexOptions.IgnoreCase),
+            (MonthYearRegex(),
                 m => $"{MonthName(m.Groups[1].Value)} {YearToWords(int.Parse(m.Groups[2].Value))}",
                 "date"),
             (ReadAloudTimeRegex(), ReplaceReadAloudTime, "time"),
             (CurrencyRegex(), m => ExpandCurrency(m.Value), "currency"),
             (PercentRegex(), m => ExpandPercentages(m.Value), "number"),
             (OrdinalRegex(), m => NumberWords.OrdinalSuffix(int.Parse(m.Groups[1].Value)), "ordinal"),
-            (new Regex(@"\bet\s+al\.", RegexOptions.IgnoreCase), _ => "et al", "citation"),
-            (new Regex(@"\b(Dr|Prof|Mr|Mrs|Ms|Fig|Figs|pp|p|ch|sec)\.", RegexOptions.IgnoreCase),
+            (EtAlRegex(), _ => "et al", "citation"),
+            (AbbreviationRegex(),
                 m => CommonAbbreviations[m.Groups[1].Value.ToLowerInvariant()], "abbreviation"),
-            (new Regex(@"\b[vV]?\d+(?:\.\d+){2,}\b"), m => VersionToWords(m.Value), "number"),
+            (DottedVersionRegex(), m => VersionToWords(m.Value), "number"),
             (RangeRegex(), ReplaceReadAloudRange, "number"),
             (ModelVerRegex(), m => $"{m.Groups[1].Value} {VersionToWords(m.Groups[2].Value)}", "number"),
             (NumberRegex(), m => NumberOrYearToWords(m.Value), "number"),

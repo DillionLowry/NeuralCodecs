@@ -71,6 +71,10 @@ public partial class SNAC : IOnnxCodec
     /// <summary>
     /// Initializes a new instance of the SNAC codec with decoder only.
     /// </summary>
+    /// <remarks>
+    /// Pass a null config by name (<c>config: null</c>): a bare null second argument also matches
+    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// </remarks>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
     /// Optional SNAC configuration. If null, <see cref="SNACConfig.SNAC24kHz"/> is used for a
@@ -211,7 +215,7 @@ public partial class SNAC : IOnnxCodec
     /// Processes audio through the complete encode-decode pipeline.
     /// </summary>
     /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform</returns>
+    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/> as upstream does.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
@@ -219,7 +223,8 @@ public partial class SNAC : IOnnxCodec
         var codes = Encode(audio);
         try
         {
-            return Decode(codes);
+            var decoded = Decode(codes);
+            return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
         }
         finally
         {
@@ -238,7 +243,8 @@ public partial class SNAC : IOnnxCodec
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         var encoder = _sessions.RequireEncoder();
 
-        // SNAC expects [batch, channels, samples]
+        // SNAC expects [batch, channels, samples]. The exports pad to whole frames themselves
+        // (upstream preprocess), so any length of one sample or more encodes.
         using var input = OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, 1, audio.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], _codeNames, outputMemory);

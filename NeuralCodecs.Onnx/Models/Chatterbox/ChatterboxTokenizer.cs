@@ -84,7 +84,8 @@ public partial class ChatterboxTokenizer
     private readonly Dictionary<string, int> _vocab;
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
-    private readonly List<string> _mergesList;
+    // Merge rank by pair. A lower rank merges first; a pair listed twice keeps its first rank.
+    private readonly Dictionary<(string Left, string Right), int> _mergeRanks;
     private Regex? _addedTokenRegex;
     private readonly Regex _preTokenizeRegex;
 
@@ -147,7 +148,7 @@ public partial class ChatterboxTokenizer
         _vocab = [];
         _reverseVocab = [];
         _addedTokens = [];
-        _mergesList = [];
+        _mergeRanks = [];
 
         LoadVocabulary(tokenizerData);
         LoadAddedTokens(tokenizerData);
@@ -223,90 +224,82 @@ public partial class ChatterboxTokenizer
         if (tokenizerData.RootElement.TryGetProperty("model", out var model) &&
             model.TryGetProperty("merges", out var mergesElement))
         {
+            var rank = 0;
             foreach (var merge in mergesElement.EnumerateArray())
             {
-                string? mergeRule = null;
+                string? left = null, right = null;
 
                 if (merge.ValueKind == JsonValueKind.String)
                 {
-                    mergeRule = merge.GetString();
+                    // The legacy "left right" form. Hugging Face rejects any other number of parts.
+                    var parts = merge.GetString()?.Split(' ');
+                    if (parts is { Length: 2 })
+                        (left, right) = (parts[0], parts[1]);
                 }
                 else if (merge.ValueKind == JsonValueKind.Array)
                 {
                     var parts = merge.EnumerateArray().ToArray();
                     if (parts.Length == 2)
-                    {
-                        var part1 = parts[0].GetString();
-                        var part2 = parts[1].GetString();
-                        if (!string.IsNullOrEmpty(part1) && !string.IsNullOrEmpty(part2))
-                        {
-                            mergeRule = $"{part1} {part2}";
-                        }
-                    }
+                        (left, right) = (parts[0].GetString(), parts[1].GetString());
                 }
 
-                if (!string.IsNullOrEmpty(mergeRule))
-                {
-                    _mergesList.Add(mergeRule);
-                }
+                if (!string.IsNullOrEmpty(left) && !string.IsNullOrEmpty(right))
+                    _mergeRanks.TryAdd((left, right), rank);
+                rank++;
             }
         }
     }
 
+    // Replacements from punc_norm in the upstream tts.py (Standard) and tts_turbo.py (Turbo),
+    // applied in this order. Turbo keeps "...", " - " and ";".
+    private static readonly (string Old, string New)[] StandardPunctuation =
+    [
+        ("...", ", "), ("\u2026", ", "), (":", ","), (" - ", ", "), (";", ", "), ("\u2014", "-"), ("\u2013", "-"),
+        (" ,", ","), ("\u201c", "\""), ("\u201d", "\""), ("\u2018", "'"), ("\u2019", "'")
+    ];
+
+    private static readonly (string Old, string New)[] TurboPunctuation =
+    [
+        ("\u2026", ", "), (":", ","), ("\u2014", "-"), ("\u2013", "-"),
+        (" ,", ","), ("\u201c", "\""), ("\u201d", "\""), ("\u2018", "'"), ("\u2019", "'")
+    ];
+
+    // Both upstream English pipelines accept these as sentence ends. The CJK enders exist only in
+    // the multilingual pipeline, which neither model uses.
+    private static readonly char[] SentenceEnders = ['.', '!', '?', '-', ','];
+
     /// <summary>
-    /// Normalizes text according to Chatterbox requirements. Based on the punc_norm function from tts_turbo.py
+    /// Normalizes text with the Standard rules of punc_norm in the upstream tts.py.
     /// </summary>
-    public static string NormalizeText(string text)
+    public static string NormalizeText(string text) => NormalizeText(text, TokenizerType.Standard);
+
+    /// <summary>
+    /// Normalizes text with the punc_norm rules of the given model: tts.py for Standard and
+    /// tts_turbo.py for Turbo. <see cref="Encode"/> applies the rules of this tokenizer's type.
+    /// </summary>
+    /// <remarks>
+    /// Capitalizes the first character, collapses whitespace runs to single spaces and trims the
+    /// ends, replaces uncommon punctuation, and appends a period when the text does not end with
+    /// one of . ! ? - ,
+    /// </remarks>
+    public static string NormalizeText(string text, TokenizerType type)
     {
         if (string.IsNullOrEmpty(text))
             return "You need to add some text for me to talk.";
 
-        text = ApplyPunctuationNormalization(text);
+        // Upstream capitalizes before it collapses whitespace, so a leading space blocks it.
+        if (char.IsLower(text[0]))
+            text = char.ToUpperInvariant(text[0]) + text[1..];
 
-        // Both vocabularies are case-sensitive. The tokenizer JSON defines no lowercase or NFKD step.
-        return text;
-    }
+        // Upstream uses " ".join(text.split()), which also drops leading and trailing whitespace.
+        text = MultipleSpaces().Replace(text, " ").Trim();
 
-    /// <summary>
-    /// Applies punctuation normalization rules from tts_turbo.py
-    /// </summary>
-    private static string ApplyPunctuationNormalization(string text)
-    {
-        if (text.Length > 0 && char.IsLower(text[0]))
-        {
-            text = char.ToUpper(text[0]) + text[1..];
-        }
+        foreach (var (oldText, newText) in type == TokenizerType.Turbo ? TurboPunctuation : StandardPunctuation)
+            text = text.Replace(oldText, newText, StringComparison.Ordinal);
 
-        text = MultipleSpaces().Replace(text, " ");
-
-        var punctuationReplacements = new Dictionary<string, string>
-        {
-            ["..."] = ", ",
-            ["…"] = ", ",
-            [":"] = ",",
-            [" - "] = ", ",
-            [";"] = ", ",
-            ["—"] = "-",
-            ["–"] = "-",
-            [" ,"] = ",",
-            ["\u201c"] = "\"",
-            ["\u201d"] = "\"",
-            ["\u2018"] = "'",
-            ["\u2019"] = "'"
-        };
-
-        foreach (var (oldPunc, newPunc) in punctuationReplacements)
-        {
-            text = text.Replace(oldPunc, newPunc);
-        }
-
-        text = text.TrimEnd();
-
-        var sentenceEnders = new[] { ".", "!", "?", "-", "," };
-        if (!sentenceEnders.Any(text.EndsWith))
-        {
+        text = text.TrimEnd(' ');
+        if (text.Length == 0 || Array.IndexOf(SentenceEnders, text[^1]) < 0)
             text += ".";
-        }
 
         return text;
     }
@@ -316,7 +309,7 @@ public partial class ChatterboxTokenizer
     /// </summary>
     public long[] Encode(string text, bool addBosToken = true, bool addEosToken = true)
     {
-        text = NormalizeText(text);
+        text = NormalizeText(text, Type);
 
         var tokens = new List<string>();
         foreach (var (segment, isAddedToken) in SplitOnAddedTokens(text))
@@ -324,7 +317,7 @@ public partial class ChatterboxTokenizer
             if (isAddedToken)
                 tokens.Add(segment);
             else if (Type == TokenizerType.Standard)
-                tokens.AddRange(ApplyBpeToToken(segment)); // No pre-tokenizer: BPE runs across spaces.
+                tokens.AddRange(ApplyBpe(SplitCodePoints(segment))); // No pre-tokenizer: BPE runs across spaces.
             else
                 tokens.AddRange(ApplyGpt2BpeEncoding(segment));
         }
@@ -384,177 +377,126 @@ public partial class ChatterboxTokenizer
     /// </summary>
     private List<string> ApplyGpt2BpeEncoding(string text)
     {
-        var preTokens = _preTokenizeRegex.Matches(text)
-            .Cast<Match>()
-            .Select(m => m.Value)
-            .ToList();
-
         var result = new List<string>();
 
-        foreach (var preToken in preTokens)
+        foreach (Match match in _preTokenizeRegex.Matches(text))
         {
+            var preToken = match.Value;
             if (_addedTokens.ContainsKey(preToken))
             {
                 result.Add(preToken);
                 continue;
             }
 
-            // Convert to bytes for GPT-2 style encoding
+            // GPT-2 runs BPE over the UTF-8 bytes, each mapped to one printable character.
             var bytes = Encoding.UTF8.GetBytes(preToken);
-            var byteTokens = bytes.Select(b => ByteEncoder[b]).ToList();
+            var symbols = new List<string>(bytes.Length);
+            foreach (var b in bytes)
+                symbols.Add(ByteEncoder[b]);
 
-            var bpeTokens = ApplyBpeToTokenList(byteTokens);
-            result.AddRange(bpeTokens);
+            result.AddRange(ApplyBpe(symbols));
         }
 
         return result;
     }
 
     /// <summary>
-    /// GPT-2 byte encoder for handling all possible byte values.
+    /// GPT-2 byte encoder: the printable character for each byte value, indexed by byte.
     /// </summary>
-    private static readonly Dictionary<byte, string> ByteEncoder = CreateByteEncoder();
+    private static readonly string[] ByteEncoder = CreateByteEncoder();
 
-    private static Dictionary<byte, string> CreateByteEncoder()
+    private static readonly Dictionary<char, byte> ByteDecoder =
+        Enumerable.Range(0, 256).ToDictionary(b => ByteEncoder[b][0], b => (byte)b);
+
+    private static string[] CreateByteEncoder()
     {
-        var encoder = new Dictionary<byte, string>();
-        var n = 0;
+        var encoder = new string?[256];
 
-        // Printable ASCII
+        // Printable bytes map to themselves.
         for (int b = 33; b <= 126; b++)
-        {
-            encoder[(byte)b] = ((char)b).ToString();
-        }
+            encoder[b] = ((char)b).ToString();
         for (int b = 161; b <= 172; b++)
-        {
-            encoder[(byte)b] = ((char)b).ToString();
-        }
+            encoder[b] = ((char)b).ToString();
         for (int b = 174; b <= 255; b++)
-        {
-            encoder[(byte)b] = ((char)b).ToString();
-        }
+            encoder[b] = ((char)b).ToString();
 
-        // Non-printable bytes mapped to high Unicode range
-        n = 0;
+        // The others map to U+0100 onwards, in byte order.
+        var n = 0;
         for (int b = 0; b < 256; b++)
         {
-            if (!encoder.ContainsKey((byte)b))
-            {
-                encoder[(byte)b] = ((char)(256 + n)).ToString();
-                n++;
-            }
+            if (encoder[b] is null)
+                encoder[b] = ((char)(256 + n++)).ToString();
         }
 
-        return encoder;
+        return encoder!;
     }
 
     /// <summary>
-    /// Applies BPE to a single token.
+    /// Splits text into one symbol per Unicode code point, as the Hugging Face BPE model does, so
+    /// a surrogate pair stays one symbol.
     /// </summary>
-    private List<string> ApplyBpeToToken(string token)
+    private static List<string> SplitCodePoints(string text)
     {
-        if (token.Length <= 1)
-            return [token];
-
-        var pairs = new List<string>();
-        for (int i = 0; i < token.Length; i++)
+        var symbols = new List<string>(text.Length);
+        for (int i = 0; i < text.Length;)
         {
-            pairs.Add(token[i].ToString());
+            var length = char.IsSurrogatePair(text, i) ? 2 : 1;
+            symbols.Add(text.Substring(i, length));
+            i += length;
         }
+        return symbols;
+    }
 
-        while (pairs.Count > 1)
+    /// <summary>
+    /// Merges symbols with the lowest-ranked merge rule until no rule applies. Each round merges
+    /// every non-overlapping occurrence of the best pair, left to right.
+    /// </summary>
+    private List<string> ApplyBpe(List<string> symbols)
+    {
+        while (symbols.Count > 1)
         {
-            var bestMerge = FindBestMerge(pairs);
-            if (bestMerge == null)
+            if (FindBestMerge(symbols) is not var (left, right))
                 break;
 
-            var newPairs = new List<string>();
+            var merged = new List<string>(symbols.Count);
             var i = 0;
-            while (i < pairs.Count)
+            while (i < symbols.Count)
             {
-                if (i < pairs.Count - 1 && bestMerge.HasValue &&
-                    pairs[i] == bestMerge.Value.Item1 &&
-                    pairs[i + 1] == bestMerge.Value.Item2)
+                if (i < symbols.Count - 1 && symbols[i] == left && symbols[i + 1] == right)
                 {
-                    newPairs.Add(pairs[i] + pairs[i + 1]);
+                    merged.Add(left + right);
                     i += 2;
                 }
                 else
                 {
-                    newPairs.Add(pairs[i]);
+                    merged.Add(symbols[i]);
                     i++;
                 }
             }
-            pairs = newPairs;
+            symbols = merged;
         }
 
-        return pairs;
+        return symbols;
     }
 
     /// <summary>
-    /// Applies BPE to a list of tokens (used for GPT-2 style).
+    /// Returns the adjacent pair with the lowest merge rank, or null when no pair has a rule.
     /// </summary>
-    private List<string> ApplyBpeToTokenList(List<string> tokens)
+    private (string Left, string Right)? FindBestMerge(List<string> symbols)
     {
-        if (tokens.Count <= 1)
-            return tokens;
+        (string, string)? best = null;
+        var bestRank = int.MaxValue;
 
-        var pairs = new List<string>(tokens);
-
-        while (pairs.Count > 1)
+        for (int i = 0; i < symbols.Count - 1; i++)
         {
-            var bestMerge = FindBestMerge(pairs);
-            if (bestMerge == null)
-                break;
-
-            var newPairs = new List<string>();
-            var i = 0;
-            while (i < pairs.Count)
+            if (_mergeRanks.TryGetValue((symbols[i], symbols[i + 1]), out var rank) && rank < bestRank)
             {
-                if (i < pairs.Count - 1 && bestMerge.HasValue &&
-                    pairs[i] == bestMerge.Value.Item1 &&
-                    pairs[i + 1] == bestMerge.Value.Item2)
-                {
-                    newPairs.Add(pairs[i] + pairs[i + 1]);
-                    i += 2;
-                }
-                else
-                {
-                    newPairs.Add(pairs[i]);
-                    i++;
-                }
-            }
-            pairs = newPairs;
-        }
-
-        return pairs;
-    }
-
-    /// <summary>
-    /// Finds the best merge to apply based on the merge rules.
-    /// </summary>
-    private (string, string)? FindBestMerge(List<string> pairs)
-    {
-        var candidatePairs = new Dictionary<(string, string), int>();
-
-        for (int i = 0; i < pairs.Count - 1; i++)
-        {
-            var pair = (pairs[i], pairs[i + 1]);
-            if (!candidatePairs.ContainsKey(pair))
-            {
-                var mergeRule = $"{pair.Item1} {pair.Item2}";
-                var index = _mergesList.IndexOf(mergeRule);
-                if (index >= 0)
-                {
-                    candidatePairs[pair] = index;
-                }
+                bestRank = rank;
+                best = (symbols[i], symbols[i + 1]);
             }
         }
 
-        if (!candidatePairs.Any())
-            return null;
-
-        return candidatePairs.OrderBy(kvp => kvp.Value).First().Key;
+        return best;
     }
 
     /// <summary>
@@ -594,30 +536,20 @@ public partial class ChatterboxTokenizer
     }
 
     /// <summary>
-    /// Decodes GPT-2 byte-encoded text.
+    /// Decodes GPT-2 byte-encoded text. Characters outside the byte alphabet are dropped, and
+    /// invalid UTF-8 becomes U+FFFD.
     /// </summary>
     private static string DecodeGpt2Bytes(string text)
     {
-        var byteDecoder = ByteEncoder.ToDictionary(kvp => kvp.Value, kvp => kvp.Key);
-        var bytes = new List<byte>();
+        var bytes = new List<byte>(text.Length);
 
         foreach (var c in text)
         {
-            var charStr = c.ToString();
-            if (byteDecoder.TryGetValue(charStr, out var b))
-            {
+            if (ByteDecoder.TryGetValue(c, out var b))
                 bytes.Add(b);
-            }
         }
 
-        try
-        {
-            return Encoding.UTF8.GetString([.. bytes]);
-        }
-        catch
-        {
-            return text;
-        }
+        return Encoding.UTF8.GetString([.. bytes]);
     }
 
     /// <summary>

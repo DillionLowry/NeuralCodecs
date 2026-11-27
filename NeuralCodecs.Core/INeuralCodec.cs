@@ -33,7 +33,10 @@ namespace NeuralCodecs.Core
         /// Encodes mono audio at <see cref="SampleRate"/> and decodes the codes back to audio.
         /// </summary>
         /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
-        /// <returns>The reconstructed samples.</returns>
+        /// <returns>
+        /// The reconstructed samples. A codec that pads the input to whole frames drops the
+        /// reconstruction of that padding, so the result is no longer than <paramref name="audio"/>.
+        /// </returns>
         float[] Run(float[] audio);
     }
 

@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -20,30 +17,25 @@ public static partial class TextChunker
     private const int MaxChunkSize = 2000;
 
     /// <summary>
-    /// Minimum chunk size in characters to avoid very small chunks.
+    /// Clause delimiters tried in order on a sentence longer than the chunk size. Punctuation stays
+    /// with the piece before it, and a conjunction or dash starts the piece after it.
     /// </summary>
-    private const int MinChunkSize = 100;
+    private static readonly string[] ClauseDelimiters = [", ", "; ", ": ", " and ", " but ", " or ", " - "];
 
     /// <summary>
-    /// Sentence-ending punctuation markers for multiple languages.
-    /// </summary>
-    private static readonly char[] SentenceEnders =
-    [
-        '.', '!', '?',      // English
-        '。', '！', '？',   // Chinese/Japanese
-        '।',                // Hindi/Sanskrit
-        '؟', '۔'           // Arabic/Urdu
-    ];
-
-    /// <summary>
-    /// Splits text into manageable chunks for TTS processing.
-    /// Attempts to split on sentence boundaries while respecting max chunk size.
+    /// Splits text into chunks of at most <paramref name="maxChunkSize"/> characters. Whitespace
+    /// runs become single spaces. Sentences are kept whole where they fit. A longer sentence is
+    /// split at clause delimiters, then at spaces, and a word longer than the limit at characters.
+    /// Splitting never drops text: joining the chunks with spaces gives the normalized input,
+    /// apart from the added spaces inside a word that was cut.
     /// </summary>
     /// <param name="text">Text to split into chunks.</param>
     /// <param name="maxChunkSize">Maximum size of each chunk in characters.</param>
-    /// <returns>Array of text chunks.</returns>
+    /// <returns>The chunks, or an empty array for empty or whitespace text.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxChunkSize"/> is not positive.</exception>
     public static string[] ChunkText(string text, int maxChunkSize = MaxChunkSize)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxChunkSize);
         if (string.IsNullOrWhiteSpace(text))
             return [];
 
@@ -53,124 +45,161 @@ public static partial class TextChunker
             return [text];
 
         var chunks = new List<string>();
-        
-        var sentences = SplitIntoSentences(text);
+        var current = new StringBuilder();
 
-        var currentChunk = new StringBuilder();
-
-        foreach (var sentence in sentences)
+        foreach (var sentence in SplitIntoSentences(text))
         {
             if (sentence.Length > maxChunkSize)
             {
-                if (currentChunk.Length > 0)
-                {
-                    chunks.Add(currentChunk.ToString().Trim());
-                    currentChunk.Clear();
-                }
-
-                var subChunks = SplitLongSentence(sentence, maxChunkSize);
-                chunks.AddRange(subChunks);
+                Flush(current, chunks);
+                chunks.AddRange(SplitLongSentence(sentence, maxChunkSize));
                 continue;
             }
 
-            if (currentChunk.Length + sentence.Length > maxChunkSize && currentChunk.Length > MinChunkSize)
-            {
-                chunks.Add(currentChunk.ToString().Trim());
-                currentChunk.Clear();
-            }
-
-            currentChunk.Append(sentence);
-            
-            if (!string.IsNullOrWhiteSpace(sentence) && 
-                !char.IsWhiteSpace(sentence[^1]))
-            {
-                currentChunk.Append(' ');
-            }
+            Append(current, sentence, maxChunkSize, chunks);
         }
 
-        if (currentChunk.Length > 0)
-        {
-            chunks.Add(currentChunk.ToString().Trim());
-        }
-
-        return [.. chunks.Where(c => !string.IsNullOrWhiteSpace(c))];
+        Flush(current, chunks);
+        return [.. chunks];
     }
 
     /// <summary>
-    /// Splits text into sentences based on punctuation.
+    /// Splits normalized text after each sentence ender that is followed by whitespace or ends
+    /// the text. The pieces are trimmed.
     /// </summary>
-    private static string[] SplitIntoSentences(string text)
+    private static List<string> SplitIntoSentences(string text)
     {
-        var pattern = string.Join("|", SentenceEnders.Select(c => Regex.Escape(c.ToString())));
-        
-        var regex = new Regex($"([{pattern}])\\s+|([{pattern}])$", RegexOptions.Multiline);
-        
         var sentences = new List<string>();
         var lastIndex = 0;
 
-        foreach (Match match in regex.Matches(text))
+        foreach (Match match in SentenceEnd().Matches(text))
         {
-            var sentenceEnd = match.Index + match.Length;
-            var sentence = text[lastIndex..sentenceEnd];
-            sentences.Add(sentence);
-            lastIndex = sentenceEnd;
+            var end = match.Index + match.Length;
+            AddTrimmed(sentences, text[lastIndex..end]);
+            lastIndex = end;
         }
 
         if (lastIndex < text.Length)
-        {
-            sentences.Add(text[lastIndex..]);
-        }
+            AddTrimmed(sentences, text[lastIndex..]);
 
-        return [.. sentences.Where(s => !string.IsNullOrWhiteSpace(s))];
+        return sentences;
     }
 
     /// <summary>
-    /// Splits a long sentence into smaller chunks by clauses or phrases.
+    /// Splits a sentence longer than <paramref name="maxChunkSize"/> into chunks that fit, first
+    /// at clause delimiters, then at spaces, then at characters.
     /// </summary>
-    private static string[] SplitLongSentence(string sentence, int maxChunkSize)
+    private static List<string> SplitLongSentence(string sentence, int maxChunkSize)
     {
-        var chunks = new List<string>();
-        
-        var delimiters = new[] { ", ", "; ", ": ", " and ", " but ", " or ", " - " };
-        
-        var parts = new List<string> { sentence };
-        
-        foreach (var delimiter in delimiters)
+        var pieces = new List<string> { sentence };
+
+        foreach (var delimiter in ClauseDelimiters)
         {
-            var newParts = new List<string>();
-            foreach (var part in parts)
+            var next = new List<string>(pieces.Count);
+            foreach (var piece in pieces)
             {
-                if (part.Length > maxChunkSize)
-                {
-                    newParts.AddRange(part.Split([delimiter], StringSplitOptions.None));
-                }
+                if (piece.Length > maxChunkSize)
+                    SplitKeepingDelimiter(piece, delimiter, next);
                 else
-                {
-                    newParts.Add(part);
-                }
+                    next.Add(piece);
             }
-            parts = newParts;
+            pieces = next;
         }
 
-        var currentChunk = new StringBuilder();
-        
-        foreach (var part in parts)
+        var chunks = new List<string>();
+        var current = new StringBuilder();
+        foreach (var piece in pieces)
         {
-            if (currentChunk.Length + part.Length > maxChunkSize && currentChunk.Length > 0)
+            if (piece.Length <= maxChunkSize)
             {
-                chunks.Add(currentChunk.ToString().Trim());
-                currentChunk.Clear();
+                Append(current, piece, maxChunkSize, chunks);
+                continue;
             }
-            
-            currentChunk.Append(part);
+
+            foreach (var word in piece.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (word.Length <= maxChunkSize)
+                {
+                    Append(current, word, maxChunkSize, chunks);
+                    continue;
+                }
+
+                Flush(current, chunks);
+                SplitWord(word, maxChunkSize, chunks);
+            }
         }
 
-        if (currentChunk.Length > 0)
+        Flush(current, chunks);
+        return chunks;
+    }
+
+    /// <summary>
+    /// Splits at each occurrence of <paramref name="delimiter"/>. Its leading punctuation, if any,
+    /// ends the piece before it, and its text after the leading space starts the piece after it.
+    /// </summary>
+    private static void SplitKeepingDelimiter(string piece, string delimiter, List<string> pieces)
+    {
+        // ", " keeps "," on the left. " and " keeps "and " on the right.
+        var left = delimiter.TrimEnd();
+        var keepLeft = left.Length > 0 && !char.IsWhiteSpace(left[0]) ? left : "";
+        var keepRight = keepLeft.Length == 0 ? delimiter.TrimStart() : "";
+
+        var start = 0;
+        var prefix = "";
+        int index;
+        while ((index = piece.IndexOf(delimiter, start, StringComparison.Ordinal)) >= 0)
         {
-            chunks.Add(currentChunk.ToString().Trim());
+            AddTrimmed(pieces, prefix + piece[start..index] + keepLeft);
+            prefix = keepRight;
+            start = index + delimiter.Length;
         }
 
-        return [.. chunks.Where(c => !string.IsNullOrWhiteSpace(c))];
+        AddTrimmed(pieces, prefix + piece[start..]);
+    }
+
+    /// <summary>
+    /// Cuts a word longer than <paramref name="maxChunkSize"/> into pieces of that length. A
+    /// surrogate pair is never cut, so with a limit of 1 such a piece has two characters.
+    /// </summary>
+    private static void SplitWord(string word, int maxChunkSize, List<string> chunks)
+    {
+        var start = 0;
+        while (start < word.Length)
+        {
+            var length = Math.Min(maxChunkSize, word.Length - start);
+            if (start + length < word.Length && char.IsHighSurrogate(word[start + length - 1]))
+                length = length > 1 ? length - 1 : 2;
+            chunks.Add(word.Substring(start, length));
+            start += length;
+        }
+    }
+
+    /// <summary>
+    /// Adds <paramref name="part"/> to the current chunk, separated by a space, or starts a new
+    /// chunk when it would not fit. The part must fit within <paramref name="maxChunkSize"/>.
+    /// </summary>
+    private static void Append(StringBuilder current, string part, int maxChunkSize, List<string> chunks)
+    {
+        if (current.Length > 0 && current.Length + 1 + part.Length > maxChunkSize)
+            Flush(current, chunks);
+        if (current.Length > 0)
+            current.Append(' ');
+        current.Append(part);
+    }
+
+    private static void Flush(StringBuilder current, List<string> chunks)
+    {
+        if (current.Length == 0)
+            return;
+        chunks.Add(current.ToString());
+        current.Clear();
+    }
+
+    private static void AddTrimmed(List<string> parts, string part)
+    {
+        part = part.Trim();
+        if (part.Length > 0)
+            parts.Add(part);
     }
 
     /// <summary>
@@ -179,7 +208,7 @@ public static partial class TextChunker
     private static string NormalizeWhitespace(string text)
     {
         text = Whitespace().Replace(text, " ");
-        
+
         return text.Trim();
     }
 
@@ -192,7 +221,7 @@ public static partial class TextChunker
             return [];
 
         var words = WhitespaceOrPunctuation().Split(text)
-            .Where(w => !string.IsNullOrWhiteSpace(w) && !Regex.IsMatch(w, @"^\s+$"))
+            .Where(w => !string.IsNullOrWhiteSpace(w))
             .ToArray();
 
         return words;
@@ -210,6 +239,9 @@ public static partial class TextChunker
         return text.Length / 4;
     }
 
+    // English, Chinese and Japanese, Hindi and Sanskrit, Arabic and Urdu sentence enders.
+    [GeneratedRegex(@"[.!?。！？।؟۔](?:\s+|$)")]
+    private static partial Regex SentenceEnd();
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
     [GeneratedRegex(@"(\s+|\p{P}+)")]

@@ -78,6 +78,7 @@ public class NeMoNano : IOnnxCodec
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different codebook count than the model.
     /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>.</exception>
     public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("NeMoNano", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
             encoderPath, decoderPath, config)
@@ -87,6 +88,10 @@ public class NeMoNano : IOnnxCodec
     /// <summary>
     /// Initializes a new instance of the NeMoNano codec with decoder only (for playback/decoding scenarios).
     /// </summary>
+    /// <remarks>
+    /// Pass a null config by name (<c>config: null</c>): a bare null second argument also matches
+    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// </remarks>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
     /// <param name="config">
     /// Configuration for the specific variant. Null selects the variant that matches the model's
@@ -97,6 +102,7 @@ public class NeMoNano : IOnnxCodec
     /// <exception cref="LoadException">
     /// The decoder file is missing, or <paramref name="config"/> has a different codebook count than the model.
     /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>.</exception>
     public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions), null, decoderPath, config)
     {
@@ -152,6 +158,7 @@ public class NeMoNano : IOnnxCodec
             };
         }
 
+        config.Validate();
         if (modelCodebooks is int m && m != config.NumCodebooks)
             throw new LoadException(
                 $"The config has {config.NumCodebooks} codebooks but the model uses {m}. " +
@@ -365,17 +372,25 @@ public class NeMoNano : IOnnxCodec
     /// The result covers whole frames. Audio encoded with <see cref="EncodeAudio"/> was padded to a
     /// frame multiple, so trim the result to the original sample count, or use <see cref="Run"/>.
     /// </remarks>
-    /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
-    /// <param name="frameCount">Number of frames to decode</param>
+    /// <param name="tokens">Discrete tokens tensor [1, codebooks, frames]</param>
+    /// <param name="frameCount">Number of frames to decode, from 1 to the tensor's frame count.</param>
     /// <returns>Reconstructed audio waveform</returns>
     /// <exception cref="ArgumentNullException"><paramref name="tokens"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="tokens"/> is not shaped [batch, codebooks, frames].</exception>
+    /// <exception cref="ArgumentException"><paramref name="tokens"/> is not shaped [1, codebooks, frames].</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frameCount"/> is outside 1 to the tensor's frame count.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(tokens);
         ValidateTokenShape([.. tokens.Dimensions.ToArray().Select(d => (long)d)], nameof(tokens));
+
+        // tokens_len has one entry, so it describes a single sequence.
+        if (tokens.Dimensions[0] != 1)
+            throw new ArgumentException($"DecodeAudio takes one sequence, got a batch of {tokens.Dimensions[0]}.", nameof(tokens));
+        var frames = tokens.Dimensions[2];
+        if (frameCount < 1 || frameCount > frames)
+            throw new ArgumentOutOfRangeException(nameof(frameCount), frameCount, $"frameCount must be between 1 and the token frame count ({frames}).");
 
         // tokens: [batch, codebooks, frames], tokens_len: [batch=1]
         using var tokensValue = OrtValueUtils.CreateFromTensor(tokens);
