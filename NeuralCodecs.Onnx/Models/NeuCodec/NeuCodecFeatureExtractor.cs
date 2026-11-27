@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Audio;
+
 namespace NeuralCodecs.Onnx.Models.NeuCodec;
 
 /// <summary>
@@ -6,7 +8,13 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// </summary>
 public sealed class NeuCodecFeatureExtractor
 {
+    /// <summary>
+    /// Sample rate of the input audio, in Hz.
+    /// </summary>
     public const int SampleRate = 16000;
+    /// <summary>
+    /// Values per feature frame: 80 mel bins for each of 2 stacked frames.
+    /// </summary>
     public const int FeatureSize = NumMelBins * Stride;
 
     /// <summary>
@@ -30,32 +38,16 @@ public sealed class NeuCodecFeatureExtractor
 
     private readonly double[] _window = new double[FrameLength];
     private readonly double[][] _melFilters;
-    private readonly double[] _twiddleReal = new double[FftLength / 2];
-    private readonly double[] _twiddleImag = new double[FftLength / 2];
-    private readonly int[] _bitReversal = new int[FftLength];
 
+    /// <summary>
+    /// Precomputes the analysis window and the mel filters.
+    /// </summary>
     public NeuCodecFeatureExtractor()
     {
         for (var i = 0; i < FrameLength; i++)
             _window[i] = Math.Pow(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FrameLength - 1)), 0.85);
 
         _melFilters = CreateMelFilters();
-
-        for (var i = 0; i < FftLength / 2; i++)
-        {
-            var angle = -2 * Math.PI * i / FftLength;
-            _twiddleReal[i] = Math.Cos(angle);
-            _twiddleImag[i] = Math.Sin(angle);
-        }
-
-        var bits = System.Numerics.BitOperations.Log2((uint)FftLength);
-        for (var i = 0; i < FftLength; i++)
-        {
-            var reversed = 0;
-            for (var bit = 0; bit < bits; bit++)
-                reversed |= ((i >> bit) & 1) << (bits - 1 - bit);
-            _bitReversal[i] = reversed;
-        }
     }
 
     /// <summary>
@@ -116,42 +108,19 @@ public sealed class NeuCodecFeatureExtractor
             buffer[i] -= Preemphasis * buffer[i - 1];
         buffer[0] *= 1 - Preemphasis;
 
+        // The frame is zero-padded to the FFT length.
         Array.Clear(real);
         Array.Clear(imag);
         for (var i = 0; i < FrameLength; i++)
-            real[_bitReversal[i]] = buffer[i] * _window[i];
+            real[i] = buffer[i] * _window[i];
 
-        Transform(real, imag);
+        PowerSpectrum.Fft(real, imag);
 
         for (var bin = 0; bin < NumFrequencyBins; bin++)
         {
             // The reference stores FFT output as complex64 before taking the magnitude.
             double re = (float)real[bin], im = (float)imag[bin];
             power[bin] = re * re + im * im;
-        }
-    }
-
-    private void Transform(double[] real, double[] imag)
-    {
-        for (var size = 2; size <= FftLength; size *= 2)
-        {
-            var half = size / 2;
-            var step = FftLength / size;
-            for (var start = 0; start < FftLength; start += size)
-            {
-                for (var k = 0; k < half; k++)
-                {
-                    var wr = _twiddleReal[k * step];
-                    var wi = _twiddleImag[k * step];
-                    var j = start + k + half;
-                    var tr = real[j] * wr - imag[j] * wi;
-                    var ti = real[j] * wi + imag[j] * wr;
-                    real[j] = real[start + k] - tr;
-                    imag[j] = imag[start + k] - ti;
-                    real[start + k] += tr;
-                    imag[start + k] += ti;
-                }
-            }
         }
     }
 
