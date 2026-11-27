@@ -48,11 +48,17 @@ internal sealed class CommunityManifest
     /// <summary>
     /// Opens a required sub-model, falling back to CPU if the GPU session cannot be created.
     /// </summary>
-    public OrtSession Open(string name, OnnxRuntimeOptions runtimeOptions)
+    public OrtSession Open(string name, OnnxRuntimeOptions runtimeOptions) => OpenFile(PathOf(name), runtimeOptions);
+
+    /// <summary>
+    /// Returns the file of a required sub-model.
+    /// </summary>
+    /// <exception cref="LoadException">The sub-model is not listed or its file is missing.</exception>
+    public string PathOf(string name)
     {
         if (!Has(name))
             throw new LoadException($"Sub-model '{name}' was not found in {Directory}.", "Qwen3TTS", Directory);
-        return OpenFile(_paths[name], runtimeOptions);
+        return _paths[name];
     }
 
     /// <summary>

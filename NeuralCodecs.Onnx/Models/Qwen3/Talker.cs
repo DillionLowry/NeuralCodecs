@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// <summary>
     /// Result of codec generation containing codes and optional hidden states.
     /// </summary>
-    public class GenerationResult
+    internal class GenerationResult
     {
         /// <summary>
         /// Codec codes for each batch element: (codes array, frame count, group count).
@@ -26,7 +26,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// Output from the streaming generation core: per-batch code chunks plus complete result on
     /// final yield.
     /// </summary>
-    public class StreamingCoreOutput
+    internal class StreamingCoreOutput
     {
         /// <summary>
         /// Per-batch-element code chunks for frames generated since last yield. Index corresponds
@@ -46,7 +46,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// embeddings. It performs autoregressive generation with prefill and streaming decode steps.
     /// It supports streaming and non-streaming generation and pre-allocates buffers.
     /// </summary>
-    public class Talker : IQwen3Talker
+    internal class Talker : IQwen3Talker
     {
         private readonly Qwen3TTSConfig.TalkerConfig _config;
         private readonly OrtSession _prefill;
@@ -505,16 +505,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _prefillInputs[_prefill.InputNames[0]] = embeds;
             _prefillInputs[_prefill.InputNames[1]] = mask;
             using var res = _prefill.Run(_runOpts, _prefillInputs);
-            return (CloneOrtFloat(res[0]), CloneOrtFloat(res[1]), ExtractKvOutputs(res, 2));
-        }
-
-        private static OrtValue CloneOrtFloat(OrtValue src)
-        {
-            var info = src.GetTensorTypeAndShape();
-            var dst = OrtTensor.AllocFloat(info.Shape);
-            src.GetTensorDataAsSpan<float>()
-               .CopyTo(dst.GetTensorMutableDataAsSpan<float>());
-            return dst;
+            return (OrtTensor.CloneFloat(res[0]), OrtTensor.CloneFloat(res[1]), ExtractKvOutputs(res, 2));
         }
 
         private static OrtValue[] ExtractKvOutputs(IDisposableReadOnlyCollection<OrtValue> res, int start)

@@ -3,7 +3,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
     /// <summary>
     /// Utility class for building prompt templates with Qwen3 TTS format markers.
     /// </summary>
-    public static class PromptBuilder
+    internal static class PromptBuilder
     {
         /// <summary>
         /// Formats text as an assistant response for model input.

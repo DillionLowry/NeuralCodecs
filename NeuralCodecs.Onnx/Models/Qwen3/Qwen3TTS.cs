@@ -61,7 +61,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <exception cref="NotSupportedException">
     /// The model uses an onnx-community export. Use <see cref="TalkerBackend"/>.
     /// </exception>
-    public Talker Talker => _talker as Talker
+    internal Talker Talker => _talker as Talker
         ?? throw new NotSupportedException("onnx-community exports have no Talker instance. Use TalkerBackend.");
 
     /// <summary>
@@ -70,22 +70,19 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <exception cref="NotSupportedException">
     /// The model uses an onnx-community export. Use <see cref="Codec"/>.
     /// </exception>
-    public Tokenizer12Hz Tokenizer => _tokenizer as Tokenizer12Hz
+    internal Tokenizer12Hz Tokenizer => _tokenizer as Tokenizer12Hz
         ?? throw new NotSupportedException("onnx-community exports have no Tokenizer12Hz instance. Use Codec.");
 
     /// <summary>
     /// Gets the code generator for the loaded export.
     /// </summary>
-    public IQwen3Talker TalkerBackend => _talker;
+    internal IQwen3Talker TalkerBackend => _talker;
 
     /// <summary>
     /// Gets the audio codec for the loaded export.
     /// </summary>
-    public IQwen3Codec Codec => _tokenizer;
+    internal IQwen3Codec Codec => _tokenizer;
 
-    /// <summary>
-    /// Gets the model configuration.
-    /// </summary>
     public Qwen3TTSConfig Config => _config;
 
     /// <summary>
@@ -384,6 +381,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     public AudioResult Synthesize(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var request = (options ?? new SynthesisOptions()).WithText(text);
         var result = Generate(request, request.MaxNewTokens, cancellationToken);
         return new AudioResult(result.Audio, result.SampleRate);
@@ -396,20 +394,25 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var request = (options ?? new StreamingOptions()).ToStreaming(text);
         request.DecodeChunks = true;
+        // GenerateStreaming is an iterator and checks the options only when enumerated.
+        ValidateModelFeatures(request);
         return TtsStreaming.FromSynchronous(
             () => GenerateStreaming(request, cancellationToken).Select(chunk => chunk.Audio ?? []),
             SampleRate,
             cancellationToken);
     }
 
+    /// <inheritdoc/>
     public SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Generate(new SynthesisOptions { Text = text, MaxNewTokens = maxNewTokens, Seed = seed });
     }
 
+    /// <inheritdoc/>
     public SynthesisResult GenerateWithVoiceClone(
         string text, string referenceAudioPath,
         string? referenceText = null, string language = "auto",
@@ -488,6 +491,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         return _tokenizer.Encode([wav], [sampleRate])[0];
     }
 
+    /// <inheritdoc/>
     public (float[] Audio, int SampleRate) DecodeAudio((long[] Codes, int Frames, int Groups) codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -1144,12 +1148,19 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
     #region IDisposable
 
+    /// <summary>
+    /// Releases the talker, the codec and the speaker encoder sessions.
+    /// </summary>
     public void Dispose()
     {
         Dispose(true);
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// Releases the managed resources when <paramref name="disposing"/> is true.
+    /// </summary>
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
         if (_disposed) return;

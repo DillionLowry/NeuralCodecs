@@ -6,6 +6,7 @@ using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Sampling;
 using NeuralCodecs.Onnx.Text;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
@@ -59,9 +60,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     // Null when the instance was built from sessions, so there is no default voice to fall back to.
     private readonly string? _modelDirectory;
 
-    /// <summary>
-    /// Gets the model configuration.
-    /// </summary>
     public IModelConfig Config => _config;
 
     /// <summary>
@@ -241,8 +239,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
         options.Validate(_config);
@@ -300,8 +297,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         (options ?? (IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default)).Validate(_config);
 
         return TtsStreaming.PerChunk(
@@ -329,8 +325,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
         options.Validate(_config);
@@ -421,7 +416,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         float[,,]? speakerFeatures = null;
 
         using var languageModel = new LanguageModelRunner(_languageModelSession!, _lockObject);
-        var sampling = new SamplingScratch();
+        var sampling = new RowBuffers();
         long[] attentionMask = [];
         int attentionLength = 0;
         long nextPosition = 0;
@@ -480,11 +475,14 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             long nextToken;
             if (IsTurbo)
             {
-                ApplyTemperature(logits, options.Temperature);
-                ApplyTopK(logits, options.TopK, sampling);
-                ApplyTopP(logits, options.TopP, sampling);
-                ApplyMinP(logits, options.MinP);
-                nextToken = SampleMultinomial(logits, random, sampling);
+                LogitsFilters.ApplyTemperature(logits, options.Temperature);
+                LogitsFilters.ApplyTopK(logits, options.TopK, sampling);
+                LogitsFilters.ApplyTopP(logits, options.TopP, sampling);
+                LogitsFilters.ApplyMinP(logits, options.MinP);
+                nextToken = LogitsFilters.SampleMultinomial(logits, random, sampling)
+                    ?? throw new CodecException(
+                        $"Cannot sample a token: the maximum logit is {TensorPrimitives.Max(logits)} after filtering.",
+                        "Chatterbox", CodecOperation.Encoding);
             }
             else
             {
@@ -858,44 +856,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Reusable buffers for the sampling steps of one generation.
-    /// </summary>
-    private sealed class SamplingScratch
-    {
-        private float[] _values = [];
-        private float[] _probabilities = [];
-        private double[] _exponentials = [];
-        private int[] _indices = [];
-        private bool[] _allowed = [];
-
-        public float[] Values(int length) => Ensure(ref _values, length);
-
-        public float[] Probabilities(int length) => Ensure(ref _probabilities, length);
-
-        public double[] Exponentials(int length) => Ensure(ref _exponentials, length);
-
-        public bool[] Allowed(int length) => Ensure(ref _allowed, length);
-
-        /// <summary>
-        /// Returns the identity permutation 0..length-1.
-        /// </summary>
-        public int[] Indices(int length)
-        {
-            var indices = Ensure(ref _indices, length);
-            for (int i = 0; i < length; i++)
-                indices[i] = i;
-            return indices;
-        }
-
-        private static T[] Ensure<T>(ref T[] buffer, int length)
-        {
-            if (buffer.Length != length)
-                buffer = new T[length];
-            return buffer;
-        }
-    }
-
-    /// <summary>
     /// Applies repetition penalty to the logits based on previously generated tokens.
     /// </summary>
     /// <param name="processor">The repetition penalty processor.</param>
@@ -903,174 +863,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="logits">Last-position logits, modified in place.</param>
     private static void ApplyRepetitionPenalty(RepetitionPenaltyLogitsProcessor processor, ReadOnlySpan<long> generatedTokens, Span<float> logits) =>
         processor.Apply(generatedTokens, logits);
-
-    /// <summary>
-    /// Applies temperature scaling to logits for sampling control.
-    /// </summary>
-    /// <param name="logits">Last-position logits, modified in place.</param>
-    /// <param name="temperature">
-    /// Temperature value (&gt;0). Lower values make distribution sharper, higher values softer.
-    /// </param>
-    private static void ApplyTemperature(Span<float> logits, float temperature)
-    {
-        if (temperature <= 0 || Math.Abs(temperature - 1.0f) < 1e-6f)
-            return;
-
-        TensorPrimitives.Divide(logits, temperature, logits);
-    }
-
-    /// <summary>
-    /// Applies top-k filtering to logits, keeping only the k highest probability tokens.
-    /// </summary>
-    /// <param name="logits">
-    /// Last-position logits, modified in place. Values below the k-th largest become negative infinity.
-    /// </param>
-    /// <param name="topK">Number of top tokens to keep. If ≤0, no filtering is applied.</param>
-    /// <param name="scratch">Reusable buffers.</param>
-    private static void ApplyTopK(Span<float> logits, int topK, SamplingScratch scratch)
-    {
-        if (topK <= 0)
-            return;
-
-        // Sorting a copy is enough to find the k-th largest value.
-        var sorted = scratch.Values(logits.Length);
-        logits.CopyTo(sorted);
-        Array.Sort(sorted);
-        var threshold = sorted[logits.Length - Math.Min(topK, logits.Length)];
-
-        for (int i = 0; i < logits.Length; i++)
-        {
-            if (logits[i] < threshold)
-                logits[i] = float.NegativeInfinity;
-        }
-    }
-
-    /// <summary>
-    /// Applies nucleus (top-p) filtering to logits, keeping tokens until cumulative probability
-    /// reaches p.
-    /// </summary>
-    /// <param name="logits">
-    /// Last-position logits, modified in place. Tokens outside the nucleus become negative infinity.
-    /// </param>
-    /// <param name="topP">
-    /// Cumulative probability threshold in range (0, 1). If ≥1, no filtering is applied.
-    /// </param>
-    /// <param name="scratch">Reusable buffers.</param>
-    private static void ApplyTopP(Span<float> logits, float topP, SamplingScratch scratch)
-    {
-        if (topP >= 1.0f)
-            return;
-
-        var vocabSize = logits.Length;
-        float maxLogit = TensorPrimitives.Max(logits);
-
-        // Accumulate the sum in double precision to keep seeded runs consistent.
-        double expSum = 0;
-        var probs = scratch.Probabilities(vocabSize);
-        for (int i = 0; i < vocabSize; i++)
-        {
-            probs[i] = (float)Math.Exp(logits[i] - maxLogit);
-            expSum += probs[i];
-        }
-        TensorPrimitives.Divide(probs, (float)expSum, probs);
-
-        var indices = scratch.Indices(vocabSize);
-        Array.Sort(indices, (a, b) => probs[b].CompareTo(probs[a]));
-
-        float cumProb = 0f;
-        int cutoffIdx = vocabSize - 1;
-        for (int i = 0; i < vocabSize; i++)
-        {
-            cumProb += probs[indices[i]];
-            if (cumProb >= topP)
-            {
-                cutoffIdx = i;
-                break;
-            }
-        }
-
-        var allowed = scratch.Allowed(vocabSize);
-        Array.Clear(allowed);
-        for (int i = 0; i <= cutoffIdx; i++)
-            allowed[indices[i]] = true;
-
-        for (int i = 0; i < vocabSize; i++)
-        {
-            if (!allowed[i])
-                logits[i] = float.NegativeInfinity;
-        }
-    }
-
-    /// <summary>
-    /// Applies min-p filtering: tokens whose probability is below <paramref name="minP"/> times the
-    /// largest probability become negative infinity. In log space that is every logit below <c>max
-    /// + ln(minP)</c>.
-    /// </summary>
-    /// <param name="logits">Last-position logits, modified in place.</param>
-    /// <param name="minP">Relative probability floor in (0, 1]. Zero or less applies no filtering.</param>
-    private static void ApplyMinP(Span<float> logits, float minP)
-    {
-        if (minP <= 0f)
-            return;
-
-        var threshold = TensorPrimitives.Max(logits) + MathF.Log(minP);
-        for (int i = 0; i < logits.Length; i++)
-        {
-            if (logits[i] < threshold)
-                logits[i] = float.NegativeInfinity;
-        }
-    }
-
-    /// <summary>
-    /// Samples a token index from the logits distribution using multinomial sampling.
-    /// </summary>
-    /// <param name="logits">Last-position logits.</param>
-    /// <param name="random">Random source for this generation.</param>
-    /// <param name="scratch">Reusable buffers.</param>
-    /// <returns>A sampled token index.</returns>
-    /// <remarks>
-    /// Converts logits to probabilities using softmax, then performs weighted random sampling. The
-    /// softmax is computed in double so that seeded runs reproduce earlier output.
-    /// </remarks>
-    private static long SampleMultinomial(ReadOnlySpan<float> logits, Random random, SamplingScratch scratch)
-    {
-        var vocabSize = logits.Length;
-        float maxLogit = TensorPrimitives.Max(logits);
-
-        // Every logit was masked or the logits are NaN
-        if (!float.IsFinite(maxLogit))
-        {
-            throw new CodecException(
-                $"Cannot sample a token: the maximum logit is {maxLogit} after filtering.",
-                "Chatterbox", CodecOperation.Encoding);
-        }
-
-        var exponentials = scratch.Exponentials(vocabSize);
-        double expSum = 0;
-        int lastCandidate = 0;
-        for (int i = 0; i < vocabSize; i++)
-        {
-            exponentials[i] = Math.Exp(logits[i] - maxLogit);
-            expSum += exponentials[i];
-            if (exponentials[i] > 0)
-                lastCandidate = i;
-        }
-
-        var sample = random.NextDouble();
-        double cumProb = 0;
-
-        for (int i = 0; i < vocabSize; i++)
-        {
-            cumProb += exponentials[i] / expSum;
-            if (sample <= cumProb)
-            {
-                return i;
-            }
-        }
-
-        // Return the last token that had nonzero probability
-        return lastCandidate;
-    }
 
     /// <summary>
     /// Extracts speech tokens from the generated token sequence.
