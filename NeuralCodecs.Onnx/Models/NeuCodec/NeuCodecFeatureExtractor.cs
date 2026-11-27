@@ -9,6 +9,11 @@ public sealed class NeuCodecFeatureExtractor
     public const int SampleRate = 16000;
     public const int FeatureSize = NumMelBins * Stride;
 
+    /// <summary>
+    /// Fewest samples <see cref="Extract"/> accepts: two 400-sample frames with a 160-sample hop.
+    /// </summary>
+    public const int MinSamples = FrameLength + HopLength;
+
     private const int FrameLength = 400;
     private const int HopLength = 160;
     private const int FftLength = 512;
@@ -62,7 +67,7 @@ public sealed class NeuCodecFeatureExtractor
         var rawFrames = audio.Length < FrameLength ? 0 : 1 + (audio.Length - FrameLength) / HopLength;
         if (rawFrames < 2)
             throw new ArgumentException(
-                $"Audio must contain at least {FrameLength + HopLength} samples at {SampleRate} Hz.", nameof(audio));
+                $"Audio must contain at least {MinSamples} samples at {SampleRate} Hz.", nameof(audio));
 
         var mel = new float[rawFrames * NumMelBins];
         var real = new double[FftLength];

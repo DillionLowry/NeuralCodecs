@@ -41,7 +41,9 @@ public class NeuCodecDecoder : INeuralCodec
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
     /// <param name="config">
-    /// Model configuration. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.
+    /// Model configuration. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device, and
+    /// decoding rejects codes outside <see cref="NeuCodecConfig.MinCode"/>..<see
+    /// cref="NeuCodecConfig.MaxCode"/>.
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. <see
@@ -49,6 +51,9 @@ public class NeuCodecDecoder : INeuralCodec
     /// it is about 12x slower (RTF 0.29 vs 0.016 on an RTX 3090): ORT adds 177 Memcpy nodes around
     /// ops with no CUDA kernel.
     /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="config"/> does not match the decoder (see <see cref="NeuCodecConfig.Validate"/>).
+    /// </exception>
     public NeuCodecDecoder(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -59,6 +64,7 @@ public class NeuCodecDecoder : INeuralCodec
 
         _modelPath = modelPath;
         _config = config ?? new NeuCodecConfig();
+        _config.Validate();
 
         try
         {
@@ -91,10 +97,17 @@ public class NeuCodecDecoder : INeuralCodec
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX decoder</param>
     /// <param name="encoderModelPath">Path to the NeuCodec ONNX encoder</param>
-    /// <param name="config">Model configuration (null for defaults)</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="config">
+    /// Model configuration (null for defaults). Its <see cref="NeuCodecConfig.Device"/> selects the
+    /// decoder device (CPU by default).
+    /// </param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings for both models. Unset values use each model's defaults. <see
+    /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
+    /// select the encoder's device (CUDA by default) and do not affect the decoder.
+    /// </param>
     public NeuCodecDecoder(string modelPath, string encoderModelPath, NeuCodecConfig? config, OnnxRuntimeOptions? runtimeOptions)
-        : this(modelPath, config, runtimeOptions)
+        : this(modelPath, config, runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null })
     {
         try
         {
@@ -126,10 +139,19 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Decodes FSQ codes to audio waveform.
+    /// Decodes FSQ codes to audio waveform in one decoder run.
     /// </summary>
+    /// <remarks>
+    /// Rows of one run are not independent on every export. The decoder attends over its whole
+    /// input with no padding mask, so padded rows decode differently, and the int8 export quantizes
+    /// activations with one scale for the whole batch, so each row depends on the others (up to
+    /// 0.08 per sample). <see cref="DecodeBatch(List{int[]})"/> decodes each sequence on its own.
+    /// </remarks>
     /// <param name="codes">FSQ codes array with shape [batch_size, 1, sequence_length]</param>
     /// <returns>Decoded audio waveform with shape [batch_size, 1, audio_length]</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A code is outside <see cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
+    /// </exception>
     public float[,,] DecodeToAudio(int[,,] codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -137,6 +159,13 @@ public class NeuCodecDecoder : INeuralCodec
 
         if (codes.GetLength(1) != 1)
             throw new ArgumentException("Codes must have shape [batch_size, 1, sequence_length]", nameof(codes));
+
+        var allCodes = MemoryMarshal.CreateReadOnlySpan(
+            ref Unsafe.As<byte, int>(ref MemoryMarshal.GetArrayDataReference(codes)), codes.Length);
+        var invalid = _config.IndexOfInvalidCode(allCodes);
+        if (invalid >= 0)
+            throw new ArgumentOutOfRangeException(nameof(codes), allCodes[invalid],
+                $"Code at flat index {invalid} is outside the FSQ range {_config.MinCode} to {_config.MaxCode}.");
 
         try
         {
@@ -277,42 +306,27 @@ public class NeuCodecDecoder : INeuralCodec
     /// </summary>
     /// <param name="codes">FSQ codes as long span</param>
     /// <returns>Decoded mono audio waveform</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A code is outside <see cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
+    /// </exception>
     public float[] DecodeToMonoAudio(ReadOnlySpan<long> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        // Check the range before narrowing, so a value such as 2^32 + 5 cannot wrap into range.
+        var invalid = _config.IndexOfInvalidCode(codes);
+        if (invalid >= 0)
+            throw new ArgumentOutOfRangeException(nameof(codes), codes[invalid],
+                $"Code at index {invalid} is outside the FSQ range {_config.MinCode} to {_config.MaxCode}.");
+
         int length = codes.Length;
         var intCodes = ArrayPool<int>.Shared.Rent(length);
 
         try
         {
             var intCodesSpan = intCodes.AsSpan(0, length);
-
-            if (System.Numerics.Vector.IsHardwareAccelerated && length >= System.Numerics.Vector<long>.Count)
-            {
-                int vectorSize = System.Numerics.Vector<long>.Count;
-                int i = 0;
-
-                for (; i <= length - vectorSize; i += vectorSize)
-                {
-                    var longVector = new System.Numerics.Vector<long>(codes.Slice(i, vectorSize));
-                    for (int j = 0; j < vectorSize; j++)
-                    {
-                        intCodesSpan[i + j] = (int)longVector[j];
-                    }
-                }
-
-                for (; i < length; i++)
-                {
-                    intCodesSpan[i] = (int)codes[i];
-                }
-            }
-            else
-            {
-                for (int i = 0; i < length; i++)
-                {
-                    intCodesSpan[i] = (int)codes[i];
-                }
-            }
+            for (int i = 0; i < length; i++)
+                intCodesSpan[i] = (int)codes[i];
 
             return DecodeToMonoAudio(intCodesSpan);
         }
@@ -323,121 +337,70 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Batch decodes multiple sequences of FSQ codes.
+    /// Decodes several sequences of FSQ codes. Each result equals <see cref="DecodeToMonoAudio(int[])"/>
+    /// of the same sequence.
     /// </summary>
-    /// <param name="batchCodes">List of FSQ code sequences</param>
-    /// <returns>List of decoded audio waveforms</returns>
+    /// <remarks>
+    /// Each sequence is decoded in its own run, because sharing a run changes the audio: the
+    /// decoder attends over its whole input with no padding mask (padding 60 codes to 120 changes
+    /// them by about 60% RMS), and the int8 export quantizes activations with one scale for the
+    /// whole batch (rows of equal length still differ by up to 0.08 per sample). The decoder runs on
+    /// CPU by default, where one batched run is not much faster than separate runs.
+    /// </remarks>
+    /// <param name="batchCodes">FSQ code sequences</param>
+    /// <returns>Decoded audio waveforms, in input order</returns>
     public List<float[]> DecodeBatch(List<int[]> batchCodes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (batchCodes == null || !batchCodes.Any())
+        if (batchCodes == null || batchCodes.Count == 0)
             throw new ArgumentException("Batch codes cannot be null or empty", nameof(batchCodes));
 
-        var results = new List<float[]>(batchCodes.Count);
-
-        int maxLength = batchCodes.Max(codes => codes.Length);
-        int batchSize = batchCodes.Count;
-
-        // Create padded batch tensor
-        var paddedCodes = new int[batchSize, 1, maxLength];
-
-        for (int b = 0; b < batchSize; b++)
-        {
-            var codes = batchCodes[b];
-            int codeLength = codes.Length;
-
-            var sourceSpan = codes.AsSpan();
-            var destSpan = MemoryMarshal.CreateSpan(ref paddedCodes[b, 0, 0], codeLength);
-            sourceSpan.CopyTo(destSpan);
-        }
-
-        var decodedBatch = DecodeToAudio(paddedCodes);
-
-        // Extract individual sequences
-        for (int b = 0; b < batchSize; b++)
-        {
-            int actualLength = CalculateActualAudioLength(batchCodes[b].Length);
-            var audioSeq = new float[actualLength];
-
-            int outputLength = decodedBatch.GetLength(2);
-            int copyLength = Math.Min(actualLength, outputLength);
-
-            Buffer.BlockCopy(decodedBatch,
-                b * outputLength * sizeof(float),
-                audioSeq,
-                0,
-                copyLength * sizeof(float));
-
-            results.Add(audioSeq);
-        }
-
-        return results;
+        return DecodeBatchCore(batchCodes.ToArray(), nameof(batchCodes));
     }
 
     /// <summary>
-    /// Batch decodes multiple sequences using a read-only span.
+    /// Decodes several sequences of FSQ codes. Each result equals <see cref="DecodeToMonoAudio(int[])"/>
+    /// of the same sequence, see <see cref="DecodeBatch(List{int[]})"/>.
     /// </summary>
-    /// <param name="batchCodes">Read-only span of FSQ code sequences</param>
-    /// <returns>List of decoded audio waveforms</returns>
+    /// <param name="batchCodes">FSQ code sequences</param>
+    /// <returns>Decoded audio waveforms, in input order</returns>
     public List<float[]> DecodeBatch(ReadOnlySpan<int[]> batchCodes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (batchCodes.IsEmpty)
             throw new ArgumentException("Batch codes cannot be empty", nameof(batchCodes));
 
+        return DecodeBatchCore(batchCodes.ToArray(), nameof(batchCodes));
+    }
+
+    private List<float[]> DecodeBatchCore(int[][] batchCodes, string paramName)
+    {
+        for (var b = 0; b < batchCodes.Length; b++)
+        {
+            if (batchCodes[b] is null)
+                throw new ArgumentException($"Sequence {b} is null.", paramName);
+        }
+
         var results = new List<float[]>(batchCodes.Length);
-
-        int maxLength = 0;
         foreach (var codes in batchCodes)
-        {
-            if (codes.Length > maxLength)
-                maxLength = codes.Length;
-        }
-
-        int batchSize = batchCodes.Length;
-        var paddedCodes = new int[batchSize, 1, maxLength];
-
-        for (int b = 0; b < batchSize; b++)
-        {
-            var codes = batchCodes[b].AsSpan();
-            int codeLength = codes.Length;
-
-            var destSpan = MemoryMarshal.CreateSpan(ref paddedCodes[b, 0, 0], codeLength);
-            codes.CopyTo(destSpan);
-        }
-
-        var decodedBatch = DecodeToAudio(paddedCodes);
-
-        for (int b = 0; b < batchSize; b++)
-        {
-            int actualLength = CalculateActualAudioLength(batchCodes[b].Length);
-            var audioSeq = new float[actualLength];
-
-            int outputLength = decodedBatch.GetLength(2);
-            int copyLength = Math.Min(actualLength, outputLength);
-
-            Buffer.BlockCopy(decodedBatch,
-                b * outputLength * sizeof(float),
-                audioSeq,
-                0,
-                copyLength * sizeof(float));
-
-            results.Add(audioSeq);
-        }
-
+            results.Add(DecodeToMonoAudio(codes.AsSpan()));
         return results;
     }
 
     /// <summary>
-    /// Calculates the expected audio length from the number of FSQ codes.
+    /// Returns the number of samples the published NeuCodec ONNX decoders (fp32 and int8) produce
+    /// for <paramref name="codeLength"/> codes: (codes - 1) * <see cref="HopLength"/>, and none
+    /// for a single code.
     /// </summary>
     /// <param name="codeLength">Number of FSQ codes</param>
-    /// <returns>Expected audio sample length</returns>
+    /// <returns>Audio length in samples</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CalculateActualAudioLength(int codeLength)
     {
-        // FSQ codes are at 50 Hz and audio is at 24 kHz, so each code covers HopLength (480) samples.
-        return codeLength * HopLength;
+        ArgumentOutOfRangeException.ThrowIfNegative(codeLength);
+        // Codes are 50 Hz and audio is 24 kHz, so each code spans HopLength (480) samples, but the
+        // exported decoders return one hop fewer than the code count (checked with ORT for 1 to 50 codes).
+        return Math.Max(codeLength - 1, 0) * HopLength;
     }
 
     /// <summary>
@@ -473,37 +436,18 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Validates that the input codes are within expected range for FSQ.
+    /// Returns whether <paramref name="codes"/> is non-empty and every code is in the full FSQ
+    /// range, 0 to 65535. An instance checks its own <see cref="NeuCodecConfig.MinCode"/> and
+    /// <see cref="NeuCodecConfig.MaxCode"/> when decoding. See <see cref="NeuCodecConfig.ValidateCodes(ReadOnlySpan{int})"/>.
     /// </summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if valid, false otherwise</returns>
-    public static bool ValidateFSQCodes(ReadOnlySpan<int> codes)
-    {
-        if (codes.IsEmpty)
-            return false;
+    public static bool ValidateFSQCodes(ReadOnlySpan<int> codes) => FullRange.ValidateCodes(codes);
 
-        // FSQ codes range: [0, 65535] for 16-bit codes
-        const int MinCode = 0;
-        const int MaxCode = 65535;
+    /// <inheritdoc cref="ValidateFSQCodes(ReadOnlySpan{int})"/>
+    public static bool ValidateFSQCodes(int[] codes) => codes is not null && FullRange.ValidateCodes(codes.AsSpan());
 
-        foreach (var code in codes)
-        {
-            if (code < MinCode || code > MaxCode)
-                return false;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Validates that the input codes are within expected range for FSQ.
-    /// </summary>
-    /// <param name="codes">Codes to validate</param>
-    /// <returns>True if valid, false otherwise</returns>
-    public static bool ValidateFSQCodes(int[] codes)
-    {
-        return ValidateFSQCodes(codes.AsSpan());
-    }
+    private static readonly NeuCodecConfig FullRange = new();
 
     /// <summary>
     /// Gets information about the loaded model.
