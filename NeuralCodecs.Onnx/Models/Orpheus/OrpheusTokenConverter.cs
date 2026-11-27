@@ -262,7 +262,8 @@ public static class OrpheusTokenConverter
                     int positionOffset = audioTokenIndex % TOKENS_PER_FRAME * CODEBOOK_SIZE;
                     long finalValue = codeValue - positionOffset;
 
-                    if (finalValue > 0)
+                    // Code 0 is valid (see FilterAudioTokensOptimized).
+                    if (finalValue >= 0)
                     {
                         Unsafe.Add(ref bufferRef, writeIdx++) = finalValue;
                     }
