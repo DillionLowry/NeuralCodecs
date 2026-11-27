@@ -436,7 +436,7 @@ public class NeuCodecDecoder : INeuralCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CalculateActualAudioLength(int codeLength)
     {
-        // FSQ codes are at 50Hz, audio is at 24kHz Each code represents hop_length (480) samples
+        // FSQ codes are at 50 Hz and audio is at 24 kHz, so each code covers HopLength (480) samples.
         return codeLength * HopLength;
     }
 
