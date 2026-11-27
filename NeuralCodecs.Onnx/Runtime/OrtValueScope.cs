@@ -8,8 +8,7 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// </summary>
 /// <remarks>
 /// Values are still disposed by the normal code path or handed to the caller on success. On failure,
-/// call <see cref="DisposeAll"/>; disposing an <see cref="OrtValue"/> twice is a no-op, so values the
-/// code already released are safe to include.
+/// call <see cref="DisposeAll"/>.
 /// </remarks>
 internal sealed class OrtValueScope
 {

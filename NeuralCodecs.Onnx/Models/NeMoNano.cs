@@ -381,7 +381,7 @@ public class NeMoNano : INeuralCodec
         var (tokens, frameCount) = EncodeAudio(audio);
         var decoded = DecodeAudio(tokens, frameCount);
 
-        // The encoder input was padded to whole frames; drop the reconstruction of that padding.
+        // The encoder input was padded to whole frames, drop the reconstruction of that padding.
         return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
     }
 

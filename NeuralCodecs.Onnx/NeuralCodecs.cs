@@ -197,7 +197,7 @@ public static partial class NeuralCodecs
 
     /// <summary>
     /// Finds the encoder and decoder of a two-graph codec. A file path is a decoder-only codec. A directory is
-    /// searched, then its <c>onnx</c> subfolder; the decoder is required and the encoder is optional.
+    /// searched, then its <c>onnx</c> subfolder. The decoder is required and the encoder is optional.
     /// </summary>
     internal static (string? Encoder, string Decoder) ResolveEncoderDecoder(string path, string modelName)
     {
