@@ -1,31 +1,40 @@
-using System.IO.Compression;
 using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
-public sealed class VoiceBank
+/// <summary>
+/// The style banks of a Kokoro voices file, keyed by voice name.
+/// </summary>
+internal sealed class VoiceBank
 {
-    private readonly Dictionary<string, NpyArray> _voices;
+    private readonly Dictionary<string, StyleBank> _voices;
 
-    private VoiceBank(Dictionary<string, NpyArray> voices) => _voices = voices;
+    private VoiceBank(Dictionary<string, StyleBank> voices)
+    {
+        _voices = voices;
+        Names = [.. voices.Keys.Order(StringComparer.Ordinal)];
+    }
 
-    public IReadOnlyList<string> Names => [.. _voices.Keys.OrderBy(k => k, StringComparer.Ordinal)];
+    /// <summary>Voice names in ordinal order.</summary>
+    public IReadOnlyList<string> Names { get; }
 
-    public NpyArray GetStyleBank(string name) =>
-        _voices.TryGetValue(name, out var arr)
-            ? arr
+    /// <exception cref="ArgumentException">No voice has this name.</exception>
+    public StyleBank GetStyleBank(string name) =>
+        _voices.TryGetValue(name, out var bank)
+            ? bank
             : throw new ArgumentException($"Voice {name} not found in available voices");
 
     /// <summary>
-    /// Loads voices from an .npz-style archive or a directory of raw float32 .bin files.
+    /// Loads voices from an .npz archive or a directory of raw float32 .bin files.
     /// </summary>
+    /// <exception cref="InvalidDataException">The archive or a voice in it is malformed, or no voices were found.</exception>
     public static VoiceBank Load(string path)
     {
-        var voices = new Dictionary<string, NpyArray>();
+        var voices = new Dictionary<string, StyleBank>(StringComparer.Ordinal);
         if (Directory.Exists(path))
         {
             foreach (var file in Directory.EnumerateFiles(path, "*.bin"))
-                voices[Path.GetFileNameWithoutExtension(file)] = NpyArray.FromRawStyles(File.ReadAllBytes(file));
+                voices[Path.GetFileNameWithoutExtension(file)] = StyleBank.FromRawStyles(File.ReadAllBytes(file));
 
             if (voices.Count == 0)
                 throw new InvalidDataException($"No .bin voices found in {path}");
@@ -33,40 +42,36 @@ public sealed class VoiceBank
             return new VoiceBank(voices);
         }
 
-        using var archive = ZipFile.OpenRead(path);
+        foreach (var (name, array) in NpyReader.ReadNpz(path))
+            voices[name] = StyleBank.FromNpy(array);
 
-        foreach (var entry in archive.Entries)
-        {
-            if (!entry.FullName.EndsWith(".npy", StringComparison.OrdinalIgnoreCase)) continue;
-
-            using var stream = entry.Open();
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-            voices[entry.FullName[..^4]] = NpyArray.Parse(ms.ToArray());
-        }
+        if (voices.Count == 0)
+            throw new InvalidDataException($"No .npy voices found in {path}");
 
         return new VoiceBank(voices);
     }
 }
 
-public sealed class NpyArray
+/// <summary>
+/// One voice's style vectors, one row per phoneme count.
+/// </summary>
+internal sealed class StyleBank
 {
     private const int StyleDimension = 256;
 
-    public int[] Shape { get; }
-    public float[] Data { get; }
-
-    private NpyArray(int[] shape, float[] data)
+    private StyleBank(int[] shape, float[] data)
     {
         Shape = shape;
         Data = data;
     }
 
-    public ReadOnlySpan<float> Style(int tokenCount) => StyleMemory(tokenCount).Span;
+    public int[] Shape { get; }
+    public float[] Data { get; }
 
     /// <summary>
     /// Gets the style for a phoneme count, using the reference pipeline's pack[count - 1] index.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenCount"/> is below 1 or above the bank's row count.</exception>
     public Memory<float> StyleMemory(int tokenCount)
     {
         var styleLen = Shape[^1];
@@ -77,7 +82,7 @@ public sealed class NpyArray
         return Data.AsMemory((tokenCount - 1) * styleLen, styleLen);
     }
 
-    internal static NpyArray FromRawStyles(byte[] bytes)
+    public static StyleBank FromRawStyles(byte[] bytes)
     {
         var rowBytes = StyleDimension * sizeof(float);
         if (bytes.Length == 0 || bytes.Length % rowBytes != 0)
@@ -85,15 +90,13 @@ public sealed class NpyArray
 
         var data = new float[bytes.Length / sizeof(float)];
         Buffer.BlockCopy(bytes, 0, data, 0, bytes.Length);
-        return new NpyArray([data.Length / StyleDimension, StyleDimension], data);
+        return new StyleBank([data.Length / StyleDimension, StyleDimension], data);
     }
 
-    public static NpyArray Parse(byte[] bytes)
+    public static StyleBank FromNpy(NpyArray array)
     {
-        ArgumentNullException.ThrowIfNull(bytes);
-        var (shape, data) = NpyParser.Parse(bytes);
-        if (shape.Length == 0)
+        if (array.Shape.Length == 0)
             throw new InvalidDataException("A voice style bank cannot be a scalar array.");
-        return new NpyArray(shape, data);
+        return new StyleBank(array.Shape, array.Data);
     }
 }
