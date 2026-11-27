@@ -69,7 +69,7 @@ public class NeMoNanoExample
 
             if (File.Exists(inputAudioPath))
             {
-                await codec.ProcessAudioFileAsync(inputAudioPath, outputAudioPath, 22050);
+                await ((IOnnxCodec)codec).ProcessAudioFileAsync(inputAudioPath, outputAudioPath);
                 Console.WriteLine($"\n✓ Audio processing complete!");
                 Console.WriteLine($"  Input: {inputAudioPath}");
                 Console.WriteLine($"  Output: {outputAudioPath}");

@@ -137,12 +137,13 @@ public static class OuteTTSExample
         Console.WriteLine($"Input: \"{text2}\"");
         Console.WriteLine($"Prompt (first 500 chars):\n{prompt2.Substring(0, Math.Min(500, prompt2.Length))}...\n");
 
-        // Test 3: Text normalization
+        // Test 3: Text normalization. FormatPrompt normalizes whitespace, dashes and quotes before
+        // placing the text in the prompt.
         Console.WriteLine("Test 3: Text normalization");
         string text3 = "This  has    extra   spaces...  and weird—dashes and \"quotes\"!";
-        string normalizedText = PromptFormatter.NormalizeText(text3);
+        string prompt3 = outeTTS.FormatPrompt(text3);
         Console.WriteLine($"Original: \"{text3}\"");
-        Console.WriteLine($"Normalized: \"{normalizedText}\"\n");
+        Console.WriteLine($"Prompt:\n{prompt3}\n");
     }
 
     private static void SaveWav(string filename, float[] samples, int sampleRate)

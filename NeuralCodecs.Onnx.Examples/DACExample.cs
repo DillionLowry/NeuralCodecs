@@ -73,7 +73,7 @@ public static class DACExample
             Console.WriteLine();
 
             // Initialize DAC processor
-            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using IOnnxCodec dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();
@@ -83,10 +83,7 @@ public static class DACExample
             Console.WriteLine("Processing audio file through DAC pipeline...");
             var startTime = DateTime.UtcNow;
 
-            var reconstructedAudio = await dac.ProcessAudioFileAsync(
-                inputAudioPath,
-                outputAudioPath,
-                config.SampleRate);
+            var reconstructedAudio = await dac.ProcessAudioFileAsync(inputAudioPath, outputAudioPath);
 
             var totalTime = DateTime.UtcNow - startTime;
 
@@ -209,16 +206,16 @@ public static class DACExample
             Console.WriteLine();
 
             var config = DACConfig.DAC16kHz;
-            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using IOnnxCodec dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Load audio
-            var audio = await dac.LoadAudioAsync(inputAudioPath, config.SampleRate);
+            var audio = await dac.LoadAudioAsync(inputAudioPath);
             Console.WriteLine($"Loaded audio: {audio.Length} samples at {config.SampleRate}Hz");
 
             // Encode using optimized IO binding
             Console.WriteLine("Encoding with IO binding...");
             var encodeStart = DateTime.UtcNow;
-            var codes = dac.Encode(audio);
+            using var codes = dac.Encode(audio);
             var encodeTime = DateTime.UtcNow - encodeStart;
 
             Console.WriteLine($"Encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
@@ -232,7 +229,7 @@ public static class DACExample
             Console.WriteLine($"Decoding completed in {decodeTime.TotalMilliseconds:F1}ms");
 
             // Save result
-            await dac.SaveAudioAsync(outputAudioPath, reconstructed, config.SampleRate);
+            await dac.SaveAudioAsync(outputAudioPath, reconstructed);
 
             Console.WriteLine($"Total optimized processing time: {(encodeTime + decodeTime).TotalMilliseconds:F1}ms");
             Console.WriteLine($"Output saved to: {outputAudioPath}");
