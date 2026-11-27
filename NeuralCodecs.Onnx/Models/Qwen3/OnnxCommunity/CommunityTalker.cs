@@ -30,13 +30,22 @@ internal sealed class CommunityTalker : IQwen3Talker
     public CommunityTalker(Qwen3TTSConfig.TalkerConfig config, CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
         _config = config;
-        _talker = manifest.Open("talker_cache", runtimeOptions);
-        _predictor = manifest.Open("code_predictor", runtimeOptions);
-        _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
-        _pastNames = [.. _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput))];
-        _outputNames = _talker.OutputNames;
-        // The session may have fallen back to CPU, so this checks where it actually runs.
-        _useGpu = OnnxSessionFactory.RunsOnCuda(_talker.Session);
+        try
+        {
+            _talker = manifest.Open("talker_cache", runtimeOptions);
+            _predictor = manifest.Open("code_predictor", runtimeOptions);
+            _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
+            _pastNames = [.. _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput))];
+            _outputNames = _talker.OutputNames;
+            // The session may have fallen back to CPU, so this checks where it actually runs.
+            _useGpu = OnnxSessionFactory.RunsOnCuda(_talker.Session);
+        }
+        catch
+        {
+            // Dispose tolerates the fields that were never assigned.
+            Dispose();
+            throw;
+        }
 
         if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16)
             Trace.TraceWarning(
@@ -342,9 +351,9 @@ internal sealed class CommunityTalker : IQwen3Talker
 
     public void Dispose()
     {
-        _talker.Dispose();
-        _predictor.Dispose();
-        _embeddings.Dispose();
+        _talker?.Dispose();
+        _predictor?.Dispose();
+        _embeddings?.Dispose();
         _runOptions.Dispose();
     }
 }

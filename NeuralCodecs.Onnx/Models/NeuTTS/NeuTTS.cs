@@ -3,6 +3,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models.NeuCodec;
+using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -816,15 +817,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
         generatorParams.SetSearchOption("max_length", options.MaxLength);
         generatorParams.SetSearchOption("min_length", minLength);
-        generatorParams.SetSearchOption("do_sample", options.DoSample);
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
         generatorParams.SetSearchOption("past_present_share_buffer", options.PastPresentShareBuffer);
-
-        if (options.Seed is int seed)
-            generatorParams.SetSearchOption("random_seed", seed);
+        GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
 
     #endregion Private Methods

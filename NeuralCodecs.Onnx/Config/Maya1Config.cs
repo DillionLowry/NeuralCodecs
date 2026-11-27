@@ -141,12 +141,13 @@ public class Maya1Config : IModelConfig
         public int NumReturnSequences { get; set; } = 1;
 
         /// <summary>
-        /// Whether to enable past/present KV cache buffer sharing. Default: true.
+        /// Whether to share the past and present KV cache buffers. Default: null, which uses the
+        /// export's genai_config.json value.
         /// </summary>
-        public bool PastPresentShareBuffer { get; set; } = true;
+        public bool? PastPresentShareBuffer { get; set; }
 
         /// <summary>
-        /// Whether to enable repetition loop detection. Default: true. Stops generation if the same
+        /// Whether to enable repetition loop detection. Default: false. Stops generation if the same
         /// 7-token frame repeats.
         /// </summary>
         public bool DetectRepetitionLoops { get; set; } = false;

@@ -78,9 +78,18 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         public TalkerEmbeddings(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null)
         {
             var resolved = Qwen3Runtime.Resolve(runtimeOptions);
-            _textProject = new OrtSession($"{onnxDir}/text_project.onnx", resolved);
-            _codecEmbed = new OrtSession($"{onnxDir}/codec_embed.onnx", resolved);
-            _codePredictorEmbed = new OrtSession($"{onnxDir}/code_predictor_embed.onnx", resolved);
+            try
+            {
+                _textProject = new OrtSession($"{onnxDir}/text_project.onnx", resolved);
+                _codecEmbed = new OrtSession($"{onnxDir}/codec_embed.onnx", resolved);
+                _codePredictorEmbed = new OrtSession($"{onnxDir}/code_predictor_embed.onnx", resolved);
+            }
+            catch
+            {
+                // Dispose tolerates the fields that were never assigned.
+                Dispose();
+                throw;
+            }
 
             _codecInNames = _codecEmbed.InputNames;
             _codecOutNames = _codecEmbed.OutputNames;

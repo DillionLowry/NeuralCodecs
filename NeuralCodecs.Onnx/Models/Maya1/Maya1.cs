@@ -4,6 +4,7 @@ using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -98,7 +99,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         try
         {
             _tokenizer = new Tokenizer(_model);
-            _decoder = new SNAC(snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
+            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex)
         {
@@ -639,22 +640,10 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
     private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, Maya1Config.GenerationOptions options)
     {
-        try
-        {
-            generatorParams.SetSearchOption("max_length", options.MaxLength);
-        }
-        catch (OnnxRuntimeGenAIException)
-        {
-            // Ignore if not supported
-        }
-
-        generatorParams.SetSearchOption("temperature", options.Temperature);
-        generatorParams.SetSearchOption("top_p", options.TopP);
-        generatorParams.SetSearchOption("top_k", options.TopK);
-        generatorParams.SetSearchOption("repetition_penalty", options.RepetitionPenalty);
-
-        if (options.Seed is int seed)
-            generatorParams.SetSearchOption("random_seed", seed);
+        GenAiSearchOptions.ApplyLengthAndBeams(
+            generatorParams, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
+            options.NumBeams, options.NumReturnSequences, options.PastPresentShareBuffer);
+        GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
 
     private const int SnacTokensPerFrame = 7;

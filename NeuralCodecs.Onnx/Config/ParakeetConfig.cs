@@ -288,23 +288,10 @@ public class ParakeetConfig : IModelConfig
         };
 
         /// <summary>
-        /// Configuration for standard Parakeet CTC 0.6B model (theoretical smaller variant).
+        /// Configuration for the Parakeet CTC 0.6B model, the default. Same values as
+        /// <see cref="Parakeet_CTC_0_6B_ONNX"/>.
         /// </summary>
-        public static ParakeetConfig Parakeet_CTC_0_6B => new ParakeetConfig
-        {
-            Architecture = "ParakeetForCTC",
-            Metadata = new Dictionary<string, string>
-            {
-                ["model_size"] = "0.6B",
-                ["parameters"] = "600M",
-                ["vocab_size"] = "1025",
-                ["encoder_layers"] = "18",
-                ["encoder_dim"] = "512",
-                ["attention_heads"] = "8",
-                ["conv_kernel_size"] = "9",
-                ["subsampling_factor"] = "8"
-            }
-        };
+        public static ParakeetConfig Parakeet_CTC_0_6B => Parakeet_CTC_0_6B_ONNX;
 
         /// <summary>
         /// Configuration for Parakeet CTC 1.1B model. Specifications match the actual ONNX model architecture.

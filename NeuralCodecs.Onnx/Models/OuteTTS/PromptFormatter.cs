@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
@@ -35,17 +36,17 @@ public static class SpecialTokens
     private static readonly CompositeFormat SpectralCentroidCompositeFormat = CompositeFormat.Parse(SpectralCentroidTemplate);
     private static readonly CompositeFormat PitchCompositeFormat = CompositeFormat.Parse(PitchTemplate);
 
-    public static string FormatC1Token(int code) => string.Format(null, C1CompositeFormat, code);
+    public static string FormatC1Token(int code) => string.Format(CultureInfo.InvariantCulture, C1CompositeFormat, code);
 
-    public static string FormatC2Token(int code) => string.Format(null, C2CompositeFormat, code);
+    public static string FormatC2Token(int code) => string.Format(CultureInfo.InvariantCulture, C2CompositeFormat, code);
 
-    public static string FormatTimeToken(double duration) => string.Format(null, TimeCompositeFormat, duration);
+    public static string FormatTimeToken(double duration) => string.Format(CultureInfo.InvariantCulture, TimeCompositeFormat, duration);
 
     public static string FormatFeatures(AudioFeatures features)
     {
-        return string.Format(null, EnergyCompositeFormat, features.Energy) +
-               string.Format(null, SpectralCentroidCompositeFormat, features.SpectralCentroid) +
-               string.Format(null, PitchCompositeFormat, features.Pitch);
+        return string.Format(CultureInfo.InvariantCulture, EnergyCompositeFormat, features.Energy) +
+               string.Format(CultureInfo.InvariantCulture, SpectralCentroidCompositeFormat, features.SpectralCentroid) +
+               string.Format(CultureInfo.InvariantCulture, PitchCompositeFormat, features.Pitch);
     }
 }
 
@@ -62,11 +63,11 @@ public partial class PromptFormatter
         var normalized = NormalizeText(text);
 
         var sb = new StringBuilder();
-        sb.AppendLine(SpecialTokens.BOS);
+        sb.Append(SpecialTokens.BOS).Append('\n');
         sb.Append(SpecialTokens.TextStart);
         sb.Append(normalized);
-        sb.AppendLine(SpecialTokens.TextEnd);
-        sb.AppendLine(SpecialTokens.AudioStart);
+        sb.Append(SpecialTokens.TextEnd).Append('\n');
+        sb.Append(SpecialTokens.AudioStart).Append('\n');
         sb.Append(SpecialTokens.WordStart);
 
         return sb.ToString();
@@ -88,11 +89,11 @@ public partial class PromptFormatter
         var (mergedText, separator) = MergeSpeakerText(normalized, speaker.Text);
 
         var sb = new StringBuilder();
-        sb.AppendLine(SpecialTokens.BOS);
+        sb.Append(SpecialTokens.BOS).Append('\n');
         sb.Append(SpecialTokens.TextStart);
         sb.Append(mergedText);
-        sb.AppendLine(SpecialTokens.TextEnd);
-        sb.AppendLine(SpecialTokens.AudioStart);
+        sb.Append(SpecialTokens.TextEnd).Append('\n');
+        sb.Append(SpecialTokens.AudioStart).Append('\n');
 
         // Global features appear only in training prompts
         for (int i = 0; i < speaker.Words.Count; i++)
@@ -107,7 +108,7 @@ public partial class PromptFormatter
             {
                 sb.Append(FormatWord(word));
             }
-            sb.AppendLine();
+            sb.Append('\n');
         }
 
         sb.Append(SpecialTokens.WordStart);
@@ -139,26 +140,26 @@ public partial class PromptFormatter
         string text = NormalizeText(speaker.Text);
 
         var sb = new StringBuilder();
-        sb.AppendLine(SpecialTokens.BOS);
+        sb.Append(SpecialTokens.BOS).Append('\n');
         sb.Append(SpecialTokens.TextStart);
         sb.Append(text);
-        sb.AppendLine(SpecialTokens.TextEnd);
-        sb.AppendLine(SpecialTokens.AudioStart);
+        sb.Append(SpecialTokens.TextEnd).Append('\n');
+        sb.Append(SpecialTokens.AudioStart).Append('\n');
 
         sb.Append(SpecialTokens.GlobalFeaturesStart);
         sb.Append(SpecialTokens.FormatFeatures(speaker.GlobalFeatures));
-        sb.AppendLine(SpecialTokens.GlobalFeaturesEnd);
+        sb.Append(SpecialTokens.GlobalFeaturesEnd).Append('\n');
 
         foreach (var word in speaker.Words)
         {
             sb.Append(FormatWord(word));
-            sb.AppendLine();
+            sb.Append('\n');
         }
 
         sb.Append(SpecialTokens.AudioEnd);
-        sb.AppendLine();
+        sb.Append('\n');
         sb.Append(SpecialTokens.EOS);
-        sb.AppendLine();
+        sb.Append('\n');
 
         return sb.ToString();
     }
@@ -279,9 +280,10 @@ public partial class PromptFormatter
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\.{2,}")]
     private static partial System.Text.RegularExpressions.Regex MultiplePeriods();
-    [System.Text.RegularExpressions.GeneratedRegex(@"[""„‟«»]")]
+    // Curly quotes are escaped so an encoding round-trip cannot turn them into ASCII.
+    [System.Text.RegularExpressions.GeneratedRegex("[\"\u201C\u201D\u201E\u201F\u00AB\u00BB]")]
     private static partial System.Text.RegularExpressions.Regex DoubleQuotes();
-    [System.Text.RegularExpressions.GeneratedRegex(@"[''‛‹›`´]")]
+    [System.Text.RegularExpressions.GeneratedRegex("['\u2018\u2019\u201B\u2039\u203A`\u00B4]")]
     private static partial System.Text.RegularExpressions.Regex SingleQuotes();
     [System.Text.RegularExpressions.GeneratedRegex(@"[–—―−‐]")]
     private static partial System.Text.RegularExpressions.Regex Dashes();

@@ -110,16 +110,25 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         {
             _config = config;
             var prov = Qwen3Runtime.Resolve(runtimeOptions);
-            _prefill = new OrtSession($"{onnxDir}/talker_prefill.onnx", prov);
-            _decode = new OrtSession($"{onnxDir}/talker_decode.onnx", prov);
-            _codePredictor = new OrtSession($"{onnxDir}/code_predictor.onnx", prov);
-            _embeddings = new TalkerEmbeddings(onnxDir, prov);
             _rng = new Random();
+            try
+            {
+                _prefill = new OrtSession($"{onnxDir}/talker_prefill.onnx", prov);
+                _decode = new OrtSession($"{onnxDir}/talker_decode.onnx", prov);
+                _codePredictor = new OrtSession($"{onnxDir}/code_predictor.onnx", prov);
+                _embeddings = new TalkerEmbeddings(onnxDir, prov);
 
-            _decodePastNames = _decode.InputNames.Length > 2 ? [.. _decode.InputNames.Skip(2)] : [];
-            _decodeKvOutNames = _decode.OutputNames.Length > 2 ? [.. _decode.OutputNames.Skip(2)] : [];
-            // The session may have fallen back to CPU, so this checks where it actually runs.
-            _gpuAvailable = OnnxSessionFactory.RunsOnCuda(_decode.Session);
+                _decodePastNames = _decode.InputNames.Length > 2 ? [.. _decode.InputNames.Skip(2)] : [];
+                _decodeKvOutNames = _decode.OutputNames.Length > 2 ? [.. _decode.OutputNames.Skip(2)] : [];
+                // The session may have fallen back to CPU, so this checks where it actually runs.
+                _gpuAvailable = OnnxSessionFactory.RunsOnCuda(_decode.Session);
+            }
+            catch
+            {
+                // Dispose tolerates the fields that were never assigned.
+                Dispose();
+                throw;
+            }
 
             _decodeInputs = new Dictionary<string, OrtValue>(_decodePastNames.Length + 2);
             _cpOutputNames = ["logits"];

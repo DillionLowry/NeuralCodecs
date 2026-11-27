@@ -46,21 +46,31 @@ internal sealed class CommunityCodec : IQwen3Codec
     {
         _runtimeOptions = runtimeOptions;
         var variable = FindVariableCodec(manifest.Directory, codecDirectory);
-        if (variable is not null)
+        _decoderPath = variable is not null
+            ? Path.Combine(variable, "tok_decoder.onnx")
+            : Path.Combine(manifest.Directory, "tok_decoder.onnx");
+        try
         {
-            _decoderPath = Path.Combine(variable, "tok_decoder.onnx");
-            _encoder = CommunityManifest.OpenFile(Path.Combine(variable, "tok_encoder.onnx"), runtimeOptions);
-            _decoder = CommunityManifest.OpenFile(_decoderPath, runtimeOptions);
-        }
-        else
-        {
-            _decoderPath = Path.Combine(manifest.Directory, "tok_decoder.onnx");
-            _encoder = manifest.Open("tok_encoder", runtimeOptions);
-            _decoder = manifest.Open("tok_decoder", runtimeOptions);
-        }
+            if (variable is not null)
+            {
+                _encoder = CommunityManifest.OpenFile(Path.Combine(variable, "tok_encoder.onnx"), runtimeOptions);
+                _decoder = CommunityManifest.OpenFile(_decoderPath, runtimeOptions);
+            }
+            else
+            {
+                _encoder = manifest.Open("tok_encoder", runtimeOptions);
+                _decoder = manifest.Open("tok_decoder", runtimeOptions);
+            }
 
-        _variableEncoder = _encoder.InputMetadata["audio"].Dimensions[2] <= 0;
-        _variableDecoder = _decoder.InputMetadata["audio_codes"].Dimensions[1] <= 0;
+            _variableEncoder = _encoder.InputMetadata["audio"].Dimensions[2] <= 0;
+            _variableDecoder = _decoder.InputMetadata["audio_codes"].Dimensions[1] <= 0;
+        }
+        catch
+        {
+            // Dispose tolerates the fields that were never assigned.
+            Dispose();
+            throw;
+        }
         _decoderOnGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
     }
 
@@ -262,8 +272,8 @@ internal sealed class CommunityCodec : IQwen3Codec
 
     public void Dispose()
     {
-        _encoder.Dispose();
-        _decoder.Dispose();
+        _encoder?.Dispose();
+        _decoder?.Dispose();
         _cpuDecoder?.Dispose();
         _runOptions.Dispose();
     }

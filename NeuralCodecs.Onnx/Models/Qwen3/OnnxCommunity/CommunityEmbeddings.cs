@@ -16,9 +16,18 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
 
     public CommunityEmbeddings(CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
-        _text = manifest.Open("text_embed", runtimeOptions);
-        _codec = manifest.Open("codec_embed", runtimeOptions);
-        _residual = manifest.Open("residual_embed", runtimeOptions);
+        try
+        {
+            _text = manifest.Open("text_embed", runtimeOptions);
+            _codec = manifest.Open("codec_embed", runtimeOptions);
+            _residual = manifest.Open("residual_embed", runtimeOptions);
+        }
+        catch
+        {
+            // Dispose tolerates the fields that were never assigned.
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -50,9 +59,9 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
 
     public void Dispose()
     {
-        _text.Dispose();
-        _codec.Dispose();
-        _residual.Dispose();
+        _text?.Dispose();
+        _codec?.Dispose();
+        _residual?.Dispose();
         _runOptions.Dispose();
     }
 }

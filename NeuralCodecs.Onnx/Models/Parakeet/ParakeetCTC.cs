@@ -460,6 +460,11 @@ public class ParakeetCTC : INeuralCodec
         {
             throw;
         }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // RunOptions.Terminate makes ORT throw an OrtException; report it as the cancellation it is.
+            throw new OperationCanceledException("Transcription was cancelled.", ex, cancellationToken);
+        }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException)
         {
             throw new CodecException(

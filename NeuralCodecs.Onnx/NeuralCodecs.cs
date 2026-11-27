@@ -28,8 +28,9 @@ public static partial class NeuralCodecs
     /// <param name="path">An export directory that holds <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>
     /// (directly or in an <c>onnx</c> subfolder), or the path of a decoder <c>.onnx</c> file for a decoder-only codec.
     /// The encoder is optional in a directory.</param>
-    /// <param name="config">The SNAC variant. Null uses <see cref="SNACConfig.SNAC44kHz"/>, so pass
-    /// <see cref="SNACConfig.SNAC24kHz"/> or <see cref="SNACConfig.SNAC32kHz"/> for the other exports.</param>
+    /// <param name="config">The SNAC variant. Null picks <see cref="SNACConfig.SNAC24kHz"/> or
+    /// <see cref="SNACConfig.SNAC44kHz"/> from the model's level count; pass
+    /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz export.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded codec.</returns>

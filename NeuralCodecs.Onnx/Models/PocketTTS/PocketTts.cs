@@ -106,7 +106,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     private readonly string? _voicesDirectory;
     private readonly PocketTtsText _text;
     private readonly float[]? _bosBeforeVoice;
-    private readonly RunOptions _runOptions = new();
+    private readonly RunOptions _runOptions;
     private readonly List<InferenceSession> _sessions = [];
     private readonly InferenceSession _mimiEncoder;
     private readonly InferenceSession _textConditioner;
@@ -155,6 +155,11 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             InterOpNumThreads = 1,
         });
 
+        _flowMainInputs = ["sequence", "text_embeddings", .. _bundle.FlowState.Select(entry => entry.InputName)];
+        _decoderInputs = ["latent", .. _bundle.MimiState.Select(entry => entry.InputName)];
+
+        // Native handles are created last, inside the try, so a failure disposes everything built so far.
+        _runOptions = new RunOptions();
         try
         {
             _mimiEncoder = Load("mimi_encoder.onnx", options);
@@ -170,9 +175,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             _runOptions.Dispose();
             throw;
         }
-
-        _flowMainInputs = ["sequence", "text_embeddings", .. _bundle.FlowState.Select(entry => entry.InputName)];
-        _decoderInputs = ["latent", .. _bundle.MimiState.Select(entry => entry.InputName)];
     }
 
     public string Language { get; }
