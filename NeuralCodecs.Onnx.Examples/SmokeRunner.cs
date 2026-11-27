@@ -267,33 +267,33 @@ public static class SmokeRunner
     private static SmokeCase LoadDac(bool gpu, string outputDir)
     {
         var dir = ExampleSettings.Current.DAC.ModelDirectory;
-        var model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
+        IOnnxCodec model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac"), 16000), 16000));
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac")), model.SampleRate));
     }
 
     private static SmokeCase LoadSnac(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.SNAC;
-        var model = new SNAC(settings.EncoderPath, settings.DecoderPath, SNACConfig.SNAC24kHz, Runtime(gpu));
+        IOnnxCodec model = new SNAC(settings.EncoderPath, settings.DecoderPath, SNACConfig.SNAC24kHz, Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "snac"), 24000), 24000));
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "snac")), model.SampleRate));
     }
 
     private static SmokeCase LoadMimi(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.Mimi;
-        var model = new Mimi(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
+        IOnnxCodec model = new Mimi(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "mimi")), 24000));
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "mimi")), model.SampleRate));
     }
 
     private static SmokeCase LoadNeMoNano(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.NeMoNano;
-        var model = new NeMoNano(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
+        IOnnxCodec model = new NeMoNano(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.SpeechSamplePath, TempWav(outputDir, "nemo-nano"), 22050), 22050));
+            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.SpeechSamplePath, TempWav(outputDir, "nemo-nano")), model.SampleRate));
     }
 
     private static SmokeCase LoadNeuCodec(bool gpu, string _)
