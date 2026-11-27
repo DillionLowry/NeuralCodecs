@@ -26,7 +26,6 @@ public static class PowerSpectrum
     private static float[] ComputeFft(ReadOnlySpan<double> frame)
     {
         var length = frame.Length;
-        var plan = Plans.GetOrAdd(length, static size => new FftPlan(size));
         var realBuffer = ArrayPool<double>.Shared.Rent(length);
         var imaginaryBuffer = ArrayPool<double>.Shared.Rent(length);
 
@@ -34,36 +33,10 @@ public static class PowerSpectrum
         {
             var real = realBuffer.AsSpan(0, length);
             var imaginary = imaginaryBuffer.AsSpan(0, length);
+            frame.CopyTo(real);
             imaginary.Clear();
 
-            for (var i = 0; i < length; i++)
-                real[plan.BitReversed[i]] = frame[i];
-
-            for (var size = 2; size <= length; size <<= 1)
-            {
-                var half = size / 2;
-                var twiddleStep = length / size;
-
-                for (var start = 0; start < length; start += size)
-                {
-                    for (var offset = 0; offset < half; offset++)
-                    {
-                        var twiddleIndex = offset * twiddleStep;
-                        var twiddleReal = plan.Cosine[twiddleIndex];
-                        var twiddleImaginary = plan.Sine[twiddleIndex];
-                        var even = start + offset;
-                        var odd = even + half;
-
-                        var oddReal = real[odd] * twiddleReal - imaginary[odd] * twiddleImaginary;
-                        var oddImaginary = real[odd] * twiddleImaginary + imaginary[odd] * twiddleReal;
-
-                        real[odd] = real[even] - oddReal;
-                        imaginary[odd] = imaginary[even] - oddImaginary;
-                        real[even] += oddReal;
-                        imaginary[even] += oddImaginary;
-                    }
-                }
-            }
+            Fft(real, imaginary);
 
             var spectrum = new float[length / 2 + 1];
             for (var bin = 0; bin < spectrum.Length; bin++)
@@ -74,6 +47,56 @@ public static class PowerSpectrum
         {
             ArrayPool<double>.Shared.Return(realBuffer);
             ArrayPool<double>.Shared.Return(imaginaryBuffer);
+        }
+    }
+
+    /// <summary>
+    /// Replaces a complex sequence with its DFT, using a radix-2 FFT. Both spans hold the sequence
+    /// in natural order and must have the same power-of-two length.
+    /// </summary>
+    /// <exception cref="ArgumentException">The lengths differ or are not a power of two.</exception>
+    internal static void Fft(Span<double> real, Span<double> imaginary)
+    {
+        var length = real.Length;
+        if (imaginary.Length != length || !BitOperations.IsPow2(length))
+            throw new ArgumentException($"FFT needs two spans of the same power-of-two length, got {length} and {imaginary.Length}.");
+
+        var plan = Plans.GetOrAdd(length, static size => new FftPlan(size));
+
+        for (var i = 0; i < length; i++)
+        {
+            var j = plan.BitReversed[i];
+            if (i < j)
+            {
+                (real[i], real[j]) = (real[j], real[i]);
+                (imaginary[i], imaginary[j]) = (imaginary[j], imaginary[i]);
+            }
+        }
+
+        for (var size = 2; size <= length; size <<= 1)
+        {
+            var half = size / 2;
+            var twiddleStep = length / size;
+
+            for (var start = 0; start < length; start += size)
+            {
+                for (var offset = 0; offset < half; offset++)
+                {
+                    var twiddleIndex = offset * twiddleStep;
+                    var twiddleReal = plan.Cosine[twiddleIndex];
+                    var twiddleImaginary = plan.Sine[twiddleIndex];
+                    var even = start + offset;
+                    var odd = even + half;
+
+                    var oddReal = real[odd] * twiddleReal - imaginary[odd] * twiddleImaginary;
+                    var oddImaginary = real[odd] * twiddleImaginary + imaginary[odd] * twiddleReal;
+
+                    real[odd] = real[even] - oddReal;
+                    imaginary[odd] = imaginary[even] - oddImaginary;
+                    real[even] += oddReal;
+                    imaginary[even] += oddImaginary;
+                }
+            }
         }
     }
 
