@@ -173,6 +173,8 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
 
     private string ResolveVoice(string voice)
     {
+        if (string.IsNullOrEmpty(voice))
+            throw new ArgumentException($"A voice is required. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsOptions.Voice));
         var voiceId = _aliases.GetValueOrDefault(voice, voice);
         if (!_voices.ContainsKey(voiceId))
             throw new ArgumentException($"Voice '{voice}' is not available. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsOptions.Voice));
