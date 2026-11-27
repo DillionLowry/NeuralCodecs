@@ -109,6 +109,32 @@ public class ParakeetConfig : IModelConfig
         /// cref="ArgumentException"/>. Default: 0.1.
         /// </summary>
         public float MinDuration { get; set; } = 0.1f;
+
+        /// <summary>
+        /// Checks that the STFT and mel settings can produce features.
+        /// </summary>
+        /// <exception cref="ArgumentException">A setting is out of range.</exception>
+        public void Validate()
+        {
+            if (SampleRate <= 0)
+                throw new ArgumentException($"SampleRate must be positive, but is {SampleRate}.");
+            if (NumMelBins <= 0)
+                throw new ArgumentException($"NumMelBins must be positive, but is {NumMelBins}.");
+            if (FFTSize <= 0)
+                throw new ArgumentException($"FFTSize must be positive, but is {FFTSize}.");
+            if (WinLength <= 0 || WinLength > FFTSize)
+                throw new ArgumentException($"WinLength must be between 1 and FFTSize ({FFTSize}), but is {WinLength}.");
+            if (HopLength <= 0)
+                throw new ArgumentException($"HopLength must be positive, but is {HopLength}.");
+            if (Preemphasis is < 0f or >= 1f || float.IsNaN(Preemphasis))
+                throw new ArgumentException($"Preemphasis must be in [0, 1), but is {Preemphasis}.");
+            if (MinDuration < 0f || float.IsNaN(MinDuration))
+                throw new ArgumentException($"MinDuration must not be negative, but is {MinDuration}.");
+            if (MaxDuration is < 0f || (MaxDuration is { } max && float.IsNaN(max)))
+                throw new ArgumentException($"MaxDuration must not be negative, but is {MaxDuration}.");
+            if (PaddingSide is not ("right" or "left"))
+                throw new ArgumentException($"PaddingSide must be 'right' or 'left', but is '{PaddingSide}'.");
+        }
     }
 
     /// <summary>

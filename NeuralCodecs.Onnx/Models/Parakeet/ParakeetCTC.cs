@@ -57,6 +57,7 @@ public class ParakeetCTC : INeuralCodec
         _modelPath = modelPath;
         _config = config ?? ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
         _options = options ?? ParakeetConfig.InferenceOptions.Default;
+        _options.AudioPreprocessing.Validate();
 
         _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions { Device = DeviceConfiguration.CUDA() });
 
