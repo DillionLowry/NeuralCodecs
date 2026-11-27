@@ -114,93 +114,28 @@ namespace NeuralCodecs.Onnx.Sampling
         }
 
         /// <summary>
-        /// Applies top-k and top-p filtering to logits, zeroing out low-probability tokens.
+        /// Applies top-k and then top-p filtering to each row, setting filtered logits to negative infinity.
         /// </summary>
         /// <param name="logits">Flat logits array [B*V]. Modified in-place.</param>
         /// <param name="B">Batch size.</param>
         /// <param name="V">Vocabulary size.</param>
-        /// <param name="topK">Top-k value (0 to disable).</param>
-        /// <param name="topP">Top-p (nucleus) value (1.0 to disable).</param>
+        /// <param name="topK">Top-k value (0 to disable). Ties at the k-th value are kept.</param>
+        /// <param name="topP">
+        /// Top-p (nucleus) value (1.0 to disable). Keeps the most likely tokens up to and including the
+        /// one that brings their total probability to <paramref name="topP"/>.
+        /// </param>
         /// <param name="scratch">Pre-allocated scratch buffers for filtering.</param>
         public static void TopKTopPFilterInPlace(
             Span<float> logits, int B, int V,
             int topK, float topP,
             SamplingScratch scratch)
         {
-            var rowCopy = scratch.RowCopy.AsSpan(0, V);
-            var indices = scratch.Indices;
-
             for (int b = 0; b < B; b++)
             {
                 var row = logits.Slice(b * V, V);
-
-                if (topK > 0 && topK < V)
-                {
-                    // Quickselect uses average O(V) time instead of sorting in O(V log V) time.
-                    row.CopyTo(rowCopy);
-                    float thresh = KthLargest(rowCopy, V, topK);
-                    for (int v = 0; v < V; v++)
-                        if (row[v] < thresh) row[v] = -1e9f;
-                }
-
-                if (topP < 1f)
-                {
-                    for (int v = 0; v < V; v++) indices[v] = v;
-
-                    row.CopyTo(rowCopy);
-                    var rowArr = scratch.RowCopy;
-
-                    // The cached comparer avoids allocating a lambda on each top-p call.
-                    Array.Sort(indices, 0, V, scratch.DescendingByRowCopy);
-
-                    float max = rowArr[indices[0]];
-                    float psum = 0f;
-                    for (int i = 0; i < V; i++)
-                    {
-                        float p = MathF.Exp(rowArr[indices[i]] - max);
-                        rowArr[i] = p;
-                        psum += p;
-                    }
-                    float inv = 1f / psum, cum = 0f;
-                    for (int i = 0; i < V; i++)
-                    {
-                        cum += rowArr[i] * inv;
-                        if (cum > topP && i > 0)
-                        {
-                            for (int j = i; j < V; j++)
-                                row[indices[j]] = -1e9f;
-                            break;
-                        }
-                    }
-                }
+                LogitsFilters.ApplyTopK(row, topK, scratch.Rows);
+                LogitsFilters.ApplyTopP(row, topP, scratch.Rows);
             }
-        }
-
-        /// <summary>
-        /// Returns the k-th largest value in <paramref name="buf"/>.
-        /// Uses an introselect-style partition and mutates <paramref name="buf"/>.
-        /// The average complexity is O(n). The worst-case complexity is O(n²).
-        /// </summary>
-        private static float KthLargest(Span<float> buf, int n, int k)
-        {
-            // The k-th largest value is at index n-k in ascending order.
-            int lo = 0, hi = n - 1, target = n - k;
-            while (lo < hi)
-            {
-                float pivot = buf[lo + (hi - lo) / 2];
-                int l = lo, r = hi;
-                while (l <= r)
-                {
-                    while (buf[l] < pivot) l++;
-                    while (buf[r] > pivot) r--;
-                    if (l <= r) { (buf[l], buf[r]) = (buf[r], buf[l]); l++; r--; }
-                }
-                if (r < target) lo = l;
-                if (l > target) hi = r;
-                if (r < target || l > target) continue;
-                break;
-            }
-            return buf[target];
         }
 
         /// <summary>
