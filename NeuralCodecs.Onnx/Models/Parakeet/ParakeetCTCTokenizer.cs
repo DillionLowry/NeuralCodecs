@@ -34,6 +34,8 @@ public class ParakeetCTCTokenizer : IDisposable
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
     private readonly (string, string)[] _merges;
+    // Merge pair -> priority (index in _merges; lower merges first).
+    private readonly Dictionary<(string, string), int> _mergeRanks;
     private readonly Regex _preTokenizeRegex;
     private readonly Regex _whitespaceRegex;
     private readonly ArrayPool<int> _intArrayPool;
@@ -52,7 +54,7 @@ public class ParakeetCTCTokenizer : IDisposable
         if (!File.Exists(tokenizerJsonPath))
             throw new FileNotFoundException($"Tokenizer file not found: {tokenizerJsonPath}");
 
-        var tokenizerData = LoadTokenizerJson(tokenizerJsonPath);
+        using var tokenizerData = LoadTokenizerJson(tokenizerJsonPath);
 
         _vocab = [];
         _reverseVocab = [];
@@ -63,6 +65,7 @@ public class ParakeetCTCTokenizer : IDisposable
         LoadVocabulary(tokenizerData);
         LoadAddedTokens(tokenizerData);
         _merges = LoadMergeRules(tokenizerData);
+        _mergeRanks = BuildMergeRanks(_merges);
 
         _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
@@ -215,39 +218,28 @@ public class ParakeetCTCTokenizer : IDisposable
     /// Encodes text to token IDs using SentencePiece BPE.
     /// </summary>
     /// <param name="text">Input text to encode</param>
-    /// <param name="output">Output buffer to write token IDs. If null, a new array is allocated.</param>
+    /// <param name="output">Output buffer for the token IDs</param>
     /// <returns>Number of tokens written</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="output"/> is too small for every token. Use <see cref="TryEncode"/> to
+    /// accept a truncated result instead.
+    /// </exception>
     public int Encode(string text, Span<int> output)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             return 0;
 
-        text = NormalizeText(text);
-
-        Span<Range> wordRanges = stackalloc Range[128];
-        int wordCount = text.AsSpan().Split(wordRanges, ' ', StringSplitOptions.RemoveEmptyEntries);
-
-        int tokenCount = 0;
-        var tempList = new List<int>(wordCount * 4);
-
-        for (int i = 0; i < wordCount; i++)
+        var tokens = new List<int>();
+        EncodeWords(NormalizeText(text), tokens, int.MaxValue);
+        if (tokens.Count > output.Length)
         {
-            var wordSpan = text.AsSpan(wordRanges[i]);
-            if (wordSpan.IsEmpty || wordSpan.IsWhiteSpace())
-                continue;
-
-            var prefixedWord = string.Concat(SpacePrefix, wordSpan);
-            EncodeWord(prefixedWord, tempList);
+            throw new ArgumentException(
+                $"The output buffer holds {output.Length} tokens, but the text encodes to {tokens.Count}.", nameof(output));
         }
 
-        tokenCount = Math.Min(tempList.Count, output.Length);
-        for (int i = 0; i < tokenCount; i++)
-        {
-            output[i] = tempList[i];
-        }
-
-        return tempList.Count;
+        CollectionsMarshal.AsSpan(tokens).CopyTo(output);
+        return tokens.Count;
     }
 
     /// <summary>
@@ -261,24 +253,9 @@ public class ParakeetCTCTokenizer : IDisposable
         if (string.IsNullOrEmpty(text))
             return [];
 
-        text = NormalizeText(text);
-
-        Span<Range> wordRanges = stackalloc Range[128];
-        int wordCount = text.AsSpan().Split(wordRanges, ' ', StringSplitOptions.RemoveEmptyEntries);
-
-        var tokenIds = new List<int>(wordCount * 4);
-
-        for (int i = 0; i < wordCount; i++)
-        {
-            var wordSpan = text.AsSpan(wordRanges[i]);
-            if (wordSpan.IsEmpty || wordSpan.IsWhiteSpace())
-                continue;
-
-            var prefixedWord = string.Concat(SpacePrefix, wordSpan);
-            EncodeWord(prefixedWord, tokenIds);
-        }
-
-        return [.. tokenIds];
+        var tokens = new List<int>();
+        EncodeWords(NormalizeText(text), tokens, int.MaxValue);
+        return [.. tokens];
     }
 
     /// <summary>
@@ -293,36 +270,34 @@ public class ParakeetCTCTokenizer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         tokensWritten = 0;
 
-        if (string.IsNullOrEmpty(text) || output.IsEmpty)
+        if (string.IsNullOrEmpty(text))
             return true;
 
-        text = NormalizeText(text);
+        // One token past the buffer is enough to know the result was truncated.
+        var tokens = new List<int>(Math.Min(output.Length + 1, 1024));
+        EncodeWords(NormalizeText(text), tokens, output.Length + 1);
 
-        Span<Range> wordRanges = stackalloc Range[128];
-        int wordCount = text.AsSpan().Split(wordRanges, ' ', StringSplitOptions.RemoveEmptyEntries);
+        tokensWritten = Math.Min(tokens.Count, output.Length);
+        CollectionsMarshal.AsSpan(tokens)[..tokensWritten].CopyTo(output);
+        return tokens.Count <= output.Length;
+    }
 
-        var tempList = new List<int>(Math.Min(wordCount * 4, output.Length));
-
-        for (int i = 0; i < wordCount; i++)
+    /// <summary>
+    /// Encodes each space-separated word of normalized text, stopping once
+    /// <paramref name="stopAfter"/> tokens have been produced.
+    /// </summary>
+    private void EncodeWords(string normalizedText, List<int> tokens, int stopAfter)
+    {
+        foreach (var range in normalizedText.AsSpan().Split(' '))
         {
-            var wordSpan = text.AsSpan(wordRanges[i]);
+            var wordSpan = normalizedText.AsSpan(range);
             if (wordSpan.IsEmpty || wordSpan.IsWhiteSpace())
                 continue;
 
-            var prefixedWord = string.Concat(SpacePrefix, wordSpan);
-            EncodeWord(prefixedWord, tempList);
-
-            if (tempList.Count > output.Length)
-                break;
+            EncodeWord(string.Concat(SpacePrefix, wordSpan), tokens);
+            if (tokens.Count >= stopAfter)
+                return;
         }
-
-        tokensWritten = Math.Min(tempList.Count, output.Length);
-        for (int i = 0; i < tokensWritten; i++)
-        {
-            output[i] = tempList[i];
-        }
-
-        return tempList.Count <= output.Length;
     }
 
     /// <summary>
@@ -415,8 +390,16 @@ public class ParakeetCTCTokenizer : IDisposable
         return word;
     }
 
+    private static Dictionary<(string, string), int> BuildMergeRanks((string, string)[] merges)
+    {
+        var ranks = new Dictionary<(string, string), int>(merges.Length);
+        for (int i = 0; i < merges.Length; i++)
+            ranks.TryAdd(merges[i], i); // A duplicate keeps its first (highest) priority.
+        return ranks;
+    }
+
     /// <summary>
-    /// Finds the best merge index by checking word pairs directly against merges.
+    /// Finds the highest-priority merge among the word's adjacent pairs.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int FindBestMergeIndexFast(List<string> word)
@@ -425,19 +408,8 @@ public class ParakeetCTCTokenizer : IDisposable
 
         for (int i = 0; i < word.Count - 1; i++)
         {
-            var first = word[i];
-            var second = word[i + 1];
-
-            // Linear search through merges
-            for (int mergeIdx = 0; mergeIdx < bestIndex && mergeIdx < _merges.Length; mergeIdx++)
-            {
-                ref readonly var merge = ref _merges[mergeIdx];
-                if (merge.Item1 == first && merge.Item2 == second)
-                {
-                    bestIndex = mergeIdx;
-                    break;
-                }
-            }
+            if (_mergeRanks.TryGetValue((word[i], word[i + 1]), out var rank) && rank < bestIndex)
+                bestIndex = rank;
         }
 
         return bestIndex == int.MaxValue ? -1 : bestIndex;
@@ -759,6 +731,7 @@ public class ParakeetCTCTokenizer : IDisposable
             [PadToken] = PadTokenId
         };
         _merges = [];
+        _mergeRanks = [];
         _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
         _intArrayPool = ArrayPool<int>.Shared;
