@@ -22,10 +22,17 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public partial class SNAC : INeuralCodec
+public partial class SNAC : IOnnxCodec
 {
     private readonly SNACConfig _config;
+    /// <inheritdoc/>
     public IModelConfig Config => _config;
+
+    /// <inheritdoc/>
+    public int SampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => _sessions.Encoder is not null;
 
     private const string ENCODER_INPUT_NAME = "input_values";
 
@@ -33,14 +40,11 @@ public partial class SNAC : INeuralCodec
     private const string DECODER_OUTPUT_NAME = "audio_values";
 
     // Code level names in level order, read from the decoder inputs ("audio_codes.0", ...).
-    private readonly ReadOnlyCollection<string> _codeNames = new([]);
+    private readonly ReadOnlyCollection<string> _codeNames;
 
+    private readonly CodecSessions _sessions;
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private readonly OnnxSessionManager _sessionManager;
-    private InferenceSession? _encoderSession;
-    private InferenceSession? _decoderSession;
-    private OrtMemoryInfo _cpuMemoryInfo;
     private bool _disposed = false;
 
     /// <summary>
@@ -54,39 +58,14 @@ public partial class SNAC : INeuralCodec
     /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different number of levels than the model.
     /// </exception>
     public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
+            encoderPath, decoderPath, config)
     {
-        _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
-        _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = null!; // Set from the loaded model below.
-
-        if (!File.Exists(_encoderPath))
-            throw new LoadException($"Encoder model not found at: {_encoderPath}", "SNAC-Encoder", _encoderPath);
-
-        if (!File.Exists(_decoderPath))
-            throw new LoadException($"Decoder model not found at: {_decoderPath}", "SNAC-Decoder", _decoderPath);
-
-        _sessionManager = new OnnxSessionManager(runtimeOptions);
-        _cpuMemoryInfo = new OrtMemoryInfo(
-            OrtMemoryInfo.allocatorCPU,
-            _sessionManager.Options.EnableCpuMemArena == true ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
-            0,
-            OrtMemType.Default);
-
-        try
-        {
-            InitializeSessions();
-            _codeNames = ReadCodeNames();
-            _config = ResolveConfig(config, _codeNames.Count);
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
     }
 
     /// <summary>
@@ -99,34 +78,28 @@ public partial class SNAC : INeuralCodec
     /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The model file is missing, or <paramref name="config"/> has a different number of levels than the model.
     /// </exception>
     public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config)
     {
-        _encoderPath = null;
-        _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = null!; // Set from the loaded model below.
+    }
 
-        if (!File.Exists(_decoderPath))
-            throw new LoadException($"Decoder model not found at: {_decoderPath}", "SNAC-Decoder", _decoderPath);
-
-        _sessionManager = new OnnxSessionManager(runtimeOptions);
-        _cpuMemoryInfo = new OrtMemoryInfo(
-            OrtMemoryInfo.allocatorCPU,
-            _sessionManager.Options.EnableCpuMemArena == true ? OrtAllocatorType.ArenaAllocator : OrtAllocatorType.DeviceAllocator,
-            0,
-            OrtMemType.Default);
-
+    private SNAC(CodecSessions sessions, string? encoderPath, string decoderPath, SNACConfig? config)
+    {
+        _sessions = sessions;
+        _encoderPath = encoderPath;
+        _decoderPath = decoderPath;
         try
         {
-            InitializeSessions();
             _codeNames = ReadCodeNames();
             _config = ResolveConfig(config, _codeNames.Count);
         }
         catch
         {
-            Dispose();
+            sessions.Dispose();
             throw;
         }
     }
@@ -146,14 +119,14 @@ public partial class SNAC : INeuralCodec
                 .Select(entry => entry.name)
                 .OrderBy(name => int.Parse(name.AsSpan(CodeNamePrefix.Length), System.Globalization.CultureInfo.InvariantCulture))];
 
-        var decoderNames = CodeNames(_decoderSession!.InputNames);
+        var decoderNames = CodeNames(_sessions.Decoder.InputNames);
         if (decoderNames.Length == 0)
             throw new LoadException(
                 $"The SNAC decoder has no '{CodeNamePrefix}N' inputs.", "SNAC-Decoder", _decoderPath);
 
-        if (_encoderSession is not null)
+        if (_sessions.Encoder is not null)
         {
-            var encoderNames = CodeNames(_encoderSession.OutputNames);
+            var encoderNames = CodeNames(_sessions.Encoder.OutputNames);
             if (!encoderNames.SequenceEqual(decoderNames))
                 throw new LoadException(
                     $"The SNAC encoder produces {encoderNames.Length} code levels, but the decoder takes {decoderNames.Length}.",
@@ -185,37 +158,6 @@ public partial class SNAC : INeuralCodec
         return config;
     }
 
-    /// <summary>
-    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
-    /// </summary>
-    private void InitializeSessions()
-    {
-        try
-        {
-            if (!string.IsNullOrEmpty(_encoderPath))
-            {
-                _encoderSession = _sessionManager.CreateSession(_encoderPath);
-            }
-
-            _decoderSession = _sessionManager.CreateSession(_decoderPath);
-        }
-        catch (Exception ex)
-        {
-            throw new LoadException($"Error loading SNAC models: {ex.Message}", ex, "SNAC",
-                _encoderPath ?? _decoderPath);
-        }
-    }
-
-    /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
-    /// no weights to load afterwards. Construct a new instance, or use the matching
-    /// <c>NeuralCodecs.CreateSNACAsync</c> factory, to load a different model file.
-    /// </summary>
-    /// <exception cref="NotSupportedException">Always thrown.</exception>
-    void INeuralCodec.LoadWeights(string path) =>
-        throw new NotSupportedException(
-            "SNAC loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
-
     #region OrtValue-based inference
 
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_NAME];
@@ -229,8 +171,9 @@ public partial class SNAC : INeuralCodec
     /// OrtValue collection containing one entry per SNAC code level. The caller disposes it.
     /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    public IDisposableReadOnlyCollection<OrtValue> Encode(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return EncodeCore(audio, outputMemory: null);
@@ -242,7 +185,7 @@ public partial class SNAC : INeuralCodec
     /// </summary>
     /// <param name="codes">OrtValue collection containing one entry per SNAC code level</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
-    /// <exception cref="CodecException">Thrown when the decoder is not initialized</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold one value per code level.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Decode(IReadOnlyCollection<OrtValue> codes)
     {
@@ -252,11 +195,6 @@ public partial class SNAC : INeuralCodec
         if (codes.Count != _codeNames.Count)
             throw new ArgumentException($"SNAC requires exactly {_codeNames.Count} code levels, got {codes.Count}", nameof(codes));
 
-        var decoder = _decoderSession ?? throw new CodecException(
-            "Decoder session not initialized",
-            "SNAC",
-            CodecOperation.Decoding);
-
         var inputs = new KeyValuePair<string, OrtValue>[codes.Count];
         var i = 0;
         foreach (var code in codes)
@@ -265,7 +203,7 @@ public partial class SNAC : INeuralCodec
             i++;
         }
 
-        using var outputs = IoBindingUtils.Run(decoder, inputs, DecoderOutputs, _cpuMemoryInfo);
+        using var outputs = IoBindingUtils.Run(_sessions.Decoder, inputs, DecoderOutputs, _sessions.CpuMemory);
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
@@ -296,11 +234,9 @@ public partial class SNAC : INeuralCodec
     private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
     {
         ArgumentNullException.ThrowIfNull(audio);
-
-        var encoder = _encoderSession ?? throw new CodecException(
-            "Encoder session not initialized. Use constructor with encoder path.",
-            "SNAC",
-            CodecOperation.Encoding);
+        if (audio.Length == 0)
+            throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
+        var encoder = _sessions.RequireEncoder();
 
         // SNAC expects [batch, channels, samples]
         using var input = OrtValue.CreateTensorValueFromMemory(
@@ -326,7 +262,7 @@ public partial class SNAC : INeuralCodec
         ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
-            using var codes = EncodeCore(audio, _cpuMemoryInfo);
+            using var codes = EncodeCore(audio, _sessions.CpuMemory);
             if (codes.Count != _codeNames.Count)
                 throw new CodecException(
                     $"Encoder returned {codes.Count} code levels, expected {_codeNames.Count}", "SNAC", CodecOperation.Encoding);
@@ -411,116 +347,30 @@ public partial class SNAC : INeuralCodec
     /// Encodes audio and returns the encoder outputs as named values for code that uses the <see
     /// cref="NamedOnnxValue"/> API. The caller disposes them.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_encoderSession == null)
-            throw new CodecException(
-                "Encoder session not initialized. Use constructor with encoder path.",
-                "SNAC",
-                CodecOperation.Encoding);
+        ArgumentNullException.ThrowIfNull(audio);
+        if (audio.Length == 0)
+            throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
+        var encoder = _sessions.RequireEncoder();
 
         var audioTensor = new DenseTensor<float>(audio.AsMemory<float>(), [1, 1, audio.Length]);
 
-        return _encoderSession.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
+        return encoder.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
     #endregion Tensor-based inference
 
-    #region Audio File Processing
-
-    /// <summary>
-    /// Processes an audio file through the complete encode-decode pipeline.
-    /// </summary>
-    /// <param name="inputPath">Path to input audio file</param>
-    /// <param name="outputPath">Path to save reconstructed audio</param>
-    /// <param name="targetSampleRate">Target sample rate for processing. Null uses the config's rate.</param>
-    /// <returns>Reconstructed audio as float array</returns>
-    public async Task<float[]> ProcessAudioFileAsync(
-        string inputPath, string outputPath, int? targetSampleRate = null)
+    /// <inheritdoc/>
+    public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var sampleRate = targetSampleRate ?? _config.SampleRate;
-        if (!File.Exists(inputPath))
-            throw new LoadException($"Input audio file not found: {inputPath}", "SNAC-Input", inputPath);
-
-        try
-        {
-            var audio = await LoadAudioAsync(inputPath, sampleRate).ConfigureAwait(false);
-
-            var codes = Encode(audio);
-            try
-            {
-                var reconstructedAudio = Decode(codes);
-                await SaveAudioAsync(outputPath, reconstructedAudio, sampleRate).ConfigureAwait(false);
-                return reconstructedAudio;
-            }
-            finally
-            {
-                foreach (var ortValue in codes)
-                {
-                    ortValue?.Dispose();
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not LoadException and not CodecException)
-        {
-            throw new CodecException(
-                $"Error processing audio file: {ex.Message}",
-                "SNAC",
-                CodecOperation.Encoding,
-                $"Input: {inputPath}, Output: {outputPath}",
-                ex);
-        }
-    }
-
-    /// <summary>
-    /// Loads audio from a file and converts it to the target format.
-    /// </summary>
-    /// <param name="filePath">Path to the audio file</param>
-    /// <param name="targetSampleRate">Target sample rate</param>
-    /// <returns>Audio data as float array</returns>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return AudioFile.LoadAsync(filePath, targetSampleRate);
-    }
-
-    /// <summary>
-    /// Saves audio data to a WAV file.
-    /// </summary>
-    /// <param name="filePath">Output file path</param>
-    /// <param name="audio">Audio data</param>
-    /// <param name="sampleRate">Sample rate</param>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
-    }
-
-    #endregion Audio File Processing
-
-    /// <summary>
-    /// Gets metadata information about the loaded models.
-    /// </summary>
-    /// <returns>Dictionary containing encoder and decoder metadata</returns>
-    public Dictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>();
-
-        if (_encoderSession != null)
-        {
-            metadata["encoder"] = OnnxSessionManager.GetModelMetadata(_encoderSession);
-        }
-
-        if (_decoderSession != null)
-        {
-            metadata["decoder"] = OnnxSessionManager.GetModelMetadata(_decoderSession);
-        }
-
-        return metadata;
+        return _sessions.GetMetadata();
     }
 
     /// <summary>
@@ -539,11 +389,7 @@ public partial class SNAC : INeuralCodec
     {
         if (!_disposed && disposing)
         {
-            _encoderSession?.Dispose();
-            _decoderSession?.Dispose();
-            _sessionManager?.Dispose();
-            _cpuMemoryInfo?.Dispose();
-
+            _sessions.Dispose();
             _disposed = true;
         }
     }
