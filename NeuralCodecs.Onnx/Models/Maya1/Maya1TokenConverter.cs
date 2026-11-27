@@ -14,8 +14,8 @@ public static class Maya1TokenConverter
     public const int CODE_TOKEN_OFFSET = 128266;
     public const int SNAC_MIN_ID = 128266;
     public const int SNAC_MAX_ID = 156937;
-    private const int TOKENS_PER_FRAME = 7;
-    private const int CODEBOOK_SIZE = 4096;
+    private const int TOKENS_PER_FRAME = SnacFrames.CodesPerFrame;
+    private const int CODEBOOK_SIZE = SnacFrames.CodebookSize;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static IReadOnlyCollection<OrtValue> ConvertTokensToSnacCodes(
@@ -118,67 +118,34 @@ public static class Maya1TokenConverter
         long[] codes1 = new long[numFrames * 2];
         long[] codes2 = new long[numFrames * 4];
 
-        ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
-        ref long c0Ref = ref MemoryMarshal.GetArrayDataReference(codes0);
-        ref long c1Ref = ref MemoryMarshal.GetArrayDataReference(codes1);
-        ref long c2Ref = ref MemoryMarshal.GetArrayDataReference(codes2);
-
+        Span<long> frameCodes = stackalloc long[TOKENS_PER_FRAME];
         int audioTokensProcessed = 0;
-        int frameIdx = 0;
 
         for (int i = 0; i < stopIndex && audioTokensProcessed < tokensToUse; i++)
         {
-            long token = Unsafe.Add(ref tokenRef, i);
+            long token = tokenIds[i];
 
             // Skip non-SNAC tokens using branchless check
             if ((uint)(token - SNAC_MIN_ID) > (SNAC_MAX_ID - SNAC_MIN_ID))
                 continue;
 
-            long code = (token - CODE_TOKEN_OFFSET) % CODEBOOK_SIZE;
-            int posInFrame = audioTokensProcessed % TOKENS_PER_FRAME;
-
-            // Compiler generates jump table for dense switch
-            switch (posInFrame)
-            {
-                case 0:
-                    Unsafe.Add(ref c0Ref, frameIdx) = code;
-                    break;
-
-                case 1:
-                    Unsafe.Add(ref c1Ref, frameIdx << 1) = code;
-                    break;
-
-                case 2:
-                    Unsafe.Add(ref c2Ref, frameIdx << 2) = code;
-                    break;
-
-                case 3:
-                    Unsafe.Add(ref c2Ref, (frameIdx << 2) + 1) = code;
-                    break;
-
-                case 4:
-                    Unsafe.Add(ref c1Ref, (frameIdx << 1) + 1) = code;
-                    break;
-
-                case 5:
-                    Unsafe.Add(ref c2Ref, (frameIdx << 2) + 2) = code;
-                    break;
-
-                case 6:
-                    Unsafe.Add(ref c2Ref, (frameIdx << 2) + 3) = code;
-                    frameIdx++;
-                    break;
-            }
+            int slot = audioTokensProcessed % TOKENS_PER_FRAME;
+            frameCodes[slot] = ToCode(token);
+            if (slot == TOKENS_PER_FRAME - 1)
+                SnacFrames.Write(frameCodes, audioTokensProcessed / TOKENS_PER_FRAME, codes0, codes1, codes2);
 
             audioTokensProcessed++;
         }
 
-        var ortValue0 = OrtValue.CreateTensorValueFromMemory(codes0, [1, numFrames]);
-        var ortValue1 = OrtValue.CreateTensorValueFromMemory(codes1, [1, numFrames * 2]);
-        var ortValue2 = OrtValue.CreateTensorValueFromMemory(codes2, [1, numFrames * 4]);
-
-        return new ReadOnlyCollection<OrtValue>([ortValue0, ortValue1, ortValue2]);
+        return new ReadOnlyCollection<OrtValue>(SnacFrames.CreateOrtValues(codes0, codes1, codes2, numFrames));
     }
+
+    /// <summary>
+    /// SNAC code of an audio token. Maya1 takes the offset from the token modulo the codebook
+    /// size, as its reference does, so any token in the SNAC range maps to a valid code.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static long ToCode(long token) => (token - CODE_TOKEN_OFFSET) % CODEBOOK_SIZE;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static bool ValidateTokens(ReadOnlySpan<long> tokenIds)

@@ -110,13 +110,16 @@ public class Maya1Config : IModelConfig
         public string Description { get; set; } = "Young female voice with friendly tone";
 
         /// <summary>
-        /// Maximum number of tokens to generate. Default: 1000, about 11.7 seconds of audio (7
-        /// tokens per 2048-sample SNAC frame at 24 kHz).
+        /// Maximum sequence length in tokens, prompt included (GenAI <c>max_length</c>).
+        /// Generation stops when the prompt plus the generated tokens reach it. Must be larger
+        /// than the prompt. Default: 1000. A short prompt uses 20 to 40 tokens, which leaves about
+        /// 11 seconds of audio (7 tokens per 2048-sample SNAC frame at 24 kHz).
         /// </summary>
         public int MaxLength { get; set; } = 1000;
 
         /// <summary>
-        /// Minimum number of tokens to generate. Default: 0.
+        /// Minimum sequence length in tokens, prompt included (GenAI <c>min_length</c>). Must be
+        /// between 0 and <see cref="MaxLength"/>. Default: 0.
         /// </summary>
         public int MinLength { get; set; } = 0;
 
@@ -147,8 +150,9 @@ public class Maya1Config : IModelConfig
         public bool? PastPresentShareBuffer { get; set; }
 
         /// <summary>
-        /// Whether to enable repetition loop detection. Default: false. Stops generation if the same
-        /// 7-token frame repeats.
+        /// Whether to enable repetition loop detection. Default: false. Stops generation when the
+        /// same 7 tokens (one SNAC frame) appear twice in a row and drops the repeat. Any repeat
+        /// ends generation, including one the speech needed.
         /// </summary>
         public bool DetectRepetitionLoops { get; set; } = false;
 

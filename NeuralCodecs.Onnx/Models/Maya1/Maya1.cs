@@ -25,6 +25,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
+    private readonly int[] _endTokenIds;
     private readonly SNAC _decoder;
     private readonly Maya1Config _config;
     private readonly bool _ownsModel;
@@ -65,6 +66,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         {
             _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex)
@@ -83,7 +85,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <param name="model">The ONNX Runtime model instance.</param>
     /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <param name="ownsModel">Whether this instance owns the model lifecycle. Defaults to true.</param>
+    /// <param name="ownsModel">
+    /// Whether this instance disposes <paramref name="model"/>. Defaults to true. Ownership passes
+    /// only when the constructor succeeds: if it throws, the model is not disposed and the caller
+    /// still owns it.
+    /// </param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="model"/> is null.</exception>
     /// <exception cref="LoadException">Thrown when model initialization fails.</exception>
     public Maya1(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
@@ -99,6 +105,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         try
         {
             _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex)
@@ -116,13 +123,20 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     /// <param name="model">The ONNX Runtime model instance.</param>
     /// <param name="decoder">The SNAC audio decoder instance.</param>
-    /// <param name="ownsModel">Whether this instance owns the model lifecycle. Defaults to true.</param>
-    /// <param name="ownsDecoder">
-    /// Whether this instance owns the decoder lifecycle. Defaults to true.
+    /// <param name="ownsModel">
+    /// Whether this instance disposes <paramref name="model"/>. Defaults to true.
     /// </param>
+    /// <param name="ownsDecoder">
+    /// Whether this instance disposes <paramref name="decoder"/>. Defaults to true.
+    /// </param>
+    /// <remarks>
+    /// Ownership passes only when the constructor succeeds: if it throws, neither the model nor
+    /// the decoder is disposed, and the caller still owns both.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="model"/> or <paramref name="decoder"/> is null.
     /// </exception>
+    /// <exception cref="LoadException">Thrown when the tokenizer cannot be created from the model.</exception>
     public Maya1(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -132,8 +146,17 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         _ownsModel = ownsModel;
         _ownsDecoder = ownsDecoder;
         _model = model;
-        _tokenizer = new Tokenizer(_model);
         _decoder = decoder;
+
+        try
+        {
+            _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
+        }
+        catch (Exception ex)
+        {
+            throw new LoadException($"Failed to initialize Maya1 model: {ex.Message}", ex, "Maya1", "");
+        }
     }
 
     #region Prompt Building
@@ -145,7 +168,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <param name="description">The voice description or style to apply to the synthesis.</param>
     /// <returns>A formatted prompt string with description metadata.</returns>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> or <paramref name="description"/> is null or empty.
+    /// Thrown when <paramref name="text"/> or <paramref name="description"/> is null or empty, or
+    /// when <paramref name="description"/> contains a double quote, which would end the
+    /// <c>description</c> attribute early.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string FormatPrompt(string text, string description)
@@ -155,6 +180,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
         if (string.IsNullOrEmpty(description))
             throw new ArgumentException("Description cannot be null or empty", nameof(description));
+
+        if (description.Contains('"'))
+            throw new ArgumentException("Description cannot contain a double quote (\"), because the prompt puts it inside description=\"...\".", nameof(description));
 
         return $"<description=\"{description}\"> {text}";
     }
@@ -170,7 +198,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// CodeStart) that are required by the Maya1 model architecture.
     /// </remarks>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> or <paramref name="description"/> is null or empty.
+    /// Thrown when <paramref name="text"/> or <paramref name="description"/> is null or empty, or
+    /// when <paramref name="description"/> contains a double quote.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public int[] BuildPromptTokens(string text, string description)
@@ -224,13 +253,19 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     /// <param name="text">The text to generate tokens for.</param>
     /// <param name="options">Options for token generation</param>
-    /// <returns>An array of generated tokens.</returns>
+    /// <returns>
+    /// The generated tokens, without the prompt and without the end token (genai_config.json
+    /// <c>eos_token_id</c>) that stopped generation.
+    /// </returns>
     /// <remarks>
-    /// This method generates tokens until completion or until it reaches the maximum length. If
-    /// <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/> is enabled, it will stop
-    /// early when it detects a 7-token repetition pattern within the last 14 generated tokens.
+    /// Generation runs until an end token or until the prompt plus the generated tokens reach
+    /// <see cref="Maya1Config.GenerationOptions.MaxLength"/>. If
+    /// <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/> is enabled, it also stops
+    /// when the last 14 tokens are the same 7 tokens twice, and the repeat is not returned.
     /// </remarks>
-    /// <exception cref="CodecException">Thrown when token generation fails.</exception>
+    /// <exception cref="ArgumentException">
+    /// The text or description is empty, or the length settings are invalid for the prompt.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
     {
@@ -245,66 +280,34 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         var promptTokens = BuildPromptTokens(text, options.Description);
 
         using var generatorParams = new GeneratorParams(_model);
-        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        UpdateGeneratorParamsFromOptions(generatorParams, options, promptTokens.Length);
         var generator = new Generator(_model, generatorParams);
 
         try
         {
             generator.AppendTokens(promptTokens);
 
-            var tokenList = new List<long>(options.MaxLength);
+            var tokenList = new List<long>(options.MaxLength - promptTokens.Length);
+            var loopDetector = options.DetectRepetitionLoops ? new Maya1RepetitionDetector() : null;
+            int sequenceLength = generator.GetSequence(0).Length;
 
-            Span<long> recentWindow = stackalloc long[14];
-            int windowIndex = 0;
-            bool windowFull = false;
-
+            // GenAI stops at max_length (prompt included) or on an end token. The token that
+            // fills max_length is kept, end tokens are not returned.
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (options.MaxLength > 0 && tokenList.Count >= options.MaxLength)
-                {
-                    break;
-                }
-
                 generator.GenerateNextToken();
 
-                if (generator.IsDone())
-                    break;
-
-                var generatedSequence = generator.GetSequence(0);
-                if (generatedSequence.Length == 0)
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long token))
                     continue;
 
-                long lastToken = generatedSequence[^1];
-                tokenList.Add(lastToken);
+                tokenList.Add(token);
 
-                if (options.DetectRepetitionLoops && tokenList.Count >= 14)
+                if (loopDetector?.Add(token) == true)
                 {
-                    recentWindow[windowIndex] = lastToken;
-                    windowIndex = (windowIndex + 1) % 14;
-
-                    if (!windowFull && windowIndex == 0)
-                        windowFull = true;
-
-                    if (windowFull)
-                    {
-                        bool isLoop = true;
-                        for (int i = 0; i < 7; i++)
-                        {
-                            int idx1 = (windowIndex + i) % 14;
-                            int idx2 = (windowIndex + i + 7) % 14;
-                            if (recentWindow[idx1] != recentWindow[idx2])
-                            {
-                                isLoop = false;
-                                break;
-                            }
-                        }
-
-                        if (isLoop)
-                        {
-                            break;
-                        }
-                    }
+                    // Keep the first copy of the frame and drop the repeat.
+                    tokenList.RemoveRange(tokenList.Count - Maya1RepetitionDetector.FrameTokens, Maya1RepetitionDetector.FrameTokens);
+                    break;
                 }
             }
 
@@ -330,12 +333,18 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// defaults if null.
     /// </param>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
-    /// <returns>An async enumerable that yields tokens as they are generated.</returns>
+    /// <returns>
+    /// The tokens <see cref="GenerateTokens(string, Maya1Config.GenerationOptions?)"/> returns,
+    /// yielded as they are generated.
+    /// </returns>
     /// <remarks>
-    /// This method streams tokens to the caller. Callers can update UI or stop generation early.
-    /// If <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/> is enabled, this method
-    /// stops yielding when it detects a 7-token repetition pattern within the last 14 tokens.
+    /// If <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/> is enabled, the newest
+    /// six tokens are held back until they cannot be part of a repeated frame, so a repeat is
+    /// never yielded.
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// The text or description is empty, or the length settings are invalid for the prompt.
+    /// </exception>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
     /// </exception>
@@ -350,68 +359,48 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         var promptTokens = BuildPromptTokens(text, options.Description);
 
         using var generatorParams = new GeneratorParams(_model);
-        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        UpdateGeneratorParamsFromOptions(generatorParams, options, promptTokens.Length);
         var generator = new Generator(_model, generatorParams);
 
         try
         {
             generator.AppendTokens(promptTokens);
 
-            int tokenCount = 0;
-            var recentWindow = new long[14];
-            int windowIndex = 0;
-            bool windowFull = false;
+            // With loop detection on, the newest tokens are held back until they cannot complete a
+            // repeated frame, so the repeat is never yielded. That delays output by six tokens.
+            var loopDetector = options.DetectRepetitionLoops ? new Maya1RepetitionDetector() : null;
+            var pending = loopDetector is null ? null : new Queue<long>(Maya1RepetitionDetector.FrameTokens);
+            int sequenceLength = generator.GetSequence(0).Length;
 
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
-                {
-                    break;
-                }
 
+                // GenerateNextToken blocks for a full model step. Yielding first keeps each step
+                // off the caller's synchronization context.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 generator.GenerateNextToken();
 
-                if (generator.IsDone())
-                    break;
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long token))
+                    continue;
 
-                cancellationToken.ThrowIfCancellationRequested();
-                var lastToken = ReadLastToken(generator);
-
-                if (lastToken.HasValue)
+                if (loopDetector is null)
                 {
-                    tokenCount++;
-                    yield return lastToken.Value;
-
-                    if (options.DetectRepetitionLoops && tokenCount >= 14)
-                    {
-                        recentWindow[windowIndex] = lastToken.Value;
-                        windowIndex = (windowIndex + 1) % 14;
-
-                        if (!windowFull && windowIndex == 0)
-                            windowFull = true;
-
-                        if (windowFull)
-                        {
-                            bool isLoop = true;
-                            for (int i = 0; i < 7; i++)
-                            {
-                                int idx1 = (windowIndex + i) % 14;
-                                int idx2 = (windowIndex + i + 7) % 14;
-                                if (recentWindow[idx1] != recentWindow[idx2])
-                                {
-                                    isLoop = false;
-                                    break;
-                                }
-                            }
-
-                            if (isLoop)
-                                yield break;
-                        }
-                    }
+                    yield return token;
+                    continue;
                 }
+
+                // The held-back tokens and this one are the repeated copy.
+                if (loopDetector.Add(token))
+                    yield break;
+
+                pending!.Enqueue(token);
+                if (pending.Count == Maya1RepetitionDetector.FrameTokens)
+                    yield return pending.Dequeue();
             }
+
+            while (pending?.Count > 0)
+                yield return pending.Dequeue();
         }
         finally
         {
@@ -525,14 +514,15 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// Generation options including description and other synthesis parameters. Uses defaults if null.
     /// </param>
     /// <param name="chunkSize">
-    /// The number of audio tokens to batch before decoding. If 0 or less, generates entire audio at once.
+    /// The number of audio tokens per decoded chunk, rounded down to whole 7-token SNAC frames
+    /// (at least one). If 0 or less, generates entire audio at once.
     /// </param>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <returns>An async enumerable that yields audio chunks as they are generated.</returns>
     /// <remarks>
-    /// This method streams audio data to the caller for incremental playback or early termination.
-    /// When <paramref name="chunkSize"/> is greater than 0, it batches tokens and decodes each
-    /// whole batch before yielding audio.
+    /// Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks
+    /// match <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> without clicks at
+    /// the joins. A chunk is decoded once the four frames after it have been generated.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
@@ -551,9 +541,10 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
             yield break;
         }
 
-        // Decode whole SNAC frames. Each frame contains seven tokens.
-        int tokensPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame) * SnacTokensPerFrame;
-        var tokenBuffer = new List<long>(tokensPerChunk);
+        int framesPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame);
+        var stream = new SnacStreamDecoder(_decoder);
+        var frameCodes = new long[SnacTokensPerFrame];
+        int filled = 0;
         int warmupRemaining = WarmupSamples;
 
         await foreach (var token in GenerateTokensAsync(text, options, cancellationToken).ConfigureAwait(false))
@@ -564,24 +555,25 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
             if (token < Maya1TokenConverter.SNAC_MIN_ID || token > Maya1TokenConverter.SNAC_MAX_ID)
                 continue;
 
-            tokenBuffer.Add(token);
+            frameCodes[filled++] = Maya1TokenConverter.ToCode(token);
+            if (filled < SnacTokensPerFrame)
+                continue;
 
-            if (tokenBuffer.Count >= tokensPerChunk)
+            filled = 0;
+            stream.AddFrame(frameCodes);
+
+            if (stream.TryDecodeChunk(framesPerChunk) is { } chunk)
             {
-                var audioChunk = DecodeStreamChunk(tokenBuffer, tokensPerChunk, ref warmupRemaining);
-                tokenBuffer.Clear();
+                var audioChunk = TrimWarmup(chunk, ref warmupRemaining);
                 if (audioChunk.Length > 0)
                     yield return audioChunk;
             }
         }
 
-        int completeTokens = tokenBuffer.Count / SnacTokensPerFrame * SnacTokensPerFrame;
-        if (completeTokens > 0)
-        {
-            var audioChunk = DecodeStreamChunk(tokenBuffer, completeTokens, ref warmupRemaining);
-            if (audioChunk.Length > 0)
-                yield return audioChunk;
-        }
+        // GenerateSpeech decodes no audio when no frame is complete, so neither does the stream.
+        var rest = TrimWarmup(stream.Flush(), ref warmupRemaining);
+        if (rest.Length > 0)
+            yield return rest;
     }
 
     #region ITextToSpeech
@@ -623,12 +615,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
     #endregion ITextToSpeech
 
-    private float[] DecodeStreamChunk(List<long> tokens, int count, ref int warmupRemaining)
+    /// <summary>
+    /// Drops the first <see cref="WarmupSamples"/> samples of the stream, as
+    /// <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> does.
+    /// </summary>
+    private static float[] TrimWarmup(float[] audio, ref int warmupRemaining)
     {
-        var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(
-            CollectionsMarshal.AsSpan(tokens)[..count], Maya1Config.SpecialTokens.CodeEnd);
-        var audio = DecodeAndDispose(snacCodes);
-
         int trim = Math.Min(warmupRemaining, audio.Length);
         warmupRemaining -= trim;
         return trim == 0 ? audio : audio[trim..];
@@ -638,15 +630,15 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
     #region Private Methods
 
-    private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, Maya1Config.GenerationOptions options)
+    private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, Maya1Config.GenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(
-            generatorParams, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
+            generatorParams, promptLength, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
             options.NumBeams, options.NumReturnSequences, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
 
-    private const int SnacTokensPerFrame = 7;
+    private const int SnacTokensPerFrame = SnacFrames.CodesPerFrame;
     private const int WarmupSamples = 2048;
 
     private float[] DecodeAndDispose(IReadOnlyCollection<Microsoft.ML.OnnxRuntime.OrtValue> codes)
@@ -663,16 +655,6 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     }
 
     #endregion Private Methods
-
-    #region Supporting Types
-
-    private static long? ReadLastToken(Generator generator)
-    {
-        var sequence = generator.GetSequence(0);
-        return sequence.Length > 0 ? sequence[^1] : null;
-    }
-
-    #endregion Supporting Types
 
     #region IDisposable
 
