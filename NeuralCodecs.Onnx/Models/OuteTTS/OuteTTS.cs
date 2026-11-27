@@ -28,6 +28,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Microsoft.ML.OnnxRuntimeGenAI.Tokenizer _tokenizer;
+    private readonly int[] _endTokenIds;
     private readonly DAC _dacDecoder;
     private readonly DAC? _dacEncoder;
     private readonly OuteTTSConfig _config;
@@ -81,6 +82,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         {
             _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             _dacDecoder = new DAC(dacDecoderPath, config: DACConfig.DACSpeech, runtimeOptions: dacOptions);
 
             if (_hasEncoder)
@@ -88,14 +90,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
         catch (Exception ex)
         {
-            // Release whatever loaded before the failure; the remaining fields are still null.
             _dacEncoder?.Dispose();
             _dacDecoder?.Dispose();
             _tokenizer?.Dispose();
             _model?.Dispose();
 
-            if (ex is LoadException)
-                throw;
+            if (ex is LoadException) throw;
             throw new LoadException($"Failed to load OuteTTS model: {ex.Message}", ex, "OuteTTS", modelPath);
         }
     }
@@ -119,6 +119,16 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
         return PromptFormatter.GetCompletionPrompt(text, speaker);
+    }
+
+    /// <summary>
+    /// Number of prompt tokens <see cref="GenerateTokens(string, GenerationOptions?, SpeakerProfile?)"/>
+    /// sends for these arguments. <see cref="GenerationOptions.MaxLength"/> must be larger.
+    /// </summary>
+    internal int CountPromptTokens(string text, GenerationOptions? options = null, SpeakerProfile? speaker = null)
+    {
+        using var sequences = _tokenizer.Encode(FormatPrompt(text, (options ?? GenerationOptions.Default).Language, speaker));
+        return sequences[0].Length;
     }
 
     #endregion Prompt Formatting
@@ -148,7 +158,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         using var sequences = _tokenizer.Encode(prompt);
 
         using var generatorParams = new GeneratorParams(_model);
-        ConfigureGeneratorParams(generatorParams, options);
+        ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
 
         using var generator = new Generator(_model, generatorParams);
         generator.AppendTokenSequences(sequences);
@@ -166,7 +176,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// <exception cref="ArgumentException">
     /// Beam search was requested together with min-p or a penalty window.
     /// </exception>
-    private static ReadOnlyMemory<long> GenerateTokensWithSampler(Generator generator, GenerationOptions options, CancellationToken cancellationToken)
+    private ReadOnlyMemory<long> GenerateTokensWithSampler(Generator generator, GenerationOptions options, CancellationToken cancellationToken)
     {
         if (options.NumBeams > 1)
             throw new ArgumentException(
@@ -185,8 +195,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             using (var logits = generator.GetOutput("logits"))
                 token = sampler.Next(logits, generator.GetSequence(0));
 
+            // End tokens are not returned, as in GenerateTokensOptimized.
+            if (token == OuteTTSConfig.EosTokenId || Array.IndexOf(_endTokenIds, token) >= 0)
+                break;
+
             tokens.Add(token);
-            if (token == OuteTTSConfig.EosTokenId || token == OuteTTSConfig.AudioEndTokenId)
+            if (token == OuteTTSConfig.AudioEndTokenId)
                 break;
 
             // The last token that fits needs no model run.
@@ -201,10 +215,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options)
+    private static void ConfigureGeneratorParams(GeneratorParams generatorParams, GenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(
-            generatorParams, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
+            generatorParams, promptLength, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
             options.NumBeams, options.NumReturnSequences, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
@@ -215,39 +229,33 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         const int InitialCapacity = 4096;
         long[] buffer = ArrayPool<long>.Shared.Rent(InitialCapacity);
         int count = 0;
-        int step = 0;
 
         try
         {
-            while (true)
+            int sequenceLength = generator.GetSequence(0).Length;
+
+            // GenAI stops at max_length (prompt included) or on an end token. The token that
+            // fills max_length is kept; end tokens are not returned.
+            while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 generator.GenerateNextToken();
-                step++;
 
-                if (generator.IsDone())
-                {
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long newToken))
+                    continue;
+
+                if (newToken == OuteTTSConfig.EosTokenId)
                     break;
-                }
 
-                var newTokens = generator.GetNextTokens();
-                if (newTokens.Length > 0)
+                if (count >= buffer.Length)
                 {
-                    long newToken = newTokens[0];
-
-                    if (count >= buffer.Length)
-                    {
-                        GrowBuffer(ref buffer, count + 1);
-                    }
-
-                    buffer[count++] = newToken;
-
-                    if (newToken == OuteTTSConfig.EosTokenId ||
-                        newToken == OuteTTSConfig.AudioEndTokenId)
-                    {
-                        break;
-                    }
+                    GrowBuffer(ref buffer, count + 1);
                 }
+
+                buffer[count++] = newToken;
+
+                if (newToken == OuteTTSConfig.AudioEndTokenId)
+                    break;
             }
 
             var result = new long[count];

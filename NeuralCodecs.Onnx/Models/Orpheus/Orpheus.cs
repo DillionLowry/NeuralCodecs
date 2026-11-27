@@ -5,6 +5,7 @@ using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using static NeuralCodecs.Onnx.Config.OrpheusConfig;
@@ -24,6 +25,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 {
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
+    private readonly int[] _endTokenIds;
     private readonly SNAC _decoder;
     private readonly OrpheusConfig _config;
     private readonly bool _ownsModel;
@@ -54,6 +56,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         {
             _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex)
@@ -72,7 +75,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <param name="model">The model to use</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
+    /// <param name="ownsModel">
+    /// Whether this instance disposes <paramref name="model"/>. Ownership passes only when the
+    /// constructor succeeds: if it throws, the model is not disposed and the caller still owns it.
+    /// </param>
     public Orpheus(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
     {
         if (model is null)
@@ -86,6 +92,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         try
         {
             _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
         catch (Exception ex)
@@ -103,8 +110,13 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     /// <param name="model">The model to use</param>
     /// <param name="decoder">The SNAC decoder to use</param>
-    /// <param name="ownsModel">Whether this instance owns the model and should dispose it</param>
-    /// <param name="ownsDecoder">Whether this instance owns the decoder and should dispose it</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>.</param>
+    /// <param name="ownsDecoder">Whether this instance disposes <paramref name="decoder"/>.</param>
+    /// <remarks>
+    /// Ownership passes only when the constructor succeeds: if it throws, neither the model nor
+    /// the decoder is disposed, and the caller still owns both.
+    /// </remarks>
+    /// <exception cref="LoadException">The tokenizer cannot be created from the model.</exception>
     public Orpheus(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
     {
         if (model is null)
@@ -116,8 +128,16 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         _ownsModel = ownsModel;
         _ownsDecoder = ownsDecoder;
         _model = model;
-        _tokenizer = new Tokenizer(_model);
         _decoder = decoder;
+        try
+        {
+            _tokenizer = new Tokenizer(_model);
+            _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
+        }
+        catch (Exception ex)
+        {
+            throw new LoadException($"Failed to initialize Orpheus model: {ex.Message}", ex, "Orpheus", "");
+        }
     }
 
     #region Prompt Formatting
@@ -127,17 +147,20 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// Format: &lt;custom_token_3&gt;&lt;|begin_of_text|&gt;{voice}: {text}&lt;|eot_id|&gt;&lt;custom_token_4&gt;&lt;custom_token_5&gt;&lt;custom_token_1&gt;
     /// </summary>
     /// <param name="text">Text to synthesize</param>
-    /// <param name="voice">Voice to use (default: tara)</param>
+    /// <param name="voice"> Voice to use (default: tara) </param>
     /// <param name="useSpecialTokens">Whether to add special tokens</param>
     /// <returns>Formatted prompt string</returns>
+    /// <exception cref="ArgumentException">The text is empty, or the voice is null or unknown.</exception>
     public string FormatPrompt(string text, string voice = "tara", bool useSpecialTokens = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrEmpty(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
-        if (!Voices.All.Contains(voice.ToLowerInvariant()))
+        if (voice is null || !Voices.All.Contains(voice.ToLowerInvariant()))
             throw new ArgumentException($"Invalid voice '{voice}'. Valid options: {string.Join(", ", Voices.All)}", nameof(voice));
+
+        voice = voice.ToLowerInvariant();
 
         if (!useSpecialTokens)
         {
@@ -173,6 +196,17 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         return text.Insert(position, emotiveTag + " ");
     }
 
+    /// <summary>
+    /// Number of prompt tokens <see cref="GenerateTokens(string, GenerationOptions?)"/> sends for
+    /// these arguments. <see cref="GenerationOptions.MaxLength"/> must be larger.
+    /// </summary>
+    internal int CountPromptTokens(string text, GenerationOptions? options = null)
+    {
+        options ??= GenerationOptions.Default;
+        using var sequences = _tokenizer.Encode(FormatPrompt(text, options.Voice, options.UseSpecialTokens));
+        return sequences[0].Length;
+    }
+
     #endregion Prompt Formatting
 
     #region Synchronous Token Generation
@@ -198,7 +232,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         using var sequences = _tokenizer.Encode(prompt);
 
         using var generatorParams = new GeneratorParams(_model);
-        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        UpdateGeneratorParamsFromOptions(generatorParams, options, sequences[0].Length);
         var generator = new Generator(_model, generatorParams);
 
         try
@@ -206,29 +240,25 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
             generator.AppendTokenSequences(sequences);
 
             var allTokens = new List<long>();
+            int sequenceLength = generator.GetSequence(0).Length;
 
+            // GenAI stops at max_length (prompt included) or on an end token. The token that
+            // fills max_length is kept; end tokens are not returned.
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (options.MaxLength > 0 && allTokens.Count >= options.MaxLength)
-                {
-                    break;
-                }
-
                 generator.GenerateNextToken();
 
-                var generatedSequence = generator.GetSequence(0);
-                if (generatedSequence.Length > 0)
-                {
-                    long lastToken = generatedSequence[^1];
-                    allTokens.Add(lastToken);
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long lastToken))
+                    continue;
 
-                    // StopTokenId defaults to the end-of-speech token (128258). genai_config.json
-                    // lists only <|eot_id|>, which the model emits 16-45 tokens later, so stopping
-                    // here skips that tail instead of waiting for GenAI's own stop.
-                    if (lastToken == options.StopTokenId)
-                        break;
-                }
+                allTokens.Add(lastToken);
+
+                // StopTokenId defaults to the end-of-speech token (128258). genai_config.json
+                // lists only <|eot_id|>, which the model emits 16-45 tokens later, so stopping
+                // here skips that tail instead of waiting for GenAI's own stop.
+                if (lastToken == options.StopTokenId)
+                    break;
             }
 
             return [.. allTokens];
@@ -262,40 +292,30 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         using var sequences = _tokenizer.Encode(prompt);
 
         using var generatorParams = new GeneratorParams(_model);
-        UpdateGeneratorParamsFromOptions(generatorParams, options);
+        UpdateGeneratorParamsFromOptions(generatorParams, options, sequences[0].Length);
         var generator = new Generator(_model, generatorParams);
 
         try
         {
             generator.AppendTokenSequences(sequences);
-
-            int tokenCount = 0;
+            int sequenceLength = generator.GetSequence(0).Length;
 
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (options.MaxLength > 0 && tokenCount >= options.MaxLength)
-                {
-                    break;
-                }
 
+                // GenerateNextToken blocks for a full model step. Yielding first keeps each step
+                // off the caller's synchronization context.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
                 generator.GenerateNextToken();
 
-                if (!generator.IsDone())
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var lastToken = ReadLastToken(generator);
+                if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long lastToken))
+                    continue;
 
-                    if (lastToken.HasValue)
-                    {
-                        tokenCount++;
-                        yield return lastToken.Value;
+                yield return lastToken;
 
-                        if (lastToken.Value == options.StopTokenId)
-                            yield break;
-                    }
-                }
+                if (lastToken == options.StopTokenId)
+                    yield break;
             }
         }
         finally
@@ -391,9 +411,17 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="chunkSize">Number of tokens to accumulate before decoding (0 for all at once)</param>
+    /// <param name="chunkSize">
+    /// Number of audio tokens per decoded chunk, rounded down to whole 7-token SNAC frames (at
+    /// least one). 0 or less generates all audio at once.
+    /// </param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Async enumerable of audio sample arrays</returns>
+    /// <remarks>
+    /// Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks
+    /// match <see cref="GenerateSpeech(string, GenerationOptions?)"/> without clicks at the joins.
+    /// A chunk is decoded once the four frames after it have been generated.
+    /// </remarks>
     public async IAsyncEnumerable<float[]> GenerateSpeechAsync(
         string text,
         GenerationOptions? options = null,
@@ -408,34 +436,43 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
             yield break;
         }
 
-        // SNAC frames are seven tokens, so each decoded chunk must contain whole frames.
-        const int SnacTokensPerFrame = 7;
-        int tokensPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame) * SnacTokensPerFrame;
-        var tokenBuffer = new List<long>(tokensPerChunk);
+        const int SnacTokensPerFrame = SnacFrames.CodesPerFrame;
+        int framesPerChunk = Math.Max(1, chunkSize / SnacTokensPerFrame);
+        var stream = new SnacStreamDecoder(_decoder);
+        var frameTokens = new long[SnacTokensPerFrame];
+        var frameCodes = new long[SnacTokensPerFrame];
+        int filled = 0;
+        int skippedFrames = 0;
 
         await foreach (var token in GenerateTokensAsync(text, options, cancellationToken).ConfigureAwait(false))
         {
-            if (token >= OrpheusTokenConverter.CODE_TOKEN_OFFSET)
+            if (token < OrpheusTokenConverter.CODE_TOKEN_OFFSET)
+                continue;
+
+            frameTokens[filled++] = token;
+            if (filled < SnacTokensPerFrame)
+                continue;
+
+            filled = 0;
+
+            // Same rule as ConvertTokensToSnacCodes: a frame with a wrong-slot token is skipped.
+            if (!OrpheusTokenConverter.TryMapFrame(frameTokens, frameCodes))
             {
-                tokenBuffer.Add(token);
-
-                if (tokenBuffer.Count >= tokensPerChunk)
-                {
-                    var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer);
-                    var audioChunk = DecodeAndDispose(snacCodes);
-                    yield return audioChunk;
-                    tokenBuffer.Clear();
-                }
+                skippedFrames++;
+                continue;
             }
+
+            stream.AddFrame(frameCodes);
+            if (stream.TryDecodeChunk(framesPerChunk) is { } audioChunk)
+                yield return audioChunk;
         }
 
-        int completeTokens = tokenBuffer.Count / SnacTokensPerFrame * SnacTokensPerFrame;
-        if (completeTokens > 0)
-        {
-            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(tokenBuffer.GetRange(0, completeTokens));
-            var audioChunk = DecodeAndDispose(snacCodes);
-            yield return audioChunk;
-        }
+        if (skippedFrames > 0)
+            Trace.TraceWarning($"Orpheus: skipped {skippedFrames} frames that contain a token for the wrong slot.");
+
+        var rest = stream.Flush();
+        if (rest.Length > 0)
+            yield return rest;
     }
 
     #endregion Speech Generation
@@ -532,10 +569,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 
     #region Private Methods
 
-    private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, GenerationOptions options)
+    private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, GenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(
-            generatorParams, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
+            generatorParams, promptLength, options.MaxLength, options.MinLength, options.EarlyStopping, options.LengthPenalty,
             options.NumBeams, options.NumReturnSequences, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
@@ -554,16 +591,6 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     }
 
     #endregion Private Methods
-
-    #region Supporting Types
-
-    private static long? ReadLastToken(Generator generator)
-    {
-        var sequence = generator.GetSequence(0);
-        return sequence.Length > 0 ? sequence[^1] : null;
-    }
-
-    #endregion Supporting Types
 
     #region IDisposable
 
