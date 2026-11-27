@@ -34,7 +34,7 @@ public sealed class KokoroOptions
     public bool Trim { get; set; } = true;
 }
 
-public sealed class KokoroConfig
+internal sealed class KokoroConfig
 {
     public const int MaxPhonemeLength = 510;
     public const int SampleRate = 24000;
@@ -65,7 +65,7 @@ public sealed class KokoroConfig
     }
 }
 
-public static class VocabLoader
+internal static class VocabLoader
 {
     public static Dictionary<string, int> LoadFromFile(string path)
     {

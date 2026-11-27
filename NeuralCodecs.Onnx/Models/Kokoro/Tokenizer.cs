@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Models.Kokoro;
 /// <summary>
 /// Phonemizes text with espeak-ng and maps the phonemes to Kokoro token IDs.
 /// </summary>
-public sealed class Tokenizer
+internal sealed class Tokenizer
 {
     private readonly Dictionary<string, int> _vocab;
     private readonly EspeakPhonemizer _phonemizer;
