@@ -19,7 +19,7 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public class NeuCodecDecoder : INeuralCodec
+public class NeuCodecDecoder : IDisposable
 {
     private static readonly string[] CodesInput = ["codes"];
     private readonly InferenceSession _session;
@@ -29,8 +29,14 @@ public class NeuCodecDecoder : INeuralCodec
     private readonly NeuCodecEncoder? _encoder;
     private bool _disposed = false;
 
+    /// <summary>
+    /// Sample rate of the decoded audio, in Hz.
+    /// </summary>
     public const int SampleRate = 24000;
 
+    /// <summary>
+    /// Audio samples per speech code (20 ms at 24 kHz).
+    /// </summary>
     public const int HopLength = 480;
     private const int MaxStackAllocSize = 256;
 
@@ -470,21 +476,18 @@ public class NeuCodecDecoder : INeuralCodec
     }
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
-    /// no weights to load afterwards. Construct a new instance, or use the matching
-    /// <c>NeuralCodecs.CreateNeuCodecDecoderAsync</c> factory, to load a different model file.
+    /// Releases the decoder session and the encoder, if one was loaded.
     /// </summary>
-    /// <exception cref="NotSupportedException">Always thrown.</exception>
-    void INeuralCodec.LoadWeights(string path) =>
-        throw new NotSupportedException(
-            "NeuCodecDecoder loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
-
     public void Dispose()
     {
         Dispose(true);
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// Releases the managed resources when <paramref name="disposing"/> is true.
+    /// </summary>
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
         if (!_disposed && disposing)

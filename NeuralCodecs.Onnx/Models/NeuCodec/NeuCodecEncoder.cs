@@ -17,6 +17,9 @@ namespace NeuralCodecs.Onnx.Models.NeuCodec;
 /// </remarks>
 public sealed class NeuCodecEncoder : IDisposable
 {
+    /// <summary>
+    /// Sample rate the encoder expects, in Hz.
+    /// </summary>
     public const int SampleRate = NeuCodecFeatureExtractor.SampleRate;
 
     private const int PadMultiple = 320;
@@ -34,6 +37,12 @@ public sealed class NeuCodecEncoder : IDisposable
     private readonly NeuCodecFeatureExtractor _featureExtractor = new();
     private bool _disposed;
 
+    /// <summary>
+    /// Loads the NeuCodec encoder graph.
+    /// </summary>
+    /// <param name="modelPath">Path to the encoder ONNX file.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty.</exception>
     public NeuCodecEncoder(string modelPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -99,6 +108,9 @@ public sealed class NeuCodecEncoder : IDisposable
         }
     }
 
+    /// <summary>
+    /// Releases the encoder session.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
