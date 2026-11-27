@@ -41,7 +41,15 @@ public sealed partial class NemotronStreamingAsr : IDisposable
 
         _languageIndex = languageIndex;
         _model = GenAiModelLoader.Load(modelDirectory, runtimeOptions, DeviceConfiguration.CUDA());
-        _tokenizer = new GenAiTokenizer(_model);
+        try
+        {
+            _tokenizer = new GenAiTokenizer(_model);
+        }
+        catch
+        {
+            _model.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -109,16 +117,27 @@ public sealed partial class NemotronAsrStream : IDisposable
     internal NemotronAsrStream(Microsoft.ML.OnnxRuntimeGenAI.Model model, Microsoft.ML.OnnxRuntimeGenAI.Tokenizer tokenizer, int? languageIndex)
     {
         _tokenizerStream = tokenizer.CreateStream();
-        _processor = new StreamingProcessor(model);
-        // The export's genai_config enables Silero VAD by default. On CUDA, GenAI (confirmed through
-        // 0.20.0) crashes the process on the first chunk. SileroVadState wraps its host buffers with
-        // the model's device memory info and reads the outputs as host memory. VAD works on CPU, but
-        // it stays off on every device so a transcript does not depend on the execution provider.
-        _processor.SetOption("use_vad", "false");
-        _generatorParams = new GeneratorParams(model);
-        _generator = new Generator(model, _generatorParams);
-        if (languageIndex is int index)
-            _generator.SetRuntimeOption("lang_id", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        try
+        {
+            _processor = new StreamingProcessor(model);
+            // The export's genai_config enables Silero VAD by default. On CUDA, GenAI (confirmed through
+            // 0.20.0) crashes the process on the first chunk. SileroVadState wraps its host buffers with
+            // the model's device memory info and reads the outputs as host memory. VAD works on CPU, but
+            // it stays off on every device so a transcript does not depend on the execution provider.
+            _processor.SetOption("use_vad", "false");
+            _generatorParams = new GeneratorParams(model);
+            _generator = new Generator(model, _generatorParams);
+            if (languageIndex is int index)
+                _generator.SetRuntimeOption("lang_id", index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch
+        {
+            _generator?.Dispose();
+            _generatorParams?.Dispose();
+            _processor?.Dispose();
+            _tokenizerStream.Dispose();
+            throw;
+        }
     }
 
     /// <summary>

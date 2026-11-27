@@ -5,8 +5,15 @@ namespace NeuralCodecs.Onnx.Models.Supertonic;
 /// <summary>
 /// Splits Supertonic text with abbreviation-aware sentence and paragraph handling.
 /// </summary>
-public static class SupertonicTextChunker
+public static partial class SupertonicTextChunker
 {
+    [GeneratedRegex(@"\n\s*\n+")]
+    private static partial Regex ParagraphRegex();
+
+    // Splits after . ! or ? and whitespace, except after common abbreviations and single initials.
+    [GeneratedRegex(@"(?<!Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.|Sr\.|Jr\.|Ph\.D\.|etc\.|e\.g\.|i\.e\.|vs\.|Inc\.|Ltd\.|Co\.|Corp\.|St\.|Ave\.|Blvd\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+")]
+    private static partial Regex SentenceRegex();
+
     /// <param name="text">Text to chunk</param>
     /// <param name="maxLen">Maximum chunk length in characters. Default: 300</param>
     /// <returns>List of text chunks</returns>
@@ -14,18 +21,14 @@ public static class SupertonicTextChunker
     {
         var chunks = new List<string>();
 
-        var paragraphRegex = new Regex(@"\n\s*\n+");
-        var paragraphs = paragraphRegex.Split(text.Trim())
+        var paragraphs = ParagraphRegex().Split(text.Trim())
             .Select(p => p.Trim())
             .Where(p => !string.IsNullOrEmpty(p))
             .ToList();
 
-        // Split by sentence boundaries, excluding abbreviations
-        var sentenceRegex = new Regex(@"(?<!Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.|Sr\.|Jr\.|Ph\.D\.|etc\.|e\.g\.|i\.e\.|vs\.|Inc\.|Ltd\.|Co\.|Corp\.|St\.|Ave\.|Blvd\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+");
-
         foreach (var paragraph in paragraphs)
         {
-            var sentences = sentenceRegex.Split(paragraph);
+            var sentences = SentenceRegex().Split(paragraph);
             string currentChunk = "";
 
             foreach (var sentence in sentences)

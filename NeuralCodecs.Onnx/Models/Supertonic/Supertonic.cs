@@ -71,8 +71,15 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 
             _textProcessor = new UnicodeProcessor(unicodeIndexerPath);
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            _dpSession?.Dispose();
+            _textEncSession?.Dispose();
+            _vectorEstSession?.Dispose();
+            _vocoderSession?.Dispose();
+            _sessionManager?.Dispose();
+            if (ex is LoadException)
+                throw;
             throw new LoadException($"Failed to load Supertonic model: {ex.Message}", ex, "Supertonic", modelDirectory);
         }
     }
@@ -142,61 +149,68 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         }
 
         int bsz = voiceStylePaths.Count;
-
-        var firstJson = File.ReadAllText(voiceStylePaths[0]);
-        using var firstDoc = JsonDocument.Parse(firstJson);
-        var firstRoot = firstDoc.RootElement;
-
-        var ttlDims = ParseInt64Array(firstRoot.GetProperty("style_ttl").GetProperty("dims"));
-        var dpDims = ParseInt64Array(firstRoot.GetProperty("style_dp").GetProperty("dims"));
-
-        long ttlDim1 = ttlDims[1];
-        long ttlDim2 = ttlDims[2];
-        long dpDim1 = dpDims[1];
-        long dpDim2 = dpDims[2];
-
-        int ttlSize = (int)(bsz * ttlDim1 * ttlDim2);
-        int dpSize = (int)(bsz * dpDim1 * dpDim2);
-        var ttlFlat = new float[ttlSize];
-        var dpFlat = new float[dpSize];
+        long[]? ttlDims = null;
+        long[]? dpDims = null;
+        float[] ttlFlat = [];
+        float[] dpFlat = [];
 
         for (int i = 0; i < bsz; i++)
         {
-            var json = File.ReadAllText(voiceStylePaths[i]);
-            using var doc = JsonDocument.Parse(json);
+            var path = voiceStylePaths[i];
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
             var root = doc.RootElement;
 
-            var ttlData3D = ParseFloat3DArray(root.GetProperty("style_ttl").GetProperty("data"));
-            var ttlDataFlat = new List<float>();
-            foreach (var batch in ttlData3D)
+            var (ttlData, fileTtlDims) = ReadStyleTensor(root, "style_ttl", path);
+            var (dpData, fileDpDims) = ReadStyleTensor(root, "style_dp", path);
+
+            if (ttlDims is null || dpDims is null)
             {
-                foreach (var row in batch)
-                {
-                    ttlDataFlat.AddRange(row);
-                }
+                // Each file holds one voice, so the batch buffers are bsz copies of the first file's size.
+                ttlDims = fileTtlDims;
+                dpDims = fileDpDims;
+                ttlFlat = new float[checked(bsz * ttlData.Length)];
+                dpFlat = new float[checked(bsz * dpData.Length)];
+            }
+            else if (!fileTtlDims.AsSpan().SequenceEqual(ttlDims) || !fileDpDims.AsSpan().SequenceEqual(dpDims))
+            {
+                throw new InvalidDataException(
+                    $"Voice style '{path}' has style_ttl [{string.Join(", ", fileTtlDims)}] and style_dp [{string.Join(", ", fileDpDims)}], " +
+                    $"but '{voiceStylePaths[0]}' has [{string.Join(", ", ttlDims)}] and [{string.Join(", ", dpDims)}]. All voice styles in a batch must match.");
             }
 
-            var dpData3D = ParseFloat3DArray(root.GetProperty("style_dp").GetProperty("data"));
-            var dpDataFlat = new List<float>();
-            foreach (var batch in dpData3D)
-            {
-                foreach (var row in batch)
-                {
-                    dpDataFlat.AddRange(row);
-                }
-            }
-
-            int ttlOffset = (int)(i * ttlDim1 * ttlDim2);
-            ttlDataFlat.CopyTo(ttlFlat, ttlOffset);
-
-            int dpOffset = (int)(i * dpDim1 * dpDim2);
-            dpDataFlat.CopyTo(dpFlat, dpOffset);
+            ttlData.CopyTo(ttlFlat, i * ttlData.Length);
+            dpData.CopyTo(dpFlat, i * dpData.Length);
         }
 
-        var ttlShape = new long[] { bsz, ttlDim1, ttlDim2 };
-        var dpShape = new long[] { bsz, dpDim1, dpDim2 };
+        var ttlShape = new long[] { bsz, ttlDims![1], ttlDims[2] };
+        var dpShape = new long[] { bsz, dpDims![1], dpDims[2] };
 
         return new SupertonicConfig.VoiceStyle(ttlFlat, ttlShape, dpFlat, dpShape);
+    }
+
+    /// <summary>
+    /// Reads one style tensor ({"dims": [1, a, b], "data": [[[...]]]}) and checks that its data
+    /// matches its dims.
+    /// </summary>
+    private static (float[] Data, long[] Dims) ReadStyleTensor(JsonElement root, string name, string path)
+    {
+        if (!root.TryGetProperty(name, out var tensor)
+            || !tensor.TryGetProperty("dims", out var dimsElement)
+            || !tensor.TryGetProperty("data", out var dataElement))
+            throw new InvalidDataException($"Voice style '{path}' has no '{name}' with 'dims' and 'data'.");
+
+        var dims = ParseInt64Array(dimsElement);
+        if (dims.Length != 3 || dims[0] != 1 || dims[1] <= 0 || dims[2] <= 0)
+            throw new InvalidDataException(
+                $"Voice style '{path}' has {name} dims [{string.Join(", ", dims)}]; expected [1, n, m] for a single voice.");
+
+        var data = Flatten(ParseFloat3DArray(dataElement));
+        long expected = dims[1] * dims[2];
+        if (data.Length != expected)
+            throw new InvalidDataException(
+                $"Voice style '{path}' has {data.Length} {name} values, but its dims [{string.Join(", ", dims)}] need {expected}.");
+
+        return (data, dims);
     }
 
     private static float[][][] ParseFloat3DArray(JsonElement element)
@@ -401,16 +415,29 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     public float[][] ExtractBatchSegments(float[] batchWav, float[] durations)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(batchWav);
+        ArgumentNullException.ThrowIfNull(durations);
+        if (durations.Length == 0)
+            throw new ArgumentException("At least one duration is required.", nameof(durations));
+
+        // The vocoder pads every item to the longest, so batchWav is [batch, rowLength] row-major.
         int bsz = durations.Length;
-        var segments = new float[bsz][];
+        if (batchWav.Length % bsz != 0)
+            throw new ArgumentException(
+                $"Batch audio length {batchWav.Length} is not a multiple of the batch size {bsz}.", nameof(batchWav));
+
         int segmentSize = batchWav.Length / bsz;
+        var segments = new float[bsz][];
 
         for (int b = 0; b < bsz; b++)
         {
-            int wavLen = (int)(SampleRate * durations[b]);
+            if (!float.IsFinite(durations[b]) || durations[b] < 0)
+                throw new ArgumentException($"Duration {b} is {durations[b]}; it must be a non-negative number.", nameof(durations));
+
+            // A duration can round past the padded row; the row holds all the audio there is.
+            int wavLen = (int)Math.Min((long)(SampleRate * durations[b]), segmentSize);
             segments[b] = new float[wavLen];
-            int sourceOffset = b * segmentSize;
-            Array.Copy(batchWav, sourceOffset, segments[b], 0, Math.Min(wavLen, segmentSize));
+            Array.Copy(batchWav, b * segmentSize, segments[b], 0, wavLen);
         }
 
         return segments;
@@ -687,6 +714,6 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         Dispose(true);
         GC.SuppressFinalize(this);
     }
-}
 
-#endregion
+    #endregion
+}
