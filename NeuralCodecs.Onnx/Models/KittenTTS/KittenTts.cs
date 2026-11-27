@@ -50,23 +50,41 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     /// </param>
     /// <param name="espeakDataPath">Directory containing the espeak-ng library and data.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="FileNotFoundException">kitten_config.json, the voices file or the model is missing.</exception>
+    /// <exception cref="InvalidDataException">
+    /// kitten_config.json is not valid (a value of the wrong type, a speed prior that is not a
+    /// positive number, or an alias for a voice the voices file lacks), or a voice is not a
+    /// [rows, style] table.
+    /// </exception>
     public KittenTts(string modelDirectory, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
 
-        using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(modelDirectory, "kitten_config.json")));
+        var configPath = Path.Combine(modelDirectory, "kitten_config.json");
+        using var config = ParseConfig(configPath);
         var root = config.RootElement;
-        _aliases = ReadMap(root, "voice_aliases", element => element.GetString()!);
-        _speedPriors = ReadMap(root, "speed_priors", element => element.GetDouble());
+        _aliases = ReadMap(root, "voice_aliases", configPath,
+            (key, element) => element.ValueKind == JsonValueKind.String && element.GetString() is { Length: > 0 } voice
+                ? voice
+                : throw InvalidConfig(configPath, $"voice_aliases.{key} must be a voice name."));
+        _speedPriors = ReadMap(root, "speed_priors", configPath,
+            (key, element) => element.ValueKind == JsonValueKind.Number && element.GetDouble() is var prior && double.IsFinite(prior) && prior > 0
+                ? prior
+                : throw InvalidConfig(configPath, $"speed_priors.{key} must be a number greater than 0."));
 
-        var voicesFile = root.TryGetProperty("voices", out var voicesName) ? voicesName.GetString()! : "voices.npz";
+        var voicesFile = ReadOptionalString(root, "voices", configPath) ?? "voices.npz";
         _voices = NpyReader.ReadNpz(Path.Combine(modelDirectory, voicesFile));
         foreach (var (name, voice) in _voices)
         {
             // Each voice is a [rows, style] table indexed by the chunk's character count.
             if (voice.Shape is not [> 0, > 0])
                 throw new InvalidDataException($"Voice '{name}' in {voicesFile} has shape [{string.Join(", ", voice.Shape)}], expected [rows, style] with both above 0.");
+        }
+        foreach (var (alias, voice) in _aliases)
+        {
+            if (!_voices.ContainsKey(voice))
+                throw InvalidConfig(configPath, $"voice_aliases.{alias} names '{voice}', which {voicesFile} does not contain.");
         }
         _phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, _cleaner.ToVocabulary());
 
@@ -209,9 +227,9 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         if (File.Exists(exported))
             return exported;
 
-        if (config.TryGetProperty("model_file", out var modelFile))
+        if (ReadOptionalString(config, "model_file", Path.Combine(modelDirectory, "kitten_config.json")) is { } modelFile)
         {
-            var configured = Path.Combine(modelDirectory, modelFile.GetString()!);
+            var configured = Path.Combine(modelDirectory, modelFile);
             if (File.Exists(configured))
                 return configured;
         }
@@ -219,10 +237,47 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         throw new FileNotFoundException($"No KittenTTS ONNX model was found in '{modelDirectory}'.", exported);
     }
 
-    private static Dictionary<string, T> ReadMap<T>(JsonElement root, string name, Func<JsonElement, T> read) =>
-        root.TryGetProperty(name, out var element)
-            ? element.EnumerateObject().ToDictionary(property => property.Name, property => read(property.Value))
-            : [];
+    private static JsonDocument ParseConfig(string path)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(File.ReadAllText(path));
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"{path} is not valid JSON: {ex.Message}", ex);
+        }
+
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            document.Dispose();
+            throw InvalidConfig(path, "the root must be an object.");
+        }
+        return document;
+    }
+
+    private static InvalidDataException InvalidConfig(string path, string problem) => new($"Invalid {path}: {problem}");
+
+    // A missing or null entry gives an empty map.
+    private static Dictionary<string, T> ReadMap<T>(JsonElement root, string name, string path, Func<string, JsonElement, T> read)
+    {
+        if (!root.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)
+            return [];
+        if (element.ValueKind != JsonValueKind.Object)
+            throw InvalidConfig(path, $"{name} must be an object.");
+        return element.EnumerateObject().ToDictionary(property => property.Name, property => read(property.Name, property.Value));
+    }
+
+    // A missing or null entry gives null.
+    private static string? ReadOptionalString(JsonElement root, string name, string path)
+    {
+        if (!root.TryGetProperty(name, out var element) || element.ValueKind == JsonValueKind.Null)
+            return null;
+        return element.ValueKind == JsonValueKind.String && element.GetString() is { Length: > 0 } value
+            ? value
+            : throw InvalidConfig(path, $"{name} must be a file name.");
+    }
 
     /// <summary>
     /// Releases the inference session and run options.

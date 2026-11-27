@@ -48,7 +48,9 @@ public partial class Mimi : IOnnxCodec
     /// <param name="config">Optional configuration for the Mimi model</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
-    /// <exception cref="LoadException">A model file is missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">
+    /// A model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
+    /// </exception>
     public Mimi(string encoderPath, string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), config)
     {
@@ -57,11 +59,17 @@ public partial class Mimi : IOnnxCodec
     /// <summary>
     /// Initializes a new instance of the Mimi codec with decoder only.
     /// </summary>
+    /// <remarks>
+    /// Pass a null config by name (<c>config: null</c>): a bare null second argument also matches
+    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// </remarks>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">Optional configuration for the Mimi model</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
-    /// <exception cref="LoadException">The model file is missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">
+    /// The model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
+    /// </exception>
     public Mimi(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), config)
     {
@@ -71,6 +79,38 @@ public partial class Mimi : IOnnxCodec
     {
         _sessions = sessions;
         _config = config ?? MimiConfig.Default;
+        try
+        {
+            CheckConfig();
+        }
+        catch
+        {
+            sessions.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Checks the config against the export: the codec takes mono audio, and the code tensors are
+    /// [batch, quantizers, frames] with a fixed quantizer count.
+    /// </summary>
+    private void CheckConfig()
+    {
+        if (_config.AudioChannels != 1)
+            throw new LoadException(
+                $"Mimi encodes mono audio, but the config has AudioChannels = {_config.AudioChannels}.", "Mimi");
+
+        foreach (var (role, metadata) in new[]
+        {
+            ("decoder", _sessions.Decoder.InputMetadata.GetValueOrDefault(DECODER_INPUT_NAME)),
+            ("encoder", _sessions.Encoder?.OutputMetadata.GetValueOrDefault(ENCODER_OUTPUT_NAME))
+        })
+        {
+            if (metadata is { Dimensions: { Length: 3 } dims } && dims[1] > 0 && dims[1] != _config.NumQuantizers)
+                throw new LoadException(
+                    $"The Mimi {role} uses {dims[1]} quantizers, but the config has NumQuantizers = {_config.NumQuantizers}.",
+                    "Mimi");
+        }
     }
 
     #region OrtValue-based inference
@@ -118,7 +158,10 @@ public partial class Mimi : IOnnxCodec
     /// Processes audio through the complete encode-decode pipeline.
     /// </summary>
     /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform</returns>
+    /// <returns>
+    /// Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/> as Hugging
+    /// Face does when it has the padding mask.
+    /// </returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Run(float[] audio)
     {
@@ -126,7 +169,8 @@ public partial class Mimi : IOnnxCodec
         var codes = Encode(audio);
         try
         {
-            return Decode(codes);
+            var decoded = Decode(codes);
+            return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
         }
         finally
         {
@@ -145,8 +189,9 @@ public partial class Mimi : IOnnxCodec
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         var encoder = _sessions.RequireEncoder();
 
+        // Mono: [batch, channels, samples]. The export pads to whole frames itself.
         using var input = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, _config.AudioChannels, audio.Length]);
+            OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, 1, audio.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
     }
 

@@ -36,23 +36,27 @@ internal sealed class TextPreprocessorOptions
     public bool RemoveExtraWhitespace { get; init; } = true;
 }
 
-internal sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
+internal sealed partial class TextPreprocessor(TextPreprocessorOptions? options = null)
 {
-    private static readonly Dictionary<string, string> ContractionPatterns = new()
-    {
-        [@"\bcan't\b"] = "cannot",
-        [@"\bwon't\b"] = "will not",
-        [@"\bshan't\b"] = "shall not",
-        [@"\bain't\b"] = "is not",
-        [@"\blet's\b"] = "let us",
-        [@"\b(\w+)n't\b"] = "$1 not",
-        [@"\b(\w+)'re\b"] = "$1 are",
-        [@"\b(\w+)'ve\b"] = "$1 have",
-        [@"\b(\w+)'ll\b"] = "$1 will",
-        [@"\b(\w+)'d\b"] = "$1 would",
-        [@"\b(\w+)'m\b"] = "$1 am",
-        [@"\bit's\b"] = "it is",
-    };
+    // Applied in this order: the specific forms run before the generic n't rule.
+    private static readonly (Regex Pattern, string Replacement)[] ContractionPatterns =
+    [
+        .. new (string Pattern, string Replacement)[]
+        {
+            (@"\bcan't\b", "cannot"),
+            (@"\bwon't\b", "will not"),
+            (@"\bshan't\b", "shall not"),
+            (@"\bain't\b", "is not"),
+            (@"\blet's\b", "let us"),
+            (@"\b(\w+)n't\b", "$1 not"),
+            (@"\b(\w+)'re\b", "$1 are"),
+            (@"\b(\w+)'ve\b", "$1 have"),
+            (@"\b(\w+)'ll\b", "$1 will"),
+            (@"\b(\w+)'d\b", "$1 would"),
+            (@"\b(\w+)'m\b", "$1 am"),
+            (@"\bit's\b", "it is"),
+        }.Select(entry => (new Regex(entry.Pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled), entry.Replacement))
+    ];
 
     private static readonly HashSet<string> DefaultStopwords =
     [
@@ -69,7 +73,7 @@ internal sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
     public static string ExpandContractions(string text)
     {
         foreach (var (pattern, replacement) in ContractionPatterns)
-            text = Regex.Replace(text, pattern, replacement, RegexOptions.IgnoreCase);
+            text = pattern.Replace(text, replacement);
         return text;
     }
 
@@ -119,7 +123,7 @@ internal sealed class TextPreprocessor(TextPreprocessorOptions? options = null)
     public string this[string text] => Process(text);
 }
 
-internal static class ChunkTextUtil
+internal static partial class ChunkTextUtil
 {
     private static readonly HashSet<string> NonBoundaryAbbreviations =
     [
@@ -135,6 +139,16 @@ internal static class ChunkTextUtil
         return ".!?,;:".Contains(text[^1]) ? text : text + ",";
     }
 
+    // \b[ap]\.m$ on the text before a period, as in the reference. MeridiemBefore applies it to a
+    // short window instead of the whole prefix.
+    [GeneratedRegex(@"\b[ap]\.m$", RegexOptions.IgnoreCase)]
+    private static partial Regex MeridiemRegex();
+
+    /// <summary>
+    /// Returns whether the character at <paramref name="index"/> ends a sentence. Each check looks
+    /// at a few characters around <paramref name="index"/>, so chunking is linear in the text
+    /// length.
+    /// </summary>
     private static bool IsSentenceBoundary(string text, int index)
     {
         char c = text[index];
@@ -145,22 +159,47 @@ internal static class ChunkTextUtil
             if (index > 0 && index < text.Length - 1 && char.IsDigit(text[index - 1]) && char.IsDigit(text[index + 1]))
                 return false;
 
-            string before = text[..index];
-            var tokenMatch = Regex.Match(before, "([A-Za-z]+)$");
-            string token = tokenMatch.Success ? tokenMatch.Groups[1].Value.ToLowerInvariant() : "";
+            string token = LetterTokenBefore(text, index);
 
             if (NonBoundaryAbbreviations.Contains(token)) return false;
             if ((token == "a" || token == "p") && index + 1 < text.Length && char.ToLowerInvariant(text[index + 1]) == 'm')
                 return false;
-            if (token == "m" && Regex.IsMatch(before, @"\b[ap]\.m$", RegexOptions.IgnoreCase))
+            if (token == "m" && MeridiemBefore(text, index))
             {
-                string nextText = text[(index + 1)..].Trim();
-                return nextText.Length == 0 || char.IsUpper(nextText[0]);
+                // The first character of text[(index + 1)..].Trim().
+                int next = index + 1;
+                while (next < text.Length && char.IsWhiteSpace(text[next]))
+                    next++;
+                return next == text.Length || char.IsUpper(text[next]);
             }
         }
 
-        string rest = text[(index + 1)..];
-        return rest.Length == 0 || char.IsWhiteSpace(rest[0]);
+        return index + 1 == text.Length || char.IsWhiteSpace(text[index + 1]);
+    }
+
+    /// <summary>
+    /// The lowercase ASCII letter run that ends <c>text[..index]</c>, as <c>([A-Za-z]+)$</c>
+    /// finds it: <c>$</c> also matches before a final newline. Empty when there is none.
+    /// </summary>
+    private static string LetterTokenBefore(string text, int index)
+    {
+        int end = index;
+        if (end > 0 && text[end - 1] == '\n')
+            end--;
+        int start = end;
+        while (start > 0 && char.IsAsciiLetter(text[start - 1]))
+            start--;
+        return text[start..end].ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// <see cref="MeridiemRegex"/> on <c>text[..index]</c>. A match is at most "a.m" plus a final
+    /// newline, and its word boundary looks at one more character, so six characters suffice.
+    /// </summary>
+    private static bool MeridiemBefore(string text, int index)
+    {
+        int start = Math.Max(0, index - 6);
+        return MeridiemRegex().IsMatch(text.AsSpan(start, index - start));
     }
 
     public static List<string> ChunkText(string text, int maxLen = 400)

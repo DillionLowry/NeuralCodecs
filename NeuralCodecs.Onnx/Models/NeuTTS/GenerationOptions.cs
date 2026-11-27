@@ -39,6 +39,14 @@ public partial class NeuTTS
         public int MaxLength { get; set; } = 2048;
 
         /// <summary>
+        /// Splits text whose prompt and estimated speech exceed <see cref="MaxLength"/> into parts
+        /// that are generated one at a time, so long text is not cut off. Used by the synthesis
+        /// and audio streaming methods. The speech code methods always send one prompt.
+        /// Default: true.
+        /// </summary>
+        public bool SplitLongText { get; set; } = true;
+
+        /// <summary>
         /// Minimum number of new tokens to generate. Default: 50.
         /// </summary>
         public int MinNewTokens { get; set; } = 50;

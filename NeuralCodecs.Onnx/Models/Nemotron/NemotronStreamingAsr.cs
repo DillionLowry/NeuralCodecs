@@ -12,12 +12,14 @@ namespace NeuralCodecs.Onnx.Models.Nemotron;
 
 /// <summary>
 /// Nemotron 3.5 multilingual streaming ASR, running the ONNX export through the ONNX Runtime GenAI
-/// streaming processor. Audio must be mono 16 kHz float PCM.
+/// streaming processor. The model takes mono 16 kHz float PCM; <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>
+/// resamples other rates.
 /// </summary>
 /// <remarks>
-/// An instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// An instance and the streams it creates are not safe for concurrent use: call them from one
+/// thread at a time. Each stream has its own encoder and decoder state, so several can be open at
+/// once. Disposing the instance disposes its open streams, which hold native references to the
+/// model.
 /// </remarks>
 public sealed partial class NemotronStreamingAsr : IDisposable
 {
@@ -29,6 +31,8 @@ public sealed partial class NemotronStreamingAsr : IDisposable
     private readonly GenAiModel _model;
     private readonly GenAiTokenizer _tokenizer;
     private readonly int? _languageIndex;
+    private readonly HashSet<NemotronAsrStream> _streams = [];
+    private readonly object _streamsLock = new();
     private bool _disposed;
 
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
@@ -56,47 +60,106 @@ public sealed partial class NemotronStreamingAsr : IDisposable
     }
 
     /// <summary>
-    /// Starts an independent stream with its own encoder and decoder state.
+    /// Starts an independent stream with its own encoder and decoder state. Disposing this
+    /// instance also disposes the stream.
     /// </summary>
     public NemotronAsrStream CreateStream()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return new NemotronAsrStream(_model, _tokenizer, _languageIndex);
+        var stream = new NemotronAsrStream(this, _model, _tokenizer, _languageIndex);
+        lock (_streamsLock)
+            _streams.Add(stream);
+        return stream;
+    }
+
+    internal void Release(NemotronAsrStream stream)
+    {
+        lock (_streamsLock)
+            _streams.Remove(stream);
     }
 
     /// <summary>
     /// Transcribes a complete mono 16 kHz clip.
     /// </summary>
-    public string Transcribe(ReadOnlySpan<float> audio)
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
+    public string Transcribe(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default) =>
+        Transcribe(audio, SampleRate, cancellationToken);
+
+    /// <summary>
+    /// Transcribes a complete mono clip, resampling it to 16 kHz first when
+    /// <paramref name="sampleRate"/> differs.
+    /// </summary>
+    /// <param name="audio">Mono samples.</param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
+    /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
+    public string Transcribe(ReadOnlySpan<float> audio, int sampleRate, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var samples = sampleRate == SampleRate ? audio : AudioResampler.Resample(audio.ToArray(), sampleRate, SampleRate);
+
         using var stream = CreateStream();
-        var text = new StringBuilder(stream.Push(audio));
-        text.Append(stream.Flush());
+        var text = new StringBuilder(stream.Push(samples, cancellationToken));
+        text.Append(stream.Flush(cancellationToken));
         return WhitespaceRegex().Replace(text.ToString(), " ").Trim();
+    }
+
+    /// <summary>
+    /// Transcribes a complete mono clip on the thread pool. See
+    /// <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.
+    /// </summary>
+    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, int sampleRate = SampleRate, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        return Task.Run(() => Transcribe(audio.Span, sampleRate, cancellationToken), cancellationToken);
     }
 
     /// <summary>
     /// Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>, then
     /// transcribes it.
     /// </summary>
-    public string TranscribeFile(string audioFilePath)
+    /// <exception cref="ArgumentException"><paramref name="audioFilePath"/> is null or empty.</exception>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    public string TranscribeFile(string audioFilePath, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
         if (!File.Exists(audioFilePath))
-            throw new FileNotFoundException($"Audio file not found: {audioFilePath}");
+            throw new FileNotFoundException($"Audio file not found: {audioFilePath}", audioFilePath);
 
-        return Transcribe(AudioFile.Load(audioFilePath, SampleRate));
+        return Transcribe(AudioFile.Load(audioFilePath, SampleRate), cancellationToken);
     }
 
     /// <summary>
-    /// Releases the model and tokenizer.
+    /// Transcribes an audio file on the thread pool. See <see cref="TranscribeFile"/>.
+    /// </summary>
+    public Task<string> TranscribeFileAsync(string audioFilePath, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
+        return Task.Run(() => TranscribeFile(audioFilePath, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// Disposes the open streams, then releases the model and tokenizer.
     /// </summary>
     public void Dispose()
     {
         if (_disposed)
             return;
         _disposed = true;
+
+        NemotronAsrStream[] open;
+        lock (_streamsLock)
+            open = [.. _streams];
+        foreach (var stream in open)
+            stream.Dispose();
+
         _tokenizer.Dispose();
         _model.Dispose();
     }
@@ -113,15 +176,20 @@ public sealed partial class NemotronAsrStream : IDisposable
     // Small writes are buffered, so bounded slices keep each completed chunk observable.
     private const int MaxPushSamples = 1600;
 
+    // Keeps the owner reachable while the stream is open: the native streaming processor holds a
+    // plain reference to the model, so the model must outlive the stream.
+    private readonly NemotronStreamingAsr _owner;
     private readonly TokenizerStream _tokenizerStream;
     private readonly StreamingProcessor _processor;
     private readonly GeneratorParams _generatorParams;
     private readonly Generator _generator;
     private bool _flushed;
+    private bool _canceled;
     private bool _disposed;
 
-    internal NemotronAsrStream(Microsoft.ML.OnnxRuntimeGenAI.Model model, Microsoft.ML.OnnxRuntimeGenAI.Tokenizer tokenizer, int? languageIndex)
+    internal NemotronAsrStream(NemotronStreamingAsr owner, Microsoft.ML.OnnxRuntimeGenAI.Model model, Microsoft.ML.OnnxRuntimeGenAI.Tokenizer tokenizer, int? languageIndex)
     {
+        _owner = owner;
         _tokenizerStream = tokenizer.CreateStream();
         try
         {
@@ -154,17 +222,24 @@ public sealed partial class NemotronAsrStream : IDisposable
     /// <summary>
     /// Feeds mono 16 kHz samples and returns any newly decoded text.
     /// </summary>
-    public string Push(ReadOnlySpan<float> audio)
+    /// <param name="audio">Mono samples at <see cref="NemotronStreamingAsr.SampleRate"/>.</param>
+    /// <param name="cancellationToken">
+    /// Checked between audio slices and decoding steps. A canceled stream has consumed part of the
+    /// audio, so it rejects further calls.
+    /// </param>
+    /// <exception cref="InvalidOperationException">The stream was flushed or canceled.</exception>
+    public string Push(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfUnusable();
         if (_flushed)
             throw new InvalidOperationException("The stream has been flushed. Create a new stream for more audio.");
 
         var text = new StringBuilder();
         for (var offset = 0; offset < audio.Length; offset += MaxPushSamples)
         {
+            CheckCancellation(cancellationToken);
             var slice = audio.Slice(offset, Math.Min(MaxPushSamples, audio.Length - offset)).ToArray();
-            Decode(_processor.Process(slice), text);
+            Decode(_processor.Process(slice), text, cancellationToken);
         }
         return text.ToString();
     }
@@ -172,19 +247,37 @@ public sealed partial class NemotronAsrStream : IDisposable
     /// <summary>
     /// Processes buffered audio and returns the final text. The stream cannot be reused afterward.
     /// </summary>
-    public string Flush()
+    /// <param name="cancellationToken">Checked between decoding steps.</param>
+    /// <exception cref="InvalidOperationException">The stream was canceled.</exception>
+    public string Flush(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfUnusable();
         if (_flushed)
             return string.Empty;
 
+        CheckCancellation(cancellationToken);
         _flushed = true;
         var text = new StringBuilder();
-        Decode(_processor.Flush(), text);
+        Decode(_processor.Flush(), text, cancellationToken);
         return text.ToString();
     }
 
-    private void Decode(NamedTensors? inputs, StringBuilder text)
+    private void ThrowIfUnusable()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_canceled)
+            throw new InvalidOperationException("The stream was canceled part way through its audio. Create a new stream.");
+    }
+
+    private void CheckCancellation(CancellationToken cancellationToken)
+    {
+        if (!cancellationToken.IsCancellationRequested)
+            return;
+        _canceled = true;
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private void Decode(NamedTensors? inputs, StringBuilder text, CancellationToken cancellationToken)
     {
         if (inputs is null)
             return;
@@ -194,6 +287,7 @@ public sealed partial class NemotronAsrStream : IDisposable
             _generator.SetInputs(inputs);
             while (!_generator.IsDone())
             {
+                CheckCancellation(cancellationToken);
                 _generator.GenerateNextToken();
                 foreach (var token in _generator.GetNextTokens())
                 {
@@ -220,6 +314,7 @@ public sealed partial class NemotronAsrStream : IDisposable
         _generatorParams.Dispose();
         _processor.Dispose();
         _tokenizerStream.Dispose();
+        _owner.Release(this);
     }
 
     [GeneratedRegex(@"^\s*<([a-z]{2,3}-[A-Z]{2})>\s*$")]

@@ -59,10 +59,12 @@ public class DACConfig() : IModelConfig
     public int HiddenSize { get; set; } = 1024;
 
     /// <summary>
-    /// Gets or sets the hop length for the STFT analysis.
+    /// Samples per code frame: the product of <see cref="DownsamplingRatios"/> (320 for the 16 and
+    /// 24 kHz models, 512 for 44.1 kHz). Hugging Face's DacConfig derives it the same way and
+    /// ignores the hop_length in config.json, which is 512 for every published model.
     /// </summary>
-    [JsonPropertyName("hop_length")]
-    public int HopLength { get; set; } = 512;
+    [JsonIgnore]
+    public int HopLength => DownsamplingRatios.Aggregate(1, (product, ratio) => product * ratio);
 
     /// <summary>
     /// Gets or sets the downsampling ratios for the encoder.
@@ -146,7 +148,6 @@ public class DACConfig() : IModelConfig
         EncoderHiddenSize = 64,
         DecoderHiddenSize = 1536,
         HiddenSize = 1024,
-        HopLength = 512,
         DownsamplingRatios = [2, 4, 5, 8],
         UpsamplingRatios = [8, 5, 4, 2],
         NumCodebooks = 12,
@@ -170,7 +171,6 @@ public class DACConfig() : IModelConfig
         EncoderHiddenSize = 64,
         DecoderHiddenSize = 1536,
         HiddenSize = 1024,
-        HopLength = 512,
         DownsamplingRatios = [2, 4, 5, 8],
         UpsamplingRatios = [8, 5, 4, 2],
         NumCodebooks = 32,
@@ -194,7 +194,6 @@ public class DACConfig() : IModelConfig
         EncoderHiddenSize = 64,
         DecoderHiddenSize = 1536,
         HiddenSize = 1024,
-        HopLength = 512,
         DownsamplingRatios = [2, 4, 8, 8],
         UpsamplingRatios = [8, 8, 4, 2],
         NumCodebooks = 9,
@@ -218,7 +217,6 @@ public class DACConfig() : IModelConfig
         EncoderHiddenSize = 64,
         DecoderHiddenSize = 1536,
         HiddenSize = 1024,
-        HopLength = 512,
         DownsamplingRatios = [2, 4, 5, 8],
         UpsamplingRatios = [8, 5, 4, 2],
         NumCodebooks = 2,

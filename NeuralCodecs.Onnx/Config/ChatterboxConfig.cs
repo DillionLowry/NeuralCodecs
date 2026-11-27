@@ -30,6 +30,8 @@ public class ChatterboxConfig : IModelConfig
         HiddenSize = 1024,
         IntermediateSize = 4096,
         MaxPositionEmbeddings = 131072,
+        TextPositionEmbeddings = 2050,
+        SpeechPositionEmbeddings = 4100,
         HiddenAct = "silu",
         RmsNormEps = 1e-05f,
         RopeTheta = 500000.0f,
@@ -161,9 +163,24 @@ public class ChatterboxConfig : IModelConfig
     public int IntermediateSize { get; set; } = 4096;
 
     /// <summary>
-    /// Maximum sequence length.
+    /// Maximum sequence length of the language model, voice conditioning and prompt included.
     /// </summary>
     public int MaxPositionEmbeddings { get; set; } = 131072;
+
+    /// <summary>
+    /// Rows of the learned text position table in Standard's embed_tokens export (2050, upstream
+    /// max_text_tokens + 2). The prompt's text positions must stay below it. 0 when the export
+    /// has no such table (Turbo).
+    /// </summary>
+    public int TextPositionEmbeddings { get; set; }
+
+    /// <summary>
+    /// Rows of the learned speech position table in Standard's embed_tokens export (4100, upstream
+    /// max_speech_tokens + 4). Generated token i is embedded at position i, so
+    /// <see cref="GenerationOptions.MaxNewTokens"/> cannot exceed it. 0 when the export has no
+    /// such table (Turbo).
+    /// </summary>
+    public int SpeechPositionEmbeddings { get; set; }
 
     /// <summary>
     /// Activation function. Standard: "silu", Turbo: "gelu_new".
@@ -485,7 +502,8 @@ public class ChatterboxConfig : IModelConfig
     }
 
     /// <summary>
-    /// Creates a deep copy of this configuration.
+    /// Creates a deep copy of this configuration. <see cref="Device"/> is an immutable record, so
+    /// the copy shares it.
     /// </summary>
     public ChatterboxConfig Clone()
     {
@@ -508,6 +526,8 @@ public class ChatterboxConfig : IModelConfig
             HiddenSize = HiddenSize,
             IntermediateSize = IntermediateSize,
             MaxPositionEmbeddings = MaxPositionEmbeddings,
+            TextPositionEmbeddings = TextPositionEmbeddings,
+            SpeechPositionEmbeddings = SpeechPositionEmbeddings,
             HiddenAct = HiddenAct,
 
             BosTokenId = BosTokenId,
@@ -572,7 +592,10 @@ public class ChatterboxConfig : IModelConfig
         }
 
         /// <summary>
-        /// Maximum number of new tokens to generate. Default: 2048.
+        /// Maximum number of new tokens to generate. Default: 2048. Standard allows at most 4100
+        /// (its speech position table). In both models the voice conditioning, the prompt and
+        /// MaxNewTokens must fit the language model's positions, or generation is rejected with
+        /// <see cref="ArgumentException"/> before it starts.
         /// </summary>
         public int MaxNewTokens { get; set; } = 2048;
 
@@ -590,8 +613,8 @@ public class ChatterboxConfig : IModelConfig
 
         /// <summary>
         /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
-        /// dropped after temperature, top-k and top-p. Applies to Turbo, which samples. Standard
-        /// decodes greedily. Zero turns it off. Default: 0.0.
+        /// dropped after temperature, top-k and top-p. Applies when <see cref="SamplingOptions.DoSample"/>
+        /// is true. Zero turns it off. Default: 0.0.
         /// </summary>
         public float MinP { get; set; } = 0.0f;
 
@@ -630,15 +653,18 @@ public class ChatterboxConfig : IModelConfig
         /// before every generation.
         /// </summary>
         /// <param name="config">
-        /// The model's configuration, whose <see cref="MaxPositionEmbeddings"/> limits
-        /// <see cref="MaxNewTokens"/>. Null uses 131072.
+        /// The model's configuration. Its <see cref="SpeechPositionEmbeddings"/>, or
+        /// <see cref="MaxPositionEmbeddings"/> when that is 0, limits <see cref="MaxNewTokens"/>.
+        /// Null uses 131072.
         /// </param>
         /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
         public void Validate(ChatterboxConfig? config)
         {
             base.Validate();
 
-            var maxPositions = config?.MaxPositionEmbeddings ?? 131072;
+            var maxPositions = config is null ? 131072
+                : config.SpeechPositionEmbeddings > 0 ? Math.Min(config.SpeechPositionEmbeddings, config.MaxPositionEmbeddings)
+                : config.MaxPositionEmbeddings;
             OptionChecks.Positive(MaxNewTokens, nameof(MaxNewTokens));
             if (MaxNewTokens > maxPositions)
                 throw new ArgumentOutOfRangeException(nameof(MaxNewTokens), MaxNewTokens, $"MaxNewTokens ({MaxNewTokens}) exceeds the model limit ({maxPositions}).");
@@ -652,9 +678,10 @@ public class ChatterboxConfig : IModelConfig
         }
 
         /// <summary>
-        /// Uses the default sampling and voice-cloning settings.
+        /// Default settings for Standard: greedy decoding, as in the reference ONNX script, with
+        /// the constructor's other defaults. Standard uses it when no options are given.
         /// </summary>
-        public static GenerationOptions Default => new();
+        public static GenerationOptions Default => new() { DoSample = false };
 
         /// <summary>
         /// Options for fast speech generation.
@@ -696,43 +723,6 @@ public class ChatterboxConfig : IModelConfig
             TopK = 1000,
             RepetitionPenalty = 1.2f
         };
-    }
-
-    /// <summary>
-    /// RoPE scaling configuration
-    /// </summary>
-    public class RopeScalingConfig
-    {
-        /// <summary>Divisor for low frequencies (Llama 3 RoPE scaling).</summary>
-        public float Factor { get; set; } = 8.0f;
-        /// <summary>Frequencies with a wavelength below the original context length divided by this are not scaled.</summary>
-        public float HighFreqFactor { get; set; } = 4.0f;
-        /// <summary>Frequencies with a wavelength above the original context length divided by this are divided by <see cref="Factor"/>.</summary>
-        public float LowFreqFactor { get; set; } = 1.0f;
-        /// <summary>Context length the base model was trained with.</summary>
-        public int OriginalMaxPositionEmbeddings { get; set; } = 8192;
-        /// <summary>RoPE scaling type.</summary>
-        public string RopeType { get; set; } = "llama3";
-    }
-
-    /// <summary>
-    /// Repetition penalty processor configuration
-    /// </summary>
-    public class RepetitionPenaltyConfig
-    {
-        /// <summary>
-        /// Penalty value for repetition (must be &gt; 0). Default: 1.2.
-        /// </summary>
-        public float Penalty { get; set; } = 1.2f;
-
-        /// <summary>
-        /// Validates the penalty value.
-        /// </summary>
-        public void Validate()
-        {
-            if (Penalty <= 0)
-                throw new ArgumentException($"Penalty must be a strictly positive float, but is {Penalty}");
-        }
     }
 
     #endregion Nested Types
