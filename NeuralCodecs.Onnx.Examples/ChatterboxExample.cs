@@ -49,7 +49,7 @@ public static class ChatterboxExample
             //};
 
             // Text to synthesize (from the Python example)
-            var text = "Ezreal and Jinx teamed up with Ahri, Yasuo, and Teemo to take down the enemy's Nexus in an epic late-game pentakill.";
+            var text = "Hello, this is a test of the Chatterbox text to speech system.";
 
             // Generate speech
             Console.WriteLine($"Generating speech for: \"{text}\"");
@@ -58,7 +58,7 @@ public static class ChatterboxExample
             // Save to WAV file (this would require implementing audio file saving)
             var outputPath = Path.Combine(outputDirectory, "chatterbox_output.wav");
 
-            SaveAudioToWavAsync(audioSamples, outputPath);
+            SaveAudioToWav(audioSamples, outputPath);
 
             Console.WriteLine($"Audio generated: {audioSamples.Length} samples");
             Console.WriteLine($"Duration: {audioSamples.Length / (double)24000:F2} seconds");
@@ -71,7 +71,7 @@ public static class ChatterboxExample
         }
     }
 
-    private static void SaveAudioToWavAsync(float[] audioSamples, string outputPath, int sampleRate = 24000)
+    private static void SaveAudioToWav(float[] audioSamples, string outputPath, int sampleRate = 24000)
     {
         var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
         using var writer = new WaveFileWriter(outputPath, waveFormat);
@@ -127,8 +127,7 @@ public static class ChatterboxExample
                 var outputPath = Path.Combine(outputDirectory, $"cloned_voice_{i + 1}.wav");
                 Console.WriteLine($"Generated {audio.Length} samples for output {i + 1}");
 
-
-                // outputPath, ChatterboxConfig.ModelConstants.SampleRate);
+                SaveAudioToWav(audio, outputPath);
             }
         }
         catch (Exception ex)
