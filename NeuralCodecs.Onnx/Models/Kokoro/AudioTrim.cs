@@ -2,7 +2,7 @@ using System.Linq;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
-public static class AudioTrim
+internal static class AudioTrim
 {
     public static (float[] Trimmed, int Start, int End) Trim(
         float[] y,
