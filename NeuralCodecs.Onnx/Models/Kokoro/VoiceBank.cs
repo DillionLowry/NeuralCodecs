@@ -1,5 +1,5 @@
 using System.IO.Compression;
-using System.Text;
+using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models.Kokoro;
 
@@ -90,60 +90,10 @@ public sealed class NpyArray
 
     public static NpyArray Parse(byte[] bytes)
     {
-        if (bytes.Length < 10 || bytes[0] != 0x93 ||
-            bytes[1] != (byte)'N' || bytes[2] != (byte)'U' || bytes[3] != (byte)'M' ||
-            bytes[4] != (byte)'P' || bytes[5] != (byte)'Y')
-            throw new InvalidDataException("Not a valid NPY file");
-
-        var majorVersion = bytes[6];
-        var headerLenSize = majorVersion >= 2 ? 4 : 2;
-        var headerLenOffset = 8;
-        var headerLen = headerLenSize == 2
-            ? BitConverter.ToUInt16(bytes, headerLenOffset)
-            : (int)BitConverter.ToUInt32(bytes, headerLenOffset);
-
-        var headerStart = headerLenOffset + headerLenSize;
-        var header = Encoding.ASCII.GetString(bytes, headerStart, headerLen);
-        var dataStart = headerStart + headerLen;
-
-        var shape = ParseShape(header);
-        var descr = ParseDescr(header);
-        var elementCount = shape.Aggregate(1, (a, b) => a * b);
-        var data = new float[elementCount];
-
-        switch (descr)
-        {
-            case "<f4" or "|f4" or "=f4":
-                Buffer.BlockCopy(bytes, dataStart, data, 0, elementCount * sizeof(float));
-                break;
-
-            case "<f8" or "=f8":
-                for (var i = 0; i < elementCount; i++)
-                    data[i] = (float)BitConverter.ToDouble(bytes, dataStart + i * sizeof(double));
-                break;
-
-            default:
-                throw new NotSupportedException($"Unsupported npy dtype: {descr}");
-        }
-
+        ArgumentNullException.ThrowIfNull(bytes);
+        var (shape, data) = NpyParser.Parse(bytes);
+        if (shape.Length == 0)
+            throw new InvalidDataException("A voice style bank cannot be a scalar array.");
         return new NpyArray(shape, data);
-    }
-
-    private static string ParseDescr(string header)
-    {
-        var idx = header.IndexOf("'descr'", StringComparison.Ordinal);
-        var colon = header.IndexOf(':', idx);
-        var quoteStart = header.IndexOf('\'', colon);
-        var quoteEnd = header.IndexOf('\'', quoteStart + 1);
-        return header.Substring(quoteStart + 1, quoteEnd - quoteStart - 1);
-    }
-
-    private static int[] ParseShape(string header)
-    {
-        var idx = header.IndexOf("'shape'", StringComparison.Ordinal);
-        var parenStart = header.IndexOf('(', idx);
-        var parenEnd = header.IndexOf(')', parenStart);
-        var content = header[(parenStart + 1)..parenEnd];
-        return [.. content.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse)];
     }
 }

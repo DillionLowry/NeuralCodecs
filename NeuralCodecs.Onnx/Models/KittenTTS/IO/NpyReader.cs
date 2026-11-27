@@ -1,5 +1,5 @@
 using System.IO.Compression;
-using System.Text;
+using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models.KittenTTS.IO;
 
@@ -15,49 +15,33 @@ public sealed class NpyArray
     }
 }
 
-public static partial class NpyReader
+public static class NpyReader
 {
+    /// <summary>
+    /// Reads an .npy array from the stream's current position to its end.
+    /// </summary>
     public static NpyArray ReadNpy(Stream stream)
     {
-        using var reader = new BinaryReader(stream, Encoding.ASCII, leaveOpen: true);
+        ArgumentNullException.ThrowIfNull(stream);
 
-        byte[] magic = reader.ReadBytes(6);
-        if (magic is not [0x93, (byte)'N', (byte)'U', (byte)'M', (byte)'P', (byte)'Y'])
-            throw new InvalidDataException("Not a valid .npy file.");
-
-        byte major = reader.ReadByte();
-        reader.ReadByte();
-
-        int headerLen = major == 1 ? reader.ReadUInt16() : (int)reader.ReadUInt32();
-        string header = Encoding.ASCII.GetString(reader.ReadBytes(headerLen));
-
-        var shapeMatch = NpyShapeRegex().Match(header);
-        int[] shape = [.. shapeMatch.Groups[1].Value
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(int.Parse)];
-        if (shape.Length == 0) shape = [1];
-
-        var descrMatch = NpyDescrRegex().Match(header);
-        string descr = descrMatch.Groups[1].Value;
-
-        int count = shape.Aggregate(1, (a, b) => a * b);
-        var data = new float[count];
-
-        if (descr.Contains("f4"))
+        (int[] Shape, float[] Data) parsed;
+        if (stream is MemoryStream memory && memory.TryGetBuffer(out var buffer))
         {
-            for (int i = 0; i < count; i++) data[i] = reader.ReadSingle();
-        }
-        else if (descr.Contains("f8"))
-        {
-            for (int i = 0; i < count; i++) data[i] = (float)reader.ReadDouble();
+            parsed = NpyParser.Parse(buffer.AsSpan((int)memory.Position));
         }
         else
         {
-            throw new NotSupportedException($"Unsupported npy dtype: {descr}");
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            parsed = NpyParser.Parse(copy.GetBuffer().AsSpan(0, (int)copy.Length));
         }
 
-        return new NpyArray { Data = data, Shape = shape };
+        return Create(parsed.Shape, parsed.Data);
     }
+
+    // A scalar array is exposed as a one-element vector.
+    private static NpyArray Create(int[] shape, float[] data) =>
+        new() { Data = data, Shape = shape.Length == 0 ? [1] : shape };
 
     public static Dictionary<string, NpyArray> ReadNpz(string path)
     {
@@ -74,9 +58,4 @@ public static partial class NpyReader
         }
         return result;
     }
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"'shape':\s*\(([^)]*)\)")]
-    private static partial System.Text.RegularExpressions.Regex NpyShapeRegex();
-    [System.Text.RegularExpressions.GeneratedRegex(@"'descr':\s*'([^']*)'")]
-    private static partial System.Text.RegularExpressions.Regex NpyDescrRegex();
 }
