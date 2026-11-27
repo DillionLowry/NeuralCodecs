@@ -45,7 +45,7 @@ internal static class NpyParser
         if (headerStart + headerLength > bytes.Length)
             throw new InvalidDataException("The .npy header extends past the end of the file.");
 
-        // Version 3 headers are UTF-8; ASCII is a subset, so UTF-8 decodes every version.
+        // Version 3 headers are UTF-8
         var header = Encoding.UTF8.GetString(bytes.Slice(headerStart, (int)headerLength));
         int dataStart = headerStart + (int)headerLength;
 
@@ -60,8 +60,7 @@ internal static class NpyParser
             _ => throw new NotSupportedException($"Unsupported npy dtype: {descr}")
         };
 
-        // NumPy writes '|' only for single-byte types, but some third-party writers use it for
-        // floats; those are read in native order, as '=' is.
+        // NumPy writes '|' for single-byte types, but some third-party writers use it for floats
         bool bigEndian = descr[0] switch
         {
             '<' => false,
