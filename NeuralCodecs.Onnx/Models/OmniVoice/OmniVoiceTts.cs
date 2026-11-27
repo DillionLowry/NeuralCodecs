@@ -133,8 +133,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(request);
         config ??= new OmniVoiceGenerationConfig();
-        if (config.NumStep <= 0)
-            throw new ArgumentOutOfRangeException(nameof(config), "NumStep must be positive.");
+        config.Validate();
 
         var random = config.Seed is { } seed ? new Random(seed) : Random.Shared;
         var task = Preprocess(request, config.PreprocessPrompt);
@@ -339,6 +338,16 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 
         var userSpeed = request.Speeds is null ? null : Expand(request.Speeds, batch);
         var durations = request.Durations is null ? null : Expand(request.Durations, batch);
+        foreach (var speed in userSpeed ?? [])
+        {
+            if (speed is { } value)
+                OptionChecks.Positive(value, nameof(OmniVoiceRequest.Speeds));
+        }
+        foreach (var duration in durations ?? [])
+        {
+            if (duration is { } value)
+                OptionChecks.Positive(value, nameof(OmniVoiceRequest.Durations));
+        }
         var targetLens = new List<int>(batch);
         for (var i = 0; i < batch; i++)
         {

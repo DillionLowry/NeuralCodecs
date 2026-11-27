@@ -462,7 +462,7 @@ public class ParakeetCTC : INeuralCodec
         }
         catch (Exception ex) when (cancellationToken.IsCancellationRequested)
         {
-            // RunOptions.Terminate makes ORT throw an OrtException; report it as the cancellation it is.
+            // RunOptions.Terminate makes ORT throw an OrtException
             throw new OperationCanceledException("Transcription was cancelled.", ex, cancellationToken);
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException)
@@ -479,8 +479,7 @@ public class ParakeetCTC : INeuralCodec
     /// <summary>
     /// Number of encoder output frames for an item with <paramref name="melFrames"/> valid mel
     /// frames. The FastConformer front end halves the length three times (stride-2 convolutions
-    /// with padding), which is checked against the padded batch; other front ends fall back to the
-    /// length ratio.
+    /// with padding), which is checked against the padded batch.
     /// </summary>
     internal static int SubsampledLength(int melFrames, int maxMelFrames, int outFrames)
     {

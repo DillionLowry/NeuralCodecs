@@ -173,7 +173,7 @@ public class ParakeetConfig : IModelConfig
 
         /// <summary>
         /// Maximum number of hypotheses in the detailed result's <c>Alternatives</c>, best first.
-        /// Beam search returns up to <see cref="BeamWidth"/>; greedy decoding returns one. Default: 1.
+        /// Beam search returns up to <see cref="BeamWidth"/>, greedy decoding returns one. Default: 1.
         /// </summary>
         public int MaxAlternatives { get; set; } = 1;
     }
@@ -294,22 +294,29 @@ public class ParakeetConfig : IModelConfig
         public static ParakeetConfig Parakeet_CTC_0_6B => Parakeet_CTC_0_6B_ONNX;
 
         /// <summary>
-        /// Configuration for Parakeet CTC 1.1B model. Specifications match the actual ONNX model architecture.
+        /// Configuration for the Parakeet CTC 1.1B model, which uses 42 encoder layers.
         /// </summary>
         public static ParakeetConfig Parakeet_CTC_1_1B => new ParakeetConfig
         {
             Architecture = "ParakeetForCTC",
             Metadata = new Dictionary<string, string>
             {
+                ["model_type"] = "parakeet_ctc",
                 ["model_size"] = "1.1B",
-                ["parameters"] = "1100M",
                 ["vocab_size"] = "1025",
-                ["encoder_layers"] = "24",
+                ["encoder_layers"] = "42",
                 ["encoder_dim"] = "1024",
                 ["attention_heads"] = "8",
                 ["conv_kernel_size"] = "9",
                 ["subsampling_factor"] = "8",
-                ["intermediate_size"] = "4096"
+                ["intermediate_size"] = "4096",
+                ["max_position_embeddings"] = "5000",
+                ["num_mel_bins"] = "80",
+                ["dtype"] = "bfloat16",
+                ["pad_token_id"] = "1024",
+                ["unk_token_id"] = "0",
+                ["ctc_loss_reduction"] = "mean",
+                ["ctc_zero_infinity"] = "true"
             }
         };
     }
