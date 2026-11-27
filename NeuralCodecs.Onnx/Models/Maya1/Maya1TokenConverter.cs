@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Models.Maya1;
 /// Converts Maya1 TTS model tokens to SNAC audio codes. Maya1 generates audio tokens in groups of 7
 /// that must be redistributed into SNAC's 3-layer hierarchical structure.
 /// </summary>
-public static class Maya1TokenConverter
+internal static class Maya1TokenConverter
 {
     public const int CODE_TOKEN_OFFSET = 128266;
     public const int SNAC_MIN_ID = 128266;

@@ -32,9 +32,6 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     private readonly bool _ownsDecoder;
     private bool _disposed = false;
 
-    /// <summary>
-    /// Gets the model configuration.
-    /// </summary>
     public IModelConfig Config => _config;
 
     /// <summary>
@@ -175,16 +172,19 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string FormatPrompt(string text, string description)
     {
-        if (string.IsNullOrEmpty(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
-
-        if (string.IsNullOrEmpty(description))
-            throw new ArgumentException("Description cannot be null or empty", nameof(description));
-
-        if (description.Contains('"'))
-            throw new ArgumentException("Description cannot contain a double quote (\"), because the prompt puts it inside description=\"...\".", nameof(description));
+        ArgumentException.ThrowIfNullOrEmpty(text);
+        CheckDescription(description, nameof(description));
 
         return $"<description=\"{description}\"> {text}";
+    }
+
+    private static void CheckDescription(string description, string paramName)
+    {
+        if (string.IsNullOrEmpty(description))
+            throw new ArgumentException("Description cannot be null or empty", paramName);
+
+        if (description.Contains('"'))
+            throw new ArgumentException("Description cannot contain a double quote (\"), because the prompt puts it inside description=\"...\".", paramName);
     }
 
     /// <summary>
@@ -205,8 +205,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     public int[] BuildPromptTokens(string text, string description)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrEmpty(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrEmpty(text);
 
         if (string.IsNullOrEmpty(description))
             throw new ArgumentException("Description cannot be null or empty", nameof(description));
@@ -494,7 +493,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
             return audio;
         }
-        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
             throw new CodecException(
                 $"Failed to generate speech: {ex.Message}",
@@ -588,8 +587,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     public AudioResult Synthesize(string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return new(GenerateSpeech(text, options, cancellationToken), SampleRate);
+        var resolved = CheckRequest(text, options);
+        return new(GenerateSpeech(text, resolved, cancellationToken), SampleRate);
     }
 
     /// <summary>
@@ -597,15 +596,35 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// Each chunk contains 24 SNAC frames and lasts about 2 seconds.
     /// The voice is described by <see cref="Maya1Config.GenerationOptions.Description"/>.
     /// </summary>
-    public async IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
-        string text, Maya1Config.GenerationOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(
+        string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        var resolved = CheckRequest(text, options);
+        return StreamResults(text, resolved, cancellationToken);
+    }
+
+    private async IAsyncEnumerable<AudioResult> StreamResults(
+        string text, Maya1Config.GenerationOptions options, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         await foreach (var chunk in GenerateSpeechAsync(text, options, StreamChunkTokens, cancellationToken).ConfigureAwait(false))
         {
             if (chunk.Length > 0)
                 yield return new AudioResult(chunk, SampleRate);
         }
+    }
+
+    /// <summary>
+    /// Checks the arguments of a synthesis call before any work starts, so the streaming call
+    /// reports them when it is called rather than when it is first enumerated.
+    /// </summary>
+    private Maya1Config.GenerationOptions CheckRequest(string text, Maya1Config.GenerationOptions? options)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        options ??= Maya1Config.GenerationOptions.Default;
+        options.Validate();
+        CheckDescription(options.Description, nameof(options));
+        return options;
     }
 
     /// <summary>
