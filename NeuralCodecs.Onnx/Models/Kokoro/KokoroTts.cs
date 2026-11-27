@@ -36,6 +36,11 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     {
     }
 
+    /// <summary>
+    /// Creates a model that runs an existing session. The caller keeps ownership of <paramref
+    /// name="session"/>, and disposing the model does not dispose it. A null <paramref
+    /// name="vocabConfigPath"/> reads config.json from the application directory.
+    /// </summary>
     public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null) =>
         new(vocabConfigPath, session, voicesPath, espeakConfig, ownsSession: false);
 
@@ -160,12 +165,16 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
         }
     }
 
+    /// <summary>
+    /// Names of the voices in the voice bank, sorted.
+    /// </summary>
     public IReadOnlyList<string> GetVoices()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _voices.Names;
     }
 
+    /// <inheritdoc/>
     public int SampleRate => KokoroConfig.SampleRate;
 
     /// <summary>
@@ -176,11 +185,16 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
 
     private const string PreferredDefaultVoice = "af_heart";
 
+    /// <summary>
+    /// Synthesizes the whole text, one phoneme batch at a time, and returns the concatenated audio.
+    /// The voice is <see cref="KokoroOptions.Voice"/>, or <see cref="DefaultVoice"/> when it is not
+    /// set.
+    /// </summary>
     public AudioResult Synthesize(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var parts = new List<float[]>();
-        foreach (var part in SynthesizeBatches(text, options, cancellationToken))
+        foreach (var part in PrepareBatches(text, options, cancellationToken))
             parts.Add(part);
         return new AudioResult(Concat(parts), SampleRate);
     }
@@ -191,23 +205,24 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        // Validate before the first MoveNext so argument errors surface at the call.
-        options ??= new KokoroOptions();
-        ValidateSpeed(options.Speed);
-        var styleBank = _voices.GetStyleBank(options.Voice ?? DefaultVoice);
-        return TtsStreaming.FromSynchronous(() => SynthesizeBatches(text, options, styleBank, cancellationToken), SampleRate, cancellationToken);
+        var batches = PrepareBatches(text, options, cancellationToken);
+        return TtsStreaming.FromSynchronous(() => batches, SampleRate, cancellationToken);
     }
 
-    private IEnumerable<float[]> SynthesizeBatches(string text, KokoroOptions? options, CancellationToken cancellationToken)
+    /// <summary>
+    /// Validates the request and returns a lazy sequence that synthesizes one phoneme batch per
+    /// step, so argument errors surface at the call rather than at the first MoveNext.
+    /// </summary>
+    private IEnumerable<float[]> PrepareBatches(string text, KokoroOptions? options, CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         options ??= new KokoroOptions();
         ValidateSpeed(options.Speed);
         return SynthesizeBatches(text, options, _voices.GetStyleBank(options.Voice ?? DefaultVoice), cancellationToken);
     }
 
-    private IEnumerable<float[]> SynthesizeBatches(string text, KokoroOptions options, NpyArray styleBank, CancellationToken cancellationToken)
+    private IEnumerable<float[]> SynthesizeBatches(string text, KokoroOptions options, StyleBank styleBank, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(text);
         var phonemes = options.IsPhonemes ? text : _tokenizer.Phonemize(text, options.Language);
         foreach (var batch in SplitPhonemes(phonemes))
         {
@@ -224,7 +239,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
             throw new ArgumentOutOfRangeException(nameof(speed), speed, "KokoroOptions.Speed must be between 0.5 and 2.0.");
     }
 
-    private float[] CreateAudio(string phonemes, NpyArray styleBank, float speed)
+    private float[] CreateAudio(string phonemes, StyleBank styleBank, float speed)
     {
         var tokenIds = _tokenizer.Tokenize(phonemes);
         if (tokenIds.Length == 0)
@@ -314,6 +329,9 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
         return result;
     }
 
+    /// <summary>
+    /// Releases the run options, and the session when this instance created it.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

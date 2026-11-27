@@ -3,8 +3,8 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.KittenTTS.IO;
 using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Onnx.Utils;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -16,7 +16,9 @@ namespace NeuralCodecs.Onnx.Models.PocketTTS;
 /// </summary>
 public enum PocketTtsPrecision
 {
+    /// <summary>Int8 quantized graphs.</summary>
     Int8,
+    /// <summary>Full-precision graphs.</summary>
     Fp32
 }
 
@@ -74,6 +76,9 @@ public sealed class PocketTtsVoice : IDisposable
 
     internal PocketTtsState State { get; }
 
+    /// <summary>
+    /// Releases the voice state.
+    /// </summary>
     public void Dispose() => State.Dispose();
 }
 
@@ -87,6 +92,9 @@ public sealed class PocketTtsVoice : IDisposable
 /// </remarks>
 public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
+    /// <summary>
+    /// Language bundle loaded when none is given.
+    /// </summary>
     public const string DefaultLanguage = "english_2026-04";
 
     private const double TokensPerSecondEstimate = 3.0;
@@ -177,19 +185,43 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         }
     }
 
+    /// <summary>
+    /// Name of the loaded language bundle.
+    /// </summary>
     public string Language { get; }
+    /// <summary>
+    /// Sample rate of the generated audio.
+    /// </summary>
     public int SampleRate => _bundle.SampleRate;
+    /// <summary>
+    /// Latent frames per second.
+    /// </summary>
     public double FrameRate => _bundle.FrameRate;
+    /// <summary>
+    /// Audio samples decoded from each latent frame.
+    /// </summary>
     public int SamplesPerFrame => _bundle.SamplesPerFrame;
+    /// <summary>
+    /// Number of values in each latent frame.
+    /// </summary>
     public int LatentDim => _bundle.LatentDim;
+    /// <summary>
+    /// Names of the voices that ship with the bundle.
+    /// </summary>
     public IReadOnlyList<string> PredefinedVoices => _bundle.PredefinedVoices;
 
+    /// <summary>
+    /// Splits text into the chunks that are generated one at a time.
+    /// </summary>
     public IReadOnlyList<string> SplitText(string text)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _text.SplitIntoChunks(text);
     }
 
+    /// <summary>
+    /// Returns the token IDs the model receives for one text chunk.
+    /// </summary>
     public long[] Tokenize(string chunk)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -270,6 +302,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         }
     }
 
+    /// <summary>
+    /// Generates latent frames for <paramref name="text"/> without decoding them. The result holds
+    /// <see cref="LatentDim"/> values per frame. Decode it with <see cref="DecodeLatents"/>.
+    /// </summary>
     public float[] GenerateLatents(
         string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -286,6 +322,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return [.. latents];
     }
 
+    /// <summary>
+    /// Generates speech for <paramref name="text"/> with a prepared voice. Frames are
+    /// decoded on a background task while later frames are generated.
+    /// </summary>
     public float[] Generate(
         string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -328,6 +368,11 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return [.. audio];
     }
 
+    /// <summary>
+    /// Generates speech for <paramref name="text"/> with a predefined voice name, a .safetensors
+    /// voice state, or a WAV reference clip. The voice is prepared for this call and released after
+    /// it.
+    /// </summary>
     public float[] Generate(
         string text, string voice, PocketTtsGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -353,6 +398,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        CheckOptions(options);
 
         var (voice, owned) = ResolveVoice(options);
         try
@@ -374,6 +420,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        CheckOptions(options);
         return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, options, cancellationToken), SampleRate, cancellationToken);
     }
 
@@ -397,6 +444,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             ? (prepared, false)
             : (CreateVoice(options?.Voice ?? DefaultVoice), true);
 
+    /// <summary>
+    /// Decodes latent frames from <see cref="GenerateLatents"/> to audio, <paramref
+    /// name="chunkFrames"/> frames at a time.
+    /// </summary>
     public float[] DecodeLatents(float[] latents, int chunkFrames = 15)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -435,6 +486,9 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return StreamChunks(text, voice, options, firstChunkFrames, targetBufferSeconds, maxChunkFrames, cancellationToken);
     }
 
+    /// <summary>
+    /// Releases the inference sessions.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)
@@ -662,13 +716,23 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         ArgumentNullException.ThrowIfNull(voice);
+        options = CheckOptions(options);
+    }
+
+    /// <summary>
+    /// Checks the option ranges and returns the options, or the defaults when null.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    private static PocketTtsGenerationOptions CheckOptions(PocketTtsGenerationOptions? options)
+    {
         options ??= new PocketTtsGenerationOptions();
-        ArgumentOutOfRangeException.ThrowIfNegative(options.Temperature);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.LsdSteps);
+        OptionChecks.NonNegative(options.Temperature, nameof(PocketTtsGenerationOptions.Temperature));
+        OptionChecks.Positive(options.LsdSteps, nameof(PocketTtsGenerationOptions.LsdSteps));
         if (options.MaxFrames is { } maxFrames)
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxFrames);
+            OptionChecks.Positive(maxFrames, nameof(PocketTtsGenerationOptions.MaxFrames));
         if (options.FramesAfterEos is { } framesAfterEos)
-            ArgumentOutOfRangeException.ThrowIfNegative(framesAfterEos);
+            OptionChecks.NonNegative(framesAfterEos, nameof(PocketTtsGenerationOptions.FramesAfterEos));
+        return options;
     }
 
     private static Random CreateRandom(PocketTtsGenerationOptions options) =>
