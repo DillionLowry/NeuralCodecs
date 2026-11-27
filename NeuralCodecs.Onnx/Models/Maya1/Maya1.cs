@@ -51,22 +51,27 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
+        ArgumentException.ThrowIfNullOrEmpty(snacDecoderPath);
 
         if (!Directory.Exists(modelPath))
             throw new LoadException($"Model directory not found: {modelPath}", "Maya1", modelPath);
 
         _config = new Maya1Config { ModelPath = modelPath };
+        _ownsModel = true;
+        _ownsDecoder = true;
 
         try
         {
-            _ownsModel = true;
-            _ownsDecoder = true;
             _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
             _tokenizer = new Tokenizer(_model);
             _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            _tokenizer?.Dispose();
+            _model?.Dispose();
+            if (ex is LoadException)
+                throw;
             throw new LoadException($"Failed to load Maya1 model: {ex.Message}", ex, "Maya1", modelPath);
         }
     }
@@ -83,19 +88,24 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     public Maya1(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
     {
         ArgumentNullException.ThrowIfNull(model);
+        ArgumentException.ThrowIfNullOrEmpty(snacDecoderPath);
 
         _config = new Maya1Config();
+        _ownsModel = ownsModel;
+        _ownsDecoder = true;
+        _model = model;
 
         try
         {
-            _ownsModel = ownsModel;
-            _ownsDecoder = true;
-            _model = model;
             _tokenizer = new Tokenizer(_model);
             _decoder = new SNAC(snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            // The caller keeps ownership of the model when construction fails.
+            _tokenizer?.Dispose();
+            if (ex is LoadException)
+                throw;
             throw new LoadException($"Failed to initialize Maya1 model: {ex.Message}", ex, "Maya1", "");
         }
     }

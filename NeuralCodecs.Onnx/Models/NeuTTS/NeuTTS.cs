@@ -59,15 +59,19 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsModel = true;
         _ownsDecoder = true;
         _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
-        _tokenizer = new Tokenizer(_model);
-        _phonemizer = new NeuTTSPhonemizer(espeakConfig);
-
-        if (!_phonemizer.ValidateEspeakInstallation())
+        try
         {
-            Trace.TraceWarning("espeak-ng could not phonemize English text. Phonemization may not work correctly.");
+            _tokenizer = new Tokenizer(_model);
+            _phonemizer = CreatePhonemizer(espeakConfig);
+            _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
         }
-
-        _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: OnnxRuntimeOptions.Resolve(runtimeOptions, OnnxRuntimeOptions.Cuda()));
+        catch
+        {
+            _phonemizer?.Dispose();
+            _tokenizer?.Dispose();
+            _model.Dispose();
+            throw;
+        }
     }
 
     public NeuTTS(Model model, string codecModelPath, bool ownsModel = true, EspeakConfig? espeakConfig = null)
@@ -83,15 +87,19 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsModel = ownsModel;
         _ownsDecoder = true;
         _model = model;
-        _tokenizer = new Tokenizer(_model);
-        _phonemizer = new NeuTTSPhonemizer(espeakConfig);
-
-        if (!_phonemizer.ValidateEspeakInstallation())
+        try
         {
-            Trace.TraceWarning("espeak-ng could not phonemize English text. Phonemization may not work correctly.");
+            _tokenizer = new Tokenizer(_model);
+            _phonemizer = CreatePhonemizer(espeakConfig);
+            _neuCodecDecoder = new NeuCodecDecoder(codecModelPath);
         }
-
-        _neuCodecDecoder = new NeuCodecDecoder(codecModelPath);
+        catch
+        {
+            // The caller keeps ownership of the model when construction fails.
+            _phonemizer?.Dispose();
+            _tokenizer?.Dispose();
+            throw;
+        }
     }
 
     public NeuTTS(Model model, NeuCodecDecoder decoder, bool ownsModel = true, bool ownsDecoder = true, EspeakConfig? espeakConfig = null)
@@ -108,8 +116,24 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         _ownsDecoder = ownsDecoder;
         _model = model;
         _tokenizer = new Tokenizer(_model);
-        _phonemizer = new NeuTTSPhonemizer(espeakConfig);
+        try
+        {
+            _phonemizer = CreatePhonemizer(espeakConfig);
+        }
+        catch
+        {
+            _tokenizer.Dispose();
+            throw;
+        }
         _neuCodecDecoder = decoder;
+    }
+
+    private static NeuTTSPhonemizer CreatePhonemizer(EspeakConfig? espeakConfig)
+    {
+        var phonemizer = new NeuTTSPhonemizer(espeakConfig);
+        if (!phonemizer.ValidateEspeakInstallation())
+            Trace.TraceWarning("espeak-ng could not phonemize English text. Phonemization may not work correctly.");
+        return phonemizer;
     }
 
     private void EnsureDecoderInitialized()
@@ -158,6 +182,10 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     private const int FirstSpeechTokenId = 151671;
     private const int LastSpeechTokenId = 217206;
     private const int MaxLeadingNonSpeechTokens = 32;
+
+    // In Fp16Mode, this many consecutive repeats of one token is treated as mode collapse and
+    // ends generation. Shared by the batch and streaming paths so both stop at the same point.
+    private const int MaxConsecutiveDuplicates = 20;
 
     private static bool IsSpeechToken(long token) => token is >= FirstSpeechTokenId and <= LastSpeechTokenId;
 
@@ -212,7 +240,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
             long lastToken = -1;
             int duplicateCount = 0;
-            const int MaxDuplicates = 20;
 
             while (!generator.IsDone())
             {
@@ -230,7 +257,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
                     if (currentToken == lastToken)
                     {
                         duplicateCount++;
-                        if (duplicateCount >= MaxDuplicates && options.Fp16Mode)
+                        if (duplicateCount >= MaxConsecutiveDuplicates && options.Fp16Mode)
                         {
                             Trace.TraceWarning($"NeuTTS mode collapse: {duplicateCount} consecutive duplicates of token {currentToken}.");
                             break;
@@ -303,7 +330,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
             long lastToken = -1;
             int duplicateCount = 0;
-            const int MaxDuplicates = 15;
 
             while (!generator.IsDone())
             {
@@ -322,7 +348,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
                     if (currentToken == lastToken)
                     {
                         duplicateCount++;
-                        if (duplicateCount >= MaxDuplicates && options.Fp16Mode)
+                        if (duplicateCount >= MaxConsecutiveDuplicates && options.Fp16Mode)
                         {
                             Trace.TraceWarning($"NeuTTS mode collapse at token {tokenList.Count}.");
                             break;

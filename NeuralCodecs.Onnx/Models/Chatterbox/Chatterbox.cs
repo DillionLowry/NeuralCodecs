@@ -42,11 +42,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private InferenceSession? _languageModelSession;
     private InferenceSession? _conditionalDecoderSession;
 
-    private readonly OnnxSessionManager _sessionManager;
+    // Null when the instance was built from caller-supplied sessions.
+    private readonly OnnxSessionManager? _sessionManager;
     private readonly ChatterboxTokenizer? _tokenizer;
     private readonly ChatterboxConfig _config;
     private readonly bool _ownsSessions;
-    private readonly bool _ownsTokenizer;
     private readonly string _speechEncoderPath;
     private readonly string _embedTokensPath;
     private readonly string _languageModelPath;
@@ -120,7 +120,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             });
 
             _ownsSessions = true;
-            _ownsTokenizer = true;
 
             _speechEncoderSession = _sessionManager.CreateSession(_speechEncoderPath);
             _embedTokensSession = _sessionManager.CreateSession(_embedTokensPath);
@@ -129,8 +128,15 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
             _tokenizer = InitializeTokenizer(modelDirectory);
         }
-        catch (Exception ex) when (ex is not LoadException)
+        catch (Exception ex)
         {
+            _speechEncoderSession?.Dispose();
+            _embedTokensSession?.Dispose();
+            _languageModelSession?.Dispose();
+            _conditionalDecoderSession?.Dispose();
+            _sessionManager?.Dispose();
+
+            if (ex is LoadException) throw;
             throw new LoadException($"Failed to load Chatterbox model: {ex.Message}", ex, "Chatterbox", modelDirectory);
         }
     }
@@ -144,8 +150,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="conditionalDecoder">The ONNX session for conditional audio decoding.</param>
     /// <param name="tokenizer">The tokenizer for text encoding.</param>
     /// <param name="config">The Chatterbox model configuration.</param>
-    /// <param name="ownsSessions">Whether this instance owns the session lifecycle. Defaults to true.</param>
-    /// <param name="ownsTokenizer">Whether this instance owns the tokenizer lifecycle. Defaults to true.</param>
+    /// <param name="ownsSessions">Whether this instance disposes the sessions. Defaults to true.</param>
     /// <exception cref="ArgumentNullException">Thrown when required sessions or configuration are null.</exception>
     public Chatterbox(
         InferenceSession speechEncoder,
@@ -154,8 +159,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         InferenceSession conditionalDecoder,
         ChatterboxTokenizer? tokenizer,
         ChatterboxConfig config,
-        bool ownsSessions = true,
-        bool ownsTokenizer = true)
+        bool ownsSessions = true)
     {
         _speechEncoderSession = speechEncoder ?? throw new ArgumentNullException(nameof(speechEncoder));
         _embedTokensSession = embedTokens ?? throw new ArgumentNullException(nameof(embedTokens));
@@ -168,7 +172,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         _embedTokensPath = string.Empty;
         _languageModelPath = string.Empty;
         _conditionalDecoderPath = string.Empty;
-        _sessionManager = null!;
+        _sessionManager = null;
+        _ownsSessions = ownsSessions;
     }
 
     /// <summary>
@@ -239,8 +244,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
 
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
         options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
 
         return GenerateSpeechCore(text, targetVoicePath, options, cancellationToken);
@@ -298,7 +301,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
-        ObjectDisposedException.ThrowIf(_disposed, this);
 
         return TtsStreaming.PerChunk(
             TextChunker.ChunkText(text, StreamChunkCharacters),
@@ -327,8 +329,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text cannot be null or empty", nameof(text));
-
-        ObjectDisposedException.ThrowIf(_disposed, this);
 
         options ??= IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
 
@@ -825,7 +825,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="a">First 3D array of shape [batch, seqA, hidden].</param>
     /// <param name="b">Second 3D array of shape [batch, seqB, hidden].</param>
     /// <returns>Concatenated array of shape [batch, seqA + seqB, hidden].</returns>
-    private float[,,] ConcatenateAlongDim1(float[,,] a, float[,,] b)
+    private static float[,,] ConcatenateAlongDim1(float[,,] a, float[,,] b)
     {
         var batch = Math.Max(a.GetLength(0), b.GetLength(0));
         var aSeq = a.GetLength(1);
@@ -1034,12 +1034,23 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var vocabSize = logits.Length;
         float maxLogit = TensorPrimitives.Max(logits);
 
+        // Every logit was masked or the logits are NaN
+        if (!float.IsFinite(maxLogit))
+        {
+            throw new CodecException(
+                $"Cannot sample a token: the maximum logit is {maxLogit} after filtering.",
+                "Chatterbox", CodecOperation.Encoding);
+        }
+
         var exponentials = scratch.Exponentials(vocabSize);
         double expSum = 0;
+        int lastCandidate = 0;
         for (int i = 0; i < vocabSize; i++)
         {
             exponentials[i] = Math.Exp(logits[i] - maxLogit);
             expSum += exponentials[i];
+            if (exponentials[i] > 0)
+                lastCandidate = i;
         }
 
         var sample = random.NextDouble();
@@ -1054,7 +1065,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             }
         }
 
-        return vocabSize - 1;
+        // Return the last token that had nonzero probability
+        return lastCandidate;
     }
 
     /// <summary>
@@ -1143,7 +1155,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     /// <param name="array">2D array of shape [1, length].</param>
     /// <returns>1D array of shape [length].</returns>
-    private float[] Squeeze(float[,] array)
+    private static float[] Squeeze(float[,] array)
     {
         var cols = array.GetLength(1);
         var result = new float[cols];
@@ -1273,7 +1285,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <remarks>
     /// Handles tensors of shapes [length], [d0, d1], or [d0, d1, d2] (flattening first two dims).
     /// </remarks>
-    private float[,] ToFloat2D(OrtValue value)
+    private static float[,] ToFloat2D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
         var data = value.GetTensorDataAsSpan<float>();
@@ -1295,7 +1307,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="value">OrtValue tensor to convert.</param>
     /// <returns>2D long array of shape [dim0, dim1].</returns>
     /// <remarks>Handles tensors of shapes [length] or [d0, d1].</remarks>
-    private long[,] ToLong2D(OrtValue value)
+    private static long[,] ToLong2D(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;
         var data = value.GetTensorDataAsSpan<long>();
@@ -1315,6 +1327,12 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// </summary>
     private static void CopyToArray<T>(ReadOnlySpan<T> source, Array destination) where T : unmanaged
     {
+        if (source.Length != destination.Length)
+        { 
+            throw new InvalidOperationException(
+                $"Tensor has {source.Length} elements, but the destination holds {destination.Length}.");
+        }
+
         var target = MemoryMarshal.CreateSpan(
             ref Unsafe.As<byte, T>(ref MemoryMarshal.GetArrayDataReference(destination)),
             destination.Length);
@@ -1325,7 +1343,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Disposes all OrtValue tensors in a dictionary.
     /// </summary>
     /// <param name="values">Dictionary of OrtValue tensors to dispose.</param>
-    private void DisposeOrtValues(Dictionary<string, OrtValue> values)
+    private static void DisposeOrtValues(Dictionary<string, OrtValue> values)
     {
         foreach (var value in values.Values)
         {
@@ -1337,7 +1355,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Disposes all OrtValue tensors in a list.
     /// </summary>
     /// <param name="values">List of OrtValue tensors to dispose.</param>
-    private void DisposeOrtValues(List<OrtValue> values)
+    private static void DisposeOrtValues(List<OrtValue> values)
     {
         foreach (var value in values)
         {
