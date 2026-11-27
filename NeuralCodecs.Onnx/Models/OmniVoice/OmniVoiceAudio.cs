@@ -4,7 +4,7 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// Mono audio processing matching omnivoice.utils.audio, including the pydub silence rules. Loading
 /// and resampling are in <see cref="global::NeuralCodecs.Onnx.Audio.AudioFile"/> and <see cref="global::NeuralCodecs.Onnx.Audio.AudioResampler"/>.
 /// </summary>
-public static class OmniVoiceAudio
+internal static class OmniVoiceAudio
 {
     private const double MaxAmplitude = 32768.0;
     private const int EdgeChunkMs = 10;

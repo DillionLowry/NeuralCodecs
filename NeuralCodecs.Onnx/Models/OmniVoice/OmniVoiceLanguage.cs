@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// <summary>
 /// Resolves language IDs and names using the table shipped with OmniVoice.
 /// </summary>
-public sealed class OmniVoiceLanguageMap
+internal sealed class OmniVoiceLanguageMap
 {
     private const string ResourceSuffix = "omnivoice_languages.json";
 
@@ -55,7 +55,7 @@ public sealed class OmniVoiceLanguageMap
 /// <summary>
 /// Validates and normalizes voice-design instructions.
 /// </summary>
-public sealed class VoiceDesignResolver
+internal sealed class VoiceDesignResolver
 {
     private static readonly (string English, string Chinese)[][] PairedCategories =
     [

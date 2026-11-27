@@ -37,6 +37,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     public IModelConfig Config => _config;
 
+    /// <inheritdoc/>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
@@ -115,8 +116,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     public string FormatPrompt(string text, string? language = null, SpeakerProfile? speaker = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrEmpty(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrEmpty(text);
 
         return PromptFormatter.GetCompletionPrompt(text, speaker);
     }
@@ -517,10 +517,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         options ??= GenerationOptions.Default;
+        options.Validate();
         var speaker = SpeakerFrom(options);
 
         if (options.GenerationType == GenerationType.Batch)
@@ -548,10 +548,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(text))
-            throw new ArgumentException("Text cannot be null or empty", nameof(text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         options ??= GenerationOptions.Default;
+        options.Validate();
         var speaker = SpeakerFrom(options);
         return TtsStreaming.PerChunk(
             TextChunker.ChunkText(text, StreamChunkCharacters),
@@ -574,7 +574,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             using var audio = DecodeTokensToAudioPooled(tokens.Span);
             return audio.Memory.ToArray();
         }
-        catch (Exception ex) when (ex is not CodecException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
             throw new CodecException($"Error generating speech: {ex.Message}", "OuteTTS", CodecOperation.Encoding, innerException: ex);
         }
@@ -738,6 +738,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     #region Utility Methods
 
+    /// <summary>
+    /// Decodes token IDs to text with the model tokenizer.
+    /// </summary>
     public string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -763,6 +766,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
+    /// <summary>
+    /// Returns whether <paramref name="language"/> is one of <see
+    /// cref="OuteTTSConfig.Languages.All"/>, ignoring case.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsValidLanguage(string language)
     {
@@ -775,6 +782,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string[] GetAvailableLanguages() => Languages.All;
 
+    /// <summary>
+    /// Counts the tokens, the audio code tokens among them, and the audio frames they make (two
+    /// codes per frame).
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokens)
     {
@@ -782,6 +793,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         return OuteTTSTokenConverter.GetTokenStats(tokens);
     }
 
+    /// <summary>
+    /// Returns the DAC codebook count and size, and the first token ID of each codebook.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (int numCodebooks, int codebookSize, int c1Start, int c2Start) GetDacInfo()
     {
@@ -818,6 +832,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     #region IDisposable
 
+    /// <summary>
+    /// Releases the managed resources when <paramref name="disposing"/> is true.
+    /// </summary>
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
@@ -831,6 +849,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         }
     }
 
+    /// <summary>
+    /// Releases the model, tokenizer and DAC sessions.
+    /// </summary>
     public void Dispose()
     {
         Dispose(true);

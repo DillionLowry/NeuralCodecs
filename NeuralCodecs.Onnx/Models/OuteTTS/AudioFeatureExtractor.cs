@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models.OuteTTS;
 /// Extracts audio features for OuteTTS speaker profiling. Features include energy, spectral
 /// centroid, and pitch.
 /// </summary>
-public class AudioFeatureExtractor
+internal class AudioFeatureExtractor
 {
     private const float EPS = 1e-10f;
 

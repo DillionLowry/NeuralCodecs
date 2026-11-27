@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx.Models.Parakeet;
 /// <summary>
 /// Counts tokens and occurrences of special tokens in a sequence.
 /// </summary>
-public readonly struct TokenInfo
+internal readonly struct TokenInfo
 {
     public int TotalTokens { get; init; }
     public Dictionary<string, int> SpecialTokenCounts { get; init; }
@@ -19,7 +19,7 @@ public readonly struct TokenInfo
 /// <summary>
 /// Loads SentencePiece BPE rules and encodes text for the Parakeet CTC ASR model.
 /// </summary>
-public class ParakeetCTCTokenizer : IDisposable
+internal class ParakeetCTCTokenizer : IDisposable
 {
     public const string UnkToken = "<unk>";
 

@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// <summary>
 /// Prepare text to match omnivoice.utils.text and the OmniVoice model helpers.
 /// </summary>
-public static class OmniVoiceText
+internal static class OmniVoiceText
 {
     private static readonly Regex NonverbalPattern = new(
         @"\[(laughter|sigh|confirmation-en|question-en|question-ah|question-oh|" +
@@ -173,7 +173,7 @@ public static class OmniVoiceText
 /// <summary>
 /// Estimates output frames from per-script phonetic weights, matching RuleDurationEstimator.
 /// </summary>
-public sealed class RuleDurationEstimator
+internal sealed class RuleDurationEstimator
 {
     private const double Cjk = 3.0, Hangul = 2.5, Kana = 2.2, Ethiopic = 3.0, Yi = 3.0, Indic = 1.8;
     private const double ThaiLao = 1.5, KhmerMyanmar = 1.8, Arabic = 1.5, Hebrew = 1.5, Latin = 1.0;

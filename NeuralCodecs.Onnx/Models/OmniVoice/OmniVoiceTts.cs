@@ -20,7 +20,13 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// </remarks>
 public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 {
+    /// <summary>
+    /// Sample rate of the generated audio, in Hz.
+    /// </summary>
     public const int OutputSampleRate = HiggsAudioCodec.SampleRate;
+    /// <summary>
+    /// File name of the main model graph in the model directory.
+    /// </summary>
     public const string CoreFileName = "omnivoice_core.onnx";
 
     private const int NumCodebooks = 8;
@@ -84,8 +90,15 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         _transcriber = transcriber;
     }
 
+    /// <inheritdoc/>
     public int SampleRate => OutputSampleRate;
+    /// <summary>
+    /// Language ids that <see cref="OmniVoiceOptions.Language"/> accepts.
+    /// </summary>
     public IReadOnlySet<string> SupportedLanguageIds => _languages.LanguageIds;
+    /// <summary>
+    /// Language names that <see cref="OmniVoiceOptions.Language"/> accepts.
+    /// </summary>
     public IReadOnlyCollection<string> SupportedLanguageNames => _languages.LanguageNames;
 
     /// <summary>
@@ -94,6 +107,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     public AudioResult Synthesize(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         return new(Generate(SingleRequest(text, options), options, cancellationToken)[0], SampleRate);
     }
 
@@ -105,6 +119,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        // Generate checks the options again for each chunk. This reports them at the call.
+        options?.Validate();
         return TtsStreaming.PerChunk(
             TextChunker.ChunkText(text, StreamChunkCharacters),
             (chunk, token) => Generate(SingleRequest(chunk, options), options, token)[0],
@@ -177,6 +193,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         config ??= new OmniVoiceGenerationConfig();
+        config.Validate();
         var random = config.Seed is { } seed ? new Random(seed) : Random.Shared;
         var task = Preprocess(new OmniVoiceRequest
         {
@@ -254,6 +271,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return new VoiceClonePrompt { RefAudioTokens = tokens, RefText = refText, RefRms = refRms };
     }
 
+    /// <summary>
+    /// Releases the model session, the audio codec and the run options.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

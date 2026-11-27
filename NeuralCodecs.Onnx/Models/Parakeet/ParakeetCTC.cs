@@ -21,7 +21,7 @@ namespace NeuralCodecs.Onnx.Models.Parakeet;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public class ParakeetCTC : INeuralCodec
+public class ParakeetCTC : IDisposable
 {
     private readonly OnnxSessionManager _sessionManager;
     private InferenceSession? _session;
@@ -34,6 +34,8 @@ public class ParakeetCTC : INeuralCodec
     private const string AudioInputName = "input_features";
     private const string AttentionMaskInputName = "attention_mask";
     private const string LogitsOutputName = "logits";
+
+    public IModelConfig Config => _config;
 
     /// <summary>
     /// Initializes the Parakeet CTC model.
@@ -642,8 +644,6 @@ public class ParakeetCTC : INeuralCodec
 
     private static readonly ConcurrentDictionary<string, float[,]> _melFilterbankCache = new();
 
-    public IModelConfig Config => _config;
-
     private float[,] GetMelFilterbank(ParakeetConfig.AudioPreprocessConfig config)
     {
         string cacheKey = $"{config.NumMelBins}_{config.FFTSize}_{config.SampleRate}";
@@ -817,15 +817,9 @@ public class ParakeetCTC : INeuralCodec
     #region IDisposable
 
     /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
-    /// no weights to load afterwards. Construct a new instance, or use the matching
-    /// <c>NeuralCodecs.CreateParakeetCTCAsync</c> factory, to load a different model file.
+    /// Releases the managed resources when <paramref name="disposing"/> is true.
     /// </summary>
-    /// <exception cref="NotSupportedException">Always thrown.</exception>
-    void INeuralCodec.LoadWeights(string path) =>
-        throw new NotSupportedException(
-            "ParakeetCTC loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
-
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
@@ -837,6 +831,9 @@ public class ParakeetCTC : INeuralCodec
         }
     }
 
+    /// <summary>
+    /// Releases the session and the tokenizer.
+    /// </summary>
     public void Dispose()
     {
         Dispose(true);

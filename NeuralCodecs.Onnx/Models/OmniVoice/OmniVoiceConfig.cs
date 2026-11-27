@@ -7,18 +7,64 @@ namespace NeuralCodecs.Onnx.Models.OmniVoice;
 /// </summary>
 public class OmniVoiceGenerationConfig
 {
+    /// <summary>
+    /// Number of iterative decoding steps. Each step unmasks part of the audio tokens. Default: 32.
+    /// </summary>
     public int NumStep { get; init; } = 32;
+    /// <summary>
+    /// Classifier-free guidance scale. The log probabilities are conditional + scale * (conditional
+    /// - unconditional), so 0 uses the conditional pass alone. Default: 2.0.
+    /// </summary>
     public float GuidanceScale { get; init; } = 2.0f;
+    /// <summary>
+    /// Time shift of the unmasking schedule. Values below 1 unmask fewer tokens in the early steps
+    /// and more in the late ones. Default: 0.1.
+    /// </summary>
     public double TShift { get; init; } = 0.1;
+    /// <summary>
+    /// Score penalty per codebook index when choosing which tokens to unmask, so lower codebooks
+    /// fill first. Default: 5.0.
+    /// </summary>
     public float LayerPenaltyFactor { get; init; } = 5.0f;
+    /// <summary>
+    /// Temperature of the Gumbel noise used when choosing which positions to unmask. 0 picks the
+    /// most confident positions. Default: 5.0.
+    /// </summary>
     public float PositionTemperature { get; init; } = 5.0f;
+    /// <summary>
+    /// Sampling temperature of the token predicted at each position. 0 picks the most likely token.
+    /// Default: 0.
+    /// </summary>
     public float ClassTemperature { get; init; }
+    /// <summary>
+    /// Adds the denoise style token to the prompt when a voice is cloned. Default: true.
+    /// </summary>
     public bool Denoise { get; init; } = true;
+    /// <summary>
+    /// Preprocesses reference audio that a request gives as a path: removes silence, trims long
+    /// audio that has no transcript, and adds end punctuation to the transcript. Default: true.
+    /// </summary>
     public bool PreprocessPrompt { get; init; } = true;
+    /// <summary>
+    /// Removes long silences from the generated audio. Default: true.
+    /// </summary>
     public bool PostprocessOutput { get; init; } = true;
+    /// <summary>
+    /// Target length in seconds of each chunk when long text is split. 0 turns chunking off.
+    /// Default: 15.
+    /// </summary>
     public double AudioChunkDuration { get; init; } = 15.0;
+    /// <summary>
+    /// Estimated output length in seconds above which the text is split into chunks. Default: 30.
+    /// </summary>
     public double AudioChunkThreshold { get; init; } = 30.0;
+    /// <summary>
+    /// Seconds of silence added to each end of the output. Default: 0.1.
+    /// </summary>
     public double PadDuration { get; init; } = 0.1;
+    /// <summary>
+    /// Seconds of fade in and fade out applied to the output. Default: 0.1.
+    /// </summary>
     public double FadeDuration { get; init; } = 0.1;
 
     /// <summary>
@@ -104,7 +150,14 @@ public sealed class VoiceClonePrompt
     /// Reference codes shaped (codebooks, frames).
     /// </summary>
     public required long[,] RefAudioTokens { get; init; }
+    /// <summary>
+    /// Transcript of the reference audio.
+    /// </summary>
     public required string RefText { get; init; }
+    /// <summary>
+    /// RMS level of the reference audio before normalization. Output is scaled down to it when it
+    /// is below 0.1.
+    /// </summary>
     public required float RefRms { get; init; }
 }
 
@@ -113,9 +166,22 @@ public sealed class VoiceClonePrompt
 /// </summary>
 public sealed class OmniVoiceRequest
 {
+    /// <summary>
+    /// Texts to synthesize. Each must contain characters other than whitespace.
+    /// </summary>
     public required IReadOnlyList<string> Texts { get; init; }
+    /// <summary>
+    /// Language names or ids. A null entry lets the model infer the language.
+    /// </summary>
     public IReadOnlyList<string?>? Languages { get; init; }
+    /// <summary>
+    /// Voice design instructions. A null entry uses none.
+    /// </summary>
     public IReadOnlyList<string?>? Instructs { get; init; }
+    /// <summary>
+    /// Voices to clone, created with <see cref="OmniVoiceTts.CreateVoiceClonePrompt(string,
+    /// string?, bool)"/>.
+    /// </summary>
     public IReadOnlyList<VoiceClonePrompt>? VoiceClonePrompts { get; init; }
 
     /// <summary>
@@ -133,6 +199,9 @@ public sealed class OmniVoiceRequest
     /// </summary>
     public IReadOnlyList<double?>? Durations { get; init; }
 
+    /// <summary>
+    /// Speech rate multipliers used to estimate the output lengths. Each must be greater than 0.
+    /// </summary>
     public IReadOnlyList<double?>? Speeds { get; init; }
 }
 
