@@ -20,22 +20,24 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public partial class Mimi : INeuralCodec
+public partial class Mimi : IOnnxCodec
 {
     private readonly MimiConfig _config;
+    /// <inheritdoc/>
     public IModelConfig Config => _config;
+
+    /// <inheritdoc/>
+    public int SampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => _sessions.Encoder is not null;
 
     private const string ENCODER_INPUT_NAME = "input_values";
     private const string ENCODER_OUTPUT_NAME = "audio_codes";
     private const string DECODER_INPUT_NAME = "audio_codes";
     private const string DECODER_OUTPUT_NAME = "audio_values";
 
-    private readonly string? _encoderPath;
-    private readonly string? _decoderPath;
-    private readonly OnnxSessionManager _sessionManager;
-    private InferenceSession? _encoderSession;
-    private InferenceSession? _decoderSession;
-    private OrtMemoryInfo _cpuMemoryInfo;
+    private readonly CodecSessions _sessions;
     private bool _disposed = false;
 
     /// <summary>
@@ -45,35 +47,11 @@ public partial class Mimi : INeuralCodec
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">Optional configuration for the Mimi model</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException">A path is null.</exception>
+    /// <exception cref="LoadException">A model file is missing or cannot be loaded.</exception>
     public Mimi(string encoderPath, string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), config)
     {
-        _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
-        _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-        _config = config ?? MimiConfig.Default;
-
-        if (!File.Exists(_encoderPath))
-            throw new LoadException($"Encoder model not found at: {_encoderPath}", "Mimi-Encoder", _encoderPath);
-
-        if (!File.Exists(_decoderPath))
-            throw new LoadException($"Decoder model not found at: {_decoderPath}", "Mimi-Decoder", _decoderPath);
-
-        _sessionManager = new OnnxSessionManager(runtimeOptions);
-
-        _cpuMemoryInfo = new OrtMemoryInfo(
-            OrtMemoryInfo.allocatorCPU,
-            OrtAllocatorType.ArenaAllocator,
-            0,
-            OrtMemType.Default);
-
-        try
-        {
-            InitializeSessions();
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
     }
 
     /// <summary>
@@ -82,66 +60,18 @@ public partial class Mimi : INeuralCodec
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">Optional configuration for the Mimi model</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
+    /// <exception cref="LoadException">The model file is missing or cannot be loaded.</exception>
     public Mimi(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), config)
     {
-        _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
+    }
+
+    private Mimi(CodecSessions sessions, MimiConfig? config)
+    {
+        _sessions = sessions;
         _config = config ?? MimiConfig.Default;
-
-        if (!File.Exists(_decoderPath))
-            throw new LoadException($"Decoder model not found at: {_decoderPath}", "Mimi-Decoder", _decoderPath);
-
-        _sessionManager = new OnnxSessionManager(runtimeOptions);
-
-        _cpuMemoryInfo = new OrtMemoryInfo(
-            OrtMemoryInfo.allocatorCPU,
-            OrtAllocatorType.ArenaAllocator,
-            0,
-            OrtMemType.Default);
-
-        try
-        {
-            InitializeSessions();
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
     }
-
-    /// <summary>
-    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
-    /// </summary>
-    private void InitializeSessions()
-    {
-        try
-        {
-            if (_encoderPath != null)
-            {
-                _encoderSession = _sessionManager.CreateSession(_encoderPath);
-            }
-
-            if (_decoderPath != null)
-            {
-                _decoderSession = _sessionManager.CreateSession(_decoderPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            throw new LoadException($"Error loading Mimi models: {ex.Message}", ex, "Mimi",
-                _encoderPath ?? _decoderPath);
-        }
-    }
-
-    /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
-    /// no weights to load afterwards. Construct a new instance, or use the matching
-    /// <c>NeuralCodecs.CreateMimiAsync</c> factory, to load a different model file.
-    /// </summary>
-    /// <exception cref="NotSupportedException">Always thrown.</exception>
-    void INeuralCodec.LoadWeights(string path) =>
-        throw new NotSupportedException(
-            "Mimi loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
     #region OrtValue-based inference
 
@@ -157,8 +87,9 @@ public partial class Mimi : INeuralCodec
     /// OrtValue collection containing codes of shape [batch, 32, frames]. The caller disposes it.
     /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IReadOnlyCollection<OrtValue> Encode(float[] audio)
+    public IDisposableReadOnlyCollection<OrtValue> Encode(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return EncodeCore(audio, outputMemory: null);
@@ -168,23 +99,18 @@ public partial class Mimi : INeuralCodec
     /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory. This is
     /// the recommended decoding method.
     /// </summary>
-    /// <param name="codes">OrtValue collection containing codes of shape [batch, 32, frames]</param>
+    /// <param name="codes">One OrtValue with codes of shape [batch, 32, frames]</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
-    /// <exception cref="CodecException">Thrown when the decoder is not initialized</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold exactly one value.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] Decode(IReadOnlyCollection<OrtValue> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (codes == null || codes.Count == 0)
-            throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
-
-        var decoder = _decoderSession ?? throw new CodecException(
-            "Decoder session not initialized.",
-            "Mimi",
-            CodecOperation.Decoding);
+        if (codes == null || codes.Count != 1)
+            throw new ArgumentException($"Mimi decodes exactly one code tensor, got {codes?.Count ?? 0}.", nameof(codes));
 
         using var outputs = IoBindingUtils.Run(
-            decoder, [new(DECODER_INPUT_NAME, codes.First())], DecoderOutputs, _cpuMemoryInfo);
+            _sessions.Decoder, [new(DECODER_INPUT_NAME, codes.First())], DecoderOutputs, _sessions.CpuMemory);
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
@@ -215,11 +141,9 @@ public partial class Mimi : INeuralCodec
     private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
     {
         ArgumentNullException.ThrowIfNull(audio);
-
-        var encoder = _encoderSession ?? throw new CodecException(
-            "Encoder session not initialized. Use constructor with encoder path.",
-            "Mimi",
-            CodecOperation.Encoding);
+        if (audio.Length == 0)
+            throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
+        var encoder = _sessions.RequireEncoder();
 
         using var input = OrtValue.CreateTensorValueFromMemory(
             OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, _config.AudioChannels, audio.Length]);
@@ -243,7 +167,7 @@ public partial class Mimi : INeuralCodec
         ObjectDisposedException.ThrowIf(_disposed, this);
         try
         {
-            using var codes = EncodeCore(audio, _cpuMemoryInfo);
+            using var codes = EncodeCore(audio, _sessions.CpuMemory);
             return codes[0].ToDenseTensor<long>();
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException)
@@ -278,91 +202,11 @@ public partial class Mimi : INeuralCodec
 
     #endregion Tensor-based inference
 
-    #region Audio File Processing
-
-    /// <summary>
-    /// Processes an audio file through the complete encode-decode pipeline.
-    /// </summary>
-    /// <param name="inputPath">Path to input audio file</param>
-    /// <param name="outputPath">Path to save reconstructed audio</param>
-    /// <returns>Reconstructed audio waveform</returns>
-    public async Task<float[]> ProcessAudioFileAsync(string inputPath, string outputPath)
+    /// <inheritdoc/>
+    public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!File.Exists(inputPath))
-            throw new LoadException($"Input audio file not found: {inputPath}", "Mimi-Input", inputPath);
-
-        try
-        {
-            var audio = await LoadAudioAsync(inputPath, _config.SamplingRate).ConfigureAwait(false);
-
-            var codes = Encode(audio);
-            try
-            {
-                var reconstructedAudio = Decode(codes);
-                await SaveAudioAsync(outputPath, reconstructedAudio, _config.SamplingRate).ConfigureAwait(false);
-                return reconstructedAudio;
-            }
-            finally
-            {
-                foreach (var ortValue in codes)
-                {
-                    ortValue?.Dispose();
-                }
-            }
-        }
-        catch (Exception ex) when (ex is not CodecException and not LoadException)
-        {
-            throw new CodecException($"Error processing audio file: {ex.Message}", "Mimi", CodecOperation.Encoding, innerException: ex);
-        }
-    }
-
-    /// <summary>
-    /// Loads audio from a file and converts it to the target format.
-    /// </summary>
-    /// <param name="filePath">Path to the audio file</param>
-    /// <param name="targetSampleRate">Target sample rate</param>
-    /// <returns>Audio data as float array</returns>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return AudioFile.LoadAsync(filePath, targetSampleRate);
-    }
-
-    /// <summary>
-    /// Saves audio data to a WAV file.
-    /// </summary>
-    /// <param name="filePath">Output file path</param>
-    /// <param name="audio">Audio data</param>
-    /// <param name="sampleRate">Sample rate</param>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
-    }
-
-    #endregion Audio File Processing
-
-    /// <summary>
-    /// Gets metadata information about the loaded models.
-    /// </summary>
-    /// <returns>Dictionary containing encoder and decoder metadata</returns>
-    public Dictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>();
-
-        if (_encoderSession != null)
-        {
-            metadata["encoder"] = OnnxSessionManager.GetModelMetadata(_encoderSession);
-        }
-
-        if (_decoderSession != null)
-        {
-            metadata["decoder"] = OnnxSessionManager.GetModelMetadata(_decoderSession);
-        }
-
-        return metadata;
+        return _sessions.GetMetadata();
     }
 
     /// <summary>
@@ -381,11 +225,7 @@ public partial class Mimi : INeuralCodec
     {
         if (!_disposed && disposing)
         {
-            _encoderSession?.Dispose();
-            _decoderSession?.Dispose();
-            _sessionManager?.Dispose();
-            _cpuMemoryInfo?.Dispose();
-
+            _sessions.Dispose();
             _disposed = true;
         }
     }

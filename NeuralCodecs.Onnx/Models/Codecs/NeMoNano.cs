@@ -32,15 +32,21 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public class NeMoNano : INeuralCodec
+public class NeMoNano : IOnnxCodec
 {
     private readonly NeMoNanoConfig _config;
+    /// <inheritdoc/>
     public IModelConfig Config => _config;
+
+    /// <inheritdoc/>
+    public int SampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => _sessions.Encoder is not null;
 
     private readonly int _samplesPerFrame;
 
     private readonly int _numCodebooks;
-    private const int SAMPLE_RATE = 22050;
 
     private const string ENCODER_INPUT_AUDIO = "audio";
 
@@ -53,12 +59,9 @@ public class NeMoNano : INeuralCodec
     private const string DECODER_OUTPUT_AUDIO = "audio";
     private const string DECODER_OUTPUT_AUDIO_LEN = "audio_len";
 
+    private readonly CodecSessions _sessions;
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private readonly OnnxSessionManager _sessionManager;
-    private InferenceSession? _encoderSession;
-    private InferenceSession? _decoderSession;
-    private OrtMemoryInfo _cpuMemoryInfo;
     private bool _disposed = false;
 
     /// <summary>
@@ -71,36 +74,14 @@ public class NeMoNano : INeuralCodec
     /// codebook count.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different codebook count than the model.
     /// </exception>
     public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(CodecSessions.Create("NeMoNano", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
+            encoderPath, decoderPath, config)
     {
-        _encoderPath = encoderPath ?? throw new ArgumentNullException(nameof(encoderPath));
-        _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
-
-        if (!File.Exists(_encoderPath))
-            throw new LoadException($"Encoder model not found at: {_encoderPath}", "NeMoNano-Encoder", _encoderPath);
-
-        if (!File.Exists(_decoderPath))
-            throw new LoadException($"Decoder model not found at: {_decoderPath}", "NeMoNano-Decoder", _decoderPath);
-
-        _sessionManager = new OnnxSessionManager(runtimeOptions);
-
-        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
-
-        try
-        {
-            InitializeSessions();
-            _config = ResolveConfig(config);
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
-        _samplesPerFrame = _config.SamplesPerFrame;
-        _numCodebooks = _config.NumCodebooks;
     }
 
     /// <summary>
@@ -112,28 +93,27 @@ public class NeMoNano : INeuralCodec
     /// codebook count.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The decoder file is missing, or <paramref name="config"/> has a different codebook count than the model.
     /// </exception>
     public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions), null, decoderPath, config)
     {
-        _decoderPath = decoderPath ?? throw new ArgumentNullException(nameof(decoderPath));
+    }
 
-        if (!File.Exists(_decoderPath))
-            throw new LoadException($"Decoder model not found at: {_decoderPath}", "NeMoNano-Decoder", _decoderPath);
-
-        _sessionManager = new OnnxSessionManager(runtimeOptions);
-
-        _cpuMemoryInfo = new OrtMemoryInfo(OrtMemoryInfo.allocatorCPU, OrtAllocatorType.ArenaAllocator, 0, OrtMemType.Default);
-
+    private NeMoNano(CodecSessions sessions, string? encoderPath, string decoderPath, NeMoNanoConfig? config)
+    {
+        _sessions = sessions;
+        _encoderPath = encoderPath;
+        _decoderPath = decoderPath;
         try
         {
-            InitializeSessions();
             _config = ResolveConfig(config);
         }
         catch
         {
-            Dispose();
+            sessions.Dispose();
             throw;
         }
         _samplesPerFrame = _config.SamplesPerFrame;
@@ -148,8 +128,8 @@ public class NeMoNano : INeuralCodec
     /// </summary>
     private NeMoNanoConfig ResolveConfig(NeMoNanoConfig? config)
     {
-        int? decoderCodebooks = ReadCodebookCount(_decoderSession?.InputMetadata, DECODER_INPUT_TOKENS);
-        int? encoderCodebooks = ReadCodebookCount(_encoderSession?.OutputMetadata, ENCODER_OUTPUT_TOKENS);
+        int? decoderCodebooks = ReadCodebookCount(_sessions.Decoder.InputMetadata, DECODER_INPUT_TOKENS);
+        int? encoderCodebooks = ReadCodebookCount(_sessions.Encoder?.OutputMetadata, ENCODER_OUTPUT_TOKENS);
 
         if (decoderCodebooks is int d && encoderCodebooks is int e && d != e)
             throw new LoadException(
@@ -190,37 +170,6 @@ public class NeMoNano : INeuralCodec
         var dims = node.Dimensions;
         return dims.Length == 3 && dims[1] > 0 ? dims[1] : null;
     }
-
-    /// <summary>
-    /// Initializes the ONNX Runtime inference sessions for encoder and decoder.
-    /// </summary>
-    private void InitializeSessions()
-    {
-        try
-        {
-            if (_encoderPath is not null)
-            {
-                _encoderSession = _sessionManager.CreateSession(_encoderPath);
-            }
-
-            _decoderSession = _sessionManager.CreateSession(_decoderPath);
-        }
-        catch (Exception ex)
-        {
-            throw new LoadException($"Error loading NeMo Nano models: {ex.Message}", ex, "NeMoNano",
-                _encoderPath ?? _decoderPath);
-        }
-    }
-
-    /// <summary>
-    /// Not supported. ONNX models create their inference sessions in the constructor, so there are
-    /// no weights to load afterwards. Construct a new instance, or use the matching
-    /// <c>NeuralCodecs.CreateNeMoNanoAsync</c> factory, to load a different model file.
-    /// </summary>
-    /// <exception cref="NotSupportedException">Always thrown.</exception>
-    void INeuralCodec.LoadWeights(string path) =>
-        throw new NotSupportedException(
-            "NeMoNano loads its ONNX sessions in the constructor. Create a new instance to load a different model.");
 
     /// <summary>
     /// Creates a NeMo Nano codec instance for a specific variant.
@@ -266,34 +215,78 @@ public class NeMoNano : INeuralCodec
         return (paddedAudio, originalLength, numFrames);
     }
 
-    #region Primary API - Standard Tensor-based (NeMoNano's natural format)
-
     private static readonly string[] EncoderOutputs = [ENCODER_OUTPUT_TOKENS, ENCODER_OUTPUT_LEN];
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_AUDIO, DECODER_OUTPUT_AUDIO_LEN];
 
+    #region OrtValue-based inference
+
     /// <summary>
-    /// Encodes audio to discrete tokens using the NeMo Nano encoder. Audio will be automatically
-    /// padded to complete frames. This is the primary encoding method for NeMoNano.
+    /// Encodes audio, padded to whole frames. On CUDA the tokens stay in device memory and can be
+    /// passed straight to <see cref="Decode"/>.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>
-    /// Tuple containing tokens tensor [batch, codebooks, frames] and frame count. The tensor owns
-    /// its data.
+    /// Two values: tokens [batch, codebooks, frames] (int32) and token lengths [batch] (int64).
+    /// The caller disposes them.
     /// </returns>
-    /// <exception cref="CodecException">
-    /// Thrown when encoder is not initialized or encoding fails
-    /// </exception>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
+    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
+    public IDisposableReadOnlyCollection<OrtValue> Encode(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_encoderSession == null)
-            throw new CodecException(
-                "Encoder not initialized. Use constructor with encoderPath.",
-                "NeMoNano",
-                CodecOperation.Encoding);
+        return EncodeCore(audio, outputMemory: null);
+    }
 
+    /// <summary>
+    /// Decodes the tokens and token lengths produced by <see cref="Encode"/>, in host or device memory.
+    /// </summary>
+    /// <remarks>
+    /// The result covers whole frames, so it includes the reconstruction of the padding that
+    /// <see cref="Encode"/> added. Trim it to the original sample count, or use <see cref="Run"/>.
+    /// </remarks>
+    /// <param name="codes">The two values <see cref="Encode"/> returned: tokens, then token lengths.</param>
+    /// <returns>Reconstructed audio waveform</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="codes"/> is null, does not hold two values, or the tokens are not shaped [batch, codebooks, frames].
+    /// </exception>
+    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (codes == null || codes.Count != 2)
+            throw new ArgumentException(
+                $"NeMoNano decodes the tokens and token lengths that Encode returns, got {codes?.Count ?? 0} values.", nameof(codes));
+
+        var values = codes as IReadOnlyList<OrtValue> ?? [.. codes];
+        ValidateTokenShape(values[0].GetTensorTypeAndShape().Shape, nameof(codes));
+        return DecodeCore(values[0], values[1]);
+    }
+
+    /// <summary>
+    /// Processes audio through the complete encode-decode pipeline.
+    /// </summary>
+    /// <param name="audio">Input audio waveform</param>
+    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
+    public float[] Run(float[] audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var codes = EncodeCore(audio, outputMemory: null);
+        var decoded = DecodeCore(codes[0], codes[1]);
+
+        // The encoder input was padded to whole frames, drop the reconstruction of that padding.
+        return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
+    }
+
+    /// <summary>
+    /// Pads and encodes audio, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
+    /// </summary>
+    private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
+    {
         ArgumentNullException.ThrowIfNull(audio);
+        var encoder = _sessions.RequireEncoder();
 
         var (paddedAudio, _, _) = PadAudioToFrames(audio);
 
@@ -303,56 +296,22 @@ public class NeMoNano : INeuralCodec
         using var audioLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { paddedAudio.Length }, [1]);
 
         // tokens: [batch, codebooks, frames] int32, tokens_len: [batch] int64
-        using var outputs = IoBindingUtils.Run(
-            _encoderSession,
+        return IoBindingUtils.Run(
+            encoder,
             [new(ENCODER_INPUT_AUDIO, audioValue), new(ENCODER_INPUT_AUDIO_LEN, audioLenValue)],
             EncoderOutputs,
-            OrtMemoryInfo.DefaultInstance);
-
-        var tokensTensor = outputs[0].ToDenseTensor<int>();
-        int frameCount = (int)outputs[1].GetTensorDataAsSpan<long>()[0];
-
-        return (tokensTensor, frameCount);
+            outputMemory);
     }
 
     /// <summary>
-    /// Decodes discrete tokens back to audio using the NeMo Nano decoder. This is the primary
-    /// decoding method for NeMoNano.
+    /// Runs the decoder and returns the first batch row, cut to its reported length.
     /// </summary>
-    /// <remarks>
-    /// The result covers whole frames. Audio encoded with <see cref="EncodeAudio"/> was padded to a
-    /// frame multiple, so trim the result to the original sample count, or use <see cref="Run"/>.
-    /// </remarks>
-    /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
-    /// <param name="frameCount">Number of frames to decode</param>
-    /// <returns>Reconstructed audio waveform</returns>
-    /// <exception cref="CodecException">
-    /// Thrown when decoder is not initialized or decoding fails
-    /// </exception>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
+    private float[] DecodeCore(OrtValue tokens, OrtValue tokensLength)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_decoderSession == null)
-            throw new CodecException(
-                "Decoder not initialized.",
-                "NeMoNano",
-                CodecOperation.Decoding);
-
-        ArgumentNullException.ThrowIfNull(tokens);
-        if (tokens.Dimensions.Length != 3 || tokens.Dimensions[1] != _numCodebooks)
-            throw new ArgumentException(
-                $"Expected tokens shaped [batch, {_numCodebooks}, frames] but got [{string.Join(", ", tokens.Dimensions.ToArray())}].",
-                nameof(tokens));
-
-        // tokens: [batch, codebooks, frames], tokens_len: [batch=1]
-        using var tokensValue = OrtValueUtils.CreateFromTensor(tokens);
-        using var tokensLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { frameCount }, [1]);
-
         // audio: [batch, samples] float32, audio_len: [batch] int64
         using var outputs = IoBindingUtils.Run(
-            _decoderSession,
-            [new(DECODER_INPUT_TOKENS, tokensValue), new(DECODER_INPUT_TOKENS_LEN, tokensLenValue)],
+            _sessions.Decoder,
+            [new(DECODER_INPUT_TOKENS, tokens), new(DECODER_INPUT_TOKENS_LEN, tokensLength)],
             DecoderOutputs,
             OrtMemoryInfo.DefaultInstance);
 
@@ -363,99 +322,74 @@ public class NeMoNano : INeuralCodec
         return samples[..Math.Min(audioLength, samples.Length)].ToArray();
     }
 
+    private void ValidateTokenShape(ReadOnlySpan<long> dimensions, string paramName)
+    {
+        if (dimensions.Length != 3 || dimensions[1] != _numCodebooks)
+            throw new ArgumentException(
+                $"Expected tokens shaped [batch, {_numCodebooks}, frames] but got [{string.Join(", ", dimensions.ToArray())}].",
+                paramName);
+    }
+
+    #endregion OrtValue-based inference
+
+    #region Tensor-based inference
+
     /// <summary>
-    /// Processes audio through the complete encode-decode pipeline.
+    /// Encodes audio to discrete tokens using the NeMo Nano encoder. Audio will be automatically
+    /// padded to complete frames. Use <see cref="Encode"/> to keep the tokens in device memory.
     /// </summary>
-    /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/>.</returns>
+    /// <param name="audio">Audio waveform as float array</param>
+    /// <returns>
+    /// Tuple containing tokens tensor [batch, codebooks, frames] and frame count. The tensor owns
+    /// its data.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] Run(float[] audio)
+    public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_encoderSession == null)
-            throw new CodecException(
-                "Encoder not initialized. Use constructor with encoderPath.",
-                "NeMoNano",
-                CodecOperation.Encoding);
+        using var outputs = EncodeCore(audio, OrtMemoryInfo.DefaultInstance);
 
-        var (tokens, frameCount) = EncodeAudio(audio);
-        var decoded = DecodeAudio(tokens, frameCount);
+        var tokensTensor = outputs[0].ToDenseTensor<int>();
+        int frameCount = (int)outputs[1].GetTensorDataAsSpan<long>()[0];
 
-        // The encoder input was padded to whole frames, drop the reconstruction of that padding.
-        return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
-    }
-
-    #endregion Primary API - Standard Tensor-based (NeMoNano's natural format)
-
-    #region Audio File Processing
-
-    /// <summary>
-    /// Processes an audio file through the complete encode-decode pipeline.
-    /// </summary>
-    /// <param name="inputPath">Path to input audio file</param>
-    /// <param name="outputPath">Path to save reconstructed audio</param>
-    /// <param name="targetSampleRate">
-    /// Target sample rate for processing (default: 22050Hz for NeMo Nano)
-    /// </param>
-    /// <returns>Reconstructed audio as float array</returns>
-    public async Task<float[]> ProcessAudioFileAsync(
-        string inputPath,
-        string outputPath,
-        int targetSampleRate = SAMPLE_RATE)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_encoderSession == null)
-            throw new CodecException(
-                "Encoder not initialized. Use constructor with encoderPath.",
-                "NeMoNano",
-                CodecOperation.Encoding);
-
-        if (!File.Exists(inputPath))
-            throw new FileNotFoundException($"Input audio file not found: {inputPath}");
-
-        try
-        {
-            var audio = await LoadAudioAsync(inputPath, targetSampleRate).ConfigureAwait(false);
-            var reconstructedAudio = Run(audio);
-            await SaveAudioAsync(outputPath, reconstructedAudio, targetSampleRate).ConfigureAwait(false);
-            return reconstructedAudio;
-        }
-        catch (Exception ex) when (ex is not CodecException)
-        {
-            throw new CodecException($"Error processing audio file: {ex.Message}", "NeMoNano", CodecOperation.Encoding, innerException: ex);
-        }
+        return (tokensTensor, frameCount);
     }
 
     /// <summary>
-    /// Loads audio from a file and converts it to the target format.
+    /// Decodes discrete tokens back to audio using the NeMo Nano decoder.
     /// </summary>
-    public Task<float[]> LoadAudioAsync(string filePath, int targetSampleRate)
+    /// <remarks>
+    /// The result covers whole frames. Audio encoded with <see cref="EncodeAudio"/> was padded to a
+    /// frame multiple, so trim the result to the original sample count, or use <see cref="Run"/>.
+    /// </remarks>
+    /// <param name="tokens">Discrete tokens tensor [batch, codebooks, frames]</param>
+    /// <param name="frameCount">Number of frames to decode</param>
+    /// <returns>Reconstructed audio waveform</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="tokens"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="tokens"/> is not shaped [batch, codebooks, frames].</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return AudioFile.LoadAsync(filePath, targetSampleRate);
+        ArgumentNullException.ThrowIfNull(tokens);
+        ValidateTokenShape([.. tokens.Dimensions.ToArray().Select(d => (long)d)], nameof(tokens));
+
+        // tokens: [batch, codebooks, frames], tokens_len: [batch=1]
+        using var tokensValue = OrtValueUtils.CreateFromTensor(tokens);
+        using var tokensLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { frameCount }, [1]);
+        return DecodeCore(tokensValue, tokensLenValue);
     }
 
-    /// <summary>
-    /// Saves audio data to a WAV file.
-    /// </summary>
-    public Task SaveAudioAsync(string filePath, float[] audio, int sampleRate)
+    #endregion Tensor-based inference
+
+    /// <inheritdoc/>
+    public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return AudioFile.WriteWavAsync(filePath, audio, sampleRate, WavSampleFormat.Float32);
-    }
-
-    #endregion Audio File Processing
-
-    /// <summary>
-    /// Gets the ONNX metadata of the loaded models. The encoder entry is null for a decoder-only instance.
-    /// </summary>
-    public (Microsoft.ML.OnnxRuntime.ModelMetadata? Encoder, Microsoft.ML.OnnxRuntime.ModelMetadata Decoder) GetModelMetadata()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_decoderSession == null)
-            throw new InvalidOperationException("Decoder not initialized");
-
-        return (_encoderSession?.ModelMetadata, _decoderSession.ModelMetadata);
+        return _sessions.GetMetadata();
     }
 
     /// <summary>
@@ -474,11 +408,7 @@ public class NeMoNano : INeuralCodec
     {
         if (!_disposed && disposing)
         {
-            _encoderSession?.Dispose();
-            _decoderSession?.Dispose();
-            _sessionManager?.Dispose();
-            _cpuMemoryInfo?.Dispose();
-
+            _sessions.Dispose();
             _disposed = true;
         }
     }
