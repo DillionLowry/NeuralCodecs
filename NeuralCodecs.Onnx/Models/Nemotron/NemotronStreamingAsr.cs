@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
+using NeuralCodecs.Core.Asr;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
@@ -21,7 +22,7 @@ namespace NeuralCodecs.Onnx.Models.Nemotron;
 /// once. Disposing the instance disposes its open streams, which hold native references to the
 /// model.
 /// </remarks>
-public sealed partial class NemotronStreamingAsr : IDisposable
+public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
 {
     /// <summary>
     /// Sample rate the model expects, in Hz.
@@ -144,6 +145,17 @@ public sealed partial class NemotronStreamingAsr : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
         return Task.Run(() => TranscribeFile(audioFilePath, cancellationToken), cancellationToken);
     }
+
+    /// <summary>
+    /// Transcribes mono PCM audio. See <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.
+    /// </summary>
+    public string Transcribe(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
+        Transcribe(audio.Span, SampleRate, cancellationToken);
+
+    int IAutomaticSpeechRecognition.SampleRate => SampleRate;
+
+    Task<string> IAutomaticSpeechRecognition.TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken) =>
+        TranscribeAsync(audio, SampleRate, cancellationToken);
 
     /// <summary>
     /// Disposes the open streams, then releases the model and tokenizer.

@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
+using NeuralCodecs.Core.Asr;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
@@ -21,7 +22,7 @@ namespace NeuralCodecs.Onnx.Models.Parakeet;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public class ParakeetCTC : IDisposable
+public class ParakeetCTC : IAutomaticSpeechRecognition
 {
     private readonly OnnxSessionManager _sessionManager;
     private InferenceSession? _session;
@@ -36,6 +37,9 @@ public class ParakeetCTC : IDisposable
     private const string LogitsOutputName = "logits";
 
     public IModelConfig Config => _config;
+
+    /// <inheritdoc/>
+    public int SampleRate => _config.SampleRate;
 
     /// <summary>
     /// Initializes the Parakeet CTC model.
@@ -106,6 +110,13 @@ public class ParakeetCTC : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return TranscribeDetailed(audioData, sampleRate).Text;
+    }
+
+    /// <inheritdoc/>
+    public string Transcribe(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return TranscribeDetailed(audio.ToArray(), _config.SampleRate, cancellationToken).Text;
     }
 
     /// <summary>
@@ -517,6 +528,13 @@ public class ParakeetCTC : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Task.Run(() => TranscribeDetailed(audioData, sampleRate, cancellationToken).Text, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Task.Run(() => TranscribeDetailed(audio.ToArray(), _config.SampleRate, cancellationToken).Text, cancellationToken);
     }
 
     /// <summary>

@@ -77,9 +77,8 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     var language = languages[idx];
                     var speaker = speakers != null && idx < speakers.Count ? speakers[idx] : null;
 
-                    // Single TextProject call for [bos, eos, pad].
-                    // MakeIds2D pins the array for the duration of the Run call inside
-                    // TextProject, after which the OrtValue is disposed — safe to reuse.
+                    // Single TextProject call for [bos, eos, pad]. MakeIds2D pins the array
+                    // during the Run call inside TextProject, then disposes the OrtValue.
                     using var ttsSpecialOrt = MakeIds2D(ttsSpecialIds, 1, 3);
                     using var ttsEmbedsFull = embeddings.TextProject(ttsSpecialOrt);
 
