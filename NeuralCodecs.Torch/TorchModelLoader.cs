@@ -6,6 +6,7 @@ using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Loading.Cache;
 using NeuralCodecs.Core.Loading.Repository;
 using NeuralCodecs.Core.Validation;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Config.Encodec;
 using NeuralCodecs.Torch.Config.SNAC;
@@ -331,7 +332,7 @@ public class TorchModelLoader : IModelLoader
             IsCached = false, // Local file isn't considered cached
             LastModified = fileInfo.LastWriteTimeUtc,
             Size = fileInfo.Length,
-            Backend = "Torch"
+            Backend = BackendType.Torch
         };
     }
 
@@ -350,7 +351,7 @@ public class TorchModelLoader : IModelLoader
                 LastModified = modelInfo.LastModified,
                 Author = modelInfo.Author,
                 Tags = modelInfo.Tags,
-                Backend = "Torch",
+                Backend = BackendType.Torch,
                 Size = modelInfo.Size
             };
         }
@@ -591,13 +592,13 @@ public class TorchModelLoader : IModelLoader
 
     private async Task LoadWeights(INeuralCodec model, string path, bool validate)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-
-        await Task.Run(() =>
+        if (model is not IWeightLoadable weightLoadable)
         {
-            model.LoadWeights(path);
-            cts.Token.ThrowIfCancellationRequested();
-        }, cts.Token);
+            throw new LoadException($"Model of type {model.GetType().Name} does not support weight loading.");
+        }
+        var options = new ModelLoadOptions { Device = model.Config.Device, ValidateModel = validate };
+        weightLoadable.LoadWeights(path, options);
+
 
         if (validate && _validators.TryGetValue(model.Config.GetType(), out var validatorObj)
             && validatorObj is IModelValidator<IModelConfig> validator)

@@ -2,6 +2,7 @@
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.SNAC;
 using NeuralCodecs.Torch.Modules.SNAC;
 using NeuralCodecs.Torch.Utils;
@@ -16,7 +17,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Implements a neural audio codec that combines encoding, quantization, and decoding
 /// for efficient audio compression and reconstruction.
 /// </summary>
-public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, INeuralCodec
+public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, INeuralCodec<float[], List<float[]>>, IWeightLoadable
 {
     private readonly int _hopLength;
     private torch.Device _device => TorchUtils.GetDevice(_config.Device);
@@ -26,6 +27,8 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
 
     private SNACConfig _config;
     public IModelConfig Config => _config;
+    public int SampleRate => _config.SampleRate;
+    public bool CanEncode => true;
 
     /// <summary>
     /// Initializes a new instance of the SNAC neural audio codec.
@@ -103,6 +106,21 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
         audioHat = audioHat.narrow(-1, 0, length);
 
         return (audioHat.MoveToOuterDisposeScope(), codes);
+    }
+
+    public float[] Run(float[] audioData)
+    {
+        ArgumentNullException.ThrowIfNull(audioData);
+        using var scope = torch.NewDisposeScope();
+        using var mode = inference_mode();
+        // Convert input audio data to tensor
+        var inputTensor = torch.tensor(audioData, dtype: torch.float32)
+                              .reshape(1, 1, -1)
+                              .to(_device);
+        // Preprocess and run through the model
+        var (outputTensor, _) = this.forward(inputTensor.MoveToOuterDisposeScope());
+        // Convert output tensor to float array
+        return outputTensor.cpu().detach().data<float>().ToArray();
     }
 
     /// <summary>

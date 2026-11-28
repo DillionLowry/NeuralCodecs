@@ -3,6 +3,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Torch.AudioTools;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.Encodec;
 using NeuralCodecs.Torch.Modules.Encodec;
 using NeuralCodecs.Torch.Utils;
@@ -18,7 +19,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Neural audio codec implementation combining SEANet architecture with residual vector quantization.
 /// Provides high-quality audio compression with configurable bandwidth and streaming capabilities.
 /// </summary>
-public class Encodec : Module<Tensor, Tensor>, INeuralCodec
+public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<EncodedFrame>>, IWeightLoadable
 {
     #region Fields
 
@@ -32,7 +33,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     private float? _bandwidth;
     private EncodecLanguageModel? _lm;
     private bool _lmModelWeightsLoaded;
-    public torch.Device Device => TorchUtils.GetDevice(_config.Device);
+
 
     #endregion Fields
 
@@ -139,6 +140,9 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
 
     #region Properties
 
+    public torch.Device Device => TorchUtils.GetDevice(_config.Device);
+    public bool CanEncode => encoder is not null && quantizer is not null;
+
     /// <summary>
     /// Gets the number of bits used per codebook entry.
     /// </summary>
@@ -204,13 +208,14 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
 
     #region Methods
 
+
     /// <summary>
     /// Decodes a list of encoded frames back to audio.
     /// </summary>
     /// <param name="encodedFrames">List of encoded frames to decode.</param>
     /// <returns>Decoded audio tensor.</returns>
     /// <exception cref="ArgumentException">Thrown when no frames are provided or when segmentation configuration is invalid.</exception>
-    public Tensor Decode(List<EncodedFrame> encodedFrames)
+    public Tensor DecodeFrame(List<EncodedFrame> encodedFrames)
     {
         if (encodedFrames.Count == 0)
         {
@@ -234,6 +239,14 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
         return result;
     }
 
+    public float[] Decode(List<EncodedFrame> encodedFrames)
+    {
+        using var scope = torch.NewDisposeScope();
+        var decodedTensor = DecodeFrame(encodedFrames);
+        var decodedArray = decodedTensor.flatten().ToFloatArray();
+        return decodedArray;
+    }
+
     /// <summary>
     /// Encodes raw audio samples into compressed frames.
     /// </summary>
@@ -247,7 +260,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
         // Convert input audio data to tensor
         var inputTensor = tensor(audioData, dtype: float32, device: Device)
                                 .reshape(1, _config.Channels, -1);
-        return Encode(inputTensor);
+        return EncodeFrame(inputTensor);
     }
 
     /// <summary>
@@ -256,7 +269,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     /// <param name="x">Audio tensor to encode [batch, channels, time].</param>
     /// <returns>List of encoded frames.</returns>
     /// <exception cref="ArgumentException">Thrown when input tensor has invalid shape or channels.</exception>
-    public List<EncodedFrame> Encode(Tensor x)
+    public List<EncodedFrame> EncodeFrame(Tensor x)
     {
         using var inference = torch.inference_mode();
 
@@ -291,8 +304,20 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     /// <returns>Reconstructed audio tensor.</returns>
     public override Tensor forward(Tensor x)
     {
-        var frames = Encode(x);
-        return Decode(frames).slice(2, 0, x.size(-1), 1);
+        var frames = EncodeFrame(x);
+        return DecodeFrame(frames).slice(2, 0, x.size(-1), 1);
+    }
+
+
+
+    public float[] Run(float[] audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        using var scope = torch.NewDisposeScope();
+        var inputTensor = tensor(audio, dtype: float32, device: Device)
+                                .reshape(1, _config.Channels, -1);
+        var outputTensor = forward(inputTensor);
+        return outputTensor.flatten().ToFloatArray();
     }
 
     /// <summary>
@@ -429,6 +454,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
             encoder?.Dispose();
             decoder?.Dispose();
             quantizer?.Dispose();
+            _lm?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -454,6 +480,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
         }
     }
 
+    // TODO: offset is not used
     private EncodedFrame EncodeFrame(Tensor x, long offset)
     {
         var length = x.size(-1);

@@ -22,6 +22,8 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Config.Dia;
@@ -76,7 +78,9 @@ public class Dia : INeuralCodec
         set => _config.SpeedCorrectionMethod = value;
     }
 
-    IModelConfig INeuralCodec.Config => _config;
+    public IModelConfig Config => _config;
+    public int SampleRate => _config.SampleRate;
+    public bool CanEncode => _model.Encoder is not null;
 
     /// <summary>
     /// Gets the device used for computation.
@@ -141,7 +145,7 @@ public class Dia : INeuralCodec
     /// Loads weights from the specified path.
     /// </summary>
     /// <param name="path">Path to the weights file</param>
-    public void LoadWeights(string path) => _model.LoadWeights(path);
+    public void LoadWeights(string path, ModelLoadOptions? options) => _model.LoadWeights(path, options);
 
 #pragma warning disable IDE1006 // Naming Styles
 
@@ -845,7 +849,7 @@ public class Dia : INeuralCodec
 
             // Read samples
             var buffer = new float[samplesPerChannel * channels];
-            reader.Read(buffer, 0, buffer.Length);
+            reader.Read(buffer.AsSpan(0, buffer.Length));
 
             // Convert to mono if needed
             if (channels > 1)
@@ -1112,7 +1116,7 @@ public class Dia : INeuralCodec
                         // Read resampled audio
                         var outputLength = (int)(audioFloats.Length / speedfactor);
                         var outputBuffer = new float[outputLength];
-                        var samplesRead = highQualityResampler.Read(outputBuffer, 0, outputLength);
+                        var samplesRead = highQualityResampler.Read(outputBuffer.AsSpan(0, outputLength));
 
                         var processedAudio = new float[samplesRead];
                         Array.Copy(outputBuffer, processedAudio, samplesRead);
@@ -1149,7 +1153,7 @@ public class Dia : INeuralCodec
                         // Read resampled audio
                         var outputLength = (int)(audioFloats.Length / speedfactor);
                         var outputBuffer = new float[outputLength];
-                        var samplesRead = highQualityResampler.Read(outputBuffer, 0, outputLength);
+                        var samplesRead = highQualityResampler.Read(outputBuffer.AsSpan(0, outputLength));
 
                         var processedAudio = new float[samplesRead];
                         Array.Copy(outputBuffer, processedAudio, samplesRead);

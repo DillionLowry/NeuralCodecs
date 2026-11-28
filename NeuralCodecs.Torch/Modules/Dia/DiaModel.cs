@@ -2,6 +2,7 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.Dia;
 using NeuralCodecs.Torch.Utils;
 using TorchSharp;
@@ -11,7 +12,7 @@ using static TorchSharp.torch.nn;
 
 namespace NeuralCodecs.Torch.Modules.Dia;
 
-public class DiaModel : Module<Tensor, EncoderInferenceState, Tensor>, INeuralCodec
+public class DiaModel : Module<Tensor, EncoderInferenceState, Tensor>, IWeightLoadable
 {
     private readonly DiaConfig _config;
     private readonly Encoder encoder;
@@ -70,8 +71,9 @@ public class DiaModel : Module<Tensor, EncoderInferenceState, Tensor>, INeuralCo
     /// <exception cref="FileNotFoundException">Thrown if the file specified by <paramref name="path"/> does not exist.</exception>
     /// <exception cref="InvalidOperationException">Thrown if an error occurs while loading the weights, such as an
     /// unsupported file format or a failure during processing.</exception>
-    public void LoadWeights(string path)
+    public void LoadWeights(string path, ModelLoadOptions? options = null)
     {
+        // TODO: model load options
         if (!File.Exists(path))
         {
             throw new FileNotFoundException($"Weights not found at {path}");
