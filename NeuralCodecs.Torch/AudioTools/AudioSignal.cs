@@ -90,7 +90,7 @@ public class AudioSignal : IDisposable
             // Adjust to ensure complete blocks
             samplesToRead = samplesToRead - (samplesToRead % reader.WaveFormat.BlockAlign);
 
-            var samplesRead = reader.Read(readBuffer, 0, samplesToRead);
+            var samplesRead = reader.Read(readBuffer.AsSpan(0, samplesToRead));
             if (samplesRead == 0)
             {
                 break;
@@ -794,7 +794,7 @@ public class AudioSignal : IDisposable
         var readBuffer = new float[audioFile.WaveFormat.SampleRate * 4];
         int samplesRead;
 
-        while ((samplesRead = audioFile.Read(readBuffer, 0, readBuffer.Length)) > 0)
+        while ((samplesRead = audioFile.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
         {
             buffer.AddRange(readBuffer.Take(samplesRead));
         }

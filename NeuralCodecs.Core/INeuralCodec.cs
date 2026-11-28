@@ -29,27 +29,20 @@ namespace NeuralCodecs.Core
         /// </summary>
         bool CanEncode { get; }
 
-        /// <summary>
-        /// Encodes mono audio at <see cref="SampleRate"/> and decodes the codes back to audio.
-        /// </summary>
-        /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
-        /// <returns>
-        /// The reconstructed samples. A codec that pads the input to whole frames drops the
-        /// reconstruction of that padding, so the result is no longer than <paramref name="audio"/>.
-        /// </returns>
-        float[] Run(float[] audio);
+        ///// <summary>
+        ///// Encodes mono audio at <see cref="SampleRate"/> and decodes the codes back to audio.
+        ///// </summary>
+        ///// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+        ///// <returns>
+        ///// The reconstructed samples. A codec that pads the input to whole frames drops the
+        ///// reconstruction of that padding, so the result is no longer than <paramref name="audio"/>.
+        ///// </returns>
+        //float[] Run(float[] audio);
     }
-
-    /// <summary>
-    /// A model whose weights are loaded from a file after construction.
-    /// </summary>
-    public interface IWeightLoadable
+    public interface INeuralCodec<TInput, TEncoded> : INeuralCodec
     {
-        /// <summary>
-        /// Loads the model weights from the specified file path with optional loading options.
-        /// </summary>
-        /// <param name="path">The file path to the weights file or directory containing sharded checkpoint.</param>
-        /// <param name="options">Optional loading options for sharded checkpoints and other parameters.</param>
-        void LoadWeights(string path, ModelLoadOptions? options);
+        TInput Run(TInput audio);
+        TEncoded Encode(TInput input);
+        TInput Decode(TEncoded output);
     }
 }

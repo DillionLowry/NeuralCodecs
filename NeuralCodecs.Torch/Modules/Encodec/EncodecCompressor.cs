@@ -88,11 +88,10 @@ public static class EncodecCompressor
         // Get language model if needed
         var lm = useLm ? await model.GetLanguageModel() : null;
 
-        //if (wav.device)
         using (no_grad())
         {
             // Encode the audio in frames
-            var frames = model.Encode(wav.unsqueeze(0));
+            var frames = model.EncodeFrame(wav.unsqueeze(0));
 
             // Write metadata header
             var metadata = new Dictionary<string, object>
@@ -401,7 +400,7 @@ public static class EncodecCompressor
         // Decode final waveform
         using (no_grad())
         {
-            var wav = model.Decode(frames);
+            var wav = model.DecodeFrame(frames);
 
             // Ensure we only return exactly audioLength samples
             if (wav.shape[^1] > audioLength)

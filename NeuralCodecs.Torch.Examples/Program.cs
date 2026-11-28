@@ -574,7 +574,7 @@ namespace NeuralCodecs.Torch.Examples
             var buffer = new List<float>();
             var readBuffer = new float[audioFile.WaveFormat.SampleRate * 4];
             int samplesRead;
-            while ((samplesRead = audioFile.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            while ((samplesRead = audioFile.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
             {
                 buffer.AddRange(readBuffer.Take(samplesRead));
             }
@@ -608,7 +608,7 @@ namespace NeuralCodecs.Torch.Examples
             var readBuffer = new float[reader.WaveFormat.SampleRate * reader.WaveFormat.Channels];
             int samplesRead;
 
-            while ((samplesRead = reader.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            while ((samplesRead = reader.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
             {
                 allSamples.AddRange(readBuffer.Take(samplesRead));
             }
@@ -664,7 +664,7 @@ namespace NeuralCodecs.Torch.Examples
             var buffer = new List<float>();
             var readBuffer = new float[reader.WaveFormat.SampleRate * channels];
             int samplesRead;
-            while ((samplesRead = reader.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            while ((samplesRead = reader.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
             {
                 buffer.AddRange(readBuffer.Take(samplesRead));
             }

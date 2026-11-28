@@ -2,6 +2,7 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Modules.DAC;
 using NeuralCodecs.Torch.Utils;
@@ -17,7 +18,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Implements the Differentiable Audio Codec (DAC) neural network model.
 /// This model consists of an encoder, vector quantizer, and decoder for audio compression.
 /// </summary>
-public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
+public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<float[], float[]>, IWeightLoadable
 {
     private readonly int _encoderDim;
     private readonly int[] _encoderRates;
@@ -36,6 +37,8 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
 
     private DACConfig _config;
     public IModelConfig Config => _config;
+    public int SampleRate => _sampleRate;
+    public bool CanEncode => true;
     public ResidualVectorQuantizer Quantizer => quantizer;
 
     /// <summary>
@@ -259,7 +262,7 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     /// <param name="sampleRate">Sample rate of the input audio.</param>
     /// <param name="nQuantizers">Number of quantizers to use.</param>
     /// <returns>Dictionary containing the model's outputs including reconstructed audio and losses.</returns>
-    public Dictionary<string, Tensor> forward(
+    public Dictionary<string, Tensor> Run(
         Tensor audioData,
         int? sampleRate,
         int? nQuantizers)
@@ -307,7 +310,7 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     /// </summary>
     /// <param name="audioData">Input audio tensor.</param>
     /// <returns>Reconstructed audio tensor.</returns>
-    public float[] forward(float[] audioData)
+    public float[] Run(float[] audioData)
     {
         ArgumentNullException.ThrowIfNull(audioData);
         using var scope = torch.NewDisposeScope();
