@@ -113,23 +113,93 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 
     /// <summary>
     /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so
-    /// each group is generated separately with the same voice settings.
+    /// each group is generated separately with the same voice settings. As in the long-text path
+    /// of <see cref="Generate"/>, <see cref="OmniVoiceOptions.Duration"/> sets one speech rate for
+    /// the whole text, so the groups together last about that long. Without a
+    /// <see cref="OmniVoiceOptions.VoiceClonePrompt"/>, the first group's speech is the voice
+    /// reference for the later groups, so the voice stays the same.
     /// </summary>
     public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        // Generate checks the options again for each chunk. This reports them at the call.
+        // Each group checks the options again. This reports them at the call.
         options?.Validate();
+        var config = options ?? new OmniVoiceOptions();
+        var chunks = TextChunker.ChunkText(text, StreamChunkCharacters);
+        // One group keeps the exact duration. Several share the speech rate that gives it.
+        var stream = new StreamVoice
+        {
+            Random = config.Seed is { } seed ? new Random(seed) : Random.Shared,
+            Duration = chunks.Length == 1 ? options?.Duration : null,
+            Speed = chunks.Length > 1 && options?.Duration is { } duration
+                ? SpeedForDuration(text, options.VoiceClonePrompt, duration)
+                : options?.Speed,
+        };
         return TtsStreaming.PerChunk(
-            TextChunker.ChunkText(text, StreamChunkCharacters),
-            (chunk, token) => Generate(SingleRequest(chunk, options), options, token)[0],
+            chunks,
+            (chunk, token) => GenerateStreamChunk(chunk, options, config, stream, token),
             SampleRate,
             cancellationToken);
     }
 
     // This size covers about one or two sentences and keeps the first chunk's latency low.
     private const int StreamChunkCharacters = 300;
+
+    /// <summary>
+    /// State shared by the groups of one stream. The groups run one after another.
+    /// </summary>
+    private sealed class StreamVoice
+    {
+        public required Random Random { get; init; }
+        public double? Duration { get; init; }
+        public double? Speed { get; init; }
+        public (long[,] Codes, string Text)? Reference { get; set; }
+    }
+
+    /// <summary>
+    /// The speech rate that makes <paramref name="text"/> last <paramref name="seconds"/>, computed
+    /// as <see cref="Preprocess"/> does for a fixed duration.
+    /// </summary>
+    private double SpeedForDuration(string text, VoiceClonePrompt? prompt, double seconds)
+    {
+        var estimate = EstimateTargetTokens(text, prompt?.RefText, prompt?.RefAudioTokens.GetLength(1), 1.0);
+        var target = Math.Max(1, (int)(seconds * HiggsAudioCodec.FrameRate));
+        return estimate / (double)target;
+    }
+
+    private float[] GenerateStreamChunk(string chunk, OmniVoiceOptions? options, OmniVoiceGenerationConfig config, StreamVoice stream, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        config.Validate();
+        var request = new OmniVoiceRequest
+        {
+            Texts = [chunk],
+            Languages = [options?.Language],
+            Instructs = [options?.Instruct],
+            VoiceClonePrompts = options?.VoiceClonePrompt is { } prompt ? [prompt] : null,
+            Durations = stream.Duration is { } duration ? [duration] : null,
+            Speeds = stream.Speed is { } speed ? [speed] : null,
+        };
+        var task = Preprocess(request, config.PreprocessPrompt);
+
+        // Later groups clone the first one, with its text as the transcript, as GenerateChunked
+        // does. The output keeps the peak normalization of a request without a reference. The
+        // first group was generated at the stream's speed, so its rate carries over unchanged.
+        if (stream.Reference is { } reference)
+        {
+            task.RefAudioTokens[0] = reference.Codes;
+            task.RefTexts[0] = reference.Text;
+            task.TargetLens[0] = EstimateTargetTokens(chunk, reference.Text, reference.Codes.GetLength(1), 1.0);
+            if (task.Speed is { } speeds)
+                speeds[0] = 1.0;
+        }
+
+        var (audio, voices) = GenerateTask(task, config, stream.Random, cancellationToken);
+        if (options?.VoiceClonePrompt is null && stream.Reference is null)
+            stream.Reference = voices[0];
+        return audio[0];
+    }
 
     private static OmniVoiceRequest SingleRequest(string text, OmniVoiceOptions? options) => new()
     {
@@ -144,6 +214,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// <summary>
     /// Generates a batch and returns one 24 kHz waveform per input text.
     /// </summary>
+    /// <param name="request">Texts and per-item voice settings.</param>
+    /// <param name="config">Decoding settings. Null uses the defaults.</param>
+    /// <param name="cancellationToken">
+    /// Checked between decoding steps and chunks. A cancellation during a model run stops the run.
+    /// </param>
     public List<float[]> Generate(OmniVoiceRequest request, OmniVoiceGenerationConfig? config = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -153,43 +228,70 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 
         var random = config.Seed is { } seed ? new Random(seed) : Random.Shared;
         var task = Preprocess(request, config.PreprocessPrompt);
+        return GenerateTask(task, config, random, cancellationToken).Audio;
+    }
+
+    /// <summary>
+    /// Generates every item of a prepared task. Also returns, for each item, the codes and text of
+    /// its first generated chunk (the whole item when it was not split), which a stream uses as the
+    /// voice reference for its later groups.
+    /// </summary>
+    private (List<float[]> Audio, List<(long[,] Codes, string Text)> Voices) GenerateTask(
+        GenerationTask task, OmniVoiceGenerationConfig config, Random random, CancellationToken cancellationToken)
+    {
         var (shortIndices, longIndices) = task.GetIndices(config, HiggsAudioCodec.FrameRate);
         var single = new long[task.BatchSize][,];
         var chunked = new List<long[,]>[task.BatchSize];
+        var voices = new (long[,] Codes, string Text)[task.BatchSize];
 
         if (shortIndices.Count > 0)
         {
             var results = GenerateIterative(task.Slice(shortIndices), config, random, cancellationToken);
             for (var i = 0; i < shortIndices.Count; i++)
+            {
                 single[shortIndices[i]] = results[i];
+                voices[shortIndices[i]] = (results[i], task.Texts[shortIndices[i]]);
+            }
         }
 
         if (longIndices.Count > 0)
         {
-            var results = GenerateChunked(task.Slice(longIndices), config, random, cancellationToken);
+            var (results, texts) = GenerateChunked(task.Slice(longIndices), config, random, cancellationToken);
             for (var i = 0; i < longIndices.Count; i++)
+            {
                 chunked[longIndices[i]] = results[i];
+                voices[longIndices[i]] = (results[i][0], texts[i][0]);
+            }
         }
 
         var audio = new List<float[]>(task.BatchSize);
         for (var i = 0; i < task.BatchSize; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var waveform = chunked[i] is { } chunks
                 ? OmniVoiceAudio.CrossFadeChunks(chunks.Select(_codec.Decode).ToList(), OutputSampleRate)
                 : _codec.Decode(single[i]);
             audio.Add(PostProcess(waveform, task.RefRms[i], config));
         }
-        return audio;
+        return (audio, [.. voices]);
     }
 
     /// <summary>
     /// Runs iterative decoding for one text and returns codes shaped (codebooks, frames).
     /// </summary>
+    /// <param name="text">Text to synthesize.</param>
+    /// <param name="language">Language name or id. Null lets the model infer it.</param>
+    /// <param name="voicePrompt">Voice to clone. Null picks a voice automatically.</param>
+    /// <param name="config">Decoding settings. Null uses the defaults.</param>
+    /// <param name="cancellationToken">
+    /// Checked between decoding steps. A cancellation during a model run stops the run.
+    /// </param>
     public long[,] DecodeTokens(
         string text,
         string? language = null,
         VoiceClonePrompt? voicePrompt = null,
-        OmniVoiceGenerationConfig? config = null)
+        OmniVoiceGenerationConfig? config = null,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         config ??= new OmniVoiceGenerationConfig();
@@ -201,7 +303,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             Languages = [language],
             VoiceClonePrompts = voicePrompt is null ? null : [voicePrompt],
         }, config.PreprocessPrompt);
-        return GenerateIterative(task, config, random, CancellationToken.None)[0];
+        return GenerateIterative(task, config, random, cancellationToken)[0];
     }
 
     /// <summary>
@@ -249,7 +351,10 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         if (seconds > 20)
             Trace.TraceWarning(
                 $"Reference audio is {seconds:F1}s long (>20s). This may slow generation, use more memory, " +
-                "and reduce cloning quality. A 3-10s reference is recommended.");
+                "and reduce cloning quality. A 3-10s reference is recommended." +
+                (refText is null
+                    ? ""
+                    : " It was not trimmed because a transcript was given and would no longer match. Trim the audio and its transcript together."));
 
         if (refText is null)
         {
@@ -323,17 +428,34 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 
     private static void ValidateCore(InferenceSession session, string path)
     {
-        if (!session.InputMetadata.TryGetValue("attention_mask", out var mask)
-            || mask.Dimensions.Length != 4
-            || mask.ElementType != typeof(bool)
-            || !session.InputMetadata.ContainsKey("input_ids")
-            || !session.InputMetadata.ContainsKey("audio_mask")
-            || !session.OutputMetadata.ContainsKey("logits"))
+        var inputs = session.InputMetadata;
+        if (!HasTensor(inputs, "input_ids", typeof(long), 3, (1, NumCodebooks))
+            || !HasTensor(inputs, "audio_mask", typeof(bool), 2)
+            || !HasTensor(inputs, "attention_mask", typeof(bool), 4, (1, 1))
+            || !HasTensor(session.OutputMetadata, "logits", typeof(float), 4, (1, NumCodebooks), (3, AudioVocabSize)))
         {
             throw new InvalidDataException(
-                $"{path} is not a bidirectional OmniVoice core. It must take input_ids, audio_mask, " +
-                "and a 4D boolean attention_mask, and return logits.");
+                $"{path} is not a bidirectional OmniVoice core. It must take input_ids (int64, [batch, {NumCodebooks}, seq]), " +
+                "audio_mask (bool, [batch, seq]) and attention_mask (bool, [batch, 1, seq, seq]), " +
+                $"and return logits (float, [batch, {NumCodebooks}, seq, {AudioVocabSize}]).");
         }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is a tensor of this element type and rank whose listed axes
+    /// have the given size or are dynamic.
+    /// </summary>
+    private static bool HasTensor(IReadOnlyDictionary<string, NodeMetadata> metadata, string name, Type elementType, int rank,
+        params (int Axis, int Size)[] fixedAxes)
+    {
+        if (!metadata.TryGetValue(name, out var node) || !node.IsTensor || node.ElementType != elementType || node.Dimensions.Length != rank)
+            return false;
+        foreach (var (axis, size) in fixedAxes)
+        {
+            if (node.Dimensions[axis] >= 0 && node.Dimensions[axis] != size)
+                return false;
+        }
+        return true;
     }
 
     private GenerationTask Preprocess(OmniVoiceRequest request, bool preprocessPrompt)
@@ -527,24 +649,50 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                 batchAttention[(unconditional * maxLength + d) * maxLength + d] = true;
         }
 
+        // Scratch buffers are allocated once and reused by every step.
         var tokens = new long[batch][];
         var schedules = new int[batch][];
+        var predicted = new int[batch][];
+        var scores = new float[batch][];
+        var chosen = new int[batch][];
         for (var i = 0; i < batch; i++)
         {
             tokens[i] = new long[NumCodebooks * task.TargetLens[i]];
             Array.Fill(tokens[i], AudioMaskId);
             schedules[i] = BuildSchedule(tokens[i].Length, config.NumStep, config.TShift);
+            predicted[i] = new int[tokens[i].Length];
+            scores[i] = new float[tokens[i].Length];
+            chosen[i] = new int[tokens[i].Length];
         }
 
+        var logits = new float[(long)rows * NumCodebooks * maxLength * AudioVocabSize];
         using var idsValue = OrtValue.CreateTensorValueFromMemory(batchIds, [rows, NumCodebooks, maxLength]);
         using var audioValue = OrtValue.CreateTensorValueFromMemory(batchAudioMask, [rows, maxLength]);
         using var attentionValue = OrtValue.CreateTensorValueFromMemory(batchAttention, [rows, 1, maxLength, maxLength]);
+        using var logitsValue = OrtValue.CreateTensorValueFromMemory(logits, [rows, NumCodebooks, maxLength, AudioVocabSize]);
         OrtValue[] coreValues = [idsValue, audioValue, attentionValue];
+        OrtValue[] coreOutputs = [logitsValue];
+
+        var selector = new TopSelector();
+        var sampling = config.ClassTemperature > 0 ? new ClassSampling() : null;
+        using var threadBuffers = new ThreadLocal<PredictionBuffers>(() => new PredictionBuffers());
+        var items = Enumerable.Range(0, batch)
+            .Select(i => new PredictionItem(i, batch + i, inputs[i].Length - task.TargetLens[i], task.TargetLens[i]))
+            .ToArray();
+
+        // A cancellation during a run sets the terminate flag, so ORT stops between nodes.
+        _runOptions.Terminate = false;
+        using var registration = cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, _runOptions);
 
         for (var step = 0; step < config.NumStep; step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var outputs = _core.Run(_runOptions, CoreInputs, coreValues, CoreOutputs);
+            RunCore(coreValues, coreOutputs, cancellationToken);
+
+            if (sampling is null)
+                PredictGreedy(logits, [.. items.Where(item => schedules[item.Index][step] > 0)], maxLength, config.GuidanceScale,
+                    threadBuffers, predicted, scores);
+
             for (var i = 0; i < batch; i++)
             {
                 var count = schedules[i][step];
@@ -552,31 +700,34 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                     continue;
 
                 var targetLength = task.TargetLens[i];
-                var offset = inputs[i].Length - targetLength;
-                var predicted = new int[NumCodebooks * targetLength];
-                var scores = new float[predicted.Length];
-                PredictTokens(outputs[0], i, batch + i, offset, targetLength, maxLength, config, random, predicted, scores);
+                var offset = items[i].Offset;
+                if (sampling is not null)
+                    PredictSampled(logits, items[i], maxLength, config, random, sampling, predicted[i], scores[i]);
 
+                var itemScores = scores[i];
                 for (var c = 0; c < NumCodebooks; c++)
                 {
                     var penalty = c * config.LayerPenaltyFactor;
                     for (var t = 0; t < targetLength; t++)
                     {
                         var index = c * targetLength + t;
-                        var score = scores[index] - penalty;
+                        var score = itemScores[index] - penalty;
                         if (config.PositionTemperature > 0)
                             score = score / config.PositionTemperature + GumbelNoise(random);
-                        scores[index] = tokens[i][index] != AudioMaskId ? float.NegativeInfinity : score;
+                        itemScores[index] = tokens[i][index] != AudioMaskId ? float.NegativeInfinity : score;
                     }
                 }
 
-                foreach (var index in TopIndices(scores, count))
+                var selected = selector.Select(itemScores, count, chosen[i]);
+                for (var k = 0; k < selected; k++)
                 {
+                    var index = chosen[i][k];
                     var c = index / targetLength;
                     var t = index % targetLength;
-                    tokens[i][index] = predicted[index];
-                    batchIds[(i * NumCodebooks + c) * maxLength + offset + t] = predicted[index];
-                    batchIds[((batch + i) * NumCodebooks + c) * maxLength + t] = predicted[index];
+                    var token = predicted[i][index];
+                    tokens[i][index] = token;
+                    batchIds[(i * NumCodebooks + c) * maxLength + offset + t] = token;
+                    batchIds[((batch + i) * NumCodebooks + c) * maxLength + t] = token;
                 }
             }
         }
@@ -598,47 +749,86 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             Array.Fill(attention, true, (row * maxLength + q) * maxLength, blockLength);
     }
 
-    private static void PredictTokens(
-        OrtValue logitsValue,
-        int conditionalRow,
-        int unconditionalRow,
-        int offset,
-        int targetLength,
+    private void RunCore(OrtValue[] inputs, OrtValue[] outputs, CancellationToken cancellationToken)
+    {
+        try
+        {
+            _core.Run(_runOptions, CoreInputs, inputs, CoreOutputs, outputs);
+        }
+        catch (OnnxRuntimeException ex) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("OmniVoice generation was canceled.", ex, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// One batch item's rows and target span in the core's logits.
+    /// </summary>
+    private readonly record struct PredictionItem(int Index, int UnconditionalRow, int Offset, int TargetLength)
+    {
+        public int Positions => NumCodebooks * TargetLength;
+    }
+
+    /// <summary>
+    /// Predicts the most likely token at every position of the active items. Greedy prediction
+    /// draws no random numbers, so all positions of all items run in one parallel loop.
+    /// </summary>
+    private static void PredictGreedy(
+        float[] logits,
+        PredictionItem[] active,
+        int maxLength,
+        float guidanceScale,
+        ThreadLocal<PredictionBuffers> threadBuffers,
+        int[][] predicted,
+        float[][] scores)
+    {
+        if (active.Length == 0)
+            return;
+
+        var starts = new int[active.Length];
+        var total = 0;
+        for (var j = 0; j < active.Length; j++)
+        {
+            starts[j] = total;
+            total += active[j].Positions;
+        }
+
+        Parallel.For(0, total, flat =>
+        {
+            var j = Array.BinarySearch(starts, flat);
+            if (j < 0)
+                j = ~j - 1;
+            var item = active[j];
+            var index = flat - starts[j];
+            var buffers = threadBuffers.Value!;
+            var best = ComputeLogProbs(logits, item.Index, item.UnconditionalRow, item.Offset, item.TargetLength, maxLength,
+                guidanceScale, index, buffers);
+            scores[item.Index][index] = buffers.LogProbs[best];
+            predicted[item.Index][index] = best;
+        });
+    }
+
+    /// <summary>
+    /// Samples a token at every position of one item. Class sampling draws random numbers in
+    /// position order to stay reproducible, so it runs sequentially.
+    /// </summary>
+    private static void PredictSampled(
+        float[] logits,
+        PredictionItem item,
         int maxLength,
         OmniVoiceGenerationConfig config,
         Random random,
+        ClassSampling sampling,
         int[] predicted,
         float[] scores)
     {
-        var total = NumCodebooks * targetLength;
-
-        if (config.ClassTemperature > 0)
+        for (var index = 0; index < item.Positions; index++)
         {
-            // Class sampling must draw random numbers in position order to stay reproducible.
-            var logits = logitsValue.GetTensorDataAsSpan<float>();
-            var buffers = new PredictionBuffers();
-            var topCount = (int)Math.Ceiling(TopKRatio * AudioVocabSize);
-            var order = new int[AudioVocabSize];
-            for (var index = 0; index < total; index++)
-            {
-                var best = ComputeLogProbs(logits, conditionalRow, unconditionalRow, offset, targetLength, maxLength,
-                    config.GuidanceScale, index, buffers);
-                scores[index] = buffers.LogProbs[best];
-                predicted[index] = SampleClass(buffers.LogProbs, topCount, config.ClassTemperature, random, order);
-            }
-            return;
+            var best = ComputeLogProbs(logits, item.Index, item.UnconditionalRow, item.Offset, item.TargetLength, maxLength,
+                config.GuidanceScale, index, sampling.Buffers);
+            scores[index] = sampling.Buffers.LogProbs[best];
+            predicted[index] = SampleClass(sampling.Buffers.LogProbs, config.ClassTemperature, random, sampling);
         }
-
-        // Greedy prediction uses no random numbers, so each position can be computed independently.
-        Parallel.For(0, total, static () => new PredictionBuffers(), (index, _, buffers) =>
-        {
-            var logits = logitsValue.GetTensorDataAsSpan<float>();
-            var best = ComputeLogProbs(logits, conditionalRow, unconditionalRow, offset, targetLength, maxLength,
-                config.GuidanceScale, index, buffers);
-            scores[index] = buffers.LogProbs[best];
-            predicted[index] = best;
-            return buffers;
-        }, static _ => { });
     }
 
     private static int ComputeLogProbs(
@@ -685,26 +875,79 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         public readonly float[] LogProbs = new float[AudioVocabSize];
     }
 
-    private static int SampleClass(ReadOnlySpan<float> logProbs, int topCount, float temperature, Random random, int[] order)
+    /// <summary>
+    /// Buffers for class sampling, reused across positions and steps.
+    /// </summary>
+    private sealed class ClassSampling
     {
-        for (var i = 0; i < order.Length; i++)
-            order[i] = i;
-        var values = logProbs.ToArray();
-        Array.Sort(order, (a, b) =>
-        {
-            var comparison = values[b].CompareTo(values[a]);
-            return comparison != 0 ? comparison : a.CompareTo(b);
-        });
+        public readonly PredictionBuffers Buffers = new();
+        public readonly TopSelector Selector = new();
+        public readonly int[] Order = new int[ClassTopCount];
+    }
+
+    private static readonly int ClassTopCount = (int)Math.Ceiling(TopKRatio * AudioVocabSize);
+
+    /// <summary>
+    /// Adds Gumbel noise to the top 10% of tokens, in descending order of log probability with ties
+    /// to the lower id, and returns the token with the highest noisy score.
+    /// </summary>
+    private static int SampleClass(ReadOnlySpan<float> logProbs, float temperature, Random random, ClassSampling sampling)
+    {
+        var order = sampling.Order;
+        var count = sampling.Selector.Select(logProbs, ClassTopCount, order);
 
         var bestIndex = order[0];
         var bestValue = float.NegativeInfinity;
-        for (var i = 0; i < topCount; i++)
+        for (var i = 0; i < count; i++)
         {
-            var candidate = values[order[i]] / temperature + GumbelNoise(random);
+            var candidate = logProbs[order[i]] / temperature + GumbelNoise(random);
             if (candidate > bestValue)
                 (bestValue, bestIndex) = (candidate, order[i]);
         }
         return bestIndex;
+    }
+
+    /// <summary>
+    /// Finds the indices of the largest values with a bounded heap, in O(n log k) instead of a full
+    /// sort. The result is the same as the first k of a descending sort that breaks ties by the
+    /// lower index.
+    /// </summary>
+    private sealed class TopSelector
+    {
+        // Orders the worst candidate first: a lower value, or an equal value at a higher index.
+        private static readonly IComparer<(float Value, int Index)> WorstFirst =
+            Comparer<(float Value, int Index)>.Create(static (a, b) =>
+            {
+                var comparison = a.Value.CompareTo(b.Value);
+                return comparison != 0 ? comparison : b.Index.CompareTo(a.Index);
+            });
+
+        private readonly PriorityQueue<int, (float Value, int Index)> _heap = new(WorstFirst);
+
+        /// <summary>
+        /// Writes the indices of the <paramref name="count"/> largest values to
+        /// <paramref name="result"/>, largest first, and returns how many were written.
+        /// </summary>
+        public int Select(ReadOnlySpan<float> values, int count, Span<int> result)
+        {
+            count = Math.Min(count, values.Length);
+            if (count <= 0)
+                return 0;
+
+            _heap.Clear();
+            for (var i = 0; i < values.Length; i++)
+            {
+                var key = (values[i], i);
+                if (_heap.Count < count)
+                    _heap.Enqueue(i, key);
+                else if (_heap.TryPeek(out _, out var worst) && WorstFirst.Compare(key, worst) > 0)
+                    _heap.DequeueEnqueue(i, key);
+            }
+
+            for (var k = count - 1; k >= 0; k--)
+                result[k] = _heap.Dequeue();
+            return count;
+        }
     }
 
     private static float GumbelNoise(Random random)
@@ -738,20 +981,12 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return best;
     }
 
-    private static int[] TopIndices(float[] scores, int count)
-    {
-        var indices = new int[scores.Length];
-        for (var i = 0; i < indices.Length; i++)
-            indices[i] = i;
-        Array.Sort(indices, (a, b) =>
-        {
-            var comparison = scores[b].CompareTo(scores[a]);
-            return comparison != 0 ? comparison : a.CompareTo(b);
-        });
-        return indices[..count];
-    }
-
-    private List<List<long[,]>> GenerateChunked(GenerationTask task, OmniVoiceGenerationConfig config, Random random, CancellationToken cancellationToken)
+    /// <summary>
+    /// Splits each item's text into chunks and generates them in turn. Returns the codes and the
+    /// text of every chunk per item.
+    /// </summary>
+    private (List<List<long[,]>> Codes, List<List<string>> Texts) GenerateChunked(
+        GenerationTask task, OmniVoiceGenerationConfig config, Random random, CancellationToken cancellationToken)
     {
         var batch = task.BatchSize;
         var allChunks = new List<List<string>>(batch);
@@ -770,10 +1005,14 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         var results = Enumerable.Range(0, batch).Select(_ => new List<long[,]>()).ToList();
         var maxChunks = allChunks.Max(chunks => chunks.Count);
 
-        void RunBatch(List<int> indices, List<string> texts, List<long[,]?> refAudio, List<string?> refTexts)
+        // A chunk that clones the item's own first chunk gets the speech rate from that chunk, which
+        // was generated at the item's speed, so the speed is not applied again. Upstream applies it
+        // again, which made Speed 1.5 about 2.25 and shortened a fixed Duration.
+        void RunBatch(List<int> indices, List<string> texts, List<long[,]?> refAudio, List<string?> refTexts, bool referenceIsGenerated = false)
         {
             var targetLens = indices
-                .Select((item, j) => EstimateTargetTokens(texts[j], refTexts[j], refAudio[j]?.GetLength(1), task.Speed?[item] ?? 1.0))
+                .Select((item, j) => EstimateTargetTokens(texts[j], refTexts[j], refAudio[j]?.GetLength(1),
+                    referenceIsGenerated ? 1.0 : task.Speed?[item] ?? 1.0))
                 .ToList();
             var subTask = new GenerationTask
             {
@@ -803,7 +1042,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                         [.. indices.Select(i => task.RefAudioTokens[i])],
                         [.. indices.Select(i => task.RefTexts[i])]);
             }
-            return results;
+            return (results, allChunks);
         }
 
         var first = Enumerable.Range(0, batch).Where(i => allChunks[i].Count > 0).ToList();
@@ -817,9 +1056,10 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             if (indices.Count > 0)
                 RunBatch(indices, [.. indices.Select(i => allChunks[i][chunk])],
                     [.. indices.Select(i => (long[,]?)results[i][0])],
-                    [.. indices.Select(i => (string?)allChunks[i][0])]);
+                    [.. indices.Select(i => (string?)allChunks[i][0])],
+                    referenceIsGenerated: true);
         }
-        return results;
+        return (results, allChunks);
     }
 
     private static float[] PostProcess(float[] audio, float? refRms, OmniVoiceGenerationConfig config)
