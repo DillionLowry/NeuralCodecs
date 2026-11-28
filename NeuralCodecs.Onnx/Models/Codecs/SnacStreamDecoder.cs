@@ -89,7 +89,7 @@ internal sealed class SnacStreamDecoder
         float[] audio;
         try
         {
-            audio = _decoder.Decode(codes);
+            audio = _decoder.DecodeOrt(codes);
         }
         finally
         {

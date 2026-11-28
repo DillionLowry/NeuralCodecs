@@ -3,7 +3,6 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 using NeuralCodecs.Onnx.Models.Chatterbox;
 using NeuralCodecs.Onnx.Models.Maya1;
-using NeuralCodecs.Onnx.Models.NeuCodec;
 using NeuralCodecs.Onnx.Models.Orpheus;
 using NeuralCodecs.Onnx.Models.OuteTTS;
 using NeuralCodecs.Onnx.Models.Parakeet;
@@ -267,41 +266,41 @@ public static class SmokeRunner
     private static SmokeCase LoadDac(bool gpu, string outputDir)
     {
         var dir = ExampleSettings.Current.DAC.ModelDirectory;
-        IOnnxCodec model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
+        var model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac")), model.SampleRate));
+            new SmokeOutput((await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac"))).ToArray(), model.OutputSampleRate));
     }
 
     private static SmokeCase LoadSnac(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.SNAC;
-        IOnnxCodec model = new SNAC(settings.EncoderPath, settings.DecoderPath, SNACConfig.SNAC24kHz, Runtime(gpu));
+        var model = new SNAC(settings.EncoderPath, settings.DecoderPath, SNACConfig.SNAC24kHz, Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "snac")), model.SampleRate));
+            new SmokeOutput((await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "snac"))).ToArray(), model.OutputSampleRate));
     }
 
     private static SmokeCase LoadMimi(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.Mimi;
-        IOnnxCodec model = new Mimi(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
+        var model = new Mimi(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "mimi")), model.SampleRate));
+            new SmokeOutput((await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "mimi"))).ToArray(), model.OutputSampleRate));
     }
 
     private static SmokeCase LoadNeMoNano(bool gpu, string outputDir)
     {
         var settings = ExampleSettings.Current.NeMoNano;
-        IOnnxCodec model = new NeMoNano(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
+        var model = new NeMoNano(settings.EncoderPath, settings.DecoderPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput(await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.SpeechSamplePath, TempWav(outputDir, "nemo-nano")), model.SampleRate));
+            new SmokeOutput((await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.SpeechSamplePath, TempWav(outputDir, "nemo-nano"))).ToArray(), model.OutputSampleRate));
     }
 
     private static SmokeCase LoadNeuCodec(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.NeuTTS;
         var codes = NeuTTS.LoadReferenceCodes(settings.ReferenceCodesPath);
-        var model = new NeuCodecDecoder(settings.CodecModelPath, runtimeOptions: Runtime(gpu));
-        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.DecodeToMonoAudio(codes), NeuCodecDecoder.SampleRate)));
+        var model = new NeuCodec(settings.CodecModelPath, runtimeOptions: Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.DecodeToMonoAudio(codes), NeuCodec.SampleRate)));
     }
 
     private static SmokeCase LoadParakeet(bool gpu, string _)
@@ -364,7 +363,7 @@ public static class SmokeRunner
         var referenceText = File.ReadAllText(settings.ReferenceTextPath);
         var model = new NeuTTS(settings.ModelDirectory, settings.CodecModelPath, Runtime(gpu));
         return new SmokeCase(model, () =>
-            Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, codes, referenceText), NeuCodecDecoder.SampleRate)));
+            Task.FromResult(new SmokeOutput(model.Synthesize(SpeechText, codes, referenceText), NeuCodec.SampleRate)));
     }
 
     private static SmokeCase LoadPiper(bool gpu, string _)

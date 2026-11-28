@@ -1,4 +1,4 @@
-﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Configuration;
 using TorchSharp;
 using static TorchSharp.torch;
 using static TorchSharp.torch.nn;
@@ -79,6 +79,23 @@ public static class TorchUtils
 
         var values = (offset.gather(-1, indices) * x) + slope.gather(-1, indices);
         return values.movedim([-1], [dim]).MoveToOuterDisposeScope();
+    }
+
+    /// <summary>
+    /// Copies samples into a float32 tensor shaped [1, channels, samples / channels] on <paramref name="device"/>.
+    /// </summary>
+    /// <param name="audio">Samples, channel-major (all of channel 0, then channel 1) when <paramref name="channels"/> is above 1.</param>
+    /// <param name="device">Device for the tensor.</param>
+    /// <param name="channels">Number of channels.</param>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty or not a whole number of frames.</exception>
+    public static Tensor AudioToTensor(ReadOnlyMemory<float> audio, Device device, int channels = 1)
+    {
+        if (audio.IsEmpty)
+            throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
+        if (audio.Length % channels != 0)
+            throw new ArgumentException($"Audio has {audio.Length} samples, which is not a multiple of {channels} channels.", nameof(audio));
+
+        return tensor(audio.ToArray(), dtype: float32).reshape(1, channels, -1).to(device);
     }
 
     /// <summary>

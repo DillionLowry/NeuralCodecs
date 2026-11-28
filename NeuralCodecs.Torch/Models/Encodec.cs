@@ -19,7 +19,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Neural audio codec implementation combining SEANet architecture with residual vector quantization.
 /// Provides high-quality audio compression with configurable bandwidth and streaming capabilities.
 /// </summary>
-public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<EncodedFrame>>, IWeightLoadable
+public class Encodec : Module<Tensor, Tensor>, INeuralCodec<List<EncodedFrame>>, IWeightLoadable
 {
     #region Fields
 
@@ -140,8 +140,18 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<Encode
 
     #region Properties
 
+    /// <summary>
+    /// Gets the device the model runs on.
+    /// </summary>
     public torch.Device Device => TorchUtils.GetDevice(_config.Device);
+    /// <inheritdoc/>
     public bool CanEncode => encoder is not null && quantizer is not null;
+
+    /// <inheritdoc/>
+    public int InputSampleRate => SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => SampleRate;
 
     /// <summary>
     /// Gets the number of bits used per codebook entry.
@@ -208,14 +218,13 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<Encode
 
     #region Methods
 
-
     /// <summary>
     /// Decodes a list of encoded frames back to audio.
     /// </summary>
     /// <param name="encodedFrames">List of encoded frames to decode.</param>
     /// <returns>Decoded audio tensor.</returns>
     /// <exception cref="ArgumentException">Thrown when no frames are provided or when segmentation configuration is invalid.</exception>
-    public Tensor DecodeFrame(List<EncodedFrame> encodedFrames)
+    public Tensor DecodeTensor(List<EncodedFrame> encodedFrames)
     {
         if (encodedFrames.Count == 0)
         {
@@ -239,28 +248,44 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<Encode
         return result;
     }
 
-    public float[] Decode(List<EncodedFrame> encodedFrames)
+    /// <summary>
+    /// Decodes frames from <see cref="Encode(ReadOnlyMemory{float})"/> to audio.
+    /// </summary>
+    /// <param name="codes">Encoded frames in order.</param>
+    /// <returns>
+    /// Audio at <see cref="SampleRate"/>. With more than one channel the samples are channel-major.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException">No frames are given, or the frame count does not fit the segmentation.</exception>
+    public AudioResult Decode(List<EncodedFrame> codes)
     {
+        ArgumentNullException.ThrowIfNull(codes);
         using var scope = torch.NewDisposeScope();
-        var decodedTensor = DecodeFrame(encodedFrames);
-        var decodedArray = decodedTensor.flatten().ToFloatArray();
-        return decodedArray;
+        using var inference = torch.inference_mode();
+        return new AudioResult(DecodeTensor(codes).ToFloatArray(), SampleRate);
     }
 
     /// <summary>
-    /// Encodes raw audio samples into compressed frames.
+    /// Encodes audio into compressed frames, one per segment, or one for the whole input when the
+    /// model has no segmentation.
     /// </summary>
-    /// <param name="audioData">Array of audio samples to encode.</param>
+    /// <param name="audio">
+    /// Samples at <see cref="SampleRate"/>. With more than one channel the samples are channel-major
+    /// (all of channel 0, then channel 1).
+    /// </param>
     /// <returns>List of encoded frames.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when audioData is null.</exception>
-    public List<EncodedFrame> Encode(float[] audioData)
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty or not a whole number of frames.</exception>
+    public List<EncodedFrame> Encode(ReadOnlyMemory<float> audio)
     {
-        ArgumentNullException.ThrowIfNull(audioData);
-
-        // Convert input audio data to tensor
-        var inputTensor = tensor(audioData, dtype: float32, device: Device)
-                                .reshape(1, _config.Channels, -1);
-        return EncodeFrame(inputTensor);
+        using var scope = torch.NewDisposeScope();
+        var inputTensor = TorchUtils.AudioToTensor(audio, Device, _config.Channels);
+        var frames = EncodeTensor(inputTensor);
+        foreach (var frame in frames)
+        {
+            frame.Codes.MoveToOuterDisposeScope();
+            frame.Scale?.MoveToOuterDisposeScope();
+        }
+        return frames;
     }
 
     /// <summary>
@@ -269,7 +294,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<Encode
     /// <param name="x">Audio tensor to encode [batch, channels, time].</param>
     /// <returns>List of encoded frames.</returns>
     /// <exception cref="ArgumentException">Thrown when input tensor has invalid shape or channels.</exception>
-    public List<EncodedFrame> EncodeFrame(Tensor x)
+    public List<EncodedFrame> EncodeTensor(Tensor x)
     {
         using var inference = torch.inference_mode();
 
@@ -304,20 +329,20 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<float[], List<Encode
     /// <returns>Reconstructed audio tensor.</returns>
     public override Tensor forward(Tensor x)
     {
-        var frames = EncodeFrame(x);
-        return DecodeFrame(frames).slice(2, 0, x.size(-1), 1);
+        var frames = EncodeTensor(x);
+        return DecodeTensor(frames).slice(2, 0, x.size(-1), 1);
     }
 
 
 
-    public float[] Run(float[] audio)
+    /// <inheritdoc/>
+    /// <remarks>With more than one channel the input and output samples are channel-major.</remarks>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
     {
-        ArgumentNullException.ThrowIfNull(audio);
         using var scope = torch.NewDisposeScope();
-        var inputTensor = tensor(audio, dtype: float32, device: Device)
-                                .reshape(1, _config.Channels, -1);
-        var outputTensor = forward(inputTensor);
-        return outputTensor.flatten().ToFloatArray();
+        var inputTensor = TorchUtils.AudioToTensor(audio, Device, _config.Channels);
+        using var inference = torch.inference_mode();
+        return new AudioResult(forward(inputTensor).ToFloatArray(), SampleRate);
     }
 
     /// <summary>

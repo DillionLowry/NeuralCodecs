@@ -1,16 +1,22 @@
-﻿using NeuralCodecs.Core.Loading;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Loading;
 
 namespace NeuralCodecs.Torch.Config;
 
-
 /// <summary>
-/// A model whose weights are loaded from a file after construction.
+/// A TorchSharp model whose weights are loaded from a file after construction.
 /// </summary>
-public interface IWeightLoadable
+/// <remarks>
+/// <see cref="TorchModelLoader"/> creates models of this type from their config and then calls
+/// <see cref="LoadWeights"/>.
+/// </remarks>
+public interface IWeightLoadable : IDisposable
 {
+    /// <summary>
+    /// Gets the configuration the model was created with.
+    /// </summary>
+    IModelConfig Config { get; }
+
     /// <summary>
     /// Loads the model weights from the specified file path with optional loading options.
     /// </summary>

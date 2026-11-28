@@ -1,4 +1,4 @@
-﻿using NAudio.Utils;
+using NAudio.Utils;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NeuralCodecs.Core.Configuration;
@@ -246,7 +246,7 @@ namespace NeuralCodecs.Torch.Examples
             var processedAudio = model.Decode(codes);
 
             Report("Saving Audio...", ctx);
-            SaveAudio(outputPath, processedAudio, model.Config.SampleRate, channels: 1);
+            SaveAudio(outputPath, processedAudio.ToArray(), processedAudio.SampleRate, channels: 1);
         }
 
         public static async Task DACEncodeDecode(string modelPath, string inputPath, string outputPath, DACConfig config, bool useAudioSignal = false, StatusContext? ctx = null)
@@ -286,7 +286,7 @@ namespace NeuralCodecs.Torch.Examples
                 var decoded = model.Decode(encoded);
 
                 Report("Saving Audio...", ctx);
-                SaveAudio(outputPath, decoded, model.Config.SampleRate, channels: 1);
+                SaveAudio(outputPath, decoded.ToArray(), decoded.SampleRate, channels: 1);
             }
         }
 
@@ -309,7 +309,7 @@ namespace NeuralCodecs.Torch.Examples
                 List<EncodedFrame> encoded = model.Encode(audio);
 
                 Report("Decoding audio...", ctx);
-                var decoded = model.Decode(encoded);
+                var decoded = model.DecodeTensor(encoded);
 
                 Report("Saving Audio...", ctx);
                 SaveEncodecAudio(decoded, outputPath, model.Config.SampleRate, rescale: false);

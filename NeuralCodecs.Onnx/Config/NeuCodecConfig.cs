@@ -41,14 +41,14 @@ public class NeuCodecConfig() : IModelConfig
 
     /// <summary>
     /// Output sample rate in Hz. The published decoders produce 24 kHz audio, and
-    /// <see cref="Models.NeuCodec.NeuCodecDecoder"/> rejects any other value.
+    /// <see cref="Models.NeuCodec"/> rejects any other value.
     /// </summary>
     [JsonPropertyName("sample_rate")]
     public int SampleRate { get; set; } = 24000;
 
     /// <summary>
     /// Samples per code at <see cref="SampleRate"/>. The published decoders use 480 (50 Hz codes at
-    /// 24 kHz), and <see cref="Models.NeuCodec.NeuCodecDecoder"/> rejects any other value.
+    /// 24 kHz), and <see cref="Models.NeuCodec"/> rejects any other value.
     /// </summary>
     [JsonPropertyName("hop_length")]
     public int HopLength { get; set; } = 480;
@@ -166,12 +166,12 @@ public class NeuCodecConfig() : IModelConfig
     /// <exception cref="ArgumentOutOfRangeException">A setting is not supported.</exception>
     public void Validate()
     {
-        if (SampleRate != Models.NeuCodec.NeuCodecDecoder.SampleRate)
+        if (SampleRate != Models.NeuCodec.SampleRate)
             throw new ArgumentOutOfRangeException(nameof(SampleRate), SampleRate,
-                $"The NeuCodec decoder produces {Models.NeuCodec.NeuCodecDecoder.SampleRate} Hz audio.");
-        if (HopLength != Models.NeuCodec.NeuCodecDecoder.HopLength)
+                $"The NeuCodec decoder produces {Models.NeuCodec.SampleRate} Hz audio.");
+        if (HopLength != Models.NeuCodec.HopLength)
             throw new ArgumentOutOfRangeException(nameof(HopLength), HopLength,
-                $"The NeuCodec decoder uses {Models.NeuCodec.NeuCodecDecoder.HopLength} samples per code.");
+                $"The NeuCodec decoder uses {Models.NeuCodec.HopLength} samples per code.");
         if (MinCode < 0 || MinCode > MaxCode)
             throw new ArgumentOutOfRangeException(nameof(MinCode), MinCode, $"MinCode must be between 0 and MaxCode ({MaxCode}).");
         if (MaxCode > MaxSupportedCode)

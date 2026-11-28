@@ -2,9 +2,9 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.NeuCodec;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
@@ -25,7 +25,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     private readonly Tokenizer _tokenizer;
     private readonly int[] _endTokenIds;
     private readonly NeuTTSPhonemizer _phonemizer;
-    private readonly NeuCodecDecoder? _neuCodecDecoder;
+    private readonly NeuCodec? _neuCodecDecoder;
     private readonly string _modelPath;
     private readonly string? _codecModelPath;
     private readonly bool _ownsModel;
@@ -44,7 +44,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// <summary>
     /// Sample rate of the generated audio.
     /// </summary>
-    public int SampleRate => NeuCodecDecoder.SampleRate;
+    public int SampleRate => NeuCodec.SampleRate;
 
     /// <summary>
     /// Loads NeuTTS from a GenAI model directory and a NeuCodec decoder file.
@@ -82,7 +82,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
             _phonemizer = CreatePhonemizer(espeakConfig);
             // The codec keeps its own device (NeuCodecConfig.Device, CPU), where it is about 12x
             // faster than on CUDA but the other runtime settings carry over.
-            _neuCodecDecoder = new NeuCodecDecoder(codecModelPath,
+            _neuCodecDecoder = new NeuCodec(codecModelPath,
                 runtimeOptions: runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null });
         }
         catch (Exception ex)
@@ -109,7 +109,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// <param name="codecRuntimeOptions">
     /// ONNX Runtime settings for the codec decoder. Unset values use the decoder's defaults. The
     /// decoder keeps its own device (CPU) and ignores <see cref="OnnxRuntimeOptions.Device"/>, so
-    /// to choose it, create a <see cref="NeuCodecDecoder"/> with a <see cref="NeuCodecConfig"/>
+    /// to choose it, create a <see cref="NeuCodec"/> with a <see cref="NeuCodecConfig"/>
     /// and use the constructor that takes one.
     /// </param>
     /// <exception cref="ArgumentException">The codec path is null or empty.</exception>
@@ -132,7 +132,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             VerifySpeechTokenLayout(_tokenizer);
             _phonemizer = CreatePhonemizer(espeakConfig);
-            _neuCodecDecoder = new NeuCodecDecoder(codecModelPath, runtimeOptions: codecRuntimeOptions);
+            _neuCodecDecoder = new NeuCodec(codecModelPath, runtimeOptions: codecRuntimeOptions);
         }
         catch (Exception ex)
         {
@@ -158,7 +158,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// the decoder is disposed, and the caller still owns both.
     /// </remarks>
     /// <exception cref="LoadException">The tokenizer or phonemizer cannot be created.</exception>
-    public NeuTTS(Model model, NeuCodecDecoder decoder, bool ownsModel = true, bool ownsDecoder = true, EspeakConfig? espeakConfig = null)
+    public NeuTTS(Model model, NeuCodec decoder, bool ownsModel = true, bool ownsDecoder = true, EspeakConfig? espeakConfig = null)
     {
         if (model is null)
             throw new ArgumentNullException(nameof(model));

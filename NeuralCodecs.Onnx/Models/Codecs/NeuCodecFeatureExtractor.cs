@@ -1,6 +1,6 @@
 using NeuralCodecs.Onnx.Audio;
 
-namespace NeuralCodecs.Onnx.Models.NeuCodec;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Computes the Kaldi-style filterbank features NeuCodec's semantic encoder expects. This matches

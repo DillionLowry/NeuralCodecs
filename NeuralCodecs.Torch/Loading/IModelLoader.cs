@@ -1,4 +1,6 @@
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Core.Events;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Loading.Cache;
@@ -6,7 +8,7 @@ using NeuralCodecs.Core.Loading.Repository;
 using NeuralCodecs.Core.Validation;
 using System.Text.Json;
 
-namespace NeuralCodecs.Core.Loading
+namespace NeuralCodecs.Torch.Loading
 {
     /// <summary>
     /// Base interface for backend-specific model loaders
@@ -69,7 +71,7 @@ namespace NeuralCodecs.Core.Loading
         /// <param name="options">Optional loading options</param>
         /// <returns>Loaded model instance</returns>
         Task<TModel> LoadModelAsync<TModel, TConfig>(string path, TConfig? config = default, ModelLoadOptions? options = null)
-            where TModel : class, INeuralCodec
+            where TModel : class, IWeightLoadable
             where TConfig : class, IModelConfig;
 
         /// <summary>
@@ -87,7 +89,7 @@ namespace NeuralCodecs.Core.Loading
             Func<IModelConfig, TModel> modelFactory,
             TConfig config,
             ModelLoadOptions? options = null)
-            where TModel : class, INeuralCodec
+            where TModel : class, IWeightLoadable
             where TConfig : class, IModelConfig;
 
         /// <summary>
@@ -99,7 +101,7 @@ namespace NeuralCodecs.Core.Loading
         /// <param name="options">Optional loading options.</param>
         /// <returns>The loaded model instance.</returns>
         Task<TModel> LoadModelAsync<TModel>(string path, ModelLoadOptions? options = null)
-            where TModel : class, INeuralCodec;
+            where TModel : class, IWeightLoadable;
 
         /// <summary>
         /// Registers a validator for a specific model configuration type

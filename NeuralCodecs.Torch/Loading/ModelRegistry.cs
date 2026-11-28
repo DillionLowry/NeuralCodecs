@@ -1,7 +1,9 @@
-﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Core.Exceptions;
 
-namespace NeuralCodecs.Core.Loading
+namespace NeuralCodecs.Torch.Loading
 {
     /// <summary>
     /// Registry for managing neural codec model factories and creation.
@@ -9,7 +11,7 @@ namespace NeuralCodecs.Core.Loading
     public class ModelRegistry
     {
         // The config is null only when called from CreateModel<TModel>().
-        private readonly Dictionary<Type, Func<IModelConfig?, INeuralCodec>> _factories = new();
+        private readonly Dictionary<Type, Func<IModelConfig?, IWeightLoadable>> _factories = new();
 
         /// <summary>
         /// Registers a factory function for creating models of a specific type.
@@ -19,7 +21,7 @@ namespace NeuralCodecs.Core.Loading
         /// <param name="factory">The factory function that creates model instances. It receives a null
         /// config when the model is created with <see cref="CreateModel{TModel}"/>.</param>
         public void RegisterModel<TModel, TConfig>(Func<TConfig, TModel> factory)
-            where TModel : class, INeuralCodec
+            where TModel : class, IWeightLoadable
             where TConfig : class, IModelConfig
         {
             var modelType = typeof(TModel);
@@ -35,7 +37,7 @@ namespace NeuralCodecs.Core.Loading
         /// <returns>A new instance of the specified model type.</returns>
         /// <exception cref="LoadException">Thrown when no factory is registered for the specified model type.</exception>
         public TModel CreateModel<TModel, TConfig>(TConfig config)
-            where TModel : class, INeuralCodec
+            where TModel : class, IWeightLoadable
             where TConfig : class, IModelConfig
         {
             var modelType = typeof(TModel);
@@ -82,7 +84,7 @@ namespace NeuralCodecs.Core.Loading
         /// <returns>A new instance of the specified model type. The registered factory receives a null config.</returns>
         /// <exception cref="LoadException">Thrown when no factory is registered for the specified model type.</exception>
         public TModel CreateModel<TModel>()
-            where TModel : class, INeuralCodec
+            where TModel : class, IWeightLoadable
         {
             var mType = typeof(TModel);
 

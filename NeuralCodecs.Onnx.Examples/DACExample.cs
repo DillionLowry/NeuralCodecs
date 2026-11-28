@@ -73,7 +73,7 @@ public static class DACExample
             Console.WriteLine();
 
             // Initialize DAC processor
-            using IOnnxCodec dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();
@@ -89,7 +89,7 @@ public static class DACExample
 
             Console.WriteLine($"DAC processing completed successfully!");
             Console.WriteLine($"Total processing time: {totalTime.TotalMilliseconds:F1}ms");
-            Console.WriteLine($"Reconstructed audio length: {reconstructedAudio.Length} samples");
+            Console.WriteLine($"Reconstructed audio length: {reconstructedAudio.Samples.Length} samples");
             Console.WriteLine($"Output saved to: {outputAudioPath}");
         }
         catch (Exception ex)
@@ -206,7 +206,7 @@ public static class DACExample
             Console.WriteLine();
 
             var config = DACConfig.DAC16kHz;
-            using IOnnxCodec dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Load audio
             var audio = await dac.LoadAudioAsync(inputAudioPath);
@@ -215,7 +215,7 @@ public static class DACExample
             // Encode using optimized IO binding
             Console.WriteLine("Encoding with IO binding...");
             var encodeStart = DateTime.UtcNow;
-            using var codes = dac.Encode(audio);
+            using var codes = dac.EncodeOrt(audio);
             var encodeTime = DateTime.UtcNow - encodeStart;
 
             Console.WriteLine($"Encoding completed in {encodeTime.TotalMilliseconds:F1}ms");
@@ -223,7 +223,7 @@ public static class DACExample
             // Decode using optimized IO binding
             Console.WriteLine("Decoding with IO binding...");
             var decodeStart = DateTime.UtcNow;
-            var reconstructed = dac.Decode(codes);
+            var reconstructed = dac.DecodeOrt(codes);
             var decodeTime = DateTime.UtcNow - decodeStart;
 
             Console.WriteLine($"Decoding completed in {decodeTime.TotalMilliseconds:F1}ms");

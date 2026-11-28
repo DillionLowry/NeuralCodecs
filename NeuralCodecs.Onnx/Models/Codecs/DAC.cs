@@ -19,14 +19,24 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public partial class DAC : IOnnxCodec
+public partial class DAC : INeuralCodec<AudioCodes>
 {
     private readonly DACConfig _config;
-    /// <inheritdoc/>
-    public IModelConfig Config => _config;
+    /// <summary>
+    /// Gets the configuration the codec was created with.
+    /// </summary>
+    public DACConfig Config => _config;
+
+    /// <summary>
+    /// Gets the sample rate in Hz of the audio the codec takes and returns.
+    /// </summary>
+    public int SampleRate => _config.SampleRate;
 
     /// <inheritdoc/>
-    public int SampleRate => _config.SampleRate;
+    public int InputSampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => _config.SampleRate;
 
     /// <inheritdoc/>
     public bool CanEncode => _sessions.Encoder is not null;
@@ -83,36 +93,63 @@ public partial class DAC : IOnnxCodec
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_NAME];
 
     /// <summary>
-    /// Encodes audio. This is the recommended encoding method: on CUDA the codes stay in device
-    /// memory and can be passed directly to <see cref="Decode"/>.
+    /// Encodes audio to host codes shaped [codebooks, frames].
     /// </summary>
     /// <remarks>
     /// The audio is zero-padded to a whole number of <see cref="DACConfig.HopLength"/> frames, as
     /// upstream DAC does, so a partial last frame is encoded instead of dropped.
     /// </remarks>
-    /// <param name="audio">Audio waveform as float array</param>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <returns>The codes, owned by the caller.</returns>
+    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    public AudioCodes Encode(ReadOnlyMemory<float> audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var codes = EncodeCore(audio, _sessions.CpuMemory);
+        return _sessions.ReadCodes(codes[0]);
+    }
+
+    /// <summary>
+    /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.
+    /// </summary>
+    /// <param name="codes">Codes shaped [codebooks, frames].</param>
+    /// <returns>The decoded audio at <see cref="SampleRate"/>. The exports return 8 samples fewer than frames * <see cref="DACConfig.HopLength"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames.</exception>
+    public AudioResult Decode(AudioCodes codes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _sessions.CheckCodes(codes, null, nameof(codes));
+        using var input = CodecSessions.CreateCodesValue(codes);
+        return new AudioResult(DecodeOrt([input]), SampleRate);
+    }
+
+    /// <summary>
+    /// Encodes audio and keeps the codes in the session's output memory: on CUDA they stay in
+    /// device memory and can be passed directly to <see cref="DecodeOrt"/>.
+    /// </summary>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <returns>
-    /// OrtValue collection containing codes of shape [batch, codebooks, frames]. The caller
-    /// disposes it.
+    /// One OrtValue with codes of shape [batch, codebooks, frames]. The caller disposes it.
     /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IDisposableReadOnlyCollection<OrtValue> Encode(float[] audio)
+    public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return EncodeCore(audio, outputMemory: null);
     }
 
     /// <summary>
-    /// Decodes audio from codes produced by <see cref="Encode"/>, in host or device memory. This is
-    /// the recommended decoding method.
+    /// Decodes codes produced by <see cref="EncodeOrt"/>, in host or device memory.
     /// </summary>
-    /// <param name="codes">One OrtValue with codes of shape [batch, codebooks, frames]</param>
+    /// <param name="codes">One OrtValue with codes of shape [batch, codebooks, frames]. It is not disposed.</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
     /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold exactly one value.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
+    public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count != 1)
@@ -123,41 +160,28 @@ public partial class DAC : IOnnxCodec
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
-    /// <summary>
-    /// Processes audio through the complete encode-decode pipeline.
-    /// </summary>
-    /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/> as upstream does.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] Run(float[] audio)
+    /// <inheritdoc/>
+    /// <remarks>The result is trimmed to the length of the input, as upstream does.</remarks>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var codes = Encode(audio);
-        try
-        {
-            var decoded = Decode(codes);
-            return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
-        }
-        finally
-        {
-            foreach (var value in codes)
-                value.Dispose();
-        }
+        using var codes = EncodeCore(audio, outputMemory: null);
+        var decoded = DecodeOrt(codes);
+        return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
     }
 
     /// <summary>
     /// Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
     /// </summary>
-    private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
+    private IDisposableReadOnlyCollection<OrtValue> EncodeCore(ReadOnlyMemory<float> audio, OrtMemoryInfo? outputMemory)
     {
-        ArgumentNullException.ThrowIfNull(audio);
-        if (audio.Length == 0)
+        if (audio.IsEmpty)
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         var encoder = _sessions.RequireEncoder();
 
         var padded = PadToFrames(audio);
         using var input = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance, padded.AsMemory(), [1, 1, padded.Length]);
+            OrtMemoryInfo.DefaultInstance, padded, [1, 1, padded.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
     }
 
@@ -166,15 +190,15 @@ public partial class DAC : IOnnxCodec
     /// do not pad: they drop a partial last frame and fail in a convolution for inputs shorter
     /// than a few hundred samples.
     /// </summary>
-    private float[] PadToFrames(float[] audio)
+    private Memory<float> PadToFrames(ReadOnlyMemory<float> audio)
     {
         var hop = _config.HopLength;
         var remainder = audio.Length % hop;
         if (remainder == 0)
-            return audio;
+            return CodecSessions.AsInput(audio);
 
         var padded = new float[audio.Length + hop - remainder];
-        audio.CopyTo(padded, 0);
+        audio.Span.CopyTo(padded);
         return padded;
     }
 
@@ -184,7 +208,7 @@ public partial class DAC : IOnnxCodec
 
     /// <summary>
     /// Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
-    /// independently of the model. Use <see cref="Encode"/> to avoid the copy.
+    /// independently of the model. Use <see cref="EncodeOrt"/> to avoid the copy.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
     /// <returns>Encoded audio codes tensor with codes of shape [batch, codebooks, frames]</returns>
@@ -193,6 +217,7 @@ public partial class DAC : IOnnxCodec
     public Tensor<long> EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(audio);
         try
         {
             using var codes = EncodeCore(audio, _sessions.CpuMemory);
@@ -205,8 +230,8 @@ public partial class DAC : IOnnxCodec
     }
 
     /// <summary>
-    /// Decodes audio from codes in a tensor. Use <see cref="Decode"/> with the output of
-    /// <see cref="Encode"/> to avoid copies.
+    /// Decodes audio from codes in a tensor. Use <see cref="DecodeOrt"/> with the output of
+    /// <see cref="EncodeOrt"/> to avoid copies.
     /// </summary>
     /// <param name="codes">Encoded audio codes from the encoder</param>
     /// <returns>Reconstructed audio waveform</returns>
@@ -220,7 +245,7 @@ public partial class DAC : IOnnxCodec
         try
         {
             using var input = OrtValueUtils.CreateFromTensor(codes);
-            return Decode([input]);
+            return DecodeOrt([input]);
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException)
         {
@@ -262,14 +287,16 @@ public partial class DAC : IOnnxCodec
         var encoder = _sessions.RequireEncoder();
 
         var padded = PadToFrames(audio);
-        var audioTensor = new DenseTensor<float>(padded.AsMemory<float>(), [1, 1, padded.Length]);
+        var audioTensor = new DenseTensor<float>(padded, [1, 1, padded.Length]);
 
         return encoder.Run([NamedOnnxValue.CreateFromTensor(ENCODER_INPUT_NAME, audioTensor)]);
     }
 
     #endregion Tensor-based inference
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Gets the ONNX metadata of the loaded models, keyed "encoder" (when loaded) and "decoder".
+    /// </summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

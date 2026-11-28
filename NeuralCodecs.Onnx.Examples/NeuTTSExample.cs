@@ -1,6 +1,5 @@
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Models.NeuCodec;
 using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Examples
@@ -129,10 +128,10 @@ namespace NeuralCodecs.Onnx.Examples
             stopwatch.Stop();
 
             Console.WriteLine($"  Synthesized: \"{text}\"");
-            Console.WriteLine($"  Audio duration: {result.Length / (float)NeuCodecDecoder.SampleRate:F2}s");
+            Console.WriteLine($"  Audio duration: {result.Length / (float)NeuCodec.SampleRate:F2}s");
             //Console.WriteLine($"  Generated codes: {result.CodeCount}");
             Console.WriteLine($"  Processing time: {stopwatch.ElapsedMilliseconds}ms");
-            Console.WriteLine($"  Real-time factor: {stopwatch.Elapsed.TotalSeconds / (result.Length / (float)NeuCodecDecoder.SampleRate):F2}x");
+            Console.WriteLine($"  Real-time factor: {stopwatch.Elapsed.TotalSeconds / (result.Length / (float)NeuCodec.SampleRate):F2}x");
 
             if (!string.IsNullOrEmpty(tag))
             {
@@ -190,7 +189,7 @@ namespace NeuralCodecs.Onnx.Examples
             Console.WriteLine();
 
             // Initialize audio streaming
-            await audioStreamer.InitializeAsync(NeuCodecDecoder.SampleRate);
+            await audioStreamer.InitializeAsync(NeuCodec.SampleRate);
 
             await foreach (var audioChunk in model.GenerateAudioStreamAsync(text, refCodes, refText))
             {
@@ -207,7 +206,7 @@ namespace NeuralCodecs.Onnx.Examples
                 chunkCount++;
                 allChunks.Add(audioChunk);
 
-                var audioDurationMs = (double)audioChunk.Length / NeuCodecDecoder.SampleRate * 1000;
+                var audioDurationMs = (double)audioChunk.Length / NeuCodec.SampleRate * 1000;
                 var latencyMs = chunkTime.TotalMilliseconds;
 
                 Console.WriteLine($"  📦 Chunk #{chunkCount}: {audioChunk.Length} samples ({audioDurationMs:F0}ms audio) - Latency: {latencyMs:F0}ms");
@@ -219,7 +218,7 @@ namespace NeuralCodecs.Onnx.Examples
                 if (chunkCount % 3 == 0) // Every 3rd chunk, show performance
                 {
                     var totalAudioSoFar = allChunks.Sum(c => c.Length);
-                    var totalAudioDurationMs = (double)totalAudioSoFar / NeuCodecDecoder.SampleRate * 1000;
+                    var totalAudioDurationMs = (double)totalAudioSoFar / NeuCodec.SampleRate * 1000;
                     var currentRTF = chunkTime.TotalMilliseconds / totalAudioDurationMs;
                     Console.WriteLine($"     ⚡ Current RTF: {currentRTF:F2}x (lower is better for real-time)");
                     Console.WriteLine($"     🎧 Audio buffer: {audioStreamer.GetBufferStatus()}");
@@ -243,7 +242,7 @@ namespace NeuralCodecs.Onnx.Examples
             }
 
             // Calculate streaming performance metrics
-            var totalAudioDuration = (double)totalSamples / NeuCodecDecoder.SampleRate;
+            var totalAudioDuration = (double)totalSamples / NeuCodec.SampleRate;
             var totalProcessingTime = stopwatch.Elapsed.TotalSeconds;
             var overallRTF = totalProcessingTime / totalAudioDuration;
             var avgChunkLatency = chunkTimes.Average(t => t.TotalMilliseconds);

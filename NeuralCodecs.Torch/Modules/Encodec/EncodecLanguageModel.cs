@@ -15,15 +15,12 @@ namespace NeuralCodecs.Torch.Modules.Encodec;
 /// Language Model to estimate probabilities of each codebook entry.
 /// Predicts all codebooks in parallel for a given time step.
 /// </summary>
-public class EncodecLanguageModel : Module<Tensor, (Tensor probabilities, List<Tensor> states, int offset)>, IWeightLoadable, INeuralCodec // legacy
+public class EncodecLanguageModel : Module<Tensor, (Tensor probabilities, List<Tensor> states, int offset)>, IWeightLoadable
 {
     private readonly EncodecLanguageModelConfig _config;
     private readonly ModuleList<Embedding> emb;
     private readonly ModuleList<Linear> linears;
     private readonly StreamingTransformerEncoder transformer;
-
-    public int SampleRate => _config.SampleRate;
-    public bool CanEncode => true;
 
     /// <summary>
     /// Initialize language model with default parameters

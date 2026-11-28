@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
@@ -269,8 +270,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var waveform = chunked[i] is { } chunks
-                ? OmniVoiceAudio.CrossFadeChunks(chunks.Select(_codec.Decode).ToList(), OutputSampleRate)
-                : _codec.Decode(single[i]);
+                ? OmniVoiceAudio.CrossFadeChunks(chunks.Select(_codec.DecodeArray).ToList(), OutputSampleRate)
+                : _codec.DecodeArray(single[i]);
             audio.Add(PostProcess(waveform, task.RefRms[i], config));
         }
         return (audio, [.. voices]);
@@ -370,7 +371,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         if (audio.Length == 0)
             throw new InvalidOperationException("Reference audio is shorter than one codec frame.");
 
-        var tokens = _codec.Encode(audio);
+        var tokens = _codec.EncodeArray(audio);
         if (preprocessPrompt)
             refText = OmniVoiceText.AddPunctuation(refText);
         return new VoiceClonePrompt { RefAudioTokens = tokens, RefText = refText, RefRms = refRms };
