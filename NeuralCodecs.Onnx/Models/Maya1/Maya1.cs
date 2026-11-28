@@ -2,6 +2,7 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -664,7 +665,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     {
         try
         {
-            return _decoder.Decode(codes);
+            return _decoder.DecodeOrt(codes);
         }
         finally
         {

@@ -1,4 +1,3 @@
-using NeuralCodecs.Onnx.Models.NeuCodec;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -10,7 +9,7 @@ public sealed partial class NeuTTS
     public sealed class SynthesisResult
     {
         /// <summary>
-        /// Generated audio at <see cref="NeuCodecDecoder.SampleRate"/>.
+        /// Generated audio at <see cref="NeuCodec.SampleRate"/>.
         /// </summary>
         public float[] Audio { get; init; } = [];
 
@@ -32,7 +31,7 @@ public sealed partial class NeuTTS
         /// <summary>
         /// Audio duration in seconds.
         /// </summary>
-        public double DurationSeconds => (double)Audio.Length / NeuCodecDecoder.SampleRate;
+        public double DurationSeconds => (double)Audio.Length / NeuCodec.SampleRate;
 
         /// <summary>
         /// Number of generated speech codes.

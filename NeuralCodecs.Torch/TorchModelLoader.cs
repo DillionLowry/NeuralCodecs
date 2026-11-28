@@ -10,6 +10,7 @@ using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Config.Encodec;
 using NeuralCodecs.Torch.Config.SNAC;
+using NeuralCodecs.Torch.Loading;
 using NeuralCodecs.Torch.Models;
 using NeuralCodecs.Torch.Modules.Encodec;
 using System.Text.Json;
@@ -160,7 +161,7 @@ public class TorchModelLoader : IModelLoader
         string path,
         TConfig? config = default,
         ModelLoadOptions? options = null)
-        where TModel : class, INeuralCodec
+        where TModel : class, IWeightLoadable
         where TConfig : class, IModelConfig
     {
         options ??= new ModelLoadOptions
@@ -195,7 +196,7 @@ public class TorchModelLoader : IModelLoader
         Func<IModelConfig, TModel> modelFactory,
         TConfig config,
         ModelLoadOptions? options = null)
-        where TModel : class, INeuralCodec
+        where TModel : class, IWeightLoadable
         where TConfig : class, IModelConfig
     {
         try
@@ -236,7 +237,7 @@ public class TorchModelLoader : IModelLoader
     /// <param name="options">Optional loading options.</param>
     /// <returns>The loaded model instance.</returns>
     public async Task<TModel> LoadModelAsync<TModel>(string path, ModelLoadOptions? options = null)
-        where TModel : class, INeuralCodec
+        where TModel : class, IWeightLoadable
     {
         options ??= new ModelLoadOptions { ValidateModel = false };
 
@@ -496,7 +497,7 @@ public class TorchModelLoader : IModelLoader
 
     private async Task<TModel> LoadLocalModel<TModel, TConfig>(
         string path, TConfig config, ModelLoadOptions options)
-        where TModel : class, INeuralCodec
+        where TModel : class, IWeightLoadable
         where TConfig : class, IModelConfig
     {
         if (!File.Exists(path))
@@ -526,7 +527,7 @@ public class TorchModelLoader : IModelLoader
 
     private async Task<TModel> LoadRemoteModel<TModel, TConfig>(
         string source, TConfig config, ModelLoadOptions options)
-        where TModel : class, INeuralCodec
+        where TModel : class, IWeightLoadable
         where TConfig : class, IModelConfig
     {
         try
@@ -590,15 +591,10 @@ public class TorchModelLoader : IModelLoader
         }
     }
 
-    private async Task LoadWeights(INeuralCodec model, string path, bool validate)
+    private async Task LoadWeights(IWeightLoadable model, string path, bool validate)
     {
-        if (model is not IWeightLoadable weightLoadable)
-        {
-            throw new LoadException($"Model of type {model.GetType().Name} does not support weight loading.");
-        }
         var options = new ModelLoadOptions { Device = model.Config.Device, ValidateModel = validate };
-        weightLoadable.LoadWeights(path, options);
-
+        model.LoadWeights(path, options);
 
         if (validate && _validators.TryGetValue(model.Config.GetType(), out var validatorObj)
             && validatorObj is IModelValidator<IModelConfig> validator)

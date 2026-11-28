@@ -3,7 +3,6 @@ using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Models.NeuCodec;
 using NeuralCodecs.Onnx.Models.Parakeet;
 
 namespace NeuralCodecs.Onnx;
@@ -117,18 +116,18 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>
-    /// Creates a <see cref="NeuCodecDecoder"/>, optionally with its encoder.
+    /// Creates a <see cref="NeuCodec"/>, optionally with its encoder.
     /// </summary>
     /// <param name="decoderPath">The decoder <c>.onnx</c> file, or a directory that holds <c>model.onnx</c>
     /// (or <c>decoder_model.onnx</c>/<c>decoder.onnx</c>, directly or in an <c>onnx</c> subfolder).</param>
     /// <param name="encoderPath">The encoder <c>.onnx</c> file or directory, found the same way. Null creates a
-    /// decoder-only codec, on which <see cref="NeuCodecDecoder.EncodeAudio"/> is unavailable.</param>
+    /// decoder-only codec, on which <see cref="NeuCodec.Encode"/> and <see cref="NeuCodec.EncodeAudio"/> are unavailable.</param>
     /// <param name="config">Codec settings. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded codec.</returns>
     /// <exception cref="LoadException">A model file was not found.</exception>
-    public static Task<NeuCodecDecoder> CreateNeuCodecDecoderAsync(
+    public static Task<NeuCodec> CreateNeuCodecAsync(
         string decoderPath,
         string? encoderPath = null,
         NeuCodecConfig? config = null,
@@ -141,8 +140,8 @@ public static partial class NeuralCodecs
             : ResolveSingleModel(encoderPath, "NeuCodec-Encoder", [.. SingleModelFileNames, .. EncoderFileNames]);
 
         return Task.Run(() => encoder is null
-            ? new NeuCodecDecoder(decoder, config, runtimeOptions)
-            : new NeuCodecDecoder(decoder, encoder, config, runtimeOptions), cancellationToken);
+            ? new NeuCodec(decoder, config, runtimeOptions)
+            : new NeuCodec(decoder, encoder, config, runtimeOptions), cancellationToken);
     }
 
     /// <summary>

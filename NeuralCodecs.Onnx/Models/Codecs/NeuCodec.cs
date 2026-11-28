@@ -9,17 +9,25 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Models.NeuCodec;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Decodes NeuCodec FSQ codes to 24 kHz audio with ONNX Runtime.
+/// The NeuCodec FSQ codec on ONNX Runtime. It decodes one codebook of 50 Hz codes to 24 kHz audio,
+/// and with an encoder model it also encodes 16 kHz audio to codes.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The encoder takes <see cref="NeuCodecEncoder.SampleRate"/> (16 kHz) audio and the decoder produces
+/// <see cref="SampleRate"/> (24 kHz) audio, so <see cref="Run"/> returns audio at a different rate than
+/// its input.
+/// </para>
+/// <para>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
+/// </para>
 /// </remarks>
-public class NeuCodecDecoder : IDisposable
+public class NeuCodec : INeuralCodec<AudioCodes>
 {
     private static readonly string[] CodesInput = ["codes"];
     private readonly InferenceSession _session;
@@ -40,7 +48,19 @@ public class NeuCodecDecoder : IDisposable
     public const int HopLength = 480;
     private const int MaxStackAllocSize = 256;
 
-    public IModelConfig Config => _config;
+    /// <summary>
+    /// Gets the configuration the codec was created with.
+    /// </summary>
+    public NeuCodecConfig Config => _config;
+
+    /// <inheritdoc/>
+    public int InputSampleRate => NeuCodecEncoder.SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => SampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => _encoder is not null;
 
     /// <summary>
     /// Initializes the NeuCodec ONNX decoder.
@@ -60,7 +80,7 @@ public class NeuCodecDecoder : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="config"/> does not match the decoder (see <see cref="NeuCodecConfig.Validate"/>).
     /// </exception>
-    public NeuCodecDecoder(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public NeuCodec(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
@@ -99,7 +119,7 @@ public class NeuCodecDecoder : IDisposable
     }
 
     /// <summary>
-    /// Initializes the decoder with an optional encoder model, which enables <see cref="EncodeAudio"/>.
+    /// Initializes the decoder and the encoder model, which enables <see cref="Encode"/> and <see cref="EncodeAudio"/>.
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX decoder</param>
     /// <param name="encoderModelPath">Path to the NeuCodec ONNX encoder</param>
@@ -112,7 +132,7 @@ public class NeuCodecDecoder : IDisposable
     /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
     /// select the encoder's device (CUDA by default) and do not affect the decoder.
     /// </param>
-    public NeuCodecDecoder(string modelPath, string encoderModelPath, NeuCodecConfig? config, OnnxRuntimeOptions? runtimeOptions)
+    public NeuCodec(string modelPath, string encoderModelPath, NeuCodecConfig? config, OnnxRuntimeOptions? runtimeOptions)
         : this(modelPath, config, runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null })
     {
         try
@@ -143,6 +163,60 @@ public class NeuCodecDecoder : IDisposable
 
         return _encoder.Encode(audio);
     }
+
+    /// <summary>
+    /// Encodes mono 16 kHz audio to one codebook of 50 Hz FSQ codes.
+    /// </summary>
+    /// <param name="audio">Mono samples at <see cref="InputSampleRate"/>.</param>
+    /// <returns>Codes shaped [1, frames].</returns>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is shorter than <see cref="NeuCodecEncoder.MinSamples"/>.</exception>
+    /// <exception cref="CodecException">No encoder model was provided, or the encoder failed.</exception>
+    public AudioCodes Encode(ReadOnlyMemory<float> audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_encoder is null)
+            throw new CodecException(
+                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderModelPath.",
+                "NeuCodec", CodecOperation.Encoding);
+
+        var codes = _encoder.Encode(audio.Span);
+        var data = new long[codes.Length];
+        for (var i = 0; i < codes.Length; i++)
+            data[i] = codes[i];
+        return new AudioCodes(data, 1, codes.Length);
+    }
+
+    /// <summary>
+    /// Decodes one codebook of FSQ codes to 24 kHz audio.
+    /// </summary>
+    /// <param name="codes">Codes shaped [1, frames].</param>
+    /// <returns>
+    /// Audio at <see cref="OutputSampleRate"/>, <see cref="CalculateActualAudioLength"/> samples long.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> has more than one codebook or no frames.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A code is outside <see cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
+    /// </exception>
+    public AudioResult Decode(AudioCodes codes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Codebooks != 1)
+            throw new ArgumentException($"NeuCodec decodes one codebook, got {codes.Codebooks}.", nameof(codes));
+        if (codes.Frames == 0)
+            throw new ArgumentException("Codes must hold at least one frame.", nameof(codes));
+
+        return new AudioResult(DecodeToMonoAudio(codes.GetCodebook(0)), SampleRate);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The input is at 16 kHz and the result at 24 kHz. The decoder returns one hop fewer than the
+    /// code count (see <see cref="CalculateActualAudioLength"/>), so the result is up to 20 ms shorter
+    /// than the input.
+    /// </remarks>
+    public AudioResult Run(ReadOnlyMemory<float> audio) => Decode(Encode(audio));
 
     /// <summary>
     /// Decodes FSQ codes to audio waveform in one decoder run.

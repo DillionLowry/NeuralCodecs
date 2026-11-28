@@ -1,8 +1,9 @@
-﻿using NeuralCodecs.Core;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Core.Validation;
 using NeuralCodecs.Torch.Utils;
 using TorchSharp;
+using NeuralCodecs.Torch.Loading;
 using DeviceType = NeuralCodecs.Core.Configuration.DeviceType;
 
 namespace NeuralCodecs.Torch.Config.SNAC;
@@ -66,7 +67,7 @@ public class SNACValidator : IModelValidator<SNACConfig>
     /// <param name="model">The neural codec model to validate</param>
     /// <param name="config">The configuration associated with the model</param>
     /// <returns>A ValidationResult indicating success or containing error messages if validation failed</returns>
-    public async Task<ValidationResult> ValidateModel(INeuralCodec model, SNACConfig config)
+    public async Task<ValidationResult> ValidateModel(IWeightLoadable model, SNACConfig config)
     {
         if (model is not Models.SNAC snacModel)
         {

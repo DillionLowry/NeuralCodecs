@@ -1,4 +1,4 @@
-﻿using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
@@ -22,14 +22,24 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public partial class SNAC : IOnnxCodec
+public partial class SNAC : INeuralCodec<long[][]>
 {
     private readonly SNACConfig _config;
-    /// <inheritdoc/>
-    public IModelConfig Config => _config;
+    /// <summary>
+    /// Gets the configuration the codec was created with.
+    /// </summary>
+    public SNACConfig Config => _config;
+
+    /// <summary>
+    /// Gets the sample rate in Hz of the audio the codec takes and returns.
+    /// </summary>
+    public int SampleRate => _config.SampleRate;
 
     /// <inheritdoc/>
-    public int SampleRate => _config.SampleRate;
+    public int InputSampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => _config.SampleRate;
 
     /// <inheritdoc/>
     public bool CanEncode => _sessions.Encoder is not null;
@@ -167,31 +177,80 @@ public partial class SNAC : IOnnxCodec
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_NAME];
 
     /// <summary>
-    /// Encodes audio. This is the recommended encoding method: on CUDA the codes stay in device
-    /// memory and can be passed straight to <see cref="Decode"/>.
+    /// Encodes audio to host codes, one array per level, coarsest level first.
     /// </summary>
-    /// <param name="audio">Audio waveform as float array</param>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <returns>Codes per level, owned by the caller. Each level holds twice as many codes as the one before it.</returns>
+    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    public long[][] Encode(ReadOnlyMemory<float> audio)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var codes = EncodeCore(audio, _sessions.CpuMemory);
+        var levels = new long[codes.Count][];
+        for (var i = 0; i < codes.Count; i++)
+            levels[i] = codes[i].GetTensorDataAsSpan<long>().ToArray();
+        return levels;
+    }
+
+    /// <summary>
+    /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.
+    /// </summary>
+    /// <param name="codes">One array per level, coarsest level first.</param>
+    /// <returns>The decoded audio at <see cref="SampleRate"/>, covering whole frames.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> does not hold one non-empty array per level.</exception>
+    public AudioResult Decode(long[][] codes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Length != _codeNames.Count)
+            throw new ArgumentException($"SNAC requires exactly {_codeNames.Count} code levels, got {codes.Length}", nameof(codes));
+        for (var i = 0; i < codes.Length; i++)
+        {
+            if (codes[i] is null || codes[i].Length == 0)
+                throw new ArgumentException($"Code level {i} is null or empty.", nameof(codes));
+        }
+
+        var inputs = new OrtValue[codes.Length];
+        try
+        {
+            for (var i = 0; i < codes.Length; i++)
+                inputs[i] = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, codes[i].AsMemory(), [1, codes[i].Length]);
+            return new AudioResult(DecodeOrt(inputs), SampleRate);
+        }
+        finally
+        {
+            foreach (var input in inputs)
+                input?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Encodes audio and keeps the codes in the session's output memory: on CUDA they stay in
+    /// device memory and can be passed straight to <see cref="DecodeOrt"/>.
+    /// </summary>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <returns>
     /// OrtValue collection containing one entry per SNAC code level. The caller disposes it.
     /// </returns>
     /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IDisposableReadOnlyCollection<OrtValue> Encode(float[] audio)
+    public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return EncodeCore(audio, outputMemory: null);
     }
 
     /// <summary>
-    /// Decodes audio from the code levels produced by <see cref="Encode"/>, in host or device
-    /// memory. This is the recommended decoding method.
+    /// Decodes the code levels produced by <see cref="EncodeOrt"/>, in host or device memory.
     /// </summary>
-    /// <param name="codes">OrtValue collection containing one entry per SNAC code level</param>
+    /// <param name="codes">OrtValue collection containing one entry per SNAC code level. They are not disposed.</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
     /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold one value per code level.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] Decode(IReadOnlyCollection<OrtValue> codes)
+    public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
@@ -211,42 +270,29 @@ public partial class SNAC : IOnnxCodec
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
-    /// <summary>
-    /// Processes audio through the complete encode-decode pipeline.
-    /// </summary>
-    /// <param name="audio">Input audio waveform</param>
-    /// <returns>Reconstructed audio waveform, trimmed to the length of <paramref name="audio"/> as upstream does.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] Run(float[] audio)
+    /// <inheritdoc/>
+    /// <remarks>The result is trimmed to the length of the input, as upstream does.</remarks>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var codes = Encode(audio);
-        try
-        {
-            var decoded = Decode(codes);
-            return decoded.Length > audio.Length ? decoded[..audio.Length] : decoded;
-        }
-        finally
-        {
-            foreach (var value in codes)
-                value.Dispose();
-        }
+        using var codes = EncodeCore(audio, outputMemory: null);
+        var decoded = DecodeOrt(codes);
+        return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
     }
 
     /// <summary>
     /// Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
     /// </summary>
-    private IDisposableReadOnlyCollection<OrtValue> EncodeCore(float[] audio, OrtMemoryInfo? outputMemory)
+    private IDisposableReadOnlyCollection<OrtValue> EncodeCore(ReadOnlyMemory<float> audio, OrtMemoryInfo? outputMemory)
     {
-        ArgumentNullException.ThrowIfNull(audio);
-        if (audio.Length == 0)
+        if (audio.IsEmpty)
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
         var encoder = _sessions.RequireEncoder();
 
         // SNAC expects [batch, channels, samples]. The exports pad to whole frames themselves
         // (upstream preprocess), so any length of one sample or more encodes.
         using var input = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance, audio.AsMemory(), [1, 1, audio.Length]);
+            OrtMemoryInfo.DefaultInstance, CodecSessions.AsInput(audio), [1, 1, audio.Length]);
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], _codeNames, outputMemory);
     }
 
@@ -256,7 +302,7 @@ public partial class SNAC : IOnnxCodec
 
     /// <summary>
     /// Encodes audio into managed tensors, one per hierarchical level. The tensors own their data,
-    /// so they stay valid independently of the model. Consider using <see cref="Encode"/> to avoid
+    /// so they stay valid independently of the model. Consider using <see cref="EncodeOrt"/> to avoid
     /// the copies.
     /// </summary>
     /// <param name="audio">Audio waveform as float array</param>
@@ -266,6 +312,7 @@ public partial class SNAC : IOnnxCodec
     public List<Tensor<long>> EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(audio);
         try
         {
             using var codes = EncodeCore(audio, _sessions.CpuMemory);
@@ -290,8 +337,8 @@ public partial class SNAC : IOnnxCodec
     }
 
     /// <summary>
-    /// Decodes audio from the code levels in tensors. Consider using <see cref="Decode"/>
-    /// with the output of <see cref="Encode"/> to avoid copies.
+    /// Decodes audio from the code levels in tensors. Consider using <see cref="DecodeOrt"/>
+    /// with the output of <see cref="EncodeOrt"/> to avoid copies.
     /// </summary>
     /// <param name="codes">List of encoded representations from the encoder</param>
     /// <returns>Reconstructed audio waveform</returns>
@@ -310,7 +357,7 @@ public partial class SNAC : IOnnxCodec
         {
             foreach (var code in codes)
                 inputs.Add(OrtValueUtils.CreateFromTensor(code));
-            return Decode(inputs);
+            return DecodeOrt(inputs);
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException)
         {
@@ -372,7 +419,9 @@ public partial class SNAC : IOnnxCodec
 
     #endregion Tensor-based inference
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Gets the ONNX metadata of the loaded models, keyed "encoder" (when loaded) and "decoder".
+    /// </summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

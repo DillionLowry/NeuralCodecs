@@ -1,5 +1,6 @@
 ﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;

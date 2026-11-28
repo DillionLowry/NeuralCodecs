@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
@@ -7,19 +8,41 @@ using NeuralCodecs.Onnx.Runtime;
 namespace NeuralCodecs.Onnx.Models.OmniVoice;
 
 /// <summary>
-/// Runs the four Higgs Audio V2 tokenizer graphs used by OmniVoice.
+/// The Higgs Audio V2 tokenizer used by OmniVoice. It encodes 24 kHz audio to 8 codebooks of
+/// 25 Hz codes with three graphs (acoustic encoder, semantic encoder, quantizer) and decodes them
+/// with a fourth.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-internal sealed class HiggsAudioCodec : IDisposable
+public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
 {
+    /// <summary>
+    /// Sample rate in Hz of the audio the codec takes and returns.
+    /// </summary>
     public const int SampleRate = 24000;
+
+    /// <summary>
+    /// Sample rate in Hz of the semantic encoder input. The codec resamples to it internally.
+    /// </summary>
     public const int SemanticSampleRate = 16000;
+
+    /// <summary>
+    /// Audio samples per code frame.
+    /// </summary>
     public const int HopLength = 960;
+
+    /// <summary>
+    /// Code frames per second.
+    /// </summary>
     public const int FrameRate = SampleRate / HopLength;
+
+    /// <summary>
+    /// Number of codebooks.
+    /// </summary>
+    public const int NumCodebooks = 8;
 
     private readonly InferenceSession _acoustic;
     private readonly InferenceSession _semantic;
@@ -27,6 +50,12 @@ internal sealed class HiggsAudioCodec : IDisposable
     private readonly InferenceSession _decoder;
     private readonly RunOptions _runOptions = new();
 
+    /// <summary>
+    /// Loads the four tokenizer graphs from <paramref name="directory"/>: acoustic_encoder.onnx,
+    /// semantic_encoder.onnx, quantizer_encoder.onnx and higgs_decoder.onnx.
+    /// </summary>
+    /// <param name="directory">Directory holding the graphs.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults (CUDA, full graph optimization).</param>
     public HiggsAudioCodec(string directory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
@@ -53,10 +82,50 @@ internal sealed class HiggsAudioCodec : IDisposable
         }
     }
 
+    /// <inheritdoc/>
+    public int InputSampleRate => SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => SampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => true;
+
+    /// <summary>
+    /// Encodes 24 kHz mono audio to codes shaped [codebooks, frames].
+    /// </summary>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    public AudioCodes Encode(ReadOnlyMemory<float> audio) => AudioCodes.FromArray(EncodeArray(audio.ToArray()));
+
+    /// <summary>
+    /// Decodes codes shaped [codebooks, frames] to 24 kHz mono audio.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> does not have <see cref="NumCodebooks"/> codebooks or has no frames.</exception>
+    public AudioResult Decode(AudioCodes codes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Codebooks != NumCodebooks)
+            throw new ArgumentException($"The Higgs codec decodes {NumCodebooks} codebooks, got {codes.Codebooks}.", nameof(codes));
+        if (codes.Frames == 0)
+            throw new ArgumentException("Codes must hold at least one frame.", nameof(codes));
+        return new AudioResult(DecodeCore(codes.Data, codes.Codebooks, codes.Frames), SampleRate);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>The result is trimmed to the length of the input.</remarks>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
+    {
+        var decoded = Decode(Encode(audio)).ToArray();
+        return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
+    }
+
     /// <summary>
     /// Encodes 24 kHz mono audio to codes shaped (codebooks, frames).
     /// </summary>
-    public long[,] Encode(float[] waveform)
+    internal long[,] EncodeArray(float[] waveform)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(waveform);
@@ -93,14 +162,18 @@ internal sealed class HiggsAudioCodec : IDisposable
     /// <summary>
     /// Decodes codes shaped (codebooks, frames) to 24 kHz mono audio.
     /// </summary>
-    public float[] Decode(long[,] codes)
+    internal float[] DecodeArray(long[,] codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var codebooks = codes.GetLength(0);
         var frames = codes.GetLength(1);
         var flat = new long[codebooks * frames];
         Buffer.BlockCopy(codes, 0, flat, 0, flat.Length * sizeof(long));
+        return DecodeCore(flat, codebooks, frames);
+    }
 
+    private float[] DecodeCore(long[] flat, int codebooks, int frames)
+    {
         using var input = OrtValue.CreateTensorValueFromMemory(flat, [codebooks, 1, frames]);
         using var outputs = _decoder.Run(_runOptions, ["codes"], [input], ["waveform_24k"]);
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
@@ -108,6 +181,9 @@ internal sealed class HiggsAudioCodec : IDisposable
 
     private bool _disposed;
 
+    /// <summary>
+    /// Releases the four sessions.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed)

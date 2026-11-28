@@ -1,6 +1,8 @@
-﻿using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Validation;
+using NeuralCodecs.Torch.Config;
 
-namespace NeuralCodecs.Core.Validation
+namespace NeuralCodecs.Torch.Loading
 {
     /// <summary>
     /// Provides validation functionality for neural codec models and their configurations.
@@ -16,11 +18,11 @@ namespace NeuralCodecs.Core.Validation
         ValidationResult ValidateConfig(T config);
 
         /// <summary>
-        /// Validates a neural codec model against its configuration.
+        /// Validates a loaded model against its configuration.
         /// </summary>
-        /// <param name="model">The neural codec model to validate.</param>
+        /// <param name="model">The loaded model to validate.</param>
         /// <param name="config">The configuration to validate against.</param>
         /// <returns>A ValidationResult indicating whether the model is valid.</returns>
-        Task<ValidationResult> ValidateModel(INeuralCodec model, T config);
+        Task<ValidationResult> ValidateModel(IWeightLoadable model, T config);
     }
 }

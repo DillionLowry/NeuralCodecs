@@ -91,7 +91,7 @@ public static class EncodecCompressor
         using (no_grad())
         {
             // Encode the audio in frames
-            var frames = model.EncodeFrame(wav.unsqueeze(0));
+            var frames = model.EncodeTensor(wav.unsqueeze(0));
 
             // Write metadata header
             var metadata = new Dictionary<string, object>
@@ -400,7 +400,7 @@ public static class EncodecCompressor
         // Decode final waveform
         using (no_grad())
         {
-            var wav = model.DecodeFrame(frames);
+            var wav = model.DecodeTensor(frames);
 
             // Ensure we only return exactly audioLength samples
             if (wav.shape[^1] > audioLength)

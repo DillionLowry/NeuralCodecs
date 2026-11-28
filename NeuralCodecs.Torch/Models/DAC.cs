@@ -18,7 +18,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Implements the Differentiable Audio Codec (DAC) neural network model.
 /// This model consists of an encoder, vector quantizer, and decoder for audio compression.
 /// </summary>
-public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<float[], float[]>, IWeightLoadable
+public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<AudioCodes>, IWeightLoadable
 {
     private readonly int _encoderDim;
     private readonly int[] _encoderRates;
@@ -37,7 +37,18 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<floa
 
     private DACConfig _config;
     public IModelConfig Config => _config;
+    /// <summary>
+    /// Gets the sample rate in Hz of the audio the model takes and returns.
+    /// </summary>
     public int SampleRate => _sampleRate;
+
+    /// <inheritdoc/>
+    public int InputSampleRate => _sampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => _sampleRate;
+
+    /// <inheritdoc/>
     public bool CanEncode => true;
     public ResidualVectorQuantizer Quantizer => quantizer;
 
@@ -201,29 +212,52 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<floa
     }
 
     /// <summary>
-    /// Encodes audio data into a list of quantized codes.
+    /// Encodes mono audio to codes shaped [codebooks, frames]. The audio is zero-padded to a whole
+    /// number of hops first.
+    /// </summary>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <returns>Codes from every quantizer.</returns>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    public AudioCodes Encode(ReadOnlyMemory<float> audio)
+    {
+        using var scope = torch.NewDisposeScope();
+        using var inferenceScope = torch.inference_mode();
+
+        var input = TorchUtils.AudioToTensor(audio, _device);
+        var (_, codes, _, _, _) = Encode(input);
+
+        // codes: [batch = 1, codebooks, frames]
+        var codebooks = (int)codes.size(1);
+        var frames = (int)codes.size(2);
+        return new AudioCodes(codes.cpu().to(int64).data<long>().ToArray(), codebooks, frames);
+    }
+
+    /// <summary>
+    /// Same as <see cref="Encode(ReadOnlyMemory{float})"/>. This overload exists because a float array also converts to
+    /// <see cref="Tensor"/>, which makes a call with an array ambiguous.
+    /// </summary>
+    public AudioCodes Encode(float[] audio) => Encode((ReadOnlyMemory<float>)audio);
+
+    /// <summary>
+    /// Encodes mono audio to the quantized latent, shaped [latent dim, frames] and flattened.
     /// </summary>
     /// <param name="audioData">Input audio samples</param>
-    /// <returns>Quantized audio array</returns>
-    public float[] Encode(float[] audioData)
+    /// <returns>Quantized latent as a flat array</returns>
+    public float[] EncodeLatents(float[] audioData)
     {
         ArgumentNullException.ThrowIfNull(audioData);
 
         using var scope = torch.NewDisposeScope();
         using var inferenceScope = torch.inference_mode();
 
-        // Convert input audio data to tensor
-        var inputTensor = torch.tensor(audioData, dtype: torch.float32, _device)
-                              .reshape(1, 1, -1)
-                              .to(_device);
+        var inputTensor = TorchUtils.AudioToTensor(audioData, _device);
 
         // Preprocess and encode
         inputTensor = Preprocess(inputTensor);
         var z = encoder.forward(inputTensor);
         var (quantized, _, _, _, _) = quantizer.forward(z);
 
-        // Convert quantized to float array
-        return quantized.cpu().detach().to(torch.float32).data<float>().ToArray();
+        return quantized.ToFloatArray();
     }
 
     /// <summary>
@@ -237,22 +271,42 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<floa
     }
 
     /// <summary>
-    /// Decodes the latent representation back to audio.
+    /// Decodes a flat quantized latent from <see cref="EncodeLatents"/> back to audio.
     /// </summary>
     /// <param name="qAudio">Latent representation to decode.</param>
     /// <returns>Reconstructed audio array.</returns>
-    public float[] Decode(float[] qAudio)
+    public float[] DecodeLatents(float[] qAudio)
     {
         ArgumentNullException.ThrowIfNull(qAudio);
         using var scope = torch.NewDisposeScope();
-        // Convert input latent data to tensor
-        var inputTensor = torch.tensor(qAudio, dtype: torch.float32, _device)
+        using var inferenceScope = torch.inference_mode();
+        var inputTensor = torch.tensor(qAudio, dtype: torch.float32)
                               .reshape(1, _latentDim, -1)
                               .to(_device);
-        // Decode
-        var audio = decoder.forward(inputTensor);
-        // Convert audio to float array
-        return audio.cpu().detach().to(torch.float32).data<float>().ToArray();
+        return decoder.forward(inputTensor).ToFloatArray();
+    }
+
+    /// <summary>
+    /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/> to mono audio.
+    /// </summary>
+    /// <param name="codes">Codes shaped [codebooks, frames]. Fewer codebooks than the model has are allowed.</param>
+    /// <returns>Audio at <see cref="SampleRate"/>, covering whole hops.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> has more codebooks than the model.</exception>
+    public AudioResult Decode(AudioCodes codes)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Codebooks > _config.NumCodebooks)
+            throw new ArgumentException(
+                $"DAC has {_config.NumCodebooks} codebooks, but the codes have {codes.Codebooks}.", nameof(codes));
+
+        using var scope = torch.NewDisposeScope();
+        using var inferenceScope = torch.inference_mode();
+        var codeTensor = torch.tensor(codes.Data, dtype: torch.int64)
+                              .reshape(1, codes.Codebooks, codes.Frames)
+                              .to(_device);
+        var audio = decoder.forward(FromCodes(codeTensor));
+        return new AudioResult(audio.ToFloatArray(), _sampleRate);
     }
 
     /// <summary>
@@ -305,23 +359,15 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<floa
         };
     }
 
-    /// <summary>
-    /// Performs a forward pass through the model.
-    /// </summary>
-    /// <param name="audioData">Input audio tensor.</param>
-    /// <returns>Reconstructed audio tensor.</returns>
-    public float[] Run(float[] audioData)
+    /// <inheritdoc/>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
     {
-        ArgumentNullException.ThrowIfNull(audioData);
         using var scope = torch.NewDisposeScope();
-        // Convert input audio data to tensor
-        var inputTensor = torch.tensor(audioData, dtype: torch.float32, _device)
-                              .reshape(1, 1, -1)
-                              .to(_device);
-        // Preprocess and forward
-        var outputs = forward(inputTensor);
-        // Convert audio to float array
-        return outputs["audio"].cpu().detach().to(torch.float32).data<float>().ToArray();
+        var inputTensor = TorchUtils.AudioToTensor(audio, _device);
+        var reconstructed = forward(inputTensor)["audio"].ToFloatArray();
+
+        // The input was padded to whole hops, drop the reconstruction of that padding.
+        return new AudioResult(reconstructed.Length > audio.Length ? reconstructed[..audio.Length] : reconstructed, _sampleRate);
     }
 
     /// <summary>

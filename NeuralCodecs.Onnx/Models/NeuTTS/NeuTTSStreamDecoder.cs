@@ -1,4 +1,3 @@
-using NeuralCodecs.Onnx.Models.NeuCodec;
 using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -36,10 +35,10 @@ internal sealed class NeuTTSStreamDecoder
     /// <summary>Frames on each side of a join that are crossfaded. Upstream default.</summary>
     public const int OverlapFrames = 1;
 
-    private const int Hop = NeuCodecDecoder.HopLength;
+    private const int Hop = NeuCodec.HopLength;
     private const int CrossfadeSamples = 2 * OverlapFrames * Hop;
 
-    private readonly NeuCodecDecoder _decoder;
+    private readonly NeuCodec _decoder;
     private readonly List<long> _codes;
     private int _emitted;
     private float[]? _tail;
@@ -49,7 +48,7 @@ internal sealed class NeuTTSStreamDecoder
     /// Codes that precede the generated ones (the reference codes). They give the first chunk its
     /// lookback and are not decoded into the output.
     /// </param>
-    public NeuTTSStreamDecoder(NeuCodecDecoder decoder, ReadOnlySpan<long> context)
+    public NeuTTSStreamDecoder(NeuCodec decoder, ReadOnlySpan<long> context)
     {
         ArgumentNullException.ThrowIfNull(decoder);
         _decoder = decoder;

@@ -25,6 +25,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Config.Dia;
 using NeuralCodecs.Torch.Modules.Dia;
@@ -40,7 +41,12 @@ namespace NeuralCodecs.Torch.Models;
 /// <summary>
 /// Dia model for text-to-speech generation.
 /// </summary>
-public class Dia : INeuralCodec
+/// <remarks>
+/// The text is a dialogue with speaker tags such as <c>[S1]</c> and <c>[S2]</c>. Generation is not
+/// streamed, so <see cref="SynthesizeStreamAsync(string, DiaOptions?, CancellationToken)"/> yields the
+/// whole result once, and cancellation is checked before generation starts.
+/// </remarks>
+public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
 {
     #region Constants
 
@@ -78,9 +84,11 @@ public class Dia : INeuralCodec
         set => _config.SpeedCorrectionMethod = value;
     }
 
+    /// <inheritdoc/>
     public IModelConfig Config => _config;
+
+    /// <inheritdoc/>
     public int SampleRate => _config.SampleRate;
-    public bool CanEncode => _model.Encoder is not null;
 
     /// <summary>
     /// Gets the device used for computation.
@@ -145,6 +153,7 @@ public class Dia : INeuralCodec
     /// Loads weights from the specified path.
     /// </summary>
     /// <param name="path">Path to the weights file</param>
+    /// <param name="options">Optional loading options</param>
     public void LoadWeights(string path, ModelLoadOptions? options) => _model.LoadWeights(path, options);
 
 #pragma warning disable IDE1006 // Naming Styles
@@ -572,6 +581,35 @@ public class Dia : INeuralCodec
         Dispose(true);
         GC.SuppressFinalize(this);
     }
+
+    /// <inheritdoc/>
+    public AudioResult Synthesize(string text, DiaOptions? options, CancellationToken cancellationToken = default)
+    {
+        options = CheckRequest(text, options);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new AudioResult(Generate(options, text), SampleRate);
+    }
+
+    /// <inheritdoc/>
+    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, DiaOptions? options, CancellationToken cancellationToken = default)
+    {
+        options = CheckRequest(text, options);
+        return TtsStreaming.FromSynchronous(() => [Generate(options, text)], SampleRate, cancellationToken);
+    }
+
+    private DiaOptions CheckRequest(string text, DiaOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        options ??= new DiaOptions();
+        options.Validate();
+        return options;
+    }
+
+    private float[] Generate(DiaOptions options, string text) =>
+        Generate(text, options.MaxTokens, options.CfgScale, options.Temperature, options.TopP,
+            options.CfgFilterTopK, audioPromptPath: options.AudioPromptPath);
 
     /// <summary>
     /// Generates audio from a single text dialog prompt.

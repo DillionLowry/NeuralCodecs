@@ -1,3 +1,4 @@
+using NeuralCodecs.Core;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 
@@ -36,7 +37,7 @@ public static class MimiExample
         string outputAudioPath = @"output_mimi_reconstructed.wav";
 
         // Create Mimi codec instance
-        using IOnnxCodec mimi = new Mimi(encoderPath, decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
+        using var mimi = new Mimi(encoderPath, decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
         // Display model metadata
         mimi.GetModelMetadata();
@@ -49,7 +50,7 @@ public static class MimiExample
         Console.WriteLine($"\nProcessing complete!");
         Console.WriteLine($"Original: {inputAudioPath}");
         Console.WriteLine($"Reconstructed: {outputAudioPath}");
-        Console.WriteLine($"Output samples: {reconstructedAudio.Length}");
+        Console.WriteLine($"Output samples: {reconstructedAudio.Samples.Length}");
     }
 
     /// <summary>
@@ -74,7 +75,7 @@ public static class MimiExample
         string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
 
         // Create Mimi with custom config
-        using IOnnxCodec mimi = new Mimi(encoderPath, decoderPath, config, runtimeOptions: OnnxRuntimeOptions.Cpu);
+        using var mimi = new Mimi(encoderPath, decoderPath, config, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
         // Process audio
         string inputPath = ExampleSettings.Current.Audio.InputPath;
@@ -94,7 +95,7 @@ public static class MimiExample
         string inputPath = ExampleSettings.Current.Audio.InputPath;
 
         using var mimi = new Mimi(encoderPath, decoderPath);
-        IOnnxCodec codec = mimi;
+        INeuralCodec codec = mimi;
 
         // Load audio manually
         var audio = await codec.LoadAudioAsync(inputPath);
@@ -128,7 +129,7 @@ public static class MimiExample
         string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
         string inputPath = ExampleSettings.Current.Audio.InputPath;
 
-        using IOnnxCodec mimi = new Mimi(encoderPath, decoderPath);
+        using var mimi = new Mimi(encoderPath, decoderPath);
 
         // Load audio
         var audio = await mimi.LoadAudioAsync(inputPath);
@@ -137,13 +138,13 @@ public static class MimiExample
         // Use binding-based encode/decode for better performance
         Console.WriteLine("Encoding with OrtValue bindings...");
         var startTime = DateTime.UtcNow;
-        using var codes = mimi.Encode(audio);
+        using var codes = mimi.EncodeOrt(audio);
         var encodeTime = DateTime.UtcNow - startTime;
         Console.WriteLine($"Encoding time: {encodeTime.TotalMilliseconds:F1}ms");
 
         Console.WriteLine("Decoding with OrtValue bindings...");
         startTime = DateTime.UtcNow;
-        var reconstructed = mimi.Decode(codes);
+        var reconstructed = mimi.DecodeOrt(codes);
         var decodeTime = DateTime.UtcNow - startTime;
         Console.WriteLine($"Decoding time: {decodeTime.TotalMilliseconds:F1}ms");
 
@@ -208,12 +209,12 @@ public static class MimiExample
 
             try
             {
-                using IOnnxCodec mimi = new Mimi(encoderPath, decoderPath);
+                using var mimi = new Mimi(encoderPath, decoderPath);
                 var audio = await mimi.LoadAudioAsync(inputPath);
 
                 var startTime = DateTime.UtcNow;
-                using var codes = mimi.Encode(audio);
-                var reconstructed = mimi.Decode(codes);
+                using var codes = mimi.EncodeOrt(audio);
+                var reconstructed = mimi.DecodeOrt(codes);
                 var totalTime = DateTime.UtcNow - startTime;
 
                 Console.WriteLine($"  Processing time: {totalTime.TotalMilliseconds:F1}ms");
@@ -250,7 +251,7 @@ public static class MimiExample
         // Run C# implementation
         Console.WriteLine("Running C# implementation...");
         using var mimi = new Mimi(encoderPath, decoderPath);
-        IOnnxCodec codec = mimi;
+        INeuralCodec codec = mimi;
 
         var audio = await codec.LoadAudioAsync(inputPath);
         Console.WriteLine($"Loaded audio: {audio.Length} samples");

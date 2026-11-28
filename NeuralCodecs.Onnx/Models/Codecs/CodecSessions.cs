@@ -1,4 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
@@ -93,6 +95,73 @@ internal sealed class CodecSessions : IDisposable
         metadata["decoder"] = OnnxSessionManager.GetModelMetadata(Decoder);
         return metadata;
     }
+
+    /// <summary>
+    /// Copies host codes shaped [1, codebooks, frames] (int64 or int32) into <see cref="AudioCodes"/>.
+    /// </summary>
+    /// <param name="value">Codes in host memory.</param>
+    /// <param name="frames">Frames to keep, or null for all of them.</param>
+    public AudioCodes ReadCodes(OrtValue value, int? frames = null)
+    {
+        var info = value.GetTensorTypeAndShape();
+        var shape = info.Shape;
+        if (shape.Length != 3 || shape[0] != 1)
+            throw new CodecException(
+                $"{_codecName} encoder returned codes shaped [{string.Join(", ", shape)}], expected [1, codebooks, frames].",
+                _codecName, CodecOperation.Encoding);
+
+        var codebooks = (int)shape[1];
+        var total = (int)shape[2];
+        var keep = Math.Min(frames ?? total, total);
+        var data = new long[codebooks * keep];
+        for (var q = 0; q < codebooks; q++)
+        {
+            var row = data.AsSpan(q * keep, keep);
+            if (info.ElementDataType == TensorElementType.Int64)
+            {
+                value.GetTensorDataAsSpan<long>().Slice(q * total, keep).CopyTo(row);
+            }
+            else if (info.ElementDataType == TensorElementType.Int32)
+            {
+                var source = value.GetTensorDataAsSpan<int>().Slice(q * total, keep);
+                for (var t = 0; t < keep; t++)
+                    row[t] = source[t];
+            }
+            else
+            {
+                throw new CodecException(
+                    $"{_codecName} encoder returned {info.ElementDataType} codes, expected Int64 or Int32.",
+                    _codecName, CodecOperation.Encoding);
+            }
+        }
+        return new AudioCodes(data, codebooks, keep);
+    }
+
+    /// <summary>
+    /// Wraps <paramref name="codes"/> as an int64 tensor shaped [1, codebooks, frames] without copying.
+    /// </summary>
+    public static OrtValue CreateCodesValue(AudioCodes codes) =>
+        OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, codes.Data.AsMemory(), [1, codes.Codebooks, codes.Frames]);
+
+    /// <summary>
+    /// Checks that <paramref name="codes"/> has at least one frame and, when <paramref name="expectedCodebooks"/>
+    /// is set, that many codebooks.
+    /// </summary>
+    public void CheckCodes(AudioCodes codes, int? expectedCodebooks, string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(codes, paramName);
+        if (expectedCodebooks is not null && codes.Codebooks != expectedCodebooks)
+            throw new ArgumentException(
+                $"{_codecName} decodes {expectedCodebooks} codebooks, got {codes.Codebooks}.", paramName);
+        if (codes.Frames == 0)
+            throw new ArgumentException("Codes must hold at least one frame.", paramName);
+    }
+
+    /// <summary>
+    /// Wraps read-only audio as ORT input memory. ORT only reads model inputs, so the samples are not modified.
+    /// </summary>
+    public static Memory<float> AsInput(ReadOnlyMemory<float> audio) =>
+        System.Runtime.InteropServices.MemoryMarshal.AsMemory(audio);
 
     public void Dispose()
     {

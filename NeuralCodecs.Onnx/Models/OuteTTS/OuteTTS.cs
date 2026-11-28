@@ -3,6 +3,7 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -448,7 +449,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
         try
         {
-            var audio = _dacDecoder.Decode(dacCodes);
+            var audio = _dacDecoder.DecodeOrt(dacCodes);
 
             var buffer = ArrayPool<float>.Shared.Rent(audio.Length);
             audio.CopyTo(buffer, 0);
@@ -643,7 +644,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             float[] audioSamples;
             try
             {
-                audioSamples = _dacDecoder.Decode(ortCodes);
+                audioSamples = _dacDecoder.DecodeOrt(ortCodes);
             }
             finally
             {
