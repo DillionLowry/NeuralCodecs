@@ -1,61 +1,59 @@
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
-/// Per-call sampling settings shared by token-generating models.
+/// Token sampling settings shared by the autoregressive models. Each model derives its own options
+/// from this record. A null value uses the loaded model's default, which the model's
+/// <c>DefaultOptions</c> property shows.
 /// </summary>
-/// <remarks>Each model supplies its own tuned defaults through the constructor.</remarks>
-public abstract class SamplingOptions
+public abstract record SamplingOptions
 {
-    /// <summary>
-    /// Initializes the options with a model's tuned defaults.
-    /// </summary>
-    protected SamplingOptions(float temperature, int topK, float topP, float repetitionPenalty)
+    /// <summary>Softmax temperature. Higher values give more varied output.</summary>
+    public float? Temperature { get; init; }
+
+    /// <summary>Samples only from this many most likely tokens. 0 disables the limit.</summary>
+    public int? TopK { get; init; }
+
+    /// <summary>Samples only from the most likely tokens whose probabilities add up to this value (0 to 1].</summary>
+    public float? TopP { get; init; }
+
+    /// <summary>Divides the scores of tokens that were already generated. 1 disables it.</summary>
+    public float? RepetitionPenalty { get; init; }
+
+    /// <summary>Samples tokens when true, and picks the most likely token when false.</summary>
+    public bool? DoSample { get; init; }
+
+    /// <summary>Random seed for reproducible sampling. Null uses a new seed for each call.</summary>
+    public int? Seed { get; init; }
+
+    /// <summary>Creates options with every value unset.</summary>
+    protected SamplingOptions()
     {
-        Temperature = temperature;
-        TopK = topK;
-        TopP = topP;
-        RepetitionPenalty = repetitionPenalty;
     }
 
     /// <summary>
-    /// Sampling temperature. Higher values produce more varied output. Must be greater than 0
-    /// when <see cref="DoSample"/> is true.
+    /// Copies the sampling values of <paramref name="options"/>, taking each unset one from
+    /// <paramref name="defaults"/>.
     /// </summary>
-    public float Temperature { get; set; }
+    protected SamplingOptions(SamplingOptions options, SamplingOptions defaults)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(defaults);
+        Temperature = options.Temperature ?? defaults.Temperature;
+        TopK = options.TopK ?? defaults.TopK;
+        TopP = options.TopP ?? defaults.TopP;
+        RepetitionPenalty = options.RepetitionPenalty ?? defaults.RepetitionPenalty;
+        DoSample = options.DoSample ?? defaults.DoSample;
+        Seed = options.Seed ?? defaults.Seed;
+    }
 
     /// <summary>
-    /// Number of highest-probability tokens considered when sampling. 0 turns the filter off.
+    /// Checks the values that are set. A model checks its merged options, where every value is set.
     /// </summary>
-    public int TopK { get; set; }
-
-    /// <summary>
-    /// Nucleus sampling threshold, greater than 0 and at most 1. 1 turns the filter off.
-    /// </summary>
-    public float TopP { get; set; }
-
-    /// <summary>
-    /// Penalty applied to previously generated tokens. Must be greater than 0. 1 turns it off.
-    /// </summary>
-    public float RepetitionPenalty { get; set; }
-
-    /// <summary>
-    /// Uses sampling when true and greedy decoding when false.
-    /// </summary>
-    public bool DoSample { get; set; } = true;
-
-    /// <summary>
-    /// Seed for reproducible sampling. Null uses non-deterministic sampling.
-    /// </summary>
-    public int? Seed { get; set; }
-
-    /// <summary>
-    /// Checks the sampling settings. Models call this before generating; subclasses add their
-    /// own settings.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
     public virtual void Validate()
     {
         OptionChecks.Sampling(DoSample, Temperature, TopK, TopP);
-        OptionChecks.Positive(RepetitionPenalty, nameof(RepetitionPenalty));
+        if (RepetitionPenalty is { } penalty)
+            OptionChecks.Positive(penalty, nameof(RepetitionPenalty));
     }
 }

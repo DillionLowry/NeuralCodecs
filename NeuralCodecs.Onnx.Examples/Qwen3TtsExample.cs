@@ -26,21 +26,22 @@ public static class Qwen3TtsExample
         string onnxDir = settings.ResolveOnnxDirectory(gpu: true);
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir);
+        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string text = DefaultText;
         Console.WriteLine($"Generating speech for: \"{text}\"\n");
 
         var timer = Stopwatch.StartNew();
-        var result = model.Generate(text, maxNewTokens: 1024);
+        var result = model.Generate(text, new Qwen3GenerationOptions { MaxNewTokens = 1024 });
         timer.Stop();
 
         string outputPath = $"qwen3_basic_{Guid.NewGuid()}.wav";
-        AudioFile.WriteWav(outputPath, result.Audio, result.SampleRate);
+        AudioFile.WriteWav(outputPath, result.Samples.ToArray(), result.SampleRate);
 
-        Console.WriteLine($"Generated {result.DurationSeconds:F2}s of audio in {timer.Elapsed.TotalSeconds:F2}s " +
-                          $"(RTF {result.DurationSeconds / timer.Elapsed.TotalSeconds:F2})");
+        var seconds = result.Duration.TotalSeconds;
+        Console.WriteLine($"Generated {seconds:F2}s of audio in {timer.Elapsed.TotalSeconds:F2}s " +
+                          $"(RTF {seconds / timer.Elapsed.TotalSeconds:F2})");
         Console.WriteLine($"Audio saved to: {outputPath}\n");
 
         await Task.CompletedTask;
@@ -62,21 +63,24 @@ public static class Qwen3TtsExample
             : File.ReadAllText(settings.ReferenceTextPath).Trim();
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir);
+        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string text = DefaultText;
         Console.WriteLine($"Generating speech (voice clone) for: \"{text}\"\n");
 
         var timer = Stopwatch.StartNew();
-        var result = model.GenerateWithVoiceClone(text, refAudioPath, refText);
+        // Without a transcript, only the speaker embedding of the reference is used.
+        var voice = model.CreateVoice(refAudioPath, refText, xVectorOnly: refText is null);
+        var result = model.Generate(text, new Qwen3GenerationOptions { Voice = voice });
         timer.Stop();
 
         string outputPath = $"qwen3_cloned_{Guid.NewGuid()}.wav";
-        AudioFile.WriteWav(outputPath, result.Audio, result.SampleRate);
+        AudioFile.WriteWav(outputPath, result.Samples.ToArray(), result.SampleRate);
 
-        Console.WriteLine($"Generated {result.DurationSeconds:F2}s of audio in {timer.Elapsed.TotalSeconds:F2}s " +
-                          $"(RTF {result.DurationSeconds / timer.Elapsed.TotalSeconds:F2})");
+        var seconds = result.Duration.TotalSeconds;
+        Console.WriteLine($"Generated {seconds:F2}s of audio in {timer.Elapsed.TotalSeconds:F2}s " +
+                          $"(RTF {seconds / timer.Elapsed.TotalSeconds:F2})");
         Console.WriteLine($"Audio saved to: {outputPath}\n");
 
         await Task.CompletedTask;
@@ -94,7 +98,7 @@ public static class Qwen3TtsExample
         string onnxDir = settings.ResolveOnnxDirectory(gpu: true);
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir);
+        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string text = DefaultText;
@@ -107,12 +111,10 @@ public static class Qwen3TtsExample
         var timer = Stopwatch.StartNew();
         int sampleRate = 0;
 
-        foreach (var chunk in model.GenerateStreaming(new StreamingOptions
+        foreach (var chunk in model.GenerateStreaming(text, new Qwen3GenerationOptions
         {
-            Text = text,
             MaxNewTokens = 1024,
-            ChunkSizeFrames = 10,
-            DecodeChunks = true
+            Streaming = new Qwen3StreamingSettings { ChunkSizeFrames = 10, DecodeChunks = true }
         }))
         {
             if (chunk.Audio is { Length: > 0 })
@@ -154,7 +156,7 @@ public static class Qwen3TtsExample
         string onnxDir = settings.ResolveOnnxDirectory(gpu: true);
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir);
+        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string[] texts =
@@ -174,8 +176,9 @@ public static class Qwen3TtsExample
         for (int i = 0; i < results.Count; i++)
         {
             string outputPath = $"qwen3_batch_{runId}_{i}.wav";
-            AudioFile.WriteWav(outputPath, results[i].Audio, results[i].SampleRate);
-            Console.WriteLine($"  [{i}] {results[i].DurationSeconds:F2}s → {outputPath}");
+            var audio = results[i].Audio;
+            AudioFile.WriteWav(outputPath, audio.Samples.ToArray(), audio.SampleRate);
+            Console.WriteLine($"  [{i}] {audio.Duration.TotalSeconds:F2}s → {outputPath}");
         }
 
         Console.WriteLine($"\nBatch completed in {timer.Elapsed.TotalSeconds:F2}s\n");

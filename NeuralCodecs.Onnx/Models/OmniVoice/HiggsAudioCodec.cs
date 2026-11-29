@@ -55,13 +55,12 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// semantic_encoder.onnx, quantizer_encoder.onnx and higgs_decoder.onnx.
     /// </summary>
     /// <param name="directory">Directory holding the graphs.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults (CUDA, full graph optimization).</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults (CPU, full graph optimization).</param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
     public HiggsAudioCodec(string directory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
-            Device = DeviceConfiguration.CUDA(),
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
         });
 

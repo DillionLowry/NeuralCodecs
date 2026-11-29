@@ -12,7 +12,6 @@ internal static class Qwen3Runtime
 {
     private static readonly OnnxRuntimeOptions Defaults = new()
     {
-        Device = DeviceConfiguration.CUDA(),
         OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
         ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
         EnableMemoryPattern = true,
@@ -21,7 +20,7 @@ internal static class Qwen3Runtime
     };
 
     /// <summary>
-    /// Applies Qwen3 defaults and selects CPU when CUDA is unavailable.
+    /// Applies Qwen3 defaults. A CUDA request falls back to CPU when CUDA is unavailable.
     /// </summary>
     public static OnnxRuntimeOptions Resolve(OnnxRuntimeOptions? options)
     {

@@ -46,8 +46,8 @@ public static class SupertonicExample
 
         Console.WriteLine($"Generating speech for: \"{text}\"\n");
 
-        var audioSamples =
-            supertonic.GenerateSpeech(text, voiceStyle);
+        var audioSamples = supertonic.Generate(text, new SupertonicGenerationOptions { VoiceStyle = voiceStyle })
+            .Samples.ToArray();
 
         // Save the output
         string outputPath = "supertonic_basic.wav";
@@ -57,7 +57,7 @@ public static class SupertonicExample
     }
 
     /// <summary>
-    /// Example using the convenience overload with voice style path.
+    /// Example that passes the voice style path in the options.
     /// </summary>
     public static async Task RunConvenienceOverloadAsync(string? modelDirectory = null)
     {
@@ -73,8 +73,9 @@ public static class SupertonicExample
 
         Console.WriteLine($"Text: \"{text}\"\n");
 
-        // Use the overload that takes a path string directly
-        var audioSamples = supertonic.GenerateSpeech(text, voiceStylePath);
+        // The style file is loaded when generation starts
+        var audioSamples = supertonic.Generate(text, new SupertonicGenerationOptions { VoiceStylePath = voiceStylePath })
+            .Samples.ToArray();
 
         string outputPath = "supertonic_convenience.wav";
         AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
@@ -99,18 +100,18 @@ public static class SupertonicExample
         // Test different quality settings
         var configs = new[]
         {
-            ("Fast", SupertonicConfig.GenerationOptions.Fast),
-            ("Default", SupertonicConfig.GenerationOptions.Default),
-            ("HighQuality", SupertonicConfig.GenerationOptions.HighQuality)
+            ("Fast", SupertonicGenerationOptions.Fast),
+            ("Default", new SupertonicGenerationOptions()),
+            ("HighQuality", SupertonicGenerationOptions.HighQuality)
         };
 
         foreach (var (name, options) in configs)
         {
             Console.WriteLine($"\n--- {name} Settings ---");
-            Console.WriteLine($"Total Steps: {options.TotalSteps}");
-            Console.WriteLine($"Speed: {options.Speed}");
+            Console.WriteLine($"Total Steps: {options.TotalSteps ?? supertonic.DefaultOptions.TotalSteps}");
+            Console.WriteLine($"Speed: {options.Speed ?? supertonic.DefaultOptions.Speed}");
 
-            var audioSamples = supertonic.GenerateSpeech(text, voiceStyle, options);
+            var audioSamples = supertonic.Generate(text, options with { VoiceStyle = voiceStyle }).Samples.ToArray();
 
             string outputPath = $"supertonic_{name.ToLower()}.wav";
             AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
@@ -144,7 +145,7 @@ with tales of faraway lands and magical creatures. Clara was fascinated by his s
 and began to paint scenes from his adventures. These new paintings were unlike anything
 she had created before, blending the real world with fantastical elements.";
 
-        var options = new SupertonicConfig.GenerationOptions
+        var options = new SupertonicGenerationOptions
         {
             TotalSteps = 5,
             Speed = 1.05f,
@@ -154,7 +155,7 @@ she had created before, blending the real world with fantastical elements.";
 
         Console.WriteLine("Generating speech for long text...\n");
 
-        var audioSamples = supertonic.GenerateSpeech(longText, voiceStyle, options);
+        var audioSamples = supertonic.Generate(longText, options with { VoiceStyle = voiceStyle }).Samples.ToArray();
 
         string outputPath = "supertonic_long_text.wav";
         AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
@@ -191,21 +192,22 @@ she had created before, blending the real world with fantastical elements.";
 
         Console.WriteLine($"Processing batch of {texts.Count} texts...\n");
 
-        var options = new SupertonicConfig.GenerationOptions
+        var options = new SupertonicGenerationOptions
         {
+            VoiceStyle = voiceStyle,
             TotalSteps = 5,
             Speed = 1.05f
         };
 
-        // Generate batch
-        var segments = supertonic.GenerateSpeechBatch(texts, voiceStyle, options);
+        // Generate batch: item i uses style i
+        var segments = supertonic.GenerateBatch(texts, options);
 
         // Save each segment
         for (int i = 0; i < segments.Length; i++)
         {
             string filename = $"supertonic_batch_{i + 1}.wav";
-            AudioFile.WriteWav(filename, segments[i], supertonic.SampleRate);
-            Console.WriteLine($"Saved: {filename} ({segments[i].Length / (float)supertonic.SampleRate:F2}s)");
+            AudioFile.WriteWav(filename, segments[i].Samples.ToArray(), supertonic.SampleRate);
+            Console.WriteLine($"Saved: {filename} ({segments[i].Duration.TotalSeconds:F2}s)");
         }
 
         Console.WriteLine("\nBatch processing complete!\n");
@@ -232,7 +234,7 @@ she had created before, blending the real world with fantastical elements.";
 
         // Can be cancelled if needed
         var audioTask = Task.Run(
-            () => supertonic.Synthesize(text, new SupertonicConfig.GenerationOptions { VoiceStyle = voiceStyle }, cts.Token).ToArray(),
+            () => supertonic.Generate(text, new SupertonicGenerationOptions { VoiceStyle = voiceStyle }, cts.Token).ToArray(),
             cts.Token);
 
         // Do other work while generating...
@@ -264,7 +266,7 @@ she had created before, blending the real world with fantastical elements.";
 
         foreach (var speed in speeds)
         {
-            var options = new SupertonicConfig.GenerationOptions
+            var options = new SupertonicGenerationOptions
             {
                 TotalSteps = 5,
                 Speed = speed
@@ -272,7 +274,7 @@ she had created before, blending the real world with fantastical elements.";
 
             Console.WriteLine($"Generating at speed {speed:F2}...");
 
-            var audioSamples = supertonic.GenerateSpeech(text, voiceStyle, options);
+            var audioSamples = supertonic.Generate(text, options with { VoiceStyle = voiceStyle }).Samples.ToArray();
 
             string outputPath = $"supertonic_speed_{speed:F2}.wav".Replace(".", "_");
             outputPath = outputPath.Replace("_wav", ".wav");

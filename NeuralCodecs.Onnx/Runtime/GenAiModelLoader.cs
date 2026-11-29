@@ -27,11 +27,12 @@ internal static class GenAiModelLoader
 
     /// <summary>Loads a GenAI model.</summary>
     /// <param name="modelPath">Directory containing genai_config.json.</param>
-    /// <param name="options">Caller options. Only values set here override genai_config.json.</param>
-    /// <param name="defaultDevice">The model's default device, used when <paramref name="options"/> sets none.</param>
-    public static Model Load(string modelPath, OnnxRuntimeOptions? options, DeviceConfiguration defaultDevice)
+    /// <param name="options">
+    /// Caller options. Only values set here override genai_config.json. The device defaults to CPU,
+    /// and the providers in genai_config.json are replaced by the selected device.
+    /// </param>
+    public static Model Load(string modelPath, OnnxRuntimeOptions? options)
     {
-        ArgumentNullException.ThrowIfNull(defaultDevice);
         _ = Handle.Value;
 
         if (options?.ExecutionMode is not null)
@@ -42,23 +43,17 @@ internal static class GenAiModelLoader
             throw new ConfigurationException("GenAI models do not support ExecutionProviderName.");
 
         var overlay = BuildOverlay(options);
-        var device = options?.Device ?? defaultDevice;
-
-        if (device.Type == DeviceType.CUDA)
+        if (options?.Device is { Type: DeviceType.CUDA } device)
         {
-            if (options?.Device is not null)
-                OnnxSessionFactory.ValidateCudaDeviceId(options.ProviderOptions, device.Index);
+            OnnxSessionFactory.ValidateCudaDeviceId(options.ProviderOptions, device.Index);
 
             try
             {
                 using var cudaConfig = CreateConfig(modelPath, overlay);
                 cudaConfig.AppendProvider(CudaProvider);
+                cudaConfig.SetProviderOption(CudaProvider, "device_id", device.Index.ToString(CultureInfo.InvariantCulture));
 
-                // An inherited device keeps any device_id set in genai_config.json.
-                if (options?.Device is not null)
-                    cudaConfig.SetProviderOption(CudaProvider, "device_id", device.Index.ToString(CultureInfo.InvariantCulture));
-
-                if (options?.ProviderOptions is not null)
+                if (options.ProviderOptions is not null)
                 {
                     foreach (var (key, value) in options.ProviderOptions)
                         cudaConfig.SetProviderOption(CudaProvider, key, value);

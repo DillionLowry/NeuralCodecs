@@ -69,7 +69,6 @@ public static class DACExample
             Console.WriteLine($"  Sample Rate: {config.SampleRate}Hz");
             Console.WriteLine($"  Codebooks: {config.NumCodebooks}");
             Console.WriteLine($"  Codebook Size: {config.CodebookSize}");
-            Console.WriteLine($"  Codebook Dimension: {config.CodebookDim}");
             Console.WriteLine();
 
             // Initialize DAC processor
@@ -155,16 +154,10 @@ public static class DACExample
         {
             Console.WriteLine($"{name} Configuration:");
             Console.WriteLine($"  Sample Rate: {config.SampleRate}Hz");
-            Console.WriteLine($"  Encoder Hidden Size: {config.EncoderHiddenSize}");
-            Console.WriteLine($"  Decoder Hidden Size: {config.DecoderHiddenSize}");
-            Console.WriteLine($"  Hidden Size: {config.HiddenSize}");
             Console.WriteLine($"  Hop Length: {config.HopLength}");
             Console.WriteLine($"  Downsampling Ratios: [{string.Join(", ", config.DownsamplingRatios)}]");
-            Console.WriteLine($"  Upsampling Ratios: [{string.Join(", ", config.UpsamplingRatios)}]");
             Console.WriteLine($"  Number of Codebooks: {config.NumCodebooks}");
             Console.WriteLine($"  Codebook Size: {config.CodebookSize}");
-            Console.WriteLine($"  Codebook Dimension: {config.CodebookDim}");
-            Console.WriteLine($"  Quantizer Dropout: {config.QuantizerDropout}");
             Console.WriteLine();
         }
 

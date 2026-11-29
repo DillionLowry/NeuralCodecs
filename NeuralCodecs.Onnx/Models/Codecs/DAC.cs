@@ -1,7 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Audio;
@@ -55,16 +54,20 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
+    /// <param name="config">
+    /// The export's settings. Null reads the config.json next to the decoder or in its parent
+    /// folder, and without one picks the preset for the decoder's codebook count.
+    /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
-    /// config's <see cref="DACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
-    /// to run on a GPU.
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU.
     /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
-    /// <exception cref="LoadException">A model file is missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">
+    /// A model file is missing or cannot be loaded, or the config does not match the model.
+    /// </exception>
     public DAC(string encoderPath, string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("DAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device), config)
+        : this(CodecSessions.Create("DAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), decoderPath, config)
     {
     }
 
@@ -76,23 +79,36 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// the encoder and decoder constructor, and C# reports the call as ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
+    /// <param name="config">
+    /// The export's settings. Null reads the config.json next to the decoder or in its parent
+    /// folder, and without one picks the preset for the decoder's codebook count.
+    /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
-    /// config's <see cref="DACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
-    /// to run on a GPU.
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
-    /// <exception cref="LoadException">The model file is missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">
+    /// The model file is missing or cannot be loaded, or the config does not match the model.
+    /// </exception>
     public DAC(string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions, config?.Device), config)
+        : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions), decoderPath, config)
     {
     }
 
-    private DAC(CodecSessions sessions, DACConfig? config)
+    private DAC(CodecSessions sessions, string decoderPath, DACConfig? config)
     {
         _sessions = sessions;
-        _config = config ?? DACConfig.DAC16kHz;
+        try
+        {
+            _config = DACConfig.Resolve(
+                config, decoderPath, sessions.ReadCodebookCount(DECODER_INPUT_NAME, ENCODER_OUTPUT_NAME, decoderPath));
+        }
+        catch
+        {
+            sessions.Dispose();
+            throw;
+        }
     }
 
     #region OrtValue-based inference

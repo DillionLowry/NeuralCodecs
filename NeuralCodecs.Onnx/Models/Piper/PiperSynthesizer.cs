@@ -2,6 +2,7 @@ using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
@@ -19,7 +20,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
+public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 {
     private const long PadId = 0;
     private const long BosId = 1;
@@ -54,9 +55,6 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private readonly IReadOnlyDictionary<int, long[]> _phonemeIdMap;
     private readonly int _hopLength;
 
-    private readonly float _defaultLengthScale;
-    private readonly float _defaultNoiseScale;
-    private readonly float _defaultNoiseWScale;
 
     private readonly Queue<(int[] Phonemes, long[] Ids)> _phonemeQueue = new();
 
@@ -95,13 +93,17 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         _hopLength = config.HopLength ?? DefaultHopLength;
         SampleRate = config.Audio?.SampleRate ?? DefaultSampleRate;
 
-        _defaultLengthScale = config.Inference?.LengthScale ?? DefaultLengthScale;
-        _defaultNoiseScale = config.Inference?.NoiseScale ?? DefaultNoiseScale;
-        _defaultNoiseWScale = config.Inference?.NoiseW ?? DefaultNoiseWScale;
+        DefaultOptions = new PiperGenerationOptions
+        {
+            SpeakerId = 0,
+            LengthScale = config.Inference?.LengthScale ?? DefaultLengthScale,
+            NoiseScale = config.Inference?.NoiseScale ?? DefaultNoiseScale,
+            NoiseWScale = config.Inference?.NoiseW ?? DefaultNoiseWScale
+        };
 
-        _lengthScale = _defaultLengthScale;
-        _noiseScale = _defaultNoiseScale;
-        _noiseWScale = _defaultNoiseWScale;
+        _lengthScale = DefaultOptions.LengthScale!.Value;
+        _noiseScale = DefaultOptions.NoiseScale!.Value;
+        _noiseWScale = DefaultOptions.NoiseWScale!.Value;
 
         var phonemeIdMap = new Dictionary<int, long[]>();
         foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap!)
@@ -124,8 +126,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     /// <param name="espeakDataPath">Directory containing espeak-ng-data.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <exception cref="LoadException">
-    /// A file is missing or cannot be loaded. The inner exception is <see cref="PiperException"/> when
-    /// the voice config is unusable or the model is not a Piper voice.
+    /// A file is missing or cannot be loaded, the voice config is unusable, or the model is not a
+    /// Piper voice.
     /// </exception>
     public PiperSynthesizer(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
         : this(Load(modelPath, configPath, espeakDataPath, runtimeOptions))
@@ -195,7 +197,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         }
         catch (JsonException ex)
         {
-            throw new PiperException($"Failed to parse voice config '{configPath}': {ex.Message}", ex);
+            throw new LoadException($"Failed to parse voice config '{configPath}': {ex.Message}", ex, "Piper", configPath);
         }
 
         var problem = config switch
@@ -209,7 +211,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         };
         return problem is null
             ? config!
-            : throw new PiperException($"Voice config '{configPath}' is not usable: {problem}");
+            : throw new LoadException($"Voice config '{configPath}' is not usable: {problem}", "Piper", configPath);
     }
 
     private static void CheckModel(InferenceSession session, string modelPath)
@@ -217,104 +219,91 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         foreach (var name in new[] { IdsInput, LengthsInput, ScalesInput })
         {
             if (!session.InputMetadata.ContainsKey(name))
-                throw new PiperException($"'{modelPath}' is not a Piper voice: it has no '{name}' input.");
+                throw new LoadException($"'{modelPath}' is not a Piper voice: it has no '{name}' input.", "Piper", modelPath);
         }
 
         var audio = session.OutputMetadata[session.OutputNames[0]];
         if (!audio.IsTensor || audio.ElementDataType != TensorElementType.Float)
-            throw new PiperException($"'{modelPath}' is not a Piper voice: its audio output is not a float tensor.");
+            throw new LoadException($"'{modelPath}' is not a Piper voice: its audio output is not a float tensor.", "Piper", modelPath);
     }
 
     /// <summary>
-    /// Returns speaker 0 and the length and noise scales from the voice config.
+    /// Default generation settings of this voice: speaker 0 and the length and noise scales from
+    /// the voice config. Unset values in the options passed to a generation method are taken from here.
     /// </summary>
-    public PiperSynthesizeOptions GetDefaultOptions()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return new(
-        SpeakerId: 0,
-        LengthScale: _defaultLengthScale,
-        NoiseScale: _defaultNoiseScale,
-        NoiseWScale: _defaultNoiseWScale);
-    }
+    public PiperGenerationOptions DefaultOptions { get; }
 
     /// <summary>
-    /// Phonemizes <paramref name="text"/> and queues its sentences for <see cref="SynthesizeNext"/>,
-    /// replacing any queued sentences. Null options use <see cref="GetDefaultOptions"/>.
+    /// Phonemizes <paramref name="text"/> and queues its sentences for <see cref="TryGenerateNext"/>,
+    /// replacing any queued sentences.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The speaker ID or a scale is out of range.</exception>
-    public void StartSynthesis(string text, PiperSynthesizeOptions? options = null)
+    public void StartGeneration(string text, PiperGenerationOptions? options = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         _phonemeQueue.Clear();
 
-        var resolved = CheckOptions(options);
+        var merged = Resolve(options);
 
-        _lengthScale = resolved.LengthScale;
-        _noiseScale = resolved.NoiseScale;
-        _noiseWScale = resolved.NoiseWScale;
-        _speakerId = resolved.SpeakerId;
+        _lengthScale = merged.LengthScale!.Value;
+        _noiseScale = merged.NoiseScale!.Value;
+        _noiseWScale = merged.NoiseWScale!.Value;
+        _speakerId = merged.SpeakerId!.Value;
 
         List<string> sentencePhonemes = PhonemizeSentences(text);
         BuildPhonemeIdQueue(sentencePhonemes);
     }
 
     /// <summary>
-    /// Fills unset scales from the voice config and checks the speaker and scale settings.
+    /// Merges <paramref name="options"/> with <see cref="DefaultOptions"/> and checks the speaker
+    /// and scale settings.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
-    private (long SpeakerId, float LengthScale, float NoiseScale, float NoiseWScale) CheckOptions(PiperSynthesizeOptions? options)
+    private PiperGenerationOptions Resolve(PiperGenerationOptions? options)
     {
-        var requested = options ?? default;
-        var speakerId = requested.SpeakerId;
-        var lengthScale = requested.LengthScale ?? _defaultLengthScale;
-        var noiseScale = requested.NoiseScale ?? _defaultNoiseScale;
-        var noiseWScale = requested.NoiseWScale ?? _defaultNoiseWScale;
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        merged.Validate();
 
         int speakers = Math.Max(_numSpeakers, 1);
-        if (speakerId < 0 || speakerId >= speakers)
+        if (merged.SpeakerId >= speakers)
         {
             throw new ArgumentOutOfRangeException(nameof(options),
-                $"Speaker ID {speakerId} is out of range for this voice, which has {speakers} speaker(s).");
+                $"Speaker ID {merged.SpeakerId} is out of range for this voice, which has {speakers} speaker(s).");
         }
-
-        OptionChecks.Positive(lengthScale, nameof(PiperSynthesizeOptions.LengthScale));
-        OptionChecks.NonNegative(noiseScale, nameof(PiperSynthesizeOptions.NoiseScale));
-        OptionChecks.NonNegative(noiseWScale, nameof(PiperSynthesizeOptions.NoiseWScale));
-        return (speakerId, lengthScale, noiseScale, noiseWScale);
+        return merged;
     }
 
     /// <summary>
-    /// Synthesizes all sentences and returns the concatenated audio. Null options use <see
-    /// cref="GetDefaultOptions"/>. This resets any synthesis started with <see cref="StartSynthesis"/>.
+    /// Generates all sentences and returns the concatenated audio. This resets any generation
+    /// started with <see cref="StartGeneration"/>.
     /// </summary>
-    public AudioResult Synthesize(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
+    public AudioResult Generate(string text, PiperGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var audio = new List<float>();
-        foreach (var sentence in SynthesizeSentences(text, options, cancellationToken))
+        foreach (var sentence in GenerateSentences(text, options, cancellationToken))
             audio.AddRange(sentence);
         return new AudioResult(audio.ToArray(), SampleRate);
     }
 
     /// <summary>
-    /// Streams one result per sentence. The synthesizer holds one sentence queue, so do not
-    /// interleave this with <see cref="StartSynthesis"/> or another stream on the same instance.
+    /// Streams one result per sentence. The voice holds one sentence queue, so do not interleave
+    /// this with <see cref="StartGeneration"/> or another stream on the same instance.
     /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PiperSynthesizeOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PiperGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        // SynthesizeSentences is an iterator, so StartSynthesis runs only when it is enumerated.
-        CheckOptions(options);
-        return TtsStreaming.FromSynchronous(() => SynthesizeSentences(text, options, cancellationToken), SampleRate, cancellationToken);
+        // GenerateSentences is an iterator, so StartGeneration runs only when it is enumerated.
+        Resolve(options);
+        return TtsStreaming.FromSynchronous(() => GenerateSentences(text, options, cancellationToken), SampleRate, cancellationToken);
     }
 
-    private IEnumerable<float[]> SynthesizeSentences(string text, PiperSynthesizeOptions? options, CancellationToken cancellationToken)
+    private IEnumerable<float[]> GenerateSentences(string text, PiperGenerationOptions? options, CancellationToken cancellationToken)
     {
-        StartSynthesis(text, options);
+        StartGeneration(text, options);
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -326,13 +315,14 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     }
 
     private float[]? NextSentence() =>
-        SynthesizeNext(out PiperAudioChunk chunk) == PiperSynthesisStatus.Ok ? chunk.Samples.ToArray() : null;
+        TryGenerateNext(out PiperAudioChunk chunk) ? chunk.Samples.ToArray() : null;
 
     /// <summary>
-    /// Synthesizes the next queued sentence. The chunk is valid until the next call. Returns <see
-    /// cref="PiperSynthesisStatus.Done"/> with an empty chunk when no sentences remain.
+    /// Generates the next queued sentence. The chunk is valid until the next call. Returns false
+    /// with an empty chunk when no sentences remain.
     /// </summary>
-    public PiperSynthesisStatus SynthesizeNext(out PiperAudioChunk chunk)
+    /// <exception cref="CodecException">ONNX Runtime failed, or the audio output has an unexpected shape.</exception>
+    public bool TryGenerateNext(out PiperAudioChunk chunk)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -347,7 +337,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
                 PhonemeIds = [],
                 Alignments = [],
             };
-            return PiperSynthesisStatus.Done;
+            return false;
         }
 
         (int[] nextPhonemes, long[] nextIds) = _phonemeQueue.Dequeue();
@@ -394,7 +384,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         }
         catch (OnnxRuntimeException ex)
         {
-            throw new PiperException($"Piper synthesis failed: {ex.Message}", ex);
+            throw new CodecException($"Piper generation failed: {ex.Message}", "Piper", CodecOperation.Decoding, innerException: ex);
         }
 
         using IDisposableReadOnlyCollection<OrtValue> outputs = results;
@@ -434,7 +424,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
             Alignments = _chunkAlignments.AsSpan(0, numAlignments),
         };
 
-        return PiperSynthesisStatus.Ok;
+        return true;
     }
 
     /// <summary>
@@ -445,8 +435,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         var info = output.GetTensorTypeAndShape();
         var shape = info.Shape;
         if (info.ElementDataType != TensorElementType.Float || shape.Length == 0 || shape.Take(shape.Length - 1).Any(d => d != 1))
-            throw new PiperException(
-                $"Piper audio output has type {info.ElementDataType} and shape [{string.Join(", ", shape)}]. Expected float [1, ..., samples].");
+            throw new CodecException(
+                $"Piper audio output has type {info.ElementDataType} and shape [{string.Join(", ", shape)}]. Expected float [1, ..., samples].",
+                "Piper", CodecOperation.Decoding);
         return output.GetTensorDataAsSpan<float>();
     }
 

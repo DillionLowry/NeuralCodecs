@@ -20,7 +20,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
+public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 {
     /// <summary>
     /// Sample rate of the generated audio, in Hz.
@@ -54,7 +54,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
 
     /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.</param>
     /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to "{modelDirectory}-Bidirectional".</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
     public OmniVoiceTts(
@@ -75,7 +75,6 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         {
             var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
             {
-                Device = DeviceConfiguration.CUDA(),
                 OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
             });
 
@@ -103,52 +102,70 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// <inheritdoc/>
     public int SampleRate => OutputSampleRate;
     /// <summary>
-    /// Language ids that <see cref="OmniVoiceOptions.Language"/> accepts.
+    /// Language ids that <see cref="OmniVoiceGenerationOptions.Language"/> accepts.
     /// </summary>
     public IReadOnlySet<string> SupportedLanguageIds => _languages.LanguageIds;
     /// <summary>
-    /// Language names that <see cref="OmniVoiceOptions.Language"/> accepts.
+    /// Language names that <see cref="OmniVoiceGenerationOptions.Language"/> accepts.
     /// </summary>
     public IReadOnlyCollection<string> SupportedLanguageNames => _languages.LanguageNames;
 
     /// <summary>
-    /// Synthesizes one utterance. Long text is split and cross-faded internally.
+    /// Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.
     /// </summary>
-    public AudioResult Synthesize(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
+    public OmniVoiceGenerationOptions DefaultOptions => OmniVoiceGenerationOptions.ModelDefaults;
+
+    private OmniVoiceGenerationOptions Resolve(OmniVoiceGenerationOptions? options)
+    {
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        merged.Validate();
+        return merged;
+    }
+
+    private static Random CreateRandom(OmniVoiceGenerationOptions options) =>
+        options.Seed is { } seed ? new Random(seed) : Random.Shared;
+
+    /// <summary>
+    /// Generates one utterance. Long text is split and cross-faded internally.
+    /// </summary>
+    /// <exception cref="ArgumentException">The text is empty, or the language is unknown.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    public AudioResult Generate(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        return new(GenerateRequest(SingleRequest(text, options), options, cancellationToken)[0], SampleRate);
+        var merged = Resolve(options);
+        var task = Preprocess([new OmniVoiceRequest(text)], merged);
+        return new(GenerateTask(task, merged, CreateRandom(merged), cancellationToken).Audio[0], SampleRate);
     }
 
     /// <summary>
     /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so
     /// each group is generated separately with the same voice settings. As in the long-text path
-    /// of <see cref="Generate"/>, <see cref="OmniVoiceOptions.Duration"/> sets one speech rate for
-    /// the whole text, so the groups together last about that long. Without a
-    /// <see cref="OmniVoiceOptions.VoiceClonePrompt"/>, the first group's speech is the voice
+    /// of <see cref="Generate"/>, <see cref="OmniVoiceGenerationOptions.Duration"/> sets one
+    /// speech rate for the whole text, so the groups together last about that long. Without a
+    /// <see cref="OmniVoiceGenerationOptions.Voice"/>, the first group's speech is the voice
     /// reference for the later groups, so the voice stays the same.
     /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, OmniVoiceOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        // Each group checks the options again. This reports them at the call.
-        options?.Validate();
-        var config = options ?? new OmniVoiceOptions();
+        var merged = Resolve(options);
         var chunks = TextChunker.ChunkText(text, StreamChunkCharacters);
         // One group keeps the exact duration. Several share the speech rate that gives it.
         var stream = new StreamVoice
         {
-            Random = config.Seed is { } seed ? new Random(seed) : Random.Shared,
-            Duration = chunks.Length == 1 ? options?.Duration : null,
-            Speed = chunks.Length > 1 && options?.Duration is { } duration
-                ? SpeedForDuration(text, options.VoiceClonePrompt, duration)
-                : options?.Speed,
+            Random = CreateRandom(merged),
+            Duration = chunks.Length == 1 ? merged.Duration : null,
+            Speed = chunks.Length > 1 && merged.Duration is { } duration
+                ? SpeedForDuration(text, merged.Voice, duration)
+                : merged.Speed,
         };
         return TtsStreaming.PerChunk(
             chunks,
-            (chunk, token) => GenerateStreamChunk(chunk, options, config, stream, token),
+            (chunk, token) => GenerateStreamChunk(chunk, merged, stream, token),
             SampleRate,
             cancellationToken);
     }
@@ -171,27 +188,18 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// The speech rate that makes <paramref name="text"/> last <paramref name="seconds"/>, computed
     /// as <see cref="Preprocess"/> does for a fixed duration.
     /// </summary>
-    private double SpeedForDuration(string text, VoiceClonePrompt? prompt, double seconds)
+    private double SpeedForDuration(string text, OmniVoiceClonePrompt? prompt, double seconds)
     {
         var estimate = EstimateTargetTokens(text, prompt?.RefText, prompt?.RefAudioTokens.GetLength(1), 1.0);
         var target = Math.Max(1, (int)(seconds * HiggsAudioCodec.FrameRate));
         return estimate / (double)target;
     }
 
-    private float[] GenerateStreamChunk(string chunk, OmniVoiceOptions? options, OmniVoiceGenerationConfig config, StreamVoice stream, CancellationToken cancellationToken)
+    private float[] GenerateStreamChunk(string chunk, OmniVoiceGenerationOptions options, StreamVoice stream, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        config.Validate();
-        var request = new OmniVoiceRequest
-        {
-            Texts = [chunk],
-            Languages = [options?.Language],
-            Instructs = [options?.Instruct],
-            VoiceClonePrompts = options?.VoiceClonePrompt is { } prompt ? [prompt] : null,
-            Durations = stream.Duration is { } duration ? [duration] : null,
-            Speeds = stream.Speed is { } speed ? [speed] : null,
-        };
-        var task = Preprocess(request, config.PreprocessPrompt);
+        var request = new OmniVoiceRequest(chunk) { Duration = stream.Duration, Speed = stream.Speed };
+        var task = Preprocess([request], options with { Duration = null, Speed = null });
 
         // Later groups clone the first one, with its text as the transcript, as GenerateChunked
         // does. The output keeps the peak normalization of a request without a reference. The
@@ -205,66 +213,33 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                 speeds[0] = 1.0;
         }
 
-        var (audio, voices) = GenerateTask(task, config, stream.Random, cancellationToken);
-        if (options?.VoiceClonePrompt is null && stream.Reference is null)
+        var (audio, voices) = GenerateTask(task, options, stream.Random, cancellationToken);
+        if (options.Voice is null && stream.Reference is null)
             stream.Reference = voices[0];
         return audio[0];
     }
 
-    private static OmniVoiceRequest SingleRequest(string text, OmniVoiceOptions? options) => new()
-    {
-        Texts = [text],
-        Languages = [options?.Language],
-        Instructs = [options?.Instruct],
-        VoiceClonePrompts = options?.VoiceClonePrompt is { } prompt ? [prompt] : null,
-        Durations = options?.Duration is { } duration ? [duration] : null,
-        Speeds = options?.Speed is { } speed ? [speed] : null,
-    };
-
     /// <summary>
-    /// Generates a batch and returns one 24 kHz waveform per input text.
+    /// Generates a batch and returns one 24 kHz result per request. The requests share the
+    /// decoding settings of <paramref name="options"/>, and each request's voice and pacing
+    /// override the ones in <paramref name="options"/>.
     /// </summary>
-    /// <param name="request">Texts and per-item voice settings.</param>
-    /// <param name="config">Decoding settings. Null uses the defaults.</param>
+    /// <param name="requests">Texts and per-item voice settings.</param>
+    /// <param name="options">Shared settings. Null uses the defaults.</param>
     /// <param name="cancellationToken">
     /// Checked between decoding steps and chunks. A cancellation during a model run stops the run.
     /// </param>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="config"/> is an <see cref="OmniVoiceOptions"/> that sets a voice or pacing
-    /// value, which belongs in <paramref name="request"/>.
-    /// </exception>
-    public List<float[]> Generate(OmniVoiceRequest request, OmniVoiceGenerationConfig? config = null, CancellationToken cancellationToken = default)
+    /// <exception cref="ArgumentException">There are no requests, a text is empty, or a language is unknown.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option, duration or speed is out of range.</exception>
+    public IReadOnlyList<AudioResult> GenerateBatch(
+        IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(request);
-        RejectVoiceSettings(config, nameof(config));
-        return GenerateRequest(request, config, cancellationToken);
-    }
-
-    /// <summary>
-    /// The batch and per-call methods take the voice separately, so voice settings on an
-    /// <see cref="OmniVoiceOptions"/> passed as the decoding config would be ignored.
-    /// </summary>
-    private static void RejectVoiceSettings(OmniVoiceGenerationConfig? config, string paramName)
-    {
-        if (config is OmniVoiceOptions
-            { Language: not null } or OmniVoiceOptions { Instruct: not null } or OmniVoiceOptions { VoiceClonePrompt: not null }
-            or OmniVoiceOptions { Duration: not null } or OmniVoiceOptions { Speed: not null })
-        {
-            throw new ArgumentException(
-                "This method does not read Language, Instruct, VoiceClonePrompt, Duration or Speed from the decoding " +
-                "config. Pass them in the request or arguments, or use Synthesize.", paramName);
-        }
-    }
-
-    private List<float[]> GenerateRequest(OmniVoiceRequest request, OmniVoiceGenerationConfig? config, CancellationToken cancellationToken)
-    {
-        config ??= new OmniVoiceGenerationConfig();
-        config.Validate();
-
-        var random = config.Seed is { } seed ? new Random(seed) : Random.Shared;
-        var task = Preprocess(request, config.PreprocessPrompt);
-        return GenerateTask(task, config, random, cancellationToken).Audio;
+        ArgumentNullException.ThrowIfNull(requests);
+        var merged = Resolve(options);
+        var task = Preprocess(requests, merged);
+        return [.. GenerateTask(task, merged, CreateRandom(merged), cancellationToken).Audio
+            .Select(audio => new AudioResult(audio, SampleRate))];
     }
 
     /// <summary>
@@ -273,7 +248,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// voice reference for its later groups.
     /// </summary>
     private (List<float[]> Audio, List<(long[,] Codes, string Text)> Voices) GenerateTask(
-        GenerationTask task, OmniVoiceGenerationConfig config, Random random, CancellationToken cancellationToken)
+        GenerationTask task, OmniVoiceGenerationOptions config, Random random, CancellationToken cancellationToken)
     {
         var (shortIndices, longIndices) = task.GetIndices(config, HiggsAudioCodec.FrameRate);
         var single = new long[task.BatchSize][,];
@@ -313,49 +288,38 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     }
 
     /// <summary>
-    /// Runs iterative decoding for one text and returns codes shaped (codebooks, frames).
+    /// Runs iterative decoding for one text without splitting it and returns codes shaped
+    /// (codebooks, frames). The language and voice come from <paramref name="options"/>.
     /// </summary>
-    /// <param name="text">Text to synthesize.</param>
-    /// <param name="language">Language name or id. Null lets the model infer it.</param>
-    /// <param name="voicePrompt">Voice to clone. Null picks a voice automatically.</param>
-    /// <param name="config">Decoding settings. Null uses the defaults.</param>
+    /// <param name="text">Text to speak.</param>
+    /// <param name="options">Settings. Null uses the defaults.</param>
     /// <param name="cancellationToken">
     /// Checked between decoding steps. A cancellation during a model run stops the run.
     /// </param>
     public long[,] DecodeTokens(
         string text,
-        string? language = null,
-        VoiceClonePrompt? voicePrompt = null,
-        OmniVoiceGenerationConfig? config = null,
+        OmniVoiceGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        RejectVoiceSettings(config, nameof(config));
-        config ??= new OmniVoiceGenerationConfig();
-        config.Validate();
-        var random = config.Seed is { } seed ? new Random(seed) : Random.Shared;
-        var task = Preprocess(new OmniVoiceRequest
-        {
-            Texts = [text],
-            Languages = [language],
-            VoiceClonePrompts = voicePrompt is null ? null : [voicePrompt],
-        }, config.PreprocessPrompt);
-        return GenerateIterative(task, config, random, cancellationToken)[0];
+        var merged = Resolve(options);
+        var task = Preprocess([new OmniVoiceRequest(text)], merged);
+        return GenerateIterative(task, merged, CreateRandom(merged), cancellationToken)[0];
     }
 
     /// <summary>
-    /// Creates a reusable clone prompt from a WAV file.
+    /// Creates a reusable voice from a WAV file.
     /// </summary>
-    public VoiceClonePrompt CreateVoiceClonePrompt(string wavPath, string? refText = null, bool preprocessPrompt = true)
+    public OmniVoiceClonePrompt CreateVoice(string wavPath, string? refText = null, bool preprocessPrompt = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return CreateVoiceClonePrompt(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
+        return CreateVoice(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
     }
 
     /// <summary>
-    /// Creates a reusable clone prompt from 24 kHz mono audio.
+    /// Creates a reusable voice from 24 kHz mono audio.
     /// </summary>
-    public VoiceClonePrompt CreateVoiceClonePrompt(float[] waveform, string? refText = null, bool preprocessPrompt = true)
+    public OmniVoiceClonePrompt CreateVoice(float[] waveform, string? refText = null, bool preprocessPrompt = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(waveform);
@@ -410,7 +374,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         var tokens = _codec.EncodeArray(audio);
         if (preprocessPrompt)
             refText = OmniVoiceText.AddPunctuation(refText);
-        return new VoiceClonePrompt { RefAudioTokens = tokens, RefText = refText, RefRms = refRms };
+        return new OmniVoiceClonePrompt { RefAudioTokens = tokens, RefText = refText, RefRms = refRms };
     }
 
     /// <summary>
@@ -495,47 +459,51 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return true;
     }
 
-    private GenerationTask Preprocess(OmniVoiceRequest request, bool preprocessPrompt)
+    /// <summary>
+    /// Resolves each request against <paramref name="options"/> (merged options) and estimates the
+    /// output lengths.
+    /// </summary>
+    private GenerationTask Preprocess(IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions options)
     {
-        var texts = request.Texts?.ToList() ?? throw new ArgumentException("Texts is required.", nameof(request));
-        if (texts.Count == 0 || texts.Any(string.IsNullOrWhiteSpace))
-            throw new ArgumentException("Every text must contain characters.", nameof(request));
+        if (requests.Count == 0 || requests.Any(request => request is null || string.IsNullOrWhiteSpace(request.Text)))
+            throw new ArgumentException("Every text must contain characters.", nameof(requests));
 
-        var batch = texts.Count;
-        var languages = Expand(request.Languages, batch).Select(_languages.Resolve).ToList();
-        var instructs = Expand(request.Instructs, batch);
+        var batch = requests.Count;
+        var texts = requests.Select(request => request.Text).ToList();
+        var languages = requests.Select(request => _languages.Resolve(request.Language ?? options.Language)).ToList();
+        var instructs = new List<string?>(batch);
         for (var i = 0; i < batch; i++)
         {
-            if (instructs[i] is not null)
-                instructs[i] = _voiceDesign.Resolve(instructs[i], OmniVoiceText.ContainsChinese(texts[i]));
+            var instruct = requests[i].Instruct ?? options.Instruct;
+            instructs.Add(instruct is null ? null : _voiceDesign.Resolve(instruct, OmniVoiceText.ContainsChinese(texts[i])));
         }
 
-        var prompts = ResolvePrompts(request, batch, preprocessPrompt);
+        var prompts = ResolvePrompts(requests, options);
         var refTexts = prompts.Select(prompt => prompt?.RefText).ToList();
         var refTokens = prompts.Select(prompt => prompt?.RefAudioTokens).ToList();
         var refRms = prompts.Select(prompt => prompt?.RefRms).ToList();
 
-        var userSpeed = request.Speeds is null ? null : Expand(request.Speeds, batch);
-        var durations = request.Durations is null ? null : Expand(request.Durations, batch);
-        foreach (var speed in userSpeed ?? [])
+        var userSpeed = requests.Select(request => request.Speed ?? options.Speed).ToList();
+        var durations = requests.Select(request => request.Duration ?? options.Duration).ToList();
+        foreach (var speed in userSpeed)
         {
             if (speed is { } value)
-                OptionChecks.Positive(value, nameof(OmniVoiceRequest.Speeds));
+                OptionChecks.Positive(value, nameof(OmniVoiceRequest.Speed));
         }
-        foreach (var duration in durations ?? [])
+        foreach (var duration in durations)
         {
             if (duration is { } value)
-                OptionChecks.Positive(value, nameof(OmniVoiceRequest.Durations));
+                OptionChecks.Positive(value, nameof(OmniVoiceRequest.Duration));
         }
         var targetLens = new List<int>(batch);
         for (var i = 0; i < batch; i++)
         {
-            var itemSpeed = durations?[i] is not null ? 1.0 : userSpeed?[i] ?? 1.0;
+            var itemSpeed = durations[i] is not null ? 1.0 : userSpeed[i] ?? 1.0;
             targetLens.Add(EstimateTargetTokens(texts[i], refTexts[i], refTokens[i]?.GetLength(1), itemSpeed));
         }
 
         List<double>? speeds = null;
-        if (durations is not null)
+        if (durations.Any(duration => duration is not null))
         {
             speeds = new List<double>(batch);
             for (var i = 0; i < batch; i++)
@@ -548,11 +516,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                 }
                 else
                 {
-                    speeds.Add(userSpeed?[i] ?? 1.0);
+                    speeds.Add(userSpeed[i] ?? 1.0);
                 }
             }
         }
-        else if (userSpeed is not null)
+        else if (userSpeed.Any(speed => speed is not null))
         {
             speeds = [.. userSpeed.Select(speed => speed ?? 1.0)];
         }
@@ -571,37 +539,38 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         };
     }
 
-    private List<VoiceClonePrompt?> ResolvePrompts(OmniVoiceRequest request, int batch, bool preprocessPrompt)
+    /// <summary>
+    /// The voice of each request: its own <see cref="OmniVoiceRequest.Voice"/>, a prompt created
+    /// from its <see cref="OmniVoiceRequest.RefAudioPath"/>, or the voice of the options. A path and
+    /// transcript used by several requests is encoded once.
+    /// </summary>
+    private List<OmniVoiceClonePrompt?> ResolvePrompts(IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions options)
     {
-        if (request.VoiceClonePrompts is { } prompts)
+        var created = new Dictionary<(string Path, string? Text), OmniVoiceClonePrompt>();
+        var prompts = new List<OmniVoiceClonePrompt?>(requests.Count);
+        foreach (var request in requests)
         {
-            if (request.RefAudioPaths is not null)
-                Trace.TraceWarning("Both VoiceClonePrompts and RefAudioPaths were provided. RefAudioPaths is ignored.");
-            return Expand<VoiceClonePrompt?>(prompts, batch);
+            if (request.Voice is { } voice)
+            {
+                if (request.RefAudioPath is not null)
+                    Trace.TraceWarning("A request set both Voice and RefAudioPath. RefAudioPath is ignored.");
+                prompts.Add(voice);
+            }
+            else if (request.RefAudioPath is { } path)
+            {
+                if (!created.TryGetValue((path, request.RefText), out var prompt))
+                {
+                    prompt = CreateVoice(path, request.RefText, options.PreprocessPrompt!.Value);
+                    created[(path, request.RefText)] = prompt;
+                }
+                prompts.Add(prompt);
+            }
+            else
+            {
+                prompts.Add(options.Voice);
+            }
         }
-
-        if (request.RefAudioPaths is not { } paths)
-            return [.. Enumerable.Repeat<VoiceClonePrompt?>(null, batch)];
-
-        var refTexts = request.RefTexts ?? [null];
-        if (refTexts.Count != 1 && refTexts.Count != paths.Count)
-            throw new ArgumentException("RefTexts must contain one value or one value per reference path.", nameof(request));
-
-        var created = new List<VoiceClonePrompt>(paths.Count);
-        for (var i = 0; i < paths.Count; i++)
-            created.Add(CreateVoiceClonePrompt(paths[i], refTexts[refTexts.Count == 1 ? 0 : i], preprocessPrompt));
-        return Expand<VoiceClonePrompt?>(created, batch);
-    }
-
-    private static List<T> Expand<T>(IReadOnlyList<T>? values, int batch)
-    {
-        if (values is null)
-            return [.. Enumerable.Repeat(default(T)!, batch)];
-        if (values.Count == 1)
-            return [.. Enumerable.Repeat(values[0], batch)];
-        if (values.Count != batch)
-            throw new ArgumentException($"Expected one value or {batch} values, but got {values.Count}.");
-        return [.. values];
+        return prompts;
     }
 
     private int EstimateTargetTokens(string text, string? refText, int? refTokens, double speed)
@@ -651,12 +620,12 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return (inputIds, audioMask, length);
     }
 
-    private List<long[,]> GenerateIterative(GenerationTask task, OmniVoiceGenerationConfig config, Random random, CancellationToken cancellationToken)
+    private List<long[,]> GenerateIterative(GenerationTask task, OmniVoiceGenerationOptions config, Random random, CancellationToken cancellationToken)
     {
         var batch = task.BatchSize;
         var inputs = Enumerable.Range(0, batch)
             .Select(i => PrepareInputs(task.Texts[i], task.TargetLens[i], task.RefTexts[i], task.RefAudioTokens[i],
-                task.Langs[i], task.Instructs[i], config.Denoise))
+                task.Langs[i], task.Instructs[i], config.Denoise!.Value))
             .ToArray();
 
         var maxLength = inputs.Max(input => input.Length);
@@ -696,7 +665,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         {
             tokens[i] = new long[NumCodebooks * task.TargetLens[i]];
             Array.Fill(tokens[i], AudioMaskId);
-            schedules[i] = BuildSchedule(tokens[i].Length, config.NumStep, config.TShift);
+            schedules[i] = BuildSchedule(tokens[i].Length, config.NumStep!.Value, config.TShift!.Value);
             predicted[i] = new int[tokens[i].Length];
             scores[i] = new float[tokens[i].Length];
             chosen[i] = new int[tokens[i].Length];
@@ -711,7 +680,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         OrtValue[] coreOutputs = [logitsValue];
 
         var selector = new TopSelector();
-        var sampling = config.ClassTemperature > 0 ? new ClassSampling() : null;
+        var sampling = config.ClassTemperature!.Value > 0 ? new ClassSampling() : null;
         using var threadBuffers = new ThreadLocal<PredictionBuffers>(() => new PredictionBuffers());
         var items = Enumerable.Range(0, batch)
             .Select(i => new PredictionItem(i, batch + i, inputs[i].Length - task.TargetLens[i], task.TargetLens[i]))
@@ -721,13 +690,13 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         _runOptions.Terminate = false;
         using var registration = cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, _runOptions);
 
-        for (var step = 0; step < config.NumStep; step++)
+        for (var step = 0; step < config.NumStep!.Value; step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             RunCore(coreValues, coreOutputs, cancellationToken);
 
             if (sampling is null)
-                PredictGreedy(logits, [.. items.Where(item => schedules[item.Index][step] > 0)], maxLength, config.GuidanceScale,
+                PredictGreedy(logits, [.. items.Where(item => schedules[item.Index][step] > 0)], maxLength, config.GuidanceScale!.Value,
                     threadBuffers, predicted, scores);
 
             for (var i = 0; i < batch; i++)
@@ -744,13 +713,13 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
                 var itemScores = scores[i];
                 for (var c = 0; c < NumCodebooks; c++)
                 {
-                    var penalty = c * config.LayerPenaltyFactor;
+                    var penalty = c * config.LayerPenaltyFactor!.Value;
                     for (var t = 0; t < targetLength; t++)
                     {
                         var index = c * targetLength + t;
                         var score = itemScores[index] - penalty;
-                        if (config.PositionTemperature > 0)
-                            score = score / config.PositionTemperature + GumbelNoise(random);
+                        if (config.PositionTemperature!.Value > 0)
+                            score = score / config.PositionTemperature!.Value + GumbelNoise(random);
                         itemScores[index] = tokens[i][index] != AudioMaskId ? float.NegativeInfinity : score;
                     }
                 }
@@ -853,7 +822,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         float[] logits,
         PredictionItem item,
         int maxLength,
-        OmniVoiceGenerationConfig config,
+        OmniVoiceGenerationOptions config,
         Random random,
         ClassSampling sampling,
         int[] predicted,
@@ -862,9 +831,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         for (var index = 0; index < item.Positions; index++)
         {
             var best = ComputeLogProbs(logits, item.Index, item.UnconditionalRow, item.Offset, item.TargetLength, maxLength,
-                config.GuidanceScale, index, sampling.Buffers);
+                config.GuidanceScale!.Value, index, sampling.Buffers);
             scores[index] = sampling.Buffers.LogProbs[best];
-            predicted[index] = SampleClass(sampling.Buffers.LogProbs, config.ClassTemperature, random, sampling);
+            predicted[index] = SampleClass(sampling.Buffers.LogProbs, config.ClassTemperature!.Value, random, sampling);
         }
     }
 
@@ -1023,14 +992,14 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// text of every chunk per item.
     /// </summary>
     private (List<List<long[,]>> Codes, List<List<string>> Texts) GenerateChunked(
-        GenerationTask task, OmniVoiceGenerationConfig config, Random random, CancellationToken cancellationToken)
+        GenerationTask task, OmniVoiceGenerationOptions config, Random random, CancellationToken cancellationToken)
     {
         var batch = task.BatchSize;
         var allChunks = new List<List<string>>(batch);
         for (var i = 0; i < batch; i++)
         {
             var tokensPerCharacter = task.TargetLens[i] / (double)OmniVoiceText.CodePointLength(task.Texts[i]);
-            var chunkLength = (int)(config.AudioChunkDuration * HiggsAudioCodec.FrameRate / tokensPerCharacter);
+            var chunkLength = (int)(config.AudioChunkDuration!.Value * HiggsAudioCodec.FrameRate / tokensPerCharacter);
             allChunks.Add(OmniVoiceText.ChunkTextPunctuation(task.Texts[i], chunkLength, minChunkLength: 3));
         }
 
@@ -1099,9 +1068,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         return (results, allChunks);
     }
 
-    private static float[] PostProcess(float[] audio, float? refRms, OmniVoiceGenerationConfig config)
+    private static float[] PostProcess(float[] audio, float? refRms, OmniVoiceGenerationOptions config)
     {
-        if (config.PostprocessOutput)
+        if (config.PostprocessOutput!.Value)
             audio = OmniVoiceAudio.RemoveSilence(audio, OutputSampleRate, midSil: 500, leadSil: 100, trailSil: 100);
 
         if (refRms is { } rms)
@@ -1122,6 +1091,6 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
             }
         }
 
-        return OmniVoiceAudio.FadeAndPad(audio, config.PadDuration, config.FadeDuration, OutputSampleRate);
+        return OmniVoiceAudio.FadeAndPad(audio, config.PadDuration!.Value, config.FadeDuration!.Value, OutputSampleRate);
     }
 }

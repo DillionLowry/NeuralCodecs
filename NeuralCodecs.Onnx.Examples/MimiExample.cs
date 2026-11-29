@@ -62,10 +62,10 @@ public static class MimiExample
 
         // Load configuration from JSON file
         string configPath = ExampleSettings.Current.Mimi.ConfigPath;
-        var config = MimiConfig.FromJson(configPath);
+        var config = MimiConfig.FromFile(configPath);
 
         Console.WriteLine($"Loaded configuration:");
-        Console.WriteLine($"  Sample Rate: {config.SamplingRate} Hz");
+        Console.WriteLine($"  Sample Rate: {config.SampleRate} Hz");
         Console.WriteLine($"  Frame Rate: {config.FrameRate} Hz");
         Console.WriteLine($"  Num Quantizers: {config.NumQuantizers}");
         Console.WriteLine($"  Codebook Size: {config.CodebookSize}");

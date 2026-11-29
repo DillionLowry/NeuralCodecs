@@ -1,4 +1,5 @@
 using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Models;
 using Spectre.Console;
 using System;
 using System.Collections.Generic;

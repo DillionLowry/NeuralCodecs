@@ -121,8 +121,12 @@ public static partial class NeuralCodecs
     /// (or <c>decoder_model.onnx</c>/<c>decoder.onnx</c>, directly or in an <c>onnx</c> subfolder).</param>
     /// <param name="encoderPath">The encoder <c>.onnx</c> file or directory, found the same way. Null creates a
     /// decoder-only codec, on which <see cref="NeuCodec.Encode"/> and <see cref="NeuCodec.EncodeAudio"/> are unavailable.</param>
-    /// <param name="config">Codec settings. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="config">Codec settings. Null uses the defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings for the encoder, and for the decoder when <paramref name="decoderRuntimeOptions"/>
+    /// is null. Unset values use this model's defaults. Runs on CPU by default.
+    /// </param>
+    /// <param name="decoderRuntimeOptions">ONNX Runtime settings for the decoder only. Null uses <paramref name="runtimeOptions"/>.</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded codec.</returns>
     /// <exception cref="LoadException">A model file was not found.</exception>
@@ -131,6 +135,7 @@ public static partial class NeuralCodecs
         string? encoderPath = null,
         NeuCodecConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
+        OnnxRuntimeOptions? decoderRuntimeOptions = null,
         CancellationToken cancellationToken = default)
     {
         var decoder = ResolveSingleModel(decoderPath, "NeuCodec-Decoder", [.. SingleModelFileNames, .. DecoderFileNames]);
@@ -139,8 +144,8 @@ public static partial class NeuralCodecs
             : ResolveSingleModel(encoderPath, "NeuCodec-Encoder", [.. SingleModelFileNames, .. EncoderFileNames]);
 
         return Task.Run(() => encoder is null
-            ? new NeuCodec(decoder, config, runtimeOptions)
-            : new NeuCodec(encoder, decoder, config, runtimeOptions), cancellationToken);
+            ? new NeuCodec(decoder, config, decoderRuntimeOptions ?? runtimeOptions)
+            : new NeuCodec(encoder, decoder, config, runtimeOptions, decoderRuntimeOptions), cancellationToken);
     }
 
     /// <summary>
@@ -148,57 +153,48 @@ public static partial class NeuralCodecs
     /// </summary>
     /// <param name="path">The <c>model.onnx</c> file, or an export directory that holds it directly or in an
     /// <c>onnx</c> subfolder. <c>tokenizer.json</c> must be next to the model file or in its parent folder.</param>
-    /// <param name="config">Model configuration. Null uses <see cref="ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B"/>.</param>
-    /// <param name="options">Inference options. Null uses <see cref="ParakeetConfig.InferenceOptions.Default"/>.</param>
+    /// <param name="config">Settings of the export. Null uses <see cref="Models.ParakeetConfig.Parakeet06B"/>.</param>
+    /// <param name="defaultOptions">Transcription settings used when a call leaves them unset. Null keeps the model defaults.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="cancellationToken">Cancels the wait before the session is created.</param>
     /// <returns>The loaded recognizer.</returns>
     /// <exception cref="LoadException">The model file was not found.</exception>
     public static Task<ParakeetCTC> CreateParakeetCTCAsync(
         string path,
-        ParakeetConfig? config = null,
-        ParakeetConfig.InferenceOptions? options = null,
+        Models.ParakeetConfig? config = null,
+        Models.ParakeetTranscriptionOptions? defaultOptions = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         CancellationToken cancellationToken = default)
     {
         var model = ResolveSingleModel(path, "ParakeetCTC", SingleModelFileNames);
-        return Task.Run(() => new ParakeetCTC(model, config, options, runtimeOptions), cancellationToken);
+        return Task.Run(() => new ParakeetCTC(model, config, defaultOptions, runtimeOptions), cancellationToken);
     }
 
     /// <summary>
     /// Asynchronously creates the verified managed Qwen3-TTS implementation.
     /// </summary>
-    /// <remarks>Model parameters are read from config.json in <paramref name="path"/>. From
-    /// <paramref name="config"/>, only <see cref="Qwen3TTSConfig.Device"/> and
-    /// <see cref="Qwen3TTSConfig.TtsModelSize"/> are used.</remarks>
+    /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">Directory containing config.json, vocab.json, merges.txt, and tokenizer_config.json.</param>
-    /// <param name="config">Optional device and model-size selection.</param>
-    /// <param name="options">Optional load options. <see cref="ModelLoadOptions.Device"/> takes precedence over the config.</param>
     /// <param name="onnxDirectory">ONNX model directory, or null to find it from the model size.</param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Its <see cref="OnnxRuntimeOptions.Device"/> takes precedence over
-    /// <paramref name="options"/> and <paramref name="config"/>. The factory defaults to CPU, unlike the
-    /// <see cref="Models.Qwen3TTS"/> constructor, which defaults to CUDA.
+    /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, a CUDA onnx-community
+    /// export is preferred when <paramref name="onnxDirectory"/> is null.
     /// </param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded model.</returns>
     public static Task<Models.Qwen3TTS> CreateQwen3TTSAsync(
         string path,
-        Qwen3TTSConfig? config = null,
-        ModelLoadOptions? options = null,
         string? onnxDirectory = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
-        var device = runtimeOptions?.Device ?? options?.Device ?? config?.Device ?? DeviceConfiguration.CPU;
-        var resolved = (runtimeOptions ?? new OnnxRuntimeOptions()) with { Device = device };
-
+        var preferGpu = runtimeOptions?.Device?.Type == DeviceType.CUDA;
         return Task.Run(() =>
         {
-            var onnxPath = onnxDirectory ?? Models.Qwen3TTS.ResolveOnnxDirectory(path, config, device.Type == DeviceType.CUDA);
-            return new Models.Qwen3TTS(path, onnxPath, resolved);
+            var onnxPath = onnxDirectory ?? Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu);
+            return new Models.Qwen3TTS(path, onnxPath, runtimeOptions);
         }, cancellationToken);
     }
 

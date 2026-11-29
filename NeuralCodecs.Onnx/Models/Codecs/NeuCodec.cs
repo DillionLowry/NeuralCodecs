@@ -71,14 +71,11 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
     /// <param name="config">
-    /// Model configuration. Its <see cref="NeuCodecConfig.Device"/> is the default decoder device, and
-    /// decoding rejects codes outside <see cref="NeuCodecConfig.MinCode"/>..<see
-    /// cref="NeuCodecConfig.MaxCode"/>.
+    /// Model configuration (null for defaults). Decoding rejects codes outside <see
+    /// cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
     /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. <see
-    /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
-    /// take precedence over the configured device. The decoder defaults to CPU, where the int8 export
+    /// ONNX Runtime settings. Unset values use this model's defaults. The decoder defaults to CPU, where the int8 export
     /// is fastest (RTF 0.016, against 0.024 on an RTX 3090, because ORT has no CUDA kernels for its
     /// quantized ops). The fp32 export is faster on CUDA (RTF 0.005, against 0.024 on CPU). On CUDA
     /// the provider option <c>cudnn_conv1d_pad_to_nc1d</c> defaults to 1.
@@ -102,7 +99,6 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         {
             _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
-                Device = _config.Device ?? DeviceConfiguration.CPU,
                 IntraOpNumThreads = Environment.ProcessorCount,
                 InterOpNumThreads = 1,
                 // A named execution provider receives ProviderOptions too and would not know the CUDA key.
@@ -122,17 +118,19 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="encoderPath">Path to the NeuCodec ONNX encoder</param>
     /// <param name="decoderPath">Path to the NeuCodec ONNX decoder</param>
-    /// <param name="config">
-    /// Model configuration (null for defaults). Its <see cref="NeuCodecConfig.Device"/> selects the
-    /// decoder device (CPU by default).
-    /// </param>
+    /// <param name="config">Model configuration (null for defaults).</param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings for both models. Unset values use each model's defaults. <see
-    /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
-    /// select the encoder's device (CUDA by default) and do not affect the decoder.
+    /// ONNX Runtime settings for the encoder, and for the decoder when <paramref
+    /// name="decoderRuntimeOptions"/> is null. Unset values use each model's defaults. Both default to CPU.
     /// </param>
-    public NeuCodec(string encoderPath, string decoderPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(decoderPath, config, runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null })
+    /// <param name="decoderRuntimeOptions">
+    /// ONNX Runtime settings for the decoder only, such as CPU for the int8 decoder while the encoder
+    /// runs on CUDA. Null uses <paramref name="runtimeOptions"/>.
+    /// </param>
+    public NeuCodec(
+        string encoderPath, string decoderPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null,
+        OnnxRuntimeOptions? decoderRuntimeOptions = null)
+        : this(decoderPath, config, decoderRuntimeOptions ?? runtimeOptions)
     {
         try
         {

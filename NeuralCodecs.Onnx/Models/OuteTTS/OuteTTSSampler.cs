@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
-using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -11,7 +10,13 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 internal sealed class OuteTTSSampler
 {
-    private readonly GenerationOptions _options;
+    private readonly bool _doSample;
+    private readonly float _temperature;
+    private readonly int _topK;
+    private readonly float _topP;
+    private readonly float _minP;
+    private readonly float _repetitionPenalty;
+    private readonly int _repetitionPenaltyRange;
     private readonly Random _random;
     private readonly HashSet<int> _window = [];
     private float[] _row = [];
@@ -19,18 +24,18 @@ internal sealed class OuteTTSSampler
     private float[] _probabilities = [];
     private float[] _keys = [];
 
-    public OuteTTSSampler(GenerationOptions options)
+    /// <param name="options">Merged options, where every sampling value is set.</param>
+    public OuteTTSSampler(OuteTTSGenerationOptions options)
     {
-        _options = options;
+        _doSample = options.DoSample!.Value;
+        _temperature = options.Temperature!.Value;
+        _topK = options.TopK!.Value;
+        _topP = options.TopP!.Value;
+        _minP = options.MinP!.Value;
+        _repetitionPenalty = options.RepetitionPenalty!.Value;
+        _repetitionPenaltyRange = options.RepetitionPenaltyRange!.Value;
         _random = options.Seed is int seed ? new Random(seed) : new Random();
     }
-
-    /// <summary>
-    /// Whether <paramref name="options"/> need this sampler: min-p or a windowed repetition penalty
-    /// is set.
-    /// </summary>
-    public static bool IsRequired(GenerationOptions options) =>
-        options.MinP > 0f || (options.RepetitionPenaltyRange > 0 && options.RepetitionPenalty != 1f);
 
     /// <summary>
     /// Picks the next token from the last position of <paramref name="logits"/>.
@@ -54,10 +59,10 @@ internal sealed class OuteTTSSampler
     {
         ApplyRepetitionPenalty(row, sequence);
 
-        if (!_options.DoSample || _options.Temperature <= 0f)
+        if (!_doSample || _temperature <= 0f)
             return ArgMax(row);
 
-        var temperature = _options.Temperature;
+        var temperature = _temperature;
         if (temperature != 1f)
         {
             var inverse = 1f / temperature;
@@ -83,13 +88,13 @@ internal sealed class OuteTTSSampler
 
         // Top-p keeps the smallest prefix whose mass reaches TopP.
         var keep = count;
-        if (_options.TopP is > 0f and < 1f)
+        if (_topP is > 0f and < 1f)
         {
             double cumulative = 0;
             for (int i = 0; i < count; i++)
             {
                 cumulative += probabilities[i];
-                if (cumulative >= _options.TopP)
+                if (cumulative >= _topP)
                 {
                     keep = i + 1;
                     break;
@@ -98,9 +103,9 @@ internal sealed class OuteTTSSampler
         }
 
         // Min-p drops tokens less likely than MinP times the most likely token.
-        if (_options.MinP > 0f)
+        if (_minP > 0f)
         {
-            var floor = _options.MinP * probabilities[0];
+            var floor = _minP * probabilities[0];
             var minPKeep = 1;
             while (minPKeep < keep && probabilities[minPKeep] >= floor)
                 minPKeep++;
@@ -152,16 +157,16 @@ internal sealed class OuteTTSSampler
 
     /// <summary>
     /// Penalizes each distinct token in the last <see
-    /// cref="GenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are divided
+    /// cref="OuteTTSGenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are divided
     /// by the penalty and negative ones multiplied. A range of zero or less uses the whole sequence.
     /// </summary>
     private void ApplyRepetitionPenalty(Span<float> row, ReadOnlySpan<int> sequence)
     {
-        var penalty = _options.RepetitionPenalty;
+        var penalty = _repetitionPenalty;
         if (penalty == 1f || penalty <= 0f || sequence.IsEmpty)
             return;
 
-        var range = _options.RepetitionPenaltyRange;
+        var range = _repetitionPenaltyRange;
         var window = range > 0 && range < sequence.Length ? sequence[^range..] : sequence;
 
         _window.Clear();
@@ -180,7 +185,7 @@ internal sealed class OuteTTSSampler
     private int SelectCandidates(ReadOnlySpan<float> row)
     {
         var vocab = row.Length;
-        var k = _options.TopK is > 0 && _options.TopK < vocab ? _options.TopK : vocab;
+        var k = _topK > 0 && _topK < vocab ? _topK : vocab;
         if (_candidates.Length < k)
         {
             _candidates = new int[k];

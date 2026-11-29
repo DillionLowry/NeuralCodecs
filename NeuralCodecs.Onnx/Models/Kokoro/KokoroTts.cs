@@ -14,7 +14,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// An instance is not safe for concurrent use. It reuses inference sessions, scratch buffers
 /// and I/O bindings between calls. Call it from one thread at a time or create one instance per thread.
 /// </remarks>
-public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
+public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
 {
     private readonly InferenceSession _session;
     private readonly VoiceBank _voices;
@@ -32,7 +32,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// config.json with a vocabulary in the model's directory or its parent is used.
     /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CUDA by default.
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
     /// </param>
     /// <exception cref="LoadException">
     /// The model, the voices, or a vocabulary (when <paramref name="vocabConfigPath"/> is null) was not
@@ -166,7 +166,6 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
 
         var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
-            Device = DeviceConfiguration.CUDA(),
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             ExecutionMode = ExecutionMode.ORT_PARALLEL,
             InterOpNumThreads = Environment.ProcessorCount,
@@ -232,7 +231,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     public int SampleRate => KokoroConfig.SampleRate;
 
     /// <summary>
-    /// Voice used when <see cref="KokoroOptions.Voice"/> is not set: af_heart when the voice bank
+    /// Voice used when <see cref="KokoroGenerationOptions.Voice"/> is not set: af_heart when the voice bank
     /// has it, otherwise the first voice by name.
     /// </summary>
     public string DefaultVoice => _voices.Names.Contains(PreferredDefaultVoice) ? PreferredDefaultVoice : _voices.Names[0];
@@ -240,11 +239,27 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     private const string PreferredDefaultVoice = "af_heart";
 
     /// <summary>
-    /// Synthesizes the whole text, one phoneme batch at a time, and returns the concatenated audio.
-    /// The voice is <see cref="KokoroOptions.Voice"/>, or <see cref="DefaultVoice"/> when it is not
-    /// set.
+    /// Default generation settings of this model: <see cref="DefaultVoice"/>, speed 1.0, en-us,
+    /// text input and trimmed silence. Unset values in the options passed to a generation method
+    /// are taken from here.
     /// </summary>
-    public AudioResult Synthesize(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
+    public KokoroGenerationOptions DefaultOptions => _defaultOptions ??= new KokoroGenerationOptions
+    {
+        Voice = DefaultVoice,
+        Speed = 1.0f,
+        Language = "en-us",
+        IsPhonemes = false,
+        Trim = true
+    };
+
+    private KokoroGenerationOptions? _defaultOptions;
+
+    /// <summary>
+    /// Generates the whole text, one phoneme batch at a time, and returns the concatenated audio.
+    /// The voice is <see cref="KokoroGenerationOptions.Voice"/>, or <see cref="DefaultVoice"/> when
+    /// it is not set.
+    /// </summary>
+    public AudioResult Generate(string text, KokoroGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var parts = new List<float[]>();
@@ -256,7 +271,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// <summary>
     /// Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).
     /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KokoroOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, KokoroGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var batches = PrepareBatches(text, options, cancellationToken);
@@ -264,33 +279,26 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     }
 
     /// <summary>
-    /// Validates the request and returns a lazy sequence that synthesizes one phoneme batch per
+    /// Validates the request and returns a lazy sequence that generates one phoneme batch per
     /// step, so argument errors surface at the call rather than at the first MoveNext.
     /// </summary>
-    private IEnumerable<float[]> PrepareBatches(string text, KokoroOptions? options, CancellationToken cancellationToken)
+    private IEnumerable<float[]> PrepareBatches(string text, KokoroGenerationOptions? options, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        options ??= new KokoroOptions();
-        ValidateSpeed(options.Speed);
-        return SynthesizeBatches(text, options, _voices.GetStyleBank(options.Voice ?? DefaultVoice), cancellationToken);
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        merged.Validate();
+        return GenerateBatches(text, merged, _voices.GetStyleBank(merged.Voice!), cancellationToken);
     }
 
-    private IEnumerable<float[]> SynthesizeBatches(string text, KokoroOptions options, StyleBank styleBank, CancellationToken cancellationToken)
+    private IEnumerable<float[]> GenerateBatches(string text, KokoroGenerationOptions options, StyleBank styleBank, CancellationToken cancellationToken)
     {
-        var phonemes = options.IsPhonemes ? text : _tokenizer.Phonemize(text, options.Language);
+        var phonemes = options.IsPhonemes!.Value ? text : _tokenizer.Phonemize(text, options.Language!);
         foreach (var batch in SplitPhonemes(phonemes))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var audio = CreateAudio(batch, styleBank, options.Speed);
-            yield return options.Trim ? AudioTrim.Trim(audio).Trimmed : audio;
+            var audio = CreateAudio(batch, styleBank, options.Speed!.Value);
+            yield return options.Trim!.Value ? AudioTrim.Trim(audio).Trimmed : audio;
         }
-    }
-
-    private static void ValidateSpeed(float speed)
-    {
-        // Written as a negated range so NaN is rejected too.
-        if (!(speed >= 0.5f && speed <= 2.0f))
-            throw new ArgumentOutOfRangeException(nameof(speed), speed, "KokoroOptions.Speed must be between 0.5 and 2.0.");
     }
 
     private float[] CreateAudio(string phonemes, StyleBank styleBank, float speed)
