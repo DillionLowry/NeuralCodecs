@@ -30,6 +30,10 @@ namespace NeuralCodecs.Onnx.Models;
 public class NeuCodec : INeuralCodec<AudioCodes>
 {
     private static readonly string[] CodesInput = ["codes"];
+
+    // ORT runs 1-D convs on CUDA as [N,C,L,1] unless this is set, which can
+    // take seconds per run on the decoder's ISTFT ConvTranspose
+    private static readonly Dictionary<string, string> DecoderCudaOptions = new() { ["cudnn_conv1d_pad_to_nc1d"] = "1" };
     private readonly InferenceSession _session;
     private readonly OnnxSessionManager _sessionManager;
     private readonly NeuCodecConfig _config;
@@ -74,9 +78,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. <see
     /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
-    /// take precedence over the configured device. The decoder defaults to CPU because on CUDA
-    /// it is about 12x slower (RTF 0.29 vs 0.016 on an RTX 3090): ORT adds 177 Memcpy nodes around
-    /// ops with no CUDA kernel.
+    /// take precedence over the configured device. The decoder defaults to CPU, where the int8 export
+    /// is fastest (RTF 0.016, against 0.024 on an RTX 3090, because ORT has no CUDA kernels for its
+    /// quantized ops). The fp32 export is faster on CUDA (RTF 0.005, against 0.024 on CPU). On CUDA
+    /// the provider option <c>cudnn_conv1d_pad_to_nc1d</c> defaults to 1.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="config"/> does not match the decoder (see <see cref="NeuCodecConfig.Validate"/>).
@@ -99,7 +104,9 @@ public class NeuCodec : INeuralCodec<AudioCodes>
             {
                 Device = _config.Device ?? DeviceConfiguration.CPU,
                 IntraOpNumThreads = Environment.ProcessorCount,
-                InterOpNumThreads = 1
+                InterOpNumThreads = 1,
+                // A named execution provider receives ProviderOptions too and would not know the CUDA key.
+                ProviderOptions = string.IsNullOrEmpty(runtimeOptions?.ExecutionProviderName) ? DecoderCudaOptions : null
             });
 
             _session = _sessionManager.CreateSession(modelPath);
