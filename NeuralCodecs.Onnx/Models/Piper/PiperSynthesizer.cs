@@ -1,3 +1,4 @@
+using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
@@ -32,6 +33,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private const float DefaultNoiseScale = 0.667f;
     private const float DefaultNoiseWScale = 0.8f;
     private const int DefaultHopLength = 256;
+    private const int DefaultSampleRate = 22050;
 
     private const string IdsInput = "input";
     private const string LengthsInput = "input_lengths";
@@ -77,8 +79,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     /// <inheritdoc/>
     public int SampleRate { get; }
 
-    private PiperSynthesizer(InferenceSession session, PiperVoiceConfigDto config, int sampleRate, EspeakPhonemizer phonemizer)
+    private PiperSynthesizer((InferenceSession Session, PiperVoiceConfigDto Config, EspeakPhonemizer Phonemizer) voice)
     {
+        var (session, config, phonemizer) = voice;
         _session = session;
         _phonemizer = phonemizer;
         _outputNames = [.. session.OutputNames];
@@ -90,7 +93,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
             Trace.TraceWarning(
                 $"Piper: the voice config lists {config.NumSpeakers} speakers, but the model has no '{SpeakerInput}' input. Only speaker 0 is available.");
         _hopLength = config.HopLength ?? DefaultHopLength;
-        SampleRate = sampleRate;
+        SampleRate = config.Audio?.SampleRate ?? DefaultSampleRate;
 
         _defaultLengthScale = config.Inference?.LengthScale ?? DefaultLengthScale;
         _defaultNoiseScale = config.Inference?.NoiseScale ?? DefaultNoiseScale;
@@ -113,17 +116,41 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         _phonemeIdMap = phonemeIdMap;
     }
 
+    /// <summary>
+    /// Loads a Piper voice.
+    /// </summary>
     /// <param name="modelPath">Piper voice ONNX file.</param>
-    /// <param name="configPath">Voice JSON. Defaults to the model path plus .json.</param>
+    /// <param name="configPath">Voice JSON. Null uses the model path plus .json.</param>
     /// <param name="espeakDataPath">Directory containing espeak-ng-data.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <exception cref="PiperException">The voice config is unusable, or the model is not a Piper voice.</exception>
-    public static PiperSynthesizer Create(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
+    /// <exception cref="LoadException">
+    /// A file is missing or cannot be loaded. The inner exception is <see cref="PiperException"/> when
+    /// the voice config is unusable or the model is not a Piper voice.
+    /// </exception>
+    public PiperSynthesizer(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(Load(modelPath, configPath, espeakDataPath, runtimeOptions))
+    {
+    }
+
+    private static (InferenceSession Session, PiperVoiceConfigDto Config, EspeakPhonemizer Phonemizer) Load(
+        string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
 
-        configPath ??= modelPath + ".json";
+        try
+        {
+            return LoadFiles(modelPath, configPath ?? modelPath + ".json", espeakDataPath, runtimeOptions);
+        }
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
+        {
+            throw ModelLoad.Wrap("Piper", modelPath, ex);
+        }
+    }
+
+    private static (InferenceSession Session, PiperVoiceConfigDto Config, EspeakPhonemizer Phonemizer) LoadFiles(
+        string modelPath, string configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions)
+    {
         var config = ReadConfig(configPath);
 
         var symbols = config.PhonemeIdMap!
@@ -149,7 +176,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         try
         {
             CheckModel(session, modelPath);
-            return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
+            return (session, config, phonemizer);
         }
         catch
         {
@@ -222,7 +249,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
 
         _phonemeQueue.Clear();
 
-        PiperSynthesizeOptions resolved = CheckOptions(options);
+        var resolved = CheckOptions(options);
 
         _lengthScale = resolved.LengthScale;
         _noiseScale = resolved.NoiseScale;
@@ -234,24 +261,28 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     }
 
     /// <summary>
-    /// Checks the speaker and scale settings and returns the options, or the defaults when null.
+    /// Fills unset scales from the voice config and checks the speaker and scale settings.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
-    private PiperSynthesizeOptions CheckOptions(PiperSynthesizeOptions? options)
+    private (long SpeakerId, float LengthScale, float NoiseScale, float NoiseWScale) CheckOptions(PiperSynthesizeOptions? options)
     {
-        PiperSynthesizeOptions resolved = options ?? GetDefaultOptions();
+        var requested = options ?? default;
+        var speakerId = requested.SpeakerId;
+        var lengthScale = requested.LengthScale ?? _defaultLengthScale;
+        var noiseScale = requested.NoiseScale ?? _defaultNoiseScale;
+        var noiseWScale = requested.NoiseWScale ?? _defaultNoiseWScale;
+
         int speakers = Math.Max(_numSpeakers, 1);
-        if (resolved.SpeakerId < 0 || resolved.SpeakerId >= speakers)
+        if (speakerId < 0 || speakerId >= speakers)
         {
             throw new ArgumentOutOfRangeException(nameof(options),
-                $"Speaker ID {resolved.SpeakerId} is out of range for this voice, which has {speakers} speaker(s).");
+                $"Speaker ID {speakerId} is out of range for this voice, which has {speakers} speaker(s).");
         }
 
-        // A default-constructed options struct has LengthScale 0, which would produce no audio.
-        OptionChecks.Positive(resolved.LengthScale, nameof(PiperSynthesizeOptions.LengthScale));
-        OptionChecks.NonNegative(resolved.NoiseScale, nameof(PiperSynthesizeOptions.NoiseScale));
-        OptionChecks.NonNegative(resolved.NoiseWScale, nameof(PiperSynthesizeOptions.NoiseWScale));
-        return resolved;
+        OptionChecks.Positive(lengthScale, nameof(PiperSynthesizeOptions.LengthScale));
+        OptionChecks.NonNegative(noiseScale, nameof(PiperSynthesizeOptions.NoiseScale));
+        OptionChecks.NonNegative(noiseWScale, nameof(PiperSynthesizeOptions.NoiseWScale));
+        return (speakerId, lengthScale, noiseScale, noiseWScale);
     }
 
     /// <summary>
