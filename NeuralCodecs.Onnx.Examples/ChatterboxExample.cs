@@ -37,22 +37,23 @@ public static class ChatterboxExample
             using var chatterbox = new Chatterbox(modelDirectory, runtimeOptions: OnnxRuntimeOptions.Cuda());
             Console.WriteLine("Chatterbox model initialized successfully");
 
-            // Generation options: the model's defaults, with the common settings written out.
-            // Exaggeration (Standard models only) sets emotion intensity: 0.5 is neutral, and the
-            // reference demo offers 0.25 to 2.
-            var options = chatterbox.IsTurbo
-                ? ChatterboxConfig.GenerationOptions.TurboDefault
-                : ChatterboxConfig.GenerationOptions.Default;
-            options.Exaggeration = 0.5f;
-            options.Temperature = 0.8f;
-            options.RepetitionPenalty = 1.2f;
+            // Generation options: unset values take the defaults of the loaded variant
+            // (chatterbox.DefaultOptions). Exaggeration (Standard models only) sets emotion
+            // intensity: 0.5 is neutral, and the reference demo offers 0.25 to 2.
+            var options = new ChatterboxGenerationOptions
+            {
+                TargetVoicePath = ExampleSettings.Current.Chatterbox.DefaultVoicePath,
+                Exaggeration = 0.5f,
+                Temperature = 0.8f,
+                RepetitionPenalty = 1.2f
+            };
 
             // Text to synthesize (from the Python example)
             var text = "Hello, this is a test of the Chatterbox text to speech system.";
 
             // Generate speech
             Console.WriteLine($"Generating speech for: \"{text}\"");
-            var audioSamples = chatterbox.GenerateSpeech(text, ExampleSettings.Current.Chatterbox.DefaultVoicePath, options);
+            var audioSamples = chatterbox.Generate(text, options).Samples.ToArray();
 
             // Save to a WAV file
             var outputPath = Path.Combine(outputDirectory, "chatterbox_output.wav");
@@ -104,8 +105,7 @@ public static class ChatterboxExample
             using var chatterbox = new Chatterbox(modelDirectory, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
             // High-quality options for voice cloning
-            var options = ChatterboxConfig.GenerationOptions.HighQuality;
-            options.TargetVoicePath = targetVoicePath;
+            var options = ChatterboxGenerationOptions.HighQuality with { TargetVoicePath = targetVoicePath };
 
             var texts = new[]
             {
@@ -118,10 +118,8 @@ public static class ChatterboxExample
             {
                 Console.WriteLine($"\nProcessing text {i + 1}: \"{texts[i]}\"");
 
-                var audio = await Task.Run(() => chatterbox.GenerateSpeech(
-                    texts[i],
-                    targetVoicePath,
-                    options));
+                var text = texts[i];
+                var audio = await Task.Run(() => chatterbox.Generate(text, options).Samples.ToArray());
 
                 var outputPath = Path.Combine(outputDirectory, $"cloned_voice_{i + 1}.wav");
                 Console.WriteLine($"Generated {audio.Length} samples for output {i + 1}");
@@ -152,10 +150,11 @@ public static class ChatterboxExample
         var text = "This is a test to compare different generation settings.";
         var settingsToTest = new[]
         {
-            ("Default", ChatterboxConfig.GenerationOptions.Default),
-            ("Fast", ChatterboxConfig.GenerationOptions.Fast),
-            ("High Quality", ChatterboxConfig.GenerationOptions.HighQuality),
-            ("Conservative", ChatterboxConfig.GenerationOptions.Conservative)
+            // Unset values take the defaults of the loaded variant.
+            ("Default", new ChatterboxGenerationOptions()),
+            ("Fast", ChatterboxGenerationOptions.Fast),
+            ("High Quality", ChatterboxGenerationOptions.HighQuality),
+            ("Conservative", ChatterboxGenerationOptions.Conservative)
         };
 
         try
@@ -165,12 +164,13 @@ public static class ChatterboxExample
             foreach (var (name, options) in settingsToTest)
             {
                 Console.WriteLine($"\nTesting {name} settings:");
-                Console.WriteLine($"  Max Tokens: {options.MaxNewTokens}");
-                Console.WriteLine($"  Temperature: {options.Temperature}");
-                Console.WriteLine($"  Exaggeration: {options.Exaggeration}");
+                var defaults = chatterbox.DefaultOptions;
+                Console.WriteLine($"  Max Tokens: {options.MaxNewTokens ?? defaults.MaxNewTokens}");
+                Console.WriteLine($"  Temperature: {options.Temperature ?? defaults.Temperature}");
+                Console.WriteLine($"  Exaggeration: {options.Exaggeration ?? defaults.Exaggeration}");
 
                 var startTime = DateTime.Now;
-                var audio = chatterbox.GenerateSpeech(text, options: options);
+                var audio = chatterbox.Generate(text, options).Samples.ToArray();
                 var duration = DateTime.Now - startTime;
 
                 Console.WriteLine($"  Generated {audio.Length} samples in {duration.TotalSeconds:F2}s");

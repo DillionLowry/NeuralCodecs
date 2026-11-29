@@ -54,7 +54,6 @@ public sealed class NeuCodecEncoder : IDisposable
         {
             _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
-                Device = DeviceConfiguration.CUDA(),
                 IntraOpNumThreads = Environment.ProcessorCount,
                 InterOpNumThreads = 1
             });

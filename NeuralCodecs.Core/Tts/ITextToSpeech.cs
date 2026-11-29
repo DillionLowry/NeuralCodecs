@@ -11,7 +11,7 @@ namespace NeuralCodecs.Core.Tts;
 /// <see cref="ITextToSpeech{TOptions}"/> instead. Implementations are not thread-safe unless they say so.
 /// </para>
 /// <para>
-/// Every synthesis method checks its arguments when it is called, including the streaming methods,
+/// Every generation method checks its arguments when it is called, including the streaming methods,
 /// which do not wait for the first <c>MoveNextAsync</c>: null text throws <see cref="ArgumentNullException"/>,
 /// empty or whitespace-only text throws <see cref="ArgumentException"/>, invalid options throw
 /// <see cref="ArgumentOutOfRangeException"/>, and a disposed model throws <see cref="ObjectDisposedException"/>.
@@ -22,14 +22,14 @@ public interface ITextToSpeech : IDisposable
     /// <summary>Sample rate of the audio this model produces.</summary>
     int SampleRate { get; }
 
-    /// <summary>Synthesizes the whole text and returns it as one result.</summary>
-    AudioResult Synthesize(string text, CancellationToken cancellationToken = default);
+    /// <summary>Generates speech for the whole text and returns it as one result.</summary>
+    AudioResult Generate(string text, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Yields audio as it is produced. Models with native streaming yield frames as they are decoded,
     /// and the others yield one result per sentence group. Concatenating the results gives the full audio.
     /// </summary>
-    IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, CancellationToken cancellationToken = default);
+    IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -39,15 +39,15 @@ public interface ITextToSpeech : IDisposable
 /// <typeparam name="TOptions">The model's options type. A null value uses the model's defaults.</typeparam>
 public interface ITextToSpeech<TOptions> : ITextToSpeech
 {
-    /// <summary>Synthesizes the whole text using <paramref name="options"/>.</summary>
-    AudioResult Synthesize(string text, TOptions? options, CancellationToken cancellationToken = default);
+    /// <summary>Generates speech for the whole text using <paramref name="options"/>.</summary>
+    AudioResult Generate(string text, TOptions? options, CancellationToken cancellationToken = default);
 
     /// <summary>Streams audio using <paramref name="options"/>.</summary>
-    IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, TOptions? options, CancellationToken cancellationToken = default);
+    IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, TOptions? options, CancellationToken cancellationToken = default);
 
-    AudioResult ITextToSpeech.Synthesize(string text, CancellationToken cancellationToken) =>
-        Synthesize(text, default, cancellationToken);
+    AudioResult ITextToSpeech.Generate(string text, CancellationToken cancellationToken) =>
+        Generate(text, default, cancellationToken);
 
-    IAsyncEnumerable<AudioResult> ITextToSpeech.SynthesizeStreamAsync(string text, CancellationToken cancellationToken) =>
-        SynthesizeStreamAsync(text, default, cancellationToken);
+    IAsyncEnumerable<AudioResult> ITextToSpeech.GenerateStreamAsync(string text, CancellationToken cancellationToken) =>
+        GenerateStreamAsync(text, default, cancellationToken);
 }

@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core;
@@ -12,7 +11,6 @@ using NeuralCodecs.Onnx.Text;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -32,8 +30,8 @@ namespace NeuralCodecs.Onnx.Models;
 ///
 /// Both modes sample with temperature, top-k, top-p and min-p when
 /// <see cref="SamplingOptions.DoSample"/> is true and decode greedily when it is false.
-/// <see cref="GenerationOptions.Default"/>, which Standard uses when no options are given, decodes
-/// greedily as the reference ONNX script does.
+/// Standard decodes greedily by default, as the reference ONNX script does. Turbo samples by
+/// default. See <see cref="DefaultOptions"/>.
 /// <para>
 /// Thread safety: an instance is not safe for concurrent use. It shares a random number generator
 /// between calls, so call it from one thread at a time, or create one instance per thread.
@@ -41,7 +39,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// current model step, and the generation then fails with <see cref="ObjectDisposedException"/>.
 /// </para>
 /// </remarks>
-public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
+public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 {
     // Upstream keeps the first 10 s of the reference (DEC_COND_LEN) for the decoder conditioning.
     // The exports cap their prompt tokens and features at 10 s themselves, but compute the speaker
@@ -74,18 +72,18 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     // Null when the instance was built from sessions, so there is no default voice to fall back to.
     private readonly string? _modelDirectory;
 
-    /// <inheritdoc/>
-    public IModelConfig Config => _config;
+    /// <summary>Settings read from the model's config.json.</summary>
+    public ChatterboxConfig Config => _config;
 
     /// <summary>
     /// Gets the model version (Standard or Turbo).
     /// </summary>
-    public ModelVersion Version => _config.MVersion;
+    public ChatterboxVersion Version => _config.Version;
 
     /// <summary>
     /// Gets a value indicating whether this model is running in Turbo mode.
     /// </summary>
-    public bool IsTurbo => _config.MVersion == ModelVersion.Turbo;
+    public bool IsTurbo => _config.IsTurbo;
 
     /// <summary>
     /// Sample rate of the generated audio.
@@ -99,7 +97,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// The directory path containing the Chatterbox model files and configuration.
     /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CUDA by default.
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
     /// </param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="modelDirectory"/> is null or empty.
@@ -130,7 +128,6 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
             _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
-                Device = DeviceConfiguration.CUDA(),
                 IntraOpNumThreads = Environment.ProcessorCount
             });
 
@@ -232,69 +229,59 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     #region Speech Generation
 
     /// <summary>
-    /// Generates audio samples synchronously for the given text using a reference voice.
+    /// Default generation settings of this model, which differ between Standard and Turbo. Unset
+    /// values in the options passed to a generation method are taken from here.
     /// </summary>
-    /// <param name="text">The text to synthesize into speech.</param>
-    /// <param name="targetVoicePath">
-    /// Path to a reference audio file to clone the voice from. If null, uses
-    /// <see cref="GenerationOptions.TargetVoicePath"/> or the default voice. Only the first 10
-    /// seconds are used, as upstream does.
-    /// </param>
-    /// <param name="options">
-    /// Generation options including temperature, sampling parameters, and CFM timesteps. Uses mode
-    /// defaults if null.
-    /// </param>
-    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
-    /// <returns>An array of audio samples (float values, typically in the range [-1.0, 1.0]).</returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> is null or empty, or too long for the model's positions
-    /// together with <see cref="GenerationOptions.MaxNewTokens"/>.
-    /// </exception>
+    public ChatterboxGenerationOptions DefaultOptions =>
+        IsTurbo ? ChatterboxGenerationOptions.TurboDefaults : ChatterboxGenerationOptions.StandardDefaults;
+
+    /// <summary>
+    /// Checks the text and options and returns the options merged with <see cref="DefaultOptions"/>.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The instance was disposed.</exception>
+    /// <exception cref="ArgumentException">The text is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
-    /// <exception cref="FileNotFoundException">The reference voice file does not exist.</exception>
-    /// <exception cref="ObjectDisposedException">Thrown if the instance has been disposed.</exception>
-    /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
-    public float[] GenerateSpeech(
-        string text,
-        string? targetVoicePath = null,
-        GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
+    private ChatterboxGenerationOptions Resolve(string text, ChatterboxGenerationOptions? options)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-
-        options ??= DefaultOptions;
-        options.Validate(_config);
-
-        return Guard("speech generation", () =>
-        {
-            var inputIds = EncodeText(text);
-            var voice = PrepareVoice(targetVoicePath, options);
-            var speechTokens = GenerateSpeechTokens(inputIds, voice, options, cancellationToken);
-            return DecodeToAudio(speechTokens, voice, options);
-        });
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        merged.Validate(_config);
+        return merged;
     }
 
     /// <summary>
-    /// Synthesizes speech. The voice is <see cref="GenerationOptions.TargetVoicePath"/>, or
-    /// default_voice.wav in the model directory when it is not set.
+    /// Generates speech. The voice is <see cref="ChatterboxGenerationOptions.TargetVoicePath"/>,
+    /// or default_voice.wav in the model directory when it is not set.
     /// </summary>
-    public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    /// <exception cref="ArgumentException">
+    /// The text is empty, or too long for the model's positions together with <see
+    /// cref="ChatterboxGenerationOptions.MaxNewTokens"/>.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    /// <exception cref="FileNotFoundException">The reference voice file does not exist.</exception>
+    /// <exception cref="ObjectDisposedException">The instance was disposed.</exception>
+    /// <exception cref="CodecException">Speech generation failed.</exception>
+    public AudioResult Generate(string text, ChatterboxGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return new(GenerateSpeech(text, null, options, cancellationToken), SampleRate);
+        var merged = Resolve(text, options);
+        var samples = Guard("speech generation", () =>
+        {
+            var inputIds = EncodeText(text);
+            var voice = PrepareVoice(merged);
+            var speechTokens = GenerateSpeechTokens(inputIds, voice, merged, cancellationToken);
+            return DecodeToAudio(speechTokens, voice, merged);
+        });
+        return new AudioResult(samples, SampleRate);
     }
 
     /// <summary>
     /// Streams one result per sentence group. Chatterbox decodes whole utterances, so each group is
-    /// synthesized separately. The reference voice is encoded once, for the first group.
+    /// generated separately. The reference voice is encoded once, for the first group.
     /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, ChatterboxGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var resolved = options ?? DefaultOptions;
-        resolved.Validate(_config);
+        var merged = Resolve(text, options);
 
         // The chunks run one after another, so the lazily set conditioning needs no lock.
         VoiceConditioning? voice = null;
@@ -306,9 +293,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
                 return Guard("speech generation", () =>
                 {
                     var inputIds = EncodeText(chunk);
-                    voice ??= PrepareVoice(null, resolved);
-                    var speechTokens = GenerateSpeechTokens(inputIds, voice, resolved, token);
-                    return DecodeToAudio(speechTokens, voice, resolved);
+                    voice ??= PrepareVoice(merged);
+                    var speechTokens = GenerateSpeechTokens(inputIds, voice, merged, token);
+                    return DecodeToAudio(speechTokens, voice, merged);
                 });
             },
             SampleRate,
@@ -319,37 +306,26 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private const int StreamChunkCharacters = 300;
 
     /// <summary>
-    /// Generates speech tokens without running the conditional decoder.
+    /// Generates speech tokens without running the conditional decoder. The voice is chosen as in
+    /// <see cref="Generate"/>.
     /// </summary>
-    /// <param name="text">The text to synthesize.</param>
-    /// <param name="targetVoicePath">Path to a reference voice. If null, uses the default voice.</param>
-    /// <param name="options">Generation options. If null, uses the defaults for this model.</param>
-    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <returns>
     /// The tokens that would be passed to the decoder: the reference voice's prompt tokens, then
     /// the generated speech tokens, then three silence tokens for Turbo.
     /// </returns>
     public long[] GenerateTokens(
         string text,
-        string? targetVoicePath = null,
-        GenerationOptions? options = null,
+        ChatterboxGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-
-        options ??= DefaultOptions;
-        options.Validate(_config);
-
+        var merged = Resolve(text, options);
         return Guard("token generation", () =>
         {
             var inputIds = EncodeText(text);
-            var voice = PrepareVoice(targetVoicePath, options);
-            return GenerateSpeechTokens(inputIds, voice, options, cancellationToken);
+            var voice = PrepareVoice(merged);
+            return GenerateSpeechTokens(inputIds, voice, merged, cancellationToken);
         });
     }
-
-    private GenerationOptions DefaultOptions => IsTurbo ? GenerationOptions.TurboDefault : GenerationOptions.Default;
 
     /// <summary>
     /// Runs one generation step and wraps unexpected failures in <see cref="CodecException"/>.
@@ -394,26 +370,25 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <summary>
     /// Loads a reference voice and runs the speech encoder on it.
     /// </summary>
-    /// <param name="targetVoicePath">
-    /// Path to the reference audio file. If null or empty, uses the options' voice or default_voice.wav.
+    /// <param name="options">
+    /// Merged options. <see cref="ChatterboxGenerationOptions.TargetVoicePath"/> selects the voice,
+    /// and default_voice.wav is used when it is not set.
     /// </param>
-    /// <param name="options">Generation options for loudness normalization and target voice selection.</param>
     /// <remarks>
     /// The audio is resampled to the model's sample rate and mixed to mono. Loudness is measured on
     /// the whole file, then the first 10 seconds are kept, in the order upstream uses.
     /// </remarks>
     /// <exception cref="FileNotFoundException">Thrown when the target voice file is not found.</exception>
     /// <exception cref="CodecException">Thrown when the loaded audio is empty.</exception>
-    private VoiceConditioning PrepareVoice(string? targetVoicePath, GenerationOptions options)
+    private VoiceConditioning PrepareVoice(ChatterboxGenerationOptions options)
     {
-        if (string.IsNullOrEmpty(targetVoicePath))
-            targetVoicePath = options.TargetVoicePath;
+        var targetVoicePath = options.TargetVoicePath;
         if (string.IsNullOrEmpty(targetVoicePath))
         {
             if (_modelDirectory is null)
                 throw new ArgumentException(
                     "No target voice was given, and this instance was created from sessions, so it has no default_voice.wav. " +
-                    "Pass a target voice path or set GenerationOptions.TargetVoicePath.", nameof(targetVoicePath));
+                    "Set ChatterboxGenerationOptions.TargetVoicePath.", nameof(options));
             targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
         }
 
@@ -428,8 +403,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
             throw new CodecException("Loaded audio file is empty", "Chatterbox", CodecOperation.Encoding);
         }
 
-        if (options.NormalizeLoudness)
-            Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs);
+        if (options.NormalizeLoudness!.Value)
+            Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs!.Value);
 
         var length = (int)Math.Min(samples.Length, (long)MaxReferenceSeconds * _config.SampleRate);
         var audioValues = new float[1, length];
@@ -446,18 +421,26 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     private long[] GenerateSpeechTokens(
         long[] inputIds,
         VoiceConditioning voice,
-        GenerationOptions options,
+        ChatterboxGenerationOptions options,
         CancellationToken cancellationToken)
     {
-        var conditioningLength = voice.ConditioningEmbeds.GetLength(1);
-        CheckContextLength(inputIds, conditioningLength, options.MaxNewTokens);
+        var maxNewTokens = options.MaxNewTokens!.Value;
+        var minNewTokens = options.MinNewTokens!.Value;
+        var doSample = options.DoSample!.Value;
+        var temperature = options.Temperature!.Value;
+        var topK = options.TopK!.Value;
+        var topP = options.TopP!.Value;
+        var minP = options.MinP!.Value;
 
-        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty);
-        var generatedTokens = new List<long>(options.MaxNewTokens + 1) { _config.StartSpeechToken };
+        var conditioningLength = voice.ConditioningEmbeds.GetLength(1);
+        CheckContextLength(inputIds, conditioningLength, maxNewTokens);
+
+        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty!.Value);
+        var generatedTokens = new List<long>(maxNewTokens + 1) { _config.StartSpeechToken };
         var random = options.Seed is int seed ? new Random(seed) : _random;
         var sampling = new RowBuffers();
 
-        using var embedder = new TokenEmbedder(this, options.Exaggeration);
+        using var embedder = new TokenEmbedder(this, options.Exaggeration!.Value);
         using var languageModel = new LanguageModelRunner(this);
 
         // The first step runs the voice conditioning followed by the whole prompt.
@@ -466,7 +449,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
         var attentionLength = conditioningLength + promptEmbeds.GetLength(1);
 
         // The mask grows by one per step, so it is allocated once at its final length.
-        var attentionMask = new long[attentionLength + options.MaxNewTokens];
+        var attentionMask = new long[attentionLength + maxNewTokens];
         attentionMask.AsSpan().Fill(1);
 
         // Turbo passes positions to the language model. Standard's embeddings carry them instead.
@@ -478,7 +461,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
                 firstPositions[p] = p;
         }
 
-        for (int i = 0; i < options.MaxNewTokens; i++)
+        for (int i = 0; i < maxNewTokens; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -498,17 +481,17 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
 
             repetitionPenaltyProcessor.Apply(CollectionsMarshal.AsSpan(generatedTokens), logits);
 
-            // MinLength: the stop token cannot be chosen before enough tokens exist.
-            if (i < options.MinLength && (ulong)_config.StopSpeechToken < (ulong)logits.Length)
+            // MinNewTokens: the stop token cannot be chosen before enough tokens exist.
+            if (i < minNewTokens && (ulong)_config.StopSpeechToken < (ulong)logits.Length)
                 logits[(int)_config.StopSpeechToken] = float.NegativeInfinity;
 
             long nextToken;
-            if (options.DoSample)
+            if (doSample)
             {
-                LogitsFilters.ApplyTemperature(logits, options.Temperature);
-                LogitsFilters.ApplyTopK(logits, options.TopK, sampling);
-                LogitsFilters.ApplyTopP(logits, options.TopP, sampling);
-                LogitsFilters.ApplyMinP(logits, options.MinP);
+                LogitsFilters.ApplyTemperature(logits, temperature);
+                LogitsFilters.ApplyTopK(logits, topK, sampling);
+                LogitsFilters.ApplyTopP(logits, topP, sampling);
+                LogitsFilters.ApplyMinP(logits, minP);
                 nextToken = LogitsFilters.SampleMultinomial(logits, random, sampling)
                     ?? throw new CodecException(
                         $"Cannot sample a token: the maximum logit is {TensorPrimitives.Max(logits)} after filtering.",
@@ -537,7 +520,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// Step 0 takes the voice conditioning and the prompt; step i feeds one more token, so the last
     /// step reaches position <c>conditioning + prompt + maxNewTokens - 2</c>. Standard's text
     /// positions come from a learned table of <see cref="ChatterboxConfig.TextPositionEmbeddings"/>
-    /// rows; the speech table is checked by <see cref="GenerationOptions.Validate(ChatterboxConfig?)"/>.
+    /// rows. The speech table is checked when the options are validated.
     /// </remarks>
     /// <exception cref="ArgumentException">The text is too long.</exception>
     private void CheckContextLength(long[] inputIds, int conditioningLength, int maxNewTokens)
@@ -568,15 +551,15 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <returns>A 1D array of audio samples.</returns>
     /// <remarks>
     /// For exports that take <c>n_timesteps</c>, the decoder uses
-    /// <see cref="GenerationOptions.NumCfmTimesteps"/> steps. Published Turbo exports bake the
+    /// <see cref="ChatterboxGenerationOptions.CfmSteps"/> steps. Published Turbo exports bake the
     /// timestep schedule into the graph.
     /// </remarks>
-    private float[] DecodeToAudio(long[] speechTokens, VoiceConditioning voice, GenerationOptions options)
+    private float[] DecodeToAudio(long[] speechTokens, VoiceConditioning voice, ChatterboxGenerationOptions options)
     {
         using var tokens = OrtValue.CreateTensorValueFromMemory(speechTokens, [1, speechTokens.Length]);
         using var embeddings = CreateOrtValue(voice.SpeakerEmbeddings);
         using var features = CreateOrtValue(voice.SpeakerFeatures);
-        using var timesteps = CreateOrtValue(options.NumCfmTimesteps);
+        using var timesteps = CreateOrtValue(options.CfmSteps!.Value);
 
         return RunSession(() => _conditionalDecoderSession, session =>
         {

@@ -1,16 +1,8 @@
-﻿using NeuralCodecs.Core;
+using NeuralCodecs.Core;
 using NeuralCodecs.Onnx.Audio;
 using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models;
-
-/// <summary>
-/// A word of a reference recording and where it is spoken, used to create a speaker profile.
-/// </summary>
-/// <param name="Word">The word as written in the transcript, with any punctuation.</param>
-/// <param name="Start">Start time in seconds.</param>
-/// <param name="End">End time in seconds.</param>
-public sealed record SpeakerWord(string Word, double Start, double End);
 
 /// <summary>
 /// Builds a speaker profile from reference audio and word timings, following
@@ -41,9 +33,9 @@ internal static class SpeakerProfileBuilder
     /// <param name="transcript">Transcript of the audio. Null joins the words with spaces.</param>
     /// <param name="encode">Encodes one window of audio with the DAC speech encoder.</param>
     /// <param name="cancellationToken">Checked between encoder windows and words.</param>
-    public static SpeakerProfile Build(
+    public static OuteTTSSpeakerProfile Build(
         ReadOnlyMemory<float> audio,
-        IReadOnlyList<SpeakerWord> words,
+        IReadOnlyList<OuteTTSSpeakerWord> words,
         string? transcript,
         Func<ReadOnlyMemory<float>, AudioCodes> encode,
         CancellationToken cancellationToken)
@@ -69,7 +61,7 @@ internal static class SpeakerProfileBuilder
             }
         }
 
-        var profile = new SpeakerProfile
+        var profile = new OuteTTSSpeakerProfile
         {
             Text = transcript,
             // Features come from the audio as given, not the loudness-normalized copy.
@@ -94,7 +86,7 @@ internal static class SpeakerProfileBuilder
             var from = (int)Math.Min(word.Start * SampleRate, audio.Length);
             var to = (int)Math.Min(word.End * SampleRate, audio.Length);
 
-            profile.Words.Add(new WordInfo
+            profile.Words.Add(new OuteTTSWord
             {
                 Word = word.Word.Trim(),
                 Duration = Math.Round(count / (double)FramesPerSecond, 2),
@@ -112,7 +104,7 @@ internal static class SpeakerProfileBuilder
     /// <summary>
     /// Checks the audio length and the word timings.
     /// </summary>
-    internal static void CheckInput(int samples, IReadOnlyList<SpeakerWord> words)
+    internal static void CheckInput(int samples, IReadOnlyList<OuteTTSSpeakerWord> words)
     {
         if (samples == 0)
             throw new ArgumentException("The audio is empty.", "audio");

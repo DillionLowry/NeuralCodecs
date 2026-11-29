@@ -1,4 +1,4 @@
-using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Asr;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -9,16 +9,6 @@ namespace NeuralCodecs.Onnx.Models;
 internal static class ParakeetCtcDecoder
 {
     /// <summary>
-    /// Decoding strategy name for greedy (best path) decoding.
-    /// </summary>
-    public const string Greedy = "greedy";
-
-    /// <summary>
-    /// Decoding strategy name for CTC prefix beam search.
-    /// </summary>
-    public const string BeamSearch = "beam_search";
-
-    /// <summary>
     /// Decodes the logits of one utterance.
     /// </summary>
     /// <param name="logits">Raw logits, <paramref name="frames"/> rows of <paramref name="vocabSize"/>.</param>
@@ -26,20 +16,22 @@ internal static class ParakeetCtcDecoder
     /// <param name="vocabSize">Vocabulary size, including the blank.</param>
     /// <param name="blankId">CTC blank id.</param>
     /// <param name="tokenizer">Tokenizer that maps ids to text.</param>
-    /// <param name="options">Inference options.</param>
+    /// <param name="options">Merged transcription options.</param>
     /// <param name="frameDuration">Seconds of audio per output frame.</param>
     /// <param name="duration">Duration of the audio in seconds.</param>
-    public static ParakeetTranscription Decode(
+    public static Transcription Decode(
         ReadOnlySpan<float> logits,
         int frames,
         int vocabSize,
         int blankId,
         ParakeetCTCTokenizer tokenizer,
-        ParakeetConfig.InferenceOptions options,
+        ParakeetTranscriptionOptions options,
         double frameDuration,
         double duration)
     {
-        var decoding = options.Decoding;
+        var returnConfidence = options.ReturnConfidenceScores!.Value;
+        var returnTimestamps = options.ReturnTimestamps!.Value;
+        var confidenceThreshold = options.ConfidenceThreshold!.Value;
         if (ContainsNaN(logits))
             throw new Core.Exceptions.CodecException(
                 "The model returned NaN logits.", "ParakeetCTC", Core.Operations.CodecOperation.Decoding);
@@ -50,49 +42,48 @@ internal static class ParakeetCtcDecoder
         int[] alignment;
         List<TranscriptionHypothesis> alternatives;
 
-        switch (decoding.Strategy)
+        switch (options.Strategy)
         {
-            case Greedy:
+            case ParakeetDecodingStrategy.Greedy:
                 alignment = GreedyPath(logProbs, frames, vocabSize);
                 bestTokens = Collapse(alignment, blankId);
                 alternatives = [new TranscriptionHypothesis(tokenizer.Decode(bestTokens), PathLogProbability(logProbs, alignment, vocabSize))];
                 break;
 
-            case BeamSearch:
-                var hypotheses = PrefixBeamSearch(logProbs, frames, vocabSize, blankId, decoding.BeamWidth, decoding.LengthPenalty);
+            case ParakeetDecodingStrategy.BeamSearch:
+                var hypotheses = PrefixBeamSearch(logProbs, frames, vocabSize, blankId, options.BeamWidth!.Value, options.LengthPenalty!.Value);
                 bestTokens = hypotheses[0].Tokens;
                 alignment = ForcedAlignment(logProbs, frames, vocabSize, blankId, bestTokens);
                 alternatives = [.. hypotheses
-                    .Take(Math.Max(1, decoding.MaxAlternatives))
+                    .Take(Math.Max(1, options.MaxAlternatives!.Value))
                     .Select(h => new TranscriptionHypothesis(tokenizer.Decode(h.Tokens), h.Score))];
                 break;
 
             default:
-                throw new ArgumentException(
-                    $"Unsupported decoding strategy '{decoding.Strategy}'. Use '{Greedy}' or '{BeamSearch}'.");
+                throw new ArgumentOutOfRangeException(nameof(options), options.Strategy, "Unsupported decoding strategy.");
         }
 
-        var computeConfidence = options.ReturnConfidenceScores || decoding.ConfidenceThreshold > 0f;
+        var computeConfidence = returnConfidence || confidenceThreshold > 0f;
         var tokens = BuildTokens(alignment, blankId, logProbs, vocabSize, tokenizer, frameDuration, computeConfidence);
 
-        if (decoding.ConfidenceThreshold > 0f)
-            tokens = DropLowConfidenceWords(tokens, decoding.ConfidenceThreshold);
+        if (confidenceThreshold > 0f)
+            tokens = DropLowConfidenceWords(tokens, confidenceThreshold);
 
         var keptIds = tokens.Select(t => t.TokenId).ToArray();
         var text = tokenizer.Decode(keptIds);
         if (alternatives.Count > 0)
             alternatives[0] = alternatives[0] with { Text = text };
 
-        return new ParakeetTranscription
+        return new Transcription
         {
             Text = text,
             Duration = duration,
-            Confidence = options.ReturnConfidenceScores
+            Confidence = returnConfidence
                 ? tokens.Count == 0 ? 0f : tokens.Average(t => t.Confidence!.Value)
                 : null,
-            Tokens = options.ReturnTimestamps ? StripConfidence(tokens, options.ReturnConfidenceScores) : null,
-            Words = options.ReturnTimestamps ? BuildWords(tokens, options.ReturnConfidenceScores) : null,
-            Alignment = decoding.PreserveAlignments ? alignment : null,
+            Tokens = returnTimestamps ? StripConfidence(tokens, returnConfidence) : null,
+            Words = returnTimestamps ? BuildWords(tokens, returnConfidence) : null,
+            Alignment = options.PreserveAlignments!.Value ? alignment : null,
             FrameDuration = frameDuration,
             Alternatives = alternatives
         };

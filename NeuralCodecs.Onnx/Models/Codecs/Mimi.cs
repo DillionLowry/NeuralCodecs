@@ -1,7 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Audio;
@@ -55,18 +54,20 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="encoderPath">Path to the Mimi encoder ONNX model</param>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
-    /// <param name="config">Optional configuration for the Mimi model</param>
+    /// <param name="config">
+    /// The export's settings. Null reads the config.json next to the decoder or in its parent
+    /// folder, and without one uses <see cref="MimiConfig.Default"/>.
+    /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
-    /// config's <see cref="MimiConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
-    /// to run on a GPU.
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU.
     /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
     /// </exception>
     public Mimi(string encoderPath, string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device), config)
+        : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), decoderPath, config)
     {
     }
 
@@ -78,56 +79,35 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// the encoder and decoder constructor, and C# reports the call as ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
-    /// <param name="config">Optional configuration for the Mimi model</param>
+    /// <param name="config">
+    /// The export's settings. Null reads the config.json next to the decoder or in its parent
+    /// folder, and without one uses <see cref="MimiConfig.Default"/>.
+    /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
-    /// config's <see cref="MimiConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
-    /// to run on a GPU.
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
     /// </exception>
     public Mimi(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions, config?.Device), config)
+        : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), decoderPath, config)
     {
     }
 
-    private Mimi(CodecSessions sessions, MimiConfig? config)
+    private Mimi(CodecSessions sessions, string decoderPath, MimiConfig? config)
     {
         _sessions = sessions;
-        _config = config ?? MimiConfig.Default;
         try
         {
-            CheckConfig();
+            _config = MimiConfig.Resolve(
+                config, decoderPath, sessions.ReadCodebookCount(DECODER_INPUT_NAME, ENCODER_OUTPUT_NAME, decoderPath));
         }
         catch
         {
             sessions.Dispose();
             throw;
-        }
-    }
-
-    /// <summary>
-    /// Checks the config against the export: the codec takes mono audio, and the code tensors are
-    /// [batch, quantizers, frames] with a fixed quantizer count.
-    /// </summary>
-    private void CheckConfig()
-    {
-        if (_config.AudioChannels != 1)
-            throw new LoadException(
-                $"Mimi encodes mono audio, but the config has AudioChannels = {_config.AudioChannels}.", "Mimi");
-
-        foreach (var (role, metadata) in new[]
-        {
-            ("decoder", _sessions.Decoder.InputMetadata.GetValueOrDefault(DECODER_INPUT_NAME)),
-            ("encoder", _sessions.Encoder?.OutputMetadata.GetValueOrDefault(ENCODER_OUTPUT_NAME))
-        })
-        {
-            if (metadata is { Dimensions: { Length: 3 } dims } && dims[1] > 0 && dims[1] != _config.NumQuantizers)
-                throw new LoadException(
-                    $"The Mimi {role} uses {dims[1]} quantizers, but the config has NumQuantizers = {_config.NumQuantizers}.",
-                    "Mimi");
         }
     }
 

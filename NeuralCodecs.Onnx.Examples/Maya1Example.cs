@@ -55,7 +55,7 @@ public static class Maya1Example
 
         Console.WriteLine($"Generating speech for: \"{text}\"\n");
 
-        var audioSamples = maya1.GenerateSpeech(text);
+        var audioSamples = maya1.Generate(text).Samples.ToArray();
 
         // Save the output
         string outputPath = $"maya1_{tag}_{Guid.NewGuid()}.wav";
@@ -92,14 +92,14 @@ public static class Maya1Example
             Console.WriteLine($"Voice: {description}");
             Console.WriteLine($"Text: \"{text}\"\n");
 
-            var options = new Maya1Config.GenerationOptions
+            var options = new Maya1GenerationOptions
             {
                 Description = description,
-                MaxLength = 800,
+                MaxNewTokens = 800,
                 Temperature = 0.4f
             };
 
-            var audioSamples = maya1.GenerateSpeech(text, options);
+            var audioSamples = maya1.Generate(text, options).Samples.ToArray();
 
             // Save with sanitized filename
             string safeDescription = description
@@ -133,10 +133,10 @@ public static class Maya1Example
         // Test different generation presets
         var testCases = new[]
         {
-            ("Default", Maya1Config.GenerationOptions.Default),
-            ("High Quality", Maya1Config.GenerationOptions.HighQuality),
-            ("Fast", Maya1Config.GenerationOptions.Fast),
-            ("Custom Low Temp", new Maya1Config.GenerationOptions
+            ("Default", new Maya1GenerationOptions()),
+            ("High Quality", Maya1GenerationOptions.HighQuality),
+            ("Fast", Maya1GenerationOptions.Fast),
+            ("Custom Low Temp", new Maya1GenerationOptions
             {
                 Temperature = 0.2f,
                 TopP = 0.95f,
@@ -148,12 +148,12 @@ public static class Maya1Example
         foreach (var (label, options) in testCases)
         {
             Console.WriteLine($"Testing: {label}");
-            Console.WriteLine($"  Temperature: {options.Temperature}");
-            Console.WriteLine($"  Top-P: {options.TopP}");
-            Console.WriteLine($"  Repetition Penalty: {options.RepetitionPenalty}");
-            Console.WriteLine($"  Description: {options.Description}\n");
+            Console.WriteLine($"  Temperature: {options.Temperature ?? maya1.DefaultOptions.Temperature}");
+            Console.WriteLine($"  Top-P: {options.TopP ?? maya1.DefaultOptions.TopP}");
+            Console.WriteLine($"  Repetition Penalty: {options.RepetitionPenalty ?? maya1.DefaultOptions.RepetitionPenalty}");
+            Console.WriteLine($"  Description: {options.Description ?? maya1.DefaultOptions.Description}\n");
 
-            var audioSamples = maya1.GenerateSpeech(text, options);
+            var audioSamples = maya1.Generate(text, options).Samples.ToArray();
 
             string outputPath = $"maya1_{label.Replace(" ", "_").ToLower()}_{Guid.NewGuid()}.wav";
             SaveWav(outputPath, audioSamples, 24000);
@@ -186,15 +186,15 @@ public static class Maya1Example
         Console.WriteLine($"Generating long-form speech...\n");
         Console.WriteLine($"Text:\n{text}\n");
 
-        var options = new Maya1Config.GenerationOptions
+        var options = new Maya1GenerationOptions
         {
             Description = "Clear female voice with neutral tone",
-            MaxLength = 2000, // Allow for longer generation
+            MaxNewTokens = 2000, // Allow for longer generation
             Temperature = 0.4f,
             DetectRepetitionLoops = true // Enable loop detection for safety
         };
 
-        var audioSamples = maya1.GenerateSpeech(text, options);
+        var audioSamples = maya1.Generate(text, options).Samples.ToArray();
 
         string outputPath = $"maya1_longform_{Guid.NewGuid()}.wav";
         SaveWav(outputPath, audioSamples, 24000);
@@ -229,11 +229,11 @@ public static class Maya1Example
                      "This allows for flexible voice synthesis without the need for pre-trained voice models.")
         };
 
-        var options = new Maya1Config.GenerationOptions
+        var options = new Maya1GenerationOptions
         {
             //Description = "Clear female voice with neutral tone",
             //Temperature = 0.4f,
-            //MaxLength = 2000
+            //MaxNewTokens = 2000
         };
 
         Console.WriteLine("Running performance tests...\n");
@@ -246,13 +246,13 @@ public static class Maya1Example
             if (label == "Short")
             {
                 Console.Write("Warming up... ");
-                maya1.GenerateSpeech(text, options);
+                maya1.Generate(text, options).Samples.ToArray();
                 Console.WriteLine("done.\n");
             }
 
             // Measured run
             var startTime = DateTime.Now;
-            var audioSamples = maya1.GenerateSpeech(text, options);
+            var audioSamples = maya1.Generate(text, options).Samples.ToArray();
             var elapsedTime = (DateTime.Now - startTime).TotalSeconds;
 
             var audioDuration = audioSamples.Length / 24000.0;
@@ -285,7 +285,7 @@ public static class Maya1Example
 
         for (int i = 0; i < numGenerations; i++)
         {
-            var audioSamples = maya1.GenerateSpeech(throughputText, options);
+            var audioSamples = maya1.Generate(throughputText, options).Samples.ToArray();
             totalAudioDuration += audioSamples.Length / 24000.0;
             Console.Write($"  Generation {i + 1}/{numGenerations} complete\r");
         }
@@ -331,11 +331,11 @@ public static class Maya1Example
                  "Its ability to adapt to different voice profiles makes it a versatile tool in the field of text-to-speech technology.")
     };
 
-        var options = new Maya1Config.GenerationOptions
+        var options = new Maya1GenerationOptions
         {
             //Description = "Clear female voice with neutral tone",
             //Temperature = 0.4f,
-            //MaxLength = 2000
+            //MaxNewTokens = 2000
         };
 
         Console.WriteLine("Running performance tests...\n");
@@ -348,7 +348,7 @@ public static class Maya1Example
             if (label == "Short")
             {
                 Console.Write("Warming up... ");
-                maya1.GenerateSpeech(text, options);
+                maya1.Generate(text, options).Samples.ToArray();
                 Console.WriteLine("done.\n");
             }
 
@@ -433,8 +433,8 @@ public static class Maya1Example
     //             "This allows for flexible voice synthesis without the need for pre-trained voice models.")
     //};
 
-    // var options = new Maya1Config.GenerationOptions { //Description = "Clear female voice with
-    // neutral tone", //Temperature = 0.4f, //MaxLength = 2000 };
+    // var options = new Maya1GenerationOptions { //Description = "Clear female voice with
+    // neutral tone", //Temperature = 0.4f, //MaxNewTokens = 2000 };
 
     // var modelType = typeof(T).Name; Console.WriteLine($"=== Performance Test for {modelType} ===\n");
 
@@ -445,11 +445,11 @@ public static class Maya1Example
     // Console.WriteLine(new string('-', 80));
 
     // foreach (var (label, text) in testCases) { // Warm-up run (not measured) if (label ==
-    // "Short") { Console.Write("Warming up... "); maya1.GenerateSpeech(text, options);
+    // "Short") { Console.Write("Warming up... "); maya1.Generate(text, options).Samples.ToArray();
     // Console.WriteLine("done.\n"); }
 
-    // // Measured run var startTime = DateTime.Now; var audioSamples = maya1.GenerateSpeech(text,
-    // options); var elapsedTime = (DateTime.Now - startTime).TotalSeconds;
+    // // Measured run var startTime = DateTime.Now; var audioSamples = maya1.Generate(text,
+    // options).Samples.ToArray(); var elapsedTime = (DateTime.Now - startTime).TotalSeconds;
 
     // var audioDuration = audioSamples.Length / 24000.0; var rtf = elapsedTime / audioDuration; //
     // Real-Time Factor var charsPerSecond = text.Length / elapsedTime;
@@ -472,7 +472,7 @@ public static class Maya1Example
     // //var throughputStart = DateTime.Now; //double totalAudioDuration = 0;
 
     // //for (int i = 0; i < numGenerations; i++) //{ // var audioSamples =
-    // maya1.GenerateSpeech(throughputText, options); // totalAudioDuration += audioSamples.Length /
+    // maya1.Generate(throughputText, options).Samples.ToArray(); // totalAudioDuration += audioSamples.Length /
     // 24000.0; // Console.Write($" Generation {i + 1}/{numGenerations} complete\r"); //}
 
     // //var throughputElapsed = (DateTime.Now - throughputStart).TotalSeconds; //var
@@ -496,7 +496,7 @@ public static class Maya1Example
 
     // using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
-    // string text = "Short test."; var options = Maya1Config.GenerationOptions.Default;
+    // string text = "Short test."; var options = Maya1GenerationOptions.Default;
 
     // Console.WriteLine($"Text: \"{text}\"\n");
 

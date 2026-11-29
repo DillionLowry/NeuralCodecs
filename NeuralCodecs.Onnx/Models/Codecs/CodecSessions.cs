@@ -1,7 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Config;
@@ -41,12 +40,10 @@ internal sealed class CodecSessions : IDisposable
     /// <param name="encoderPath">Encoder model file, or null for none.</param>
     /// <param name="decoderPath">Decoder model file.</param>
     /// <param name="runtimeOptions">Caller runtime options. Unset values use the session manager defaults.</param>
-    /// <param name="defaultDevice">The codec config's device, used when the options set none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">A model file is missing or a session cannot be created.</exception>
     public static CodecSessions Create(
-        string codecName, string? encoderPath, string decoderPath, OnnxRuntimeOptions? runtimeOptions,
-        DeviceConfiguration? defaultDevice = null)
+        string codecName, string? encoderPath, string decoderPath, OnnxRuntimeOptions? runtimeOptions)
     {
         ArgumentNullException.ThrowIfNull(decoderPath);
 
@@ -57,7 +54,7 @@ internal sealed class CodecSessions : IDisposable
             throw new LoadException($"Decoder model not found at: {decoderPath}", $"{codecName}-Decoder", decoderPath);
 
         // The manager tracks every session it creates and disposes them with itself.
-        var manager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions { Device = defaultDevice });
+        var manager = new OnnxSessionManager(runtimeOptions);
         OrtMemoryInfo? cpuMemory = null;
         try
         {
@@ -98,6 +95,26 @@ internal sealed class CodecSessions : IDisposable
             metadata["encoder"] = OnnxSessionManager.GetModelMetadata(Encoder);
         metadata["decoder"] = OnnxSessionManager.GetModelMetadata(Decoder);
         return metadata;
+    }
+
+    /// <summary>
+    /// Reads the codebook count, dimension 1 of [batch, codebooks, frames], from the decoder input
+    /// and the encoder output. Returns null when neither fixes it.
+    /// </summary>
+    /// <exception cref="LoadException">The encoder and decoder disagree.</exception>
+    public int? ReadCodebookCount(string decoderInput, string encoderOutput, string modelPath)
+    {
+        static int? Count(IReadOnlyDictionary<string, NodeMetadata>? metadata, string name) =>
+            metadata is not null && metadata.TryGetValue(name, out var node) &&
+            node.Dimensions is { Length: 3 } dims && dims[1] > 0 ? dims[1] : null;
+
+        var decoder = Count(Decoder.InputMetadata, decoderInput);
+        var encoder = Count(Encoder?.OutputMetadata, encoderOutput);
+        if (decoder is int d && encoder is int e && d != e)
+            throw new LoadException(
+                $"The {_codecName} encoder produces {e} codebooks but the decoder expects {d}. Use an encoder and decoder from the same export.",
+                _codecName, modelPath);
+        return decoder ?? encoder;
     }
 
     /// <summary>

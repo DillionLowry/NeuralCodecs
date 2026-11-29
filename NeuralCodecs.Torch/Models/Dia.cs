@@ -43,7 +43,7 @@ namespace NeuralCodecs.Torch.Models;
 /// </summary>
 /// <remarks>
 /// The text is a dialogue with speaker tags such as <c>[S1]</c> and <c>[S2]</c>. Generation is not
-/// streamed, so <see cref="SynthesizeStreamAsync(string, DiaOptions?, CancellationToken)"/> yields the
+/// streamed, so <see cref="GenerateStreamAsync(string, DiaOptions?, CancellationToken)"/> yields the
 /// whole result once, and cancellation is checked before generation starts.
 /// </remarks>
 public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
@@ -583,7 +583,7 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
     }
 
     /// <inheritdoc/>
-    public AudioResult Synthesize(string text, DiaOptions? options, CancellationToken cancellationToken = default)
+    public AudioResult Generate(string text, DiaOptions? options, CancellationToken cancellationToken = default)
     {
         options = CheckRequest(text, options);
         cancellationToken.ThrowIfCancellationRequested();
@@ -591,7 +591,7 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
     }
 
     /// <inheritdoc/>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, DiaOptions? options, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, DiaOptions? options, CancellationToken cancellationToken = default)
     {
         options = CheckRequest(text, options);
         return TtsStreaming.FromSynchronous(() => [Generate(options, text)], SampleRate, cancellationToken);

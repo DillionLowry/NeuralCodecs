@@ -22,7 +22,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// is unfinished throws <see cref="InvalidOperationException"/>. <see cref="DecodeAudio"/> may be
 /// called between chunks.
 /// </remarks>
-public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
+public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
 {
     /// <summary>
     /// Pass as the codec directory to use an onnx-community export's stock fixed-size codec, even
@@ -105,7 +105,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// Path to the ONNX models directory. A directory with manifest.json is loaded as an
     /// onnx-community export.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="codecDir">
     /// Optional variable-length codec directory for onnx-community exports. By default, a
     /// "codec-variable" folder is searched for in the export and its two parents. If none exists,
@@ -280,33 +280,63 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     #region Public API
 
     /// <summary>
-    /// Generates audio from text with detailed control over sampling parameters.
+    /// Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.
     /// </summary>
-    /// <param name="options">
-    /// Synthesis options including text, sampling parameters, and optional voice cloning.
-    /// </param>
-    /// <param name="cancellationToken">Checked between decoding steps.</param>
-    /// <returns>Synthesis result with audio samples and sample rate.</returns>
-    /// <exception cref="ArgumentException">Thrown if text is empty.</exception>
-    public SynthesisResult Generate(SynthesisOptions options, CancellationToken cancellationToken = default)
+    public Qwen3GenerationOptions DefaultOptions => Qwen3GenerationOptions.ModelDefaults;
+
+    /// <summary>
+    /// Merges <paramref name="options"/> with <see cref="DefaultOptions"/> and checks the result
+    /// against the loaded model.
+    /// </summary>
+    /// <exception cref="ArgumentException">An option needs another model type, or names an unknown speaker or language.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    private Qwen3GenerationOptions Resolve(Qwen3GenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(options);
-        return GenerateCore(options, options.MaxNewTokens, cancellationToken);
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        ValidateModelFeatures(merged);
+        return merged;
     }
 
-    private SynthesisResult GenerateCore(SynthesisOptions opts, int maxNewTokens, CancellationToken cancellationToken)
+    /// <summary>
+    /// Generates speech for <paramref name="text"/>. The voice comes from <paramref
+    /// name="options"/>: a built-in <see cref="Qwen3GenerationOptions.Speaker"/> (CustomVoice), an
+    /// <see cref="Qwen3GenerationOptions.Instruct"/> description (VoiceDesign), or a <see
+    /// cref="Qwen3GenerationOptions.Voice"/> to clone (Base).
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The text is empty, or an option needs another model type or names an unknown speaker or language.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    public AudioResult Generate(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
+        GenerateDetailed(text, options, cancellationToken).Audio;
+
+    /// <summary>
+    /// Generates speech as in <see cref="Generate"/> and returns the audio with the generated codec
+    /// codes, a [16, frames] grid.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The text is empty, or an option needs another model type or names an unknown speaker or language.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    public SpeechGenerationResult GenerateDetailed(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var merged = Resolve(options);
+        return GenerateCore(text, merged, merged.MaxNewTokens!.Value, cancellationToken);
+    }
+
+    private SpeechGenerationResult GenerateCore(string text, Qwen3GenerationOptions opts, int maxNewTokens, CancellationToken cancellationToken)
     {
         OptionChecks.Positive(maxNewTokens, nameof(maxNewTokens));
-        if (string.IsNullOrWhiteSpace(opts.Text))
-            throw new ArgumentException("Text must not be empty.", nameof(opts));
-        ValidateModelFeatures(opts);
+        var voice = opts.Voice;
+        var xVectorOnly = voice?.XVectorOnly ?? false;
 
         (OrtValue? spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
 
-        if (opts.ReferenceAudio?.Length > 0)
-            refResult = ProcessReferenceAudio(
-                opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+        if (voice is not null)
+            refResult = ProcessReferenceAudio(voice.Audio, voice.SampleRate, xVectorOnly);
 
         var (spkEmb, refCode, hasRef) = refResult;
 
@@ -316,17 +346,17 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         {
             RefCode = [hasRef ? refCode : default],
             RefSpkEmbedding = [spkEmb],
-            XVectorOnlyMode = [opts.XVectorOnly],
-            IclMode = [!opts.XVectorOnly && hasRef]
+            XVectorOnlyMode = [xVectorOnly],
+            IclMode = [!xVectorOnly && hasRef]
         };
 
-        var inputText = PromptBuilder.BuildAssistantText(opts.Text);
+        var inputText = PromptBuilder.BuildAssistantText(text);
         var inputIdsFlat = new List<long[]>(1) { _bpeTokenizer.Encode(inputText) };
 
         List<long[]?>? refIds = null;
-        if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
+        if (!xVectorOnly && !string.IsNullOrEmpty(voice?.Text))
         {
-            var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
+            var refPrompt = PromptBuilder.BuildRefText(voice.Text);
             refIds = [_bpeTokenizer.Encode(refPrompt)];
         }
 
@@ -338,20 +368,21 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
-            [opts.Language],
+            [opts.Language!],
             [opts.Speaker],
             nonStreamingMode: useNonStreamingMode);
 
         int eosId = _config.Talker.CodecEosTokenId;
+        var sub = opts.Subtalker!;
 
         var genResult = _talker.GenerateCodes(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
             maxNewTokens,
-            opts.DoSample, opts.TopK, opts.TopP, opts.Temperature,
-            opts.RepetitionPenalty,
+            opts.DoSample!.Value, opts.TopK!.Value, opts.TopP!.Value, opts.Temperature!.Value,
+            opts.RepetitionPenalty!.Value,
             eosId, _suppressTokens,
-            opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
+            sub.DoSample!.Value, sub.TopK!.Value, sub.TopP!.Value, sub.Temperature!.Value,
             opts.Seed, cancellationToken);
 
         // Dispose voiceClone - OrtValues inside are no longer needed after GenerateCodes
@@ -378,102 +409,54 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                 : outputWav.AsSpan(refSamples).ToArray();
         }
 
-        // Repack flat codes -> [T, G] for SynthesisResult
-        var (gc, gFrames, gGroups) = generatedCode;
-        var codesOut = new long[gFrames, gGroups];
-        for (int f = 0; f < gFrames; f++)
-            for (int g = 0; g < gGroups; g++)
-                codesOut[f, g] = gc[f * gGroups + g];
-
-        return new SynthesisResult
-        {
-            Audio = outputWav,
-            SampleRate = srOut,
-            Codes = codesOut
-        };
+        return new SpeechGenerationResult(new AudioResult(outputWav, srOut), ToAudioCodes(generatedCode));
     }
 
     /// <summary>
-    /// Synthesizes <paramref name="text"/>. The voice comes from <paramref name="options"/>: a
-    /// built-in <see cref="SynthesisOptions.Speaker"/> (CustomVoice), an <see
-    /// cref="SynthesisOptions.Instruct"/> description (VoiceDesign), or <see
-    /// cref="SynthesisOptions.ReferenceAudio"/> (Base voice cloning). <see
-    /// cref="SynthesisOptions.Text"/> is ignored, and <paramref name="options"/> is not modified.
+    /// Streams decoded audio chunks. <see cref="Qwen3GenerationOptions.Streaming"/> sets the chunk
+    /// size and overlap. The voice is chosen as in <see cref="Generate"/>.
     /// </summary>
-    public AudioResult Synthesize(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var request = (options ?? new SynthesisOptions()).WithText(text);
-        var result = GenerateCore(request, request.MaxNewTokens, cancellationToken);
-        return new AudioResult(result.Audio, result.SampleRate);
-    }
-
-    /// <summary>
-    /// Streams decoded audio chunks. Pass <see cref="StreamingOptions"/> to control the chunk size
-    /// and overlap. The voice is chosen as in <see cref="Synthesize(string, SynthesisOptions?, CancellationToken)"/>.
-    /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, SynthesisOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        var request = (options ?? new StreamingOptions()).ToStreaming(text);
-        request.DecodeChunks = true;
-        // GenerateStreaming is called only when the stream is enumerated, so check the options now.
-        ValidateModelFeatures(request);
+        var merged = Resolve(options);
+        merged = merged with { Streaming = merged.Streaming! with { DecodeChunks = true } };
         return TtsStreaming.FromSynchronous(
-            () => GenerateStreaming(request, cancellationToken).Select(chunk => chunk.Audio ?? []),
+            () => StreamCodes(text, merged, cancellationToken).Select(chunk => chunk.Audio ?? []),
             SampleRate,
             cancellationToken);
     }
 
     /// <summary>
-    /// Generates audio for <paramref name="text"/> with the default voice and sampling settings.
+    /// Creates a voice to clone from a reference recording. Requires a Base model.
     /// </summary>
-    public SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return Generate(new SynthesisOptions { Text = text, MaxNewTokens = maxNewTokens, Seed = seed }, cancellationToken);
-    }
-
-    /// <summary>
-    /// Generates audio in the voice of a reference recording. Requires a Base model.
-    /// </summary>
-    /// <param name="text">Text to synthesize.</param>
     /// <param name="referenceAudioPath">
     /// Recording of the voice. WAV files are read directly. Other formats need
     /// <see cref="AudioFile.Load"/> support on this platform.
     /// </param>
     /// <param name="referenceText">Transcript of the recording.</param>
-    /// <param name="language">"auto" or a language the model lists.</param>
     /// <param name="xVectorOnly">Clone from the speaker embedding alone, which needs no transcript.</param>
-    /// <param name="maxNewTokens">Maximum number of codec frames to generate.</param>
-    /// <param name="seed">Sampling seed.</param>
     /// <param name="referenceTextPath">
     /// Text file that holds the transcript, as an alternative to <paramref name="referenceText"/>.
     /// </param>
-    /// <param name="cancellationToken">Checked between decoding steps.</param>
-    /// <exception cref="ArgumentException">Both a transcript and a transcript file were given.</exception>
-    public SynthesisResult GenerateWithVoiceClone(
-        string text, string referenceAudioPath,
-        string? referenceText = null, string language = "auto",
-        bool xVectorOnly = false, int maxNewTokens = 1024, int? seed = null,
-        string? referenceTextPath = null, CancellationToken cancellationToken = default)
+    /// <exception cref="ArgumentException">
+    /// Both a transcript and a transcript file were given, or neither while <paramref
+    /// name="xVectorOnly"/> is false.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The model has no speaker encoder.</exception>
+    public Qwen3Voice CreateVoice(
+        string referenceAudioPath,
+        string? referenceText = null,
+        bool xVectorOnly = false,
+        string? referenceTextPath = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_config.SpeakerEncoder is null)
+            throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var transcript = ResolveReferenceText(referenceText, referenceTextPath);
         var (wav, sr) = LoadReferenceAudio(referenceAudioPath);
-        return Generate(new SynthesisOptions
-        {
-            Text = text,
-            ReferenceAudio = wav,
-            ReferenceSampleRate = sr,
-            ReferenceText = transcript,
-            Language = language,
-            XVectorOnly = xVectorOnly,
-            MaxNewTokens = maxNewTokens,
-            Seed = seed
-        }, cancellationToken);
+        return new Qwen3Voice(wav, sr, transcript, xVectorOnly);
     }
 
     private static string? ResolveReferenceText(string? referenceText, string? referenceTextPath)
@@ -564,45 +547,54 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Streaming generation: yields <see cref="StreamingChunk"/> s as codec frames are produced.
-    /// Each chunk contains <see cref="StreamingOptions.ChunkSizeFrames"/> frames of audio (decoded
-    /// if <see cref="StreamingOptions.DecodeChunks"/> is true).
-    /// <para>
-    /// When <see cref="StreamingOptions.OverlapFrames"/> &gt; 0, each chunk is decoded with extra
-    /// context from the previous chunk and the overlapping audio regions are crossfaded,
-    /// eliminating boundary artifacts caused by the codec decoder's convolutional receptive field.
-    /// </para>
-    /// <para>The final chunk has <see cref="StreamingChunk.IsLast"/> set to true.</para>
+    /// Decodes a [codebooks, frames] grid, such as <see cref="SpeechGenerationResult.Codes"/> or
+    /// <see cref="Qwen3StreamingChunk.Codes"/>, back to audio.
     /// </summary>
-    /// <param name="options">Streaming options including text, chunk size, and decode options.</param>
-    /// <param name="cancellationToken">Stops generation between decode steps.</param>
-    /// <returns>
-    /// Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.
-    /// </returns>
-    /// <exception cref="ArgumentException">Thrown by this call if an argument is invalid.</exception>
-    public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions options, CancellationToken cancellationToken = default)
+    public (float[] Audio, int SampleRate) DecodeAudio(AudioCodes codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(options);
-        if (string.IsNullOrWhiteSpace(options.Text))
-            throw new ArgumentException("Text must not be empty.", nameof(options));
-        // Also checks ChunkSizeFrames and OverlapFrames (StreamingOptions.Validate).
-        ValidateModelFeatures(options);
-        return StreamCodes(options, cancellationToken);
+        ArgumentNullException.ThrowIfNull(codes);
+        return DecodeAudio(FromAudioCodes(codes));
     }
 
-    private IEnumerable<StreamingChunk> StreamCodes(StreamingOptions opts, CancellationToken cancellationToken)
+    /// <summary>
+    /// Streaming generation: yields <see cref="Qwen3StreamingChunk"/>s as codec frames are produced.
+    /// Each chunk holds <see cref="Qwen3StreamingSettings.ChunkSizeFrames"/> frames, decoded to audio
+    /// when <see cref="Qwen3StreamingSettings.DecodeChunks"/> is true. The voice is chosen as in
+    /// <see cref="Generate"/>.
+    /// <para>
+    /// When <see cref="Qwen3StreamingSettings.OverlapFrames"/> is above 0, each chunk is decoded
+    /// with extra context from the previous chunk and the overlapping audio is crossfaded, which
+    /// removes boundary artifacts caused by the codec decoder's convolutional receptive field.
+    /// </para>
+    /// <para>The final chunk has <see cref="Qwen3StreamingChunk.IsLast"/> set to true.</para>
+    /// </summary>
+    /// <returns>
+    /// The chunks. The enumerator must be fully consumed or disposed to release ONNX resources.
+    /// </returns>
+    /// <exception cref="ArgumentException">Thrown by this call if an argument is invalid.</exception>
+    public IEnumerable<Qwen3StreamingChunk> GenerateStreaming(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var merged = Resolve(options);
+        return StreamCodes(text, merged, cancellationToken);
+    }
+
+    private IEnumerable<Qwen3StreamingChunk> StreamCodes(string text, Qwen3GenerationOptions opts, CancellationToken cancellationToken)
     {
         // The model may have been disposed between the call and the first chunk.
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        int overlapFrames = opts.OverlapFrames;
+        var streaming = opts.Streaming!;
+        int overlapFrames = streaming.OverlapFrames!.Value;
+        bool decodeChunks = streaming.DecodeChunks!.Value;
+        var voice = opts.Voice;
+        var xVectorOnly = voice?.XVectorOnly ?? false;
 
         (OrtValue? spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef) refResult = default;
 
-        if (opts.ReferenceAudio?.Length > 0)
-            refResult = ProcessReferenceAudio(
-                opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+        if (voice is not null)
+            refResult = ProcessReferenceAudio(voice.Audio, voice.SampleRate, xVectorOnly);
 
         var (spkEmb, refCode, hasRef) = refResult;
 
@@ -610,17 +602,17 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         {
             RefCode = [hasRef ? refCode : default],
             RefSpkEmbedding = [spkEmb],
-            XVectorOnlyMode = [opts.XVectorOnly],
-            IclMode = [!opts.XVectorOnly && hasRef]
+            XVectorOnlyMode = [xVectorOnly],
+            IclMode = [!xVectorOnly && hasRef]
         };
 
-        var inputText = PromptBuilder.BuildAssistantText(opts.Text);
+        var inputText = PromptBuilder.BuildAssistantText(text);
         var inputIdsFlat = new List<long[]>(1) { _bpeTokenizer.Encode(inputText) };
 
         List<long[]?>? refIds = null;
-        if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
+        if (!xVectorOnly && !string.IsNullOrEmpty(voice?.Text))
         {
-            var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
+            var refPrompt = PromptBuilder.BuildRefText(voice.Text);
             refIds = [_bpeTokenizer.Encode(refPrompt)];
         }
 
@@ -630,11 +622,12 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
-            [opts.Language],
+            [opts.Language!],
             [opts.Speaker],
             nonStreamingMode: false);
 
         int eosId = _config.Talker.CodecEosTokenId;
+        var sub = opts.Subtalker!;
 
         int chunkIdx = 0;
         int refSamples = hasRef ? refCode.Frames * _tokenizer.DecodeUpsampleRate : 0;
@@ -649,32 +642,26 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         foreach (var coreOutput in _talker.GenerateCodesStreaming(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
-            opts.MaxNewTokens,
-            opts.DoSample, opts.TopK, opts.TopP, opts.Temperature,
-            opts.RepetitionPenalty,
+            opts.MaxNewTokens!.Value,
+            opts.DoSample!.Value, opts.TopK!.Value, opts.TopP!.Value, opts.Temperature!.Value,
+            opts.RepetitionPenalty!.Value,
             eosId, _suppressTokens,
-            opts.SubtalkerDoSample, opts.SubtalkerTopK, opts.SubtalkerTopP, opts.SubtalkerTemperature,
-            opts.ChunkSizeFrames,
+            sub.DoSample!.Value, sub.TopK!.Value, sub.TopP!.Value, sub.Temperature!.Value,
+            streaming.ChunkSizeFrames!.Value,
             opts.Seed, cancellationToken))
         {
             // Take batch element 0 (single-text streaming)
             var chunk = coreOutput.Chunks[0];
             bool isLast = chunk.IsLast;
 
-            // Build codes array [frames, groups]
-            long[,]? codesOut = null;
-            if (chunk.Frames > 0)
-            {
-                codesOut = new long[chunk.Frames, chunk.Groups];
-                for (int f = 0; f < chunk.Frames; f++)
-                    for (int g = 0; g < chunk.Groups; g++)
-                        codesOut[f, g] = chunk.Codes[f * chunk.Groups + g];
-            }
+            AudioCodes? codesOut = chunk.Frames > 0
+                ? ToAudioCodes((chunk.Codes, chunk.Frames, chunk.Groups))
+                : null;
 
             float[]? audio = null;
             int sampleRate = 0;
 
-            if (opts.DecodeChunks && chunk.Frames > 0)
+            if (decodeChunks && chunk.Frames > 0)
             {
                 int G = chunk.Groups;
 
@@ -765,7 +752,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
                 audio = rawAudio;
             }
-            else if (opts.DecodeChunks && isLast && prevOverlapAudio != null)
+            else if (decodeChunks && isLast && prevOverlapAudio != null)
             {
                 // EOS landed on a chunk boundary, so this empty chunk carries the withheld tail.
                 audio = prevOverlapAudio;
@@ -773,7 +760,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                 prevOverlapAudio = null;
             }
 
-            yield return new StreamingChunk
+            yield return new Qwen3StreamingChunk
             {
                 Audio = audio,
                 Codes = codesOut,
@@ -789,71 +776,49 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     }
 
     /// <summary>
-    /// Streaming generation with voice cloning from a reference recording. The reference inputs are
-    /// the same as in <see cref="GenerateWithVoiceClone"/>.
+    /// Generates several texts. The original export runs them in one generation loop, and the
+    /// onnx-community export runs them one after another. Each request keeps its own voice,
+    /// language, sampling settings and seed.
     /// </summary>
-    public IEnumerable<StreamingChunk> GenerateStreamingWithVoiceClone(
-        string text, string referenceAudioPath,
-        string? referenceText = null, string language = "auto",
-        bool xVectorOnly = false, int maxNewTokens = 1024,
-        int chunkSizeFrames = 10, bool decodeChunks = true,
-        int overlapFrames = 3, int? seed = null,
-        string? referenceTextPath = null, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var transcript = ResolveReferenceText(referenceText, referenceTextPath);
-        var (wav, sr) = LoadReferenceAudio(referenceAudioPath);
-        return GenerateStreaming(new StreamingOptions
-        {
-            Text = text,
-            ReferenceAudio = wav,
-            ReferenceSampleRate = sr,
-            ReferenceText = transcript,
-            Language = language,
-            XVectorOnly = xVectorOnly,
-            MaxNewTokens = maxNewTokens,
-            ChunkSizeFrames = chunkSizeFrames,
-            DecodeChunks = decodeChunks,
-            OverlapFrames = overlapFrames,
-            Seed = seed
-        }, cancellationToken);
-    }
-
-    /// <summary>
-    /// Synthesizes several texts. The original export runs them in one generation loop, and the
-    /// onnx-community export runs them one after another. Each item keeps its own voice, language,
-    /// sampling settings and seed.
-    /// </summary>
-    /// <param name="options">The items, and an optional token limit that overrides each item's.</param>
+    /// <param name="requests">The texts and their options.</param>
+    /// <param name="maxNewTokens">
+    /// Frame limit for every request, in place of each request's <see
+    /// cref="Qwen3GenerationOptions.MaxNewTokens"/>. Null keeps each request's own limit.
+    /// </param>
     /// <param name="cancellationToken">Checked between decoding steps and items.</param>
-    public List<SynthesisResult> GenerateBatch(BatchSynthesisOptions options, CancellationToken cancellationToken = default)
+    /// <returns>One result per request, in order.</returns>
+    /// <exception cref="ArgumentException">
+    /// There are no requests, a text is empty, or an option needs another model type.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option or <paramref name="maxNewTokens"/> is out of range.</exception>
+    public IReadOnlyList<SpeechGenerationResult> GenerateBatch(
+        IReadOnlyList<Qwen3Request> requests, int? maxNewTokens = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(options);
-        var items = options.Items;
-        if (items == null || items.Count == 0)
-            throw new ArgumentException("Batch must contain at least one item.", nameof(options));
-        if (options.MaxNewTokens is int batchMax)
-            OptionChecks.Positive(batchMax, nameof(BatchSynthesisOptions.MaxNewTokens));
+        ArgumentNullException.ThrowIfNull(requests);
+        if (requests.Count == 0)
+            throw new ArgumentException("Batch must contain at least one item.", nameof(requests));
+        if (maxNewTokens is int batchMax)
+            OptionChecks.Positive(batchMax, nameof(maxNewTokens));
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Validate every item before any reference audio is encoded.
+        int B = requests.Count;
+        var items = new Qwen3GenerationOptions[B];
+        for (int i = 0; i < B; i++)
+        {
+            if (requests[i] is null || string.IsNullOrWhiteSpace(requests[i].Text))
+                throw new ArgumentException($"Item {i}: Text must not be empty.", nameof(requests));
+            items[i] = Resolve(requests[i].Options);
+        }
 
         if (!_talker.SupportsBatch)
         {
             // The KV-cache talker has a fixed batch of 1.
-            var sequential = new List<SynthesisResult>(items.Count);
-            foreach (var item in items)
-                sequential.Add(GenerateCore(item, options.MaxNewTokens ?? item.MaxNewTokens, cancellationToken));
+            var sequential = new List<SpeechGenerationResult>(B);
+            for (int i = 0; i < B; i++)
+                sequential.Add(GenerateCore(requests[i].Text, items[i], maxNewTokens ?? items[i].MaxNewTokens!.Value, cancellationToken));
             return sequential;
-        }
-
-        int B = items.Count;
-
-        // Validate every item before any reference audio is encoded.
-        for (int i = 0; i < B; i++)
-        {
-            if (string.IsNullOrWhiteSpace(items[i].Text))
-                throw new ArgumentException($"Item {i}: Text must not be empty.", nameof(options));
-            ValidateModelFeatures(items[i]);
         }
 
         // Process reference audio for each item
@@ -867,15 +832,13 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         {
             for (int i = 0; i < B; i++)
             {
-                var opts = items[i];
-                if (opts.ReferenceAudio?.Length > 0)
+                if (items[i].Voice is { } voice)
                 {
-                    var (spkEmb, refCode, hasRef) = ProcessReferenceAudio(
-                        opts.ReferenceAudio, opts.ReferenceSampleRate, opts.XVectorOnly);
+                    var (spkEmb, refCode, hasRef) = ProcessReferenceAudio(voice.Audio, voice.SampleRate, voice.XVectorOnly);
                     spkEmbs.Add(spkEmb);
                     refCodes.Add(hasRef ? refCode : default);
-                    xVectorModes.Add(opts.XVectorOnly);
-                    iclModes.Add(!opts.XVectorOnly && hasRef);
+                    xVectorModes.Add(voice.XVectorOnly);
+                    iclModes.Add(!voice.XVectorOnly && hasRef);
                     hasRefs[i] = hasRef;
                 }
                 else
@@ -913,16 +876,16 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         for (int i = 0; i < B; i++)
         {
             var opts = items[i];
-            var inputText = PromptBuilder.BuildAssistantText(opts.Text);
+            var inputText = PromptBuilder.BuildAssistantText(requests[i].Text);
             inputIdsFlat.Add(_bpeTokenizer.Encode(inputText));
-            languages.Add(opts.Language);
+            languages.Add(opts.Language!);
             speakers.Add(opts.Speaker);
             instructIds.Add(BuildInstructIds(opts)?[0]);
 
-            if (!opts.XVectorOnly && !string.IsNullOrEmpty(opts.ReferenceText))
+            if (opts.Voice is { XVectorOnly: false, Text: { Length: > 0 } transcript })
             {
                 refIds ??= new List<long[]?>(Enumerable.Repeat<long[]?>(null, B));
-                var refPrompt = PromptBuilder.BuildRefText(opts.ReferenceText);
+                var refPrompt = PromptBuilder.BuildRefText(transcript);
                 refIds[i] = _bpeTokenizer.Encode(refPrompt);
             }
         }
@@ -940,34 +903,36 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
         // The loop runs to the longest limit, and each item's codes are cut to its own below.
         var first = items[0];
+        var firstSub = first.Subtalker!;
         int eosId = _config.Talker.CodecEosTokenId;
-        int maxTokens = options.MaxNewTokens ?? items.Max(o => o.MaxNewTokens);
+        int maxTokens = maxNewTokens ?? items.Max(o => o.MaxNewTokens!.Value);
         var rowSampling = items.Select(item => new TalkerSampling(
-            item.DoSample, item.TopK, item.TopP, item.Temperature, item.RepetitionPenalty,
-            item.SubtalkerDoSample, item.SubtalkerTopK, item.SubtalkerTopP, item.SubtalkerTemperature,
+            item.DoSample!.Value, item.TopK!.Value, item.TopP!.Value, item.Temperature!.Value, item.RepetitionPenalty!.Value,
+            item.Subtalker!.DoSample!.Value, item.Subtalker.TopK!.Value, item.Subtalker.TopP!.Value, item.Subtalker.Temperature!.Value,
             item.Seed)).ToArray();
 
         var genResult = _talker.GenerateCodes(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
             maxTokens,
-            first.DoSample, first.TopK, first.TopP, first.Temperature,
-            first.RepetitionPenalty,
+            first.DoSample!.Value, first.TopK!.Value, first.TopP!.Value, first.Temperature!.Value,
+            first.RepetitionPenalty!.Value,
             eosId, _suppressTokens,
-            first.SubtalkerDoSample, first.SubtalkerTopK, first.SubtalkerTopP, first.SubtalkerTemperature,
+            firstSub.DoSample!.Value, firstSub.TopK!.Value, firstSub.TopP!.Value, firstSub.Temperature!.Value,
             seed: null, cancellationToken, rowSampling);
 
         voiceClone.Dispose();
 
         // Decode each batch element's codes to audio
-        var results = new List<SynthesisResult>(B);
+        var results = new List<SpeechGenerationResult>(B);
         for (int i = 0; i < B; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (codes, frames, groups) = genResult.Codes[i];
-            if (options.MaxNewTokens is null && frames > items[i].MaxNewTokens)
+            var itemMax = items[i].MaxNewTokens!.Value;
+            if (maxNewTokens is null && frames > itemMax)
             {
-                frames = items[i].MaxNewTokens;
+                frames = itemMax;
                 codes = codes[..(frames * groups)];
             }
 
@@ -986,37 +951,21 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                     : outputWav.AsSpan(refSamples).ToArray();
             }
 
-            var codesOut = new long[frames, groups];
-            for (int f = 0; f < frames; f++)
-                for (int g = 0; g < groups; g++)
-                    codesOut[f, g] = codes[f * groups + g];
-
-            results.Add(new SynthesisResult
-            {
-                Audio = outputWav,
-                SampleRate = srOut,
-                Codes = codesOut
-            });
+            results.Add(new SpeechGenerationResult(new AudioResult(outputWav, srOut), ToAudioCodes((codes, frames, groups))));
         }
 
         return results;
     }
 
     /// <summary>
-    /// Batch generation convenience method: synthesizes multiple texts without voice cloning.
+    /// Generates several texts with the same options. See <see
+    /// cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/>.
     /// </summary>
-    public List<SynthesisResult> GenerateBatch(
-        IReadOnlyList<string> texts, int maxNewTokens = 1024, int? seed = null, CancellationToken cancellationToken = default)
+    public IReadOnlyList<SpeechGenerationResult> GenerateBatch(
+        IReadOnlyList<string> texts, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var items = texts.Select(t => new SynthesisOptions
-        {
-            Text = t,
-            MaxNewTokens = maxNewTokens,
-            Seed = seed
-        }).ToList();
-
-        return GenerateBatch(new BatchSynthesisOptions { Items = items }, cancellationToken);
+        ArgumentNullException.ThrowIfNull(texts);
+        return GenerateBatch(texts.Select(text => new Qwen3Request(text, options)).ToList(), null, cancellationToken);
     }
 
     #endregion Public API
@@ -1080,7 +1029,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <summary>
     /// Rejects options the loaded model type cannot honor, instead of silently ignoring them.
     /// </summary>
-    private void ValidateModelFeatures(SynthesisOptions opts)
+    private void ValidateModelFeatures(Qwen3GenerationOptions opts)
     {
         opts.Validate();
 
@@ -1098,7 +1047,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         if (!string.IsNullOrEmpty(opts.Instruct) && type is not ("voice_design" or "custom_voice"))
             throw new ArgumentException($"Instruct requires a VoiceDesign or CustomVoice model, but this model is '{type}'.", nameof(opts));
 
-        if (_usesCommunityExport && opts.ReferenceAudio?.Length > 0 && type != "base")
+        if (_usesCommunityExport && opts.Voice is not null && type != "base")
             throw new ArgumentException($"Voice cloning requires a Base model, but this model is '{type}'.", nameof(opts));
 
         var languages = _config.Talker.CodecLanguageId;
@@ -1110,14 +1059,9 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                 $"Unknown language '{opts.Language}'. Use auto or one of: {string.Join(", ", languages?.Keys.ToArray() ?? [])}.",
                 nameof(opts));
         }
-
-        if (opts.ReferenceAudio?.Length > 0 && !opts.XVectorOnly && string.IsNullOrEmpty(opts.ReferenceText))
-            throw new ArgumentException(
-                "ReferenceText is required for in-context voice cloning. Set XVectorOnly to clone from the speaker embedding alone.",
-                nameof(opts));
     }
 
-    private List<long[]>? BuildInstructIds(SynthesisOptions opts) =>
+    private List<long[]>? BuildInstructIds(Qwen3GenerationOptions opts) =>
         string.IsNullOrEmpty(opts.Instruct)
             ? null
             : [_bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct))];
@@ -1215,6 +1159,31 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     #endregion Speaker encoder hot path
 
     #region Utilities
+
+    /// <summary>Converts frame-major codes (frame * groups + group) to a [groups, frames] grid.</summary>
+    private static AudioCodes ToAudioCodes((long[] Data, int Frames, int Groups) codes)
+    {
+        var (data, frames, groups) = codes;
+        if (groups == 0)
+            return new AudioCodes([], 1, 0);
+        var grid = new long[groups * frames];
+        for (int f = 0; f < frames; f++)
+            for (int g = 0; g < groups; g++)
+                grid[g * frames + f] = data[f * groups + g];
+        return new AudioCodes(grid, groups, frames);
+    }
+
+    /// <summary>Converts a [groups, frames] grid to frame-major codes.</summary>
+    private static (long[] Codes, int Frames, int Groups) FromAudioCodes(AudioCodes codes)
+    {
+        int frames = codes.Frames, groups = codes.Codebooks;
+        var data = new long[frames * groups];
+        var grid = codes.Data;
+        for (int g = 0; g < groups; g++)
+            for (int f = 0; f < frames; f++)
+                data[f * groups + g] = grid[g * frames + f];
+        return (data, frames, groups);
+    }
 
     private static (long[] Codes, int Frames, int Groups) CombineCodes(
         (long[] Data, int Frames, int Groups) a,

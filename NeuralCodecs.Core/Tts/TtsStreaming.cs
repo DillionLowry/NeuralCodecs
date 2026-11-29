@@ -38,21 +38,21 @@ public static class TtsStreaming
     }
 
     /// <summary>
-    /// Synthesizes each text chunk in turn on the thread pool. Use for models that only produce whole
+    /// Generates each text chunk in turn on the thread pool. Use for models that only produce whole
     /// utterances.
     /// </summary>
     /// <param name="chunks">Text chunks, usually sentence groups.</param>
-    /// <param name="synthesize">Synthesizes one chunk.</param>
+    /// <param name="generate">Generates one chunk.</param>
     /// <param name="sampleRate">Sample rate of every chunk.</param>
-    /// <param name="cancellationToken">Checked before each chunk and passed to <paramref name="synthesize"/>.</param>
+    /// <param name="cancellationToken">Checked before each chunk and passed to <paramref name="generate"/>.</param>
     public static IAsyncEnumerable<AudioResult> PerChunk(
         IEnumerable<string> chunks,
-        Func<string, CancellationToken, float[]> synthesize,
+        Func<string, CancellationToken, float[]> generate,
         int sampleRate,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(chunks);
-        ArgumentNullException.ThrowIfNull(synthesize);
-        return FromSynchronous(() => chunks.Select(chunk => synthesize(chunk, cancellationToken)), sampleRate, cancellationToken);
+        ArgumentNullException.ThrowIfNull(generate);
+        return FromSynchronous(() => chunks.Select(chunk => generate(chunk, cancellationToken)), sampleRate, cancellationToken);
     }
 }

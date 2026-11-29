@@ -42,7 +42,7 @@ internal static class SpecialTokens
 
     public static string FormatTimeToken(double duration) => string.Format(CultureInfo.InvariantCulture, TimeCompositeFormat, duration);
 
-    public static string FormatFeatures(AudioFeatures features)
+    public static string FormatFeatures(OuteTTSAudioFeatures features)
     {
         return string.Format(CultureInfo.InvariantCulture, EnergyCompositeFormat, features.Energy) +
                string.Format(CultureInfo.InvariantCulture, SpectralCentroidCompositeFormat, features.SpectralCentroid) +
@@ -75,15 +75,15 @@ internal partial class PromptFormatter
 
     public static string CreatePromptWithSpeaker(string text, string speakerJson)
     {
-        SpeakerProfile speakerProfile = SpeakerProfile.FromJson(speakerJson);
+        OuteTTSSpeakerProfile speakerProfile = OuteTTSSpeakerProfile.FromJson(speakerJson);
         return CreatePromptWithSpeaker(text, speakerProfile);
     }
 
     /// <summary>
     /// Creates a prompt with speaker codes for voice cloning.
     /// </summary>
-    /// <exception cref="ArgumentException">The profile fails <see cref="SpeakerProfile.Validate"/>.</exception>
-    public static string CreatePromptWithSpeaker(string text, SpeakerProfile speaker)
+    /// <exception cref="ArgumentException">The profile fails <see cref="OuteTTSSpeakerProfile.Validate"/>.</exception>
+    public static string CreatePromptWithSpeaker(string text, OuteTTSSpeakerProfile speaker)
     {
         speaker.Validate();
         var normalized = NormalizeText(text);
@@ -125,7 +125,7 @@ internal partial class PromptFormatter
     /// <param name="text">Text to synthesize</param>
     /// <param name="speaker">Optional speaker profile</param>
     /// <returns>Formatted prompt string</returns>
-    public static string GetCompletionPrompt(string text, SpeakerProfile? speaker = null)
+    public static string GetCompletionPrompt(string text, OuteTTSSpeakerProfile? speaker = null)
     {
         if (speaker == null)
         {
@@ -137,7 +137,7 @@ internal partial class PromptFormatter
         }
     }
 
-    public static string GetTrainingPrompt(SpeakerProfile speaker)
+    public static string GetTrainingPrompt(OuteTTSSpeakerProfile speaker)
     {
         string text = NormalizeText(speaker.Text);
 
@@ -169,7 +169,7 @@ internal partial class PromptFormatter
     /// <summary>
     /// Formats a single word with its features and codes.
     /// </summary>
-    private static string FormatWord(WordInfo word)
+    private static string FormatWord(OuteTTSWord word)
     {
         return FormatWordWithSuffix(word, "");
     }
@@ -177,7 +177,7 @@ internal partial class PromptFormatter
     /// <summary>
     /// Formats a single word with its features and codes, appending a suffix if provided.
     /// </summary>
-    private static string FormatWordWithSuffix(WordInfo word, string suffix)
+    private static string FormatWordWithSuffix(OuteTTSWord word, string suffix)
     {
         var sb = new StringBuilder();
         sb.Append(SpecialTokens.WordStart);

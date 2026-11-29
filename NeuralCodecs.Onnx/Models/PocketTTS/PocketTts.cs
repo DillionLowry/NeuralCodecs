@@ -8,7 +8,6 @@ using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Utils;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -22,85 +21,6 @@ public enum PocketTtsPrecision
     Int8,
     /// <summary>Full-precision graphs.</summary>
     Fp32
-}
-
-/// <summary>
-/// Options for one PocketTTS generation.
-/// </summary>
-public sealed record PocketTtsGenerationOptions
-{
-    /// <summary>
-    /// Latent noise temperature. Zero produces deterministic output.
-    /// </summary>
-    public float Temperature { get; init; } = 0.7f;
-
-    /// <summary>
-    /// Number of flow integration steps per frame.
-    /// </summary>
-    public int LsdSteps { get; init; } = 1;
-
-    /// <summary>
-    /// Seeds latent noise. Null uses a shared random source.
-    /// </summary>
-    public int? Seed { get; init; }
-
-    /// <summary>
-    /// Frame limit per text chunk. Null estimates the limit from the text length. The voice, a
-    /// chunk's text tokens and its frames share the model's cache (1000 positions in the published
-    /// bundles), so a limit that does not fit beside the voice and the text is rejected. An
-    /// estimate is shortened to what fits.
-    /// </summary>
-    public int? MaxFrames { get; init; }
-
-    /// <summary>
-    /// Frames generated after end of speech. Null uses the bundle or text-length default.
-    /// </summary>
-    public int? FramesAfterEos { get; init; }
-
-    /// <summary>
-    /// Voice for <see cref="PocketTts.Synthesize(string, PocketTtsGenerationOptions?,
-    /// CancellationToken)"/>: a predefined voice name, a .safetensors voice state, or a WAV
-    /// reference clip. Null uses <see cref="PocketTts.DefaultVoice"/>. Ignored when <see
-    /// cref="PreparedVoice"/> is set.
-    /// </summary>
-    public string? Voice { get; init; }
-
-    /// <summary>
-    /// A voice prepared with <see cref="PocketTts.CreateVoice(string)"/>, reused across calls
-    /// without re-encoding. The caller owns it and must dispose it.
-    /// </summary>
-    public PocketTtsVoice? PreparedVoice { get; init; }
-}
-
-/// <summary>
-/// A prepared voice that can be reused across generations.
-/// </summary>
-public sealed class PocketTtsVoice : IDisposable
-{
-    private readonly PocketTtsState _state;
-    private bool _disposed;
-
-    internal PocketTtsVoice(PocketTtsState state) => _state = state;
-
-    /// <exception cref="ObjectDisposedException">The voice was disposed.</exception>
-    internal PocketTtsState State
-    {
-        get
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _state;
-        }
-    }
-
-    /// <summary>
-    /// Releases the voice state. Using the voice afterwards throws <see
-    /// cref="ObjectDisposedException"/>.
-    /// </summary>
-    public void Dispose()
-    {
-        _disposed = true;
-        _state.Dispose();
-    }
 }
 
 /// <summary>
@@ -344,35 +264,84 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     }
 
     /// <summary>
-    /// Generates latent frames for <paramref name="text"/> without decoding them. The result holds
-    /// <see cref="LatentDim"/> values per frame. Decode it with <see cref="DecodeLatents"/>.
+    /// Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.
     /// </summary>
-    public float[] GenerateLatents(
-        string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
+    public PocketTtsGenerationOptions DefaultOptions => PocketTtsGenerationOptions.ModelDefaults;
+
+    /// <summary>
+    /// Checks the text and options and returns the options merged with <see cref="DefaultOptions"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The text is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    private PocketTtsGenerationOptions Resolve(string text, PocketTtsGenerationOptions? options)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        Validate(text, voice, ref options);
-        var random = CreateRandom(options);
-        var latents = new List<float>();
-        foreach (var chunk in PlanChunks(text, voice, options))
-        {
-            foreach (var frame in RunFlowChunk(voice.State, chunk, options, random, cancellationToken))
-                latents.AddRange(frame);
-        }
-        return [.. latents];
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        merged.Validate();
+        return merged;
     }
 
     /// <summary>
-    /// Generates speech for <paramref name="text"/> with a prepared voice. Frames are
-    /// decoded on a background task while later frames are generated.
+    /// Runs <paramref name="run"/> with the voice of <paramref name="options"/>: <see
+    /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, then <see
+    /// cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>. A voice prepared
+    /// here is released afterwards.
     /// </summary>
-    public float[] Generate(
-        string text, PocketTtsVoice voice, PocketTtsGenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
+    private T WithVoice<T>(PocketTtsGenerationOptions options, Func<PocketTtsVoice, T> run)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        Validate(text, voice, ref options);
+        var (voice, owned) = ResolveVoice(options);
+        try
+        {
+            return run(voice);
+        }
+        finally
+        {
+            if (owned)
+                voice.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Generates latent frames for <paramref name="text"/> without decoding them. The result holds
+    /// <see cref="LatentDim"/> values per frame. Decode it with <see cref="DecodeLatents"/>. The
+    /// voice is chosen as in <see cref="Generate"/>.
+    /// </summary>
+    public float[] GenerateLatents(
+        string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var merged = Resolve(text, options);
+        return WithVoice(merged, voice =>
+        {
+            var random = CreateRandom(merged);
+            var latents = new List<float>();
+            foreach (var chunk in PlanChunks(text, voice, merged))
+            {
+                foreach (var frame in RunFlowChunk(voice.State, chunk, merged, random, cancellationToken))
+                    latents.AddRange(frame);
+            }
+            return latents.ToArray();
+        });
+    }
+
+    /// <summary>
+    /// Generates speech for <paramref name="text"/>. Frames are decoded on a background task while
+    /// later frames are generated. The voice is <see cref="PocketTtsGenerationOptions.PreparedVoice"/>,
+    /// then <see cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The text is empty, or a chunk does not fit beside the voice.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    /// <exception cref="FileNotFoundException">The voice is not a predefined voice or an existing file.</exception>
+    public AudioResult Generate(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        var merged = Resolve(text, options);
+        var samples = WithVoice(merged, voice => GenerateAudio(text, voice, merged, cancellationToken));
+        return new AudioResult(samples, SampleRate);
+    }
+
+    private float[] GenerateAudio(string text, PocketTtsVoice voice, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
+    {
         var random = CreateRandom(options);
         var audio = new List<float>();
 
@@ -410,20 +379,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     }
 
     /// <summary>
-    /// Generates speech for <paramref name="text"/> with a predefined voice name, a .safetensors
-    /// voice state, or a WAV reference clip. The voice is prepared for this call and released after
-    /// it.
-    /// </summary>
-    public float[] Generate(
-        string text, string voice, PocketTtsGenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        using var prepared = CreateVoice(voice);
-        return Generate(text, prepared, options, cancellationToken);
-    }
-
-    /// <summary>
     /// The first predefined voice in the bundle, used when no voice is given.
     /// </summary>
     public string DefaultVoice => _bundle.PredefinedVoices.Length > 0
@@ -432,45 +387,24 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             "This Pocket TTS bundle has no predefined voices. Set PocketTtsGenerationOptions.Voice or PreparedVoice.");
 
     /// <summary>
-    /// Synthesizes speech with <see cref="PocketTtsGenerationOptions.PreparedVoice"/>, then <see
-    /// cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>.
+    /// Streams audio with an adaptive playback buffer: the first chunk holds <see
+    /// cref="PocketTtsGenerationOptions.FirstChunkFrames"/> frames, then chunks grow up to <see
+    /// cref="PocketTtsGenerationOptions.MaxChunkFrames"/> while at least <see
+    /// cref="PocketTtsGenerationOptions.TargetBufferSeconds"/> of audio is ahead of playback. The
+    /// voice is chosen as in <see cref="Generate"/>.
     /// </summary>
-    public AudioResult Synthesize(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        CheckOptions(options);
-
-        var (voice, owned) = ResolveVoice(options);
-        try
-        {
-            return new AudioResult(Generate(text, voice, options, cancellationToken), SampleRate);
-        }
-        finally
-        {
-            if (owned)
-                voice.Dispose();
-        }
+        var merged = Resolve(text, options);
+        return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, merged, cancellationToken), SampleRate, cancellationToken);
     }
 
-    /// <summary>
-    /// Streams audio with the adaptive playback buffer of <see cref="GenerateStream"/> and its
-    /// default chunk sizes. Voice resolution follows <see cref="Synthesize"/>.
-    /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        CheckOptions(options);
-        return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, options, cancellationToken), SampleRate, cancellationToken);
-    }
-
-    private IEnumerable<float[]> StreamWithVoice(string text, PocketTtsGenerationOptions? options, CancellationToken cancellationToken)
+    private IEnumerable<float[]> StreamWithVoice(string text, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
     {
         var (voice, owned) = ResolveVoice(options);
         try
         {
-            foreach (var chunk in GenerateStream(text, voice, options, cancellationToken: cancellationToken))
+            foreach (var chunk in StreamChunks(PlanChunks(text, voice, options), voice, options, cancellationToken))
                 yield return chunk;
         }
         finally
@@ -480,10 +414,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         }
     }
 
-    private (PocketTtsVoice Voice, bool Owned) ResolveVoice(PocketTtsGenerationOptions? options) =>
-        options?.PreparedVoice is { } prepared
+    private (PocketTtsVoice Voice, bool Owned) ResolveVoice(PocketTtsGenerationOptions options) =>
+        options.PreparedVoice is { } prepared
             ? (prepared, false)
-            : (CreateVoice(options?.Voice ?? DefaultVoice), true);
+            : (CreateVoice(options.Voice ?? DefaultVoice), true);
 
     /// <summary>
     /// Decodes latent frames from <see cref="GenerateLatents"/> to audio, <paramref
@@ -509,26 +443,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     }
 
     /// <summary>
-    /// Streams audio with an adaptive playback buffer.
-    /// </summary>
-    public IEnumerable<float[]> GenerateStream(
-        string text,
-        PocketTtsVoice voice,
-        PocketTtsGenerationOptions? options = null,
-        int firstChunkFrames = 2,
-        double targetBufferSeconds = 0.2,
-        int maxChunkFrames = 15,
-        CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        Validate(text, voice, ref options);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(firstChunkFrames);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxChunkFrames);
-        return StreamChunks(
-            PlanChunks(text, voice, options), voice, options, firstChunkFrames, targetBufferSeconds, maxChunkFrames, cancellationToken);
-    }
-
-    /// <summary>
     /// Releases the inference sessions.
     /// </summary>
     public void Dispose()
@@ -542,9 +456,11 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     }
 
     private IEnumerable<float[]> StreamChunks(
-        List<ChunkPlan> chunks, PocketTtsVoice voice, PocketTtsGenerationOptions options,
-        int firstChunkFrames, double targetBufferSeconds, int maxChunkFrames, CancellationToken cancellationToken)
+        List<ChunkPlan> chunks, PocketTtsVoice voice, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
     {
+        var firstChunkFrames = options.FirstChunkFrames!.Value;
+        var targetBufferSeconds = options.TargetBufferSeconds!.Value;
+        var maxChunkFrames = options.MaxChunkFrames!.Value;
         var random = CreateRandom(options);
         var frameDuration = (double)SamplesPerFrame / SampleRate;
 
@@ -654,11 +570,13 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             RunFlowMain(sequence, embeddings ?? textOutputs[0], state, keepConditioning: false, out _);
         }
 
-        var dt = 1f / options.LsdSteps;
+        var lsdSteps = options.LsdSteps!.Value;
+        var temperature = options.Temperature!.Value;
+        var dt = 1f / lsdSteps;
         var current = new float[LatentDim];
         Array.Fill(current, float.NaN);
         var noise = new float[LatentDim];
-        var noiseScale = options.Temperature > 0 ? Math.Sqrt(options.Temperature) : 0;
+        var noiseScale = temperature > 0 ? Math.Sqrt(temperature) : 0;
         var sValue = new float[1];
         var tValue = new float[1];
 
@@ -682,10 +600,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             for (var i = 0; i < noise.Length; i++)
                 noise[i] = noiseScale > 0 ? (float)(SampleGaussian(random) * noiseScale) : 0f;
 
-            for (var j = 0; j < options.LsdSteps; j++)
+            for (var j = 0; j < lsdSteps; j++)
             {
-                sValue[0] = (float)((double)j / options.LsdSteps);
-                tValue[0] = (float)((double)j / options.LsdSteps + 1.0 / options.LsdSteps);
+                sValue[0] = (float)((double)j / lsdSteps);
+                tValue[0] = (float)((double)j / lsdSteps + 1.0 / lsdSteps);
                 using var flowOutputs = _flow.Run(_runOptions, FlowInputs,
                     [conditioning, sTensor, tTensor, noiseTensor], _flow.OutputNames);
                 var velocity = flowOutputs[0].GetTensorDataAsSpan<float>();
@@ -794,33 +712,6 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 
     private static OrtValue EmptyTensor(int depth) =>
         OrtValue.CreateTensorValueFromMemory(Array.Empty<float>(), [1, 0, depth]);
-
-    private void Validate(string text, PocketTtsVoice voice, [NotNull] ref PocketTtsGenerationOptions? options)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        ArgumentNullException.ThrowIfNull(voice);
-        _ = voice.State;
-        options = CheckOptions(options);
-    }
-
-    /// <summary>
-    /// Checks the option ranges and returns the options, or the defaults when null.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
-    private static PocketTtsGenerationOptions CheckOptions(PocketTtsGenerationOptions? options)
-    {
-        options ??= new PocketTtsGenerationOptions();
-        // Throws for a disposed voice when the call is made rather than during the generation.
-        _ = options.PreparedVoice?.State;
-        OptionChecks.NonNegative(options.Temperature, nameof(PocketTtsGenerationOptions.Temperature));
-        OptionChecks.Positive(options.LsdSteps, nameof(PocketTtsGenerationOptions.LsdSteps));
-        if (options.MaxFrames is { } maxFrames)
-            OptionChecks.Positive(maxFrames, nameof(PocketTtsGenerationOptions.MaxFrames));
-        if (options.FramesAfterEos is { } framesAfterEos)
-            OptionChecks.NonNegative(framesAfterEos, nameof(PocketTtsGenerationOptions.FramesAfterEos));
-        return options;
-    }
 
     private static Random CreateRandom(PocketTtsGenerationOptions options) =>
         options.Seed is { } seed ? new Random(seed) : Random.Shared;

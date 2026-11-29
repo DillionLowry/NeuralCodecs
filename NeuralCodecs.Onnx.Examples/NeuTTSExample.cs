@@ -117,12 +117,16 @@ namespace NeuralCodecs.Onnx.Examples
         /// <summary>
         /// Example 1: Basic text-to-speech synthesis
         /// </summary>
+        /// <summary>Options that clone the reference voice.</summary>
+        private static NeuTTSGenerationOptions Voice(long[] refCodes, string refText) =>
+            new() { Voice = new NeuTTSVoice(refCodes, refText) };
+
         private static async Task BasicTTSExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             var stopwatch = Stopwatch.StartNew();
-            float[] result = model.SynthesizeWithCodes(text, refCodes, refText).Audio;
+            float[] result = model.Generate(text, Voice(refCodes, refText)).Samples.ToArray();
             stopwatch.Stop();
 
             Console.WriteLine($"  Synthesized: \"{text}\"");
@@ -149,20 +153,21 @@ namespace NeuralCodecs.Onnx.Examples
         {
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
-            var options = NeuTTS.GenerationOptions.Default;
+            var voice = new NeuTTSVoice(refCodes, refText);
             var suffix = string.IsNullOrEmpty(tag) ? "" : $"_{tag}";
 
             var topKOptions = new[] { 5, 10, 15, 25, 35, 50 };
 
             foreach (var topK in topKOptions)
             {
-                options.TopK = topK;
+                var options = new NeuTTSGenerationOptions { Voice = voice, TopK = topK };
                 var timer = System.Diagnostics.Stopwatch.StartNew();
-                var result = model.SynthesizeWithCodes(text, refCodes, refText, options);
-                var rtf = result.DurationSeconds > 0 ? timer.Elapsed.TotalSeconds / result.DurationSeconds : 0;
-                Console.WriteLine($"  [TopK={topK}] RTF: {rtf:F2}x, Duration: {result.DurationSeconds:F2}s, Codes: {result.CodeCount}");
-                if (result.Audio is not null && result.Audio.Length > 0)
-                    await SaveAudioToWav(result.Audio, $"basic_synthesis{suffix}_topk{topK}_{Guid.NewGuid()}.wav");
+                var result = model.GenerateDetailed(text, options);
+                var seconds = result.Audio.Duration.TotalSeconds;
+                var rtf = seconds > 0 ? timer.Elapsed.TotalSeconds / seconds : 0;
+                Console.WriteLine($"  [TopK={topK}] RTF: {rtf:F2}x, Duration: {seconds:F2}s, Codes: {result.Codes.Frames}");
+                if (!result.Audio.IsEmpty)
+                    await SaveAudioToWav(result.Audio.Samples.ToArray(), $"basic_synthesis{suffix}_topk{topK}_{Guid.NewGuid()}.wav");
             }
         }
 
@@ -189,8 +194,9 @@ namespace NeuralCodecs.Onnx.Examples
             // Initialize audio streaming
             await audioStreamer.InitializeAsync(NeuCodec.SampleRate);
 
-            await foreach (var audioChunk in model.GenerateAudioStreamAsync(text, refCodes, refText))
+            await foreach (var chunk in model.GenerateStreamAsync(text, Voice(refCodes, refText)))
             {
+                var audioChunk = chunk.Samples.ToArray();
                 var chunkTime = stopwatch.Elapsed;
                 chunkTimes.Add(chunkTime);
 
@@ -439,7 +445,7 @@ namespace NeuralCodecs.Onnx.Examples
             {
                 Console.WriteLine($"  Processing text {i + 1}/{texts.Length}: \"{texts[i][..Math.Min(50, texts[i].Length)]}...\"");
 
-                var result = model.SynthesizeWithCodes(texts[i], refCodes, refText).Audio;
+                var result = model.Generate(texts[i], Voice(refCodes, refText)).Samples.ToArray();
                 results.Add(result);
 
                 await SaveAudioToWav(result, $"batch_{i + 1}.wav");
@@ -488,11 +494,12 @@ namespace NeuralCodecs.Onnx.Examples
         private static async Task AdvancedConfigExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText)
         {
             // Create custom synthesis options for high-quality synthesis
-            var options = new NeuTTS.GenerationOptions
+            var options = new NeuTTSGenerationOptions
             {
+                Voice = new NeuTTSVoice(refCodes, refText),
                 Temperature = 0.8f,
                 TopK = 100,
-                MaxLength = 4096,
+                MaxNewTokens = 2048,
                 MinNewTokens = 100,
                 OutputGain = 0.9f,
                 ValidateCodes = true,
@@ -508,15 +515,15 @@ namespace NeuralCodecs.Onnx.Examples
 
             using var model = new NeuTTS(ttsModelPath, codecModelPath, runtimeOptions);
 
-            var result = model.SynthesizeWithCodes(text, refCodes, refText, options);
+            var result = model.GenerateDetailed(text, options);
 
             Console.WriteLine($"  High-quality synthesis:");
             Console.WriteLine($"    Temperature: {options.Temperature}");
             Console.WriteLine($"    Top-K: {options.TopK}");
             Console.WriteLine($"    Output gain: {options.OutputGain}");
-            Console.WriteLine($"    Speech codes: {result.SpeechCodes.Length}");
+            Console.WriteLine($"    Speech codes: {result.Codes.Frames}");
 
-            await SaveAudioToWav(result.Audio, "high_quality_synthesis.wav");
+            await SaveAudioToWav(result.Audio.Samples.ToArray(), "high_quality_synthesis.wav");
             Console.WriteLine("  Saved to: high_quality_synthesis.wav");
         }
 

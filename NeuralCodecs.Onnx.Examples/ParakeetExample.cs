@@ -25,8 +25,8 @@ public static class ParakeetExample
         Console.WriteLine("=== Parakeet CTC Basic Transcription Example ===\n");
 
         // Configure the model (adjust path to your ONNX model)
-        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B_ONNX; // Use actual ONNX model config
-        var options = ParakeetConfig.InferenceOptions.Default;
+        var config = ParakeetConfig.Parakeet06B;
+        ParakeetTranscriptionOptions? options = null; // The model defaults
 
         var modelPath = modelDirectory ?? ExampleSettings.Current.Parakeet.ModelPath;
 
@@ -60,8 +60,8 @@ public static class ParakeetExample
     {
         Console.WriteLine("=== Parakeet CTC Batch Transcription Example ===\n");
 
-        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_1_1B; // Use larger model for better accuracy
-        var options = ParakeetConfig.InferenceOptions.HighAccuracy; // Use high-accuracy settings
+        var config = ParakeetConfig.Parakeet11B; // Use larger model for better accuracy
+        var options = ParakeetTranscriptionOptions.HighAccuracy; // Use high-accuracy settings
 
         var modelPath = modelDirectory ?? ExampleSettings.Current.Parakeet.LargeModelPath;
 
@@ -92,7 +92,7 @@ public static class ParakeetExample
     {
         Console.WriteLine("=== Parakeet CTC Quality Comparison Example ===\n");
 
-        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
+        var config = ParakeetConfig.Parakeet06B;
         var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
         var audioFile = ExampleSettings.Current.Parakeet.TestSampleAudioPath;
 
@@ -106,7 +106,7 @@ public static class ParakeetExample
 
         // Fast transcription (greedy decoding)
         Console.WriteLine("1. Fast Transcription (Greedy Decoding):");
-        using (var parakeetFast = new ParakeetCTC(modelPath, config, ParakeetConfig.InferenceOptions.Fast, runtimeOptions: OnnxRuntimeOptions.Cuda()))
+        using (var parakeetFast = new ParakeetCTC(modelPath, config, ParakeetTranscriptionOptions.Fast, runtimeOptions: OnnxRuntimeOptions.Cuda()))
         {
             var startTime = DateTime.UtcNow;
             var transcription = parakeetFast.TranscribeFile(audioFile);
@@ -120,7 +120,7 @@ public static class ParakeetExample
 
         // High accuracy transcription (beam search)
         Console.WriteLine("2. High Accuracy Transcription (Beam Search):");
-        using (var parakeetAccurate = new ParakeetCTC(modelPath, config, ParakeetConfig.InferenceOptions.HighAccuracy, runtimeOptions: OnnxRuntimeOptions.Cuda()))
+        using (var parakeetAccurate = new ParakeetCTC(modelPath, config, ParakeetTranscriptionOptions.HighAccuracy, runtimeOptions: OnnxRuntimeOptions.Cuda()))
         {
             var startTime = DateTime.UtcNow;
             var transcription = parakeetAccurate.TranscribeFile(audioFile);
@@ -140,8 +140,8 @@ public static class ParakeetExample
     {
         Console.WriteLine("=== Parakeet CTC Raw Audio Example ===\n");
 
-        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
-        var options = ParakeetConfig.InferenceOptions.Default;
+        var config = ParakeetConfig.Parakeet06B;
+        ParakeetTranscriptionOptions? options = null; // The model defaults
         var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
 
         using var parakeet = new ParakeetCTC(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
@@ -179,7 +179,7 @@ public static class ParakeetExample
     {
         Console.WriteLine("=== Parakeet CTC Error Handling Example ===\n");
 
-        var config = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
+        var config = ParakeetConfig.Parakeet06B;
         var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
 
         try
@@ -251,24 +251,23 @@ public static class ParakeetExample
         Console.WriteLine("Available Model Configurations:");
 
         Console.WriteLine("\n1. Parakeet CTC 0.6B:");
-        var config06B = ParakeetConfig.ModelConfigs.Parakeet_CTC_0_6B;
+        var config06B = ParakeetConfig.Parakeet06B;
         PrintModelConfig(config06B);
 
         Console.WriteLine("\n2. Parakeet CTC 1.1B:");
-        var config11B = ParakeetConfig.ModelConfigs.Parakeet_CTC_1_1B;
+        var config11B = ParakeetConfig.Parakeet11B;
         PrintModelConfig(config11B);
 
         // Show different inference options
         Console.WriteLine("\nAvailable Inference Options:");
 
-        Console.WriteLine("\n1. Default Options:");
-        PrintInferenceOptions(ParakeetConfig.InferenceOptions.Default);
+        Console.WriteLine("\nUnset values take the model defaults, which ParakeetCTC.DefaultOptions reports.");
 
-        Console.WriteLine("\n2. Fast Options:");
-        PrintInferenceOptions(ParakeetConfig.InferenceOptions.Fast);
+        Console.WriteLine("\n1. Fast Options:");
+        PrintInferenceOptions(ParakeetTranscriptionOptions.Fast);
 
-        Console.WriteLine("\n3. High Accuracy Options:");
-        PrintInferenceOptions(ParakeetConfig.InferenceOptions.HighAccuracy);
+        Console.WriteLine("\n2. High Accuracy Options:");
+        PrintInferenceOptions(ParakeetTranscriptionOptions.HighAccuracy);
 
         Console.WriteLine("\n=== Configuration Example Complete ===\n");
     }
@@ -314,9 +313,8 @@ public static class ParakeetExample
     /// </summary>
     private static void PrintModelConfig(ParakeetConfig config)
     {
-        Console.WriteLine($"   Architecture: {config.Architecture}");
         Console.WriteLine($"   Sample Rate: {config.SampleRate}Hz");
-        Console.WriteLine($"   Version: {config.Version}");
+        Console.WriteLine($"   Mel Bins: {config.NumMelBins}, FFT: {config.FftSize}, Hop: {config.HopLength}");
 
         if (config.Metadata.Any())
         {
@@ -331,14 +329,14 @@ public static class ParakeetExample
     /// <summary>
     /// Prints inference options details.
     /// </summary>
-    private static void PrintInferenceOptions(ParakeetConfig.InferenceOptions options)
+    private static void PrintInferenceOptions(ParakeetTranscriptionOptions options)
     {
-        Console.WriteLine($"   Batch Size: {options.BatchSize}");
-        Console.WriteLine($"   Decoding Strategy: {options.Decoding.Strategy}");
-        Console.WriteLine($"   Beam Width: {options.Decoding.BeamWidth}");
-        Console.WriteLine($"   Return Timestamps: {options.ReturnTimestamps}");
-        Console.WriteLine($"   Return Confidence: {options.ReturnConfidenceScores}");
-        Console.WriteLine($"   Language: {options.Language}");
+        static string Show(object? value) => value?.ToString() ?? "(model default)";
+        Console.WriteLine($"   Batch Size: {Show(options.BatchSize)}");
+        Console.WriteLine($"   Decoding Strategy: {Show(options.Strategy)}");
+        Console.WriteLine($"   Beam Width: {Show(options.BeamWidth)}");
+        Console.WriteLine($"   Return Timestamps: {Show(options.ReturnTimestamps)}");
+        Console.WriteLine($"   Return Confidence: {Show(options.ReturnConfidenceScores)}");
     }
 
     #endregion Helper Methods

@@ -26,7 +26,7 @@ public static class OuteTTSExample
         // Generate speech without a speaker profile (default voice)
         Console.WriteLine($"Generating speech for: \"{text}\"\n");
 
-        var audioSamples = outeTTS.GenerateSpeech(text);
+        var audioSamples = outeTTS.Generate(text).Samples.ToArray();
 
         // Save the output
         string outputPath = $"outetts_basic_{Guid.NewGuid()}.wav";
@@ -48,7 +48,7 @@ public static class OuteTTSExample
 
         // Load a default speaker profile
         Console.WriteLine("Loading default speaker profile: en-female-1-neutral");
-        var speaker = SpeakerProfile.Default;
+        var speaker = OuteTTSSpeakerProfile.Default;
         Console.WriteLine($"Speaker profile loaded:");
         Console.WriteLine($"  - Original text: \"{speaker.Text}\"");
         Console.WriteLine($"  - Duration: {speaker.GetTotalDuration():F2}s");
@@ -61,7 +61,7 @@ public static class OuteTTSExample
         string text = "I am speaking with the voice characteristics of the reference audio.";
         Console.WriteLine($"Generating speech with speaker profile for: \"{text}\"\n");
 
-        var audioSamples = outeTTS.GenerateSpeech(text, speaker: speaker);
+        var audioSamples = outeTTS.Generate(text, new OuteTTSGenerationOptions { Speaker = speaker }).Samples.ToArray();
 
         // Save the output
         string outputPath = "outetts_cloned.wav";
@@ -84,7 +84,7 @@ public static class OuteTTSExample
 
         // Load a custom speaker profile
         Console.WriteLine($"Loading custom speaker profile from: {customSpeakerPath}");
-        var speaker = await OuteTTS.LoadSpeakerProfileAsync(customSpeakerPath);
+        var speaker = await OuteTTSSpeakerProfile.LoadFromFileAsync(customSpeakerPath);
         Console.WriteLine($"Custom speaker profile loaded:");
         Console.WriteLine($"  - Interface version: {speaker.InterfaceVersion}");
         Console.WriteLine($"  - Duration: {speaker.GetTotalDuration():F2}s");
@@ -103,7 +103,7 @@ public static class OuteTTSExample
             var text = texts[i];
             Console.WriteLine($"Generating speech: \"{text}\"\n");
 
-            var audioSamples = outeTTS.GenerateSpeech(text, speaker: speaker);
+            var audioSamples = outeTTS.Generate(text, new OuteTTSGenerationOptions { Speaker = speaker }).Samples.ToArray();
 
             // Save the output
             string outputPath = $"outetts_custom_{Guid.NewGuid()}.wav";
@@ -130,7 +130,7 @@ public static class OuteTTSExample
 
         // Test 2: Prompt with speaker profile
         Console.WriteLine("Test 2: Prompt with speaker profile");
-        var speaker = SpeakerProfile.Default;
+        var speaker = OuteTTSSpeakerProfile.Default;
         string text2 = "This uses speaker cloning.";
         string prompt2 = outeTTS.FormatPrompt(text2, speaker: speaker);
         Console.WriteLine($"Input: \"{text2}\"");
@@ -163,13 +163,11 @@ public static class OuteTTSExample
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Custom generation options for high quality
-        var options = OuteTTSConfig.GenerationOptions.HighQuality;
-        options.Language = OuteTTSConfig.Languages.English;
-        options.Speaker = SpeakerProfile.Default;
+        var options = OuteTTSGenerationOptions.HighQuality with { Speaker = OuteTTSSpeakerProfile.Default };
 
         string text = "OuteTTS supports multiple languages and voice cloning with just 10 seconds of reference audio.";
 
-        var audio = outetts.GenerateSpeech(text, options);
+        var audio = outetts.Generate(text, options).Samples.ToArray();
 
         Console.WriteLine($"Generated high-quality audio: {audio.Length} samples");
 
@@ -186,24 +184,23 @@ public static class OuteTTSExample
 
         using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
-        // Test different languages
+        // Test different languages. OuteTTS 1.0 reads the language from the text, so the keys only label the output.
         var texts = new Dictionary<string, string>
      {
-         { OuteTTSConfig.Languages.English, "Hello, this is English speech synthesis." },
-         { OuteTTSConfig.Languages.Spanish, "Hola, esto es síntesis de voz en español." },
-         { OuteTTSConfig.Languages.French, "Bonjour, ceci est une synthèse vocale en français." },
-         { OuteTTSConfig.Languages.German, "Hallo, das ist deutsche Sprachsynthese." }
+         { OuteTTSLanguages.English, "Hello, this is English speech synthesis." },
+         { OuteTTSLanguages.Spanish, "Hola, esto es síntesis de voz en español." },
+         { OuteTTSLanguages.French, "Bonjour, ceci est une synthèse vocale en français." },
+         { OuteTTSLanguages.German, "Hallo, das ist deutsche Sprachsynthese." }
      };
 
         foreach (var (language, text) in texts)
         {
-            var options = new OuteTTSConfig.GenerationOptions
+            var options = new OuteTTSGenerationOptions
             {
-                Language = language,
                 Temperature = 0.4f // Recommended for OuteTTS
             };
 
-            var audio = outetts.GenerateSpeech(text, options);
+            var audio = outetts.Generate(text, options).Samples.ToArray();
             Console.WriteLine($"{language}: Generated {audio.Length / 24000.0:F2} seconds of audio");
         }
     }
@@ -232,48 +229,49 @@ public static class OuteTTSExample
     /// <summary>
     /// Configuration examples showing different quality/speed trade-offs.
     /// </summary>
-    public static void ConfigurationExamples()
+    /// <remarks>Preset values that are not shown are unset and take the model defaults.</remarks>
+    public static void ConfigurationExamples(OuteTTS outetts)
     {
         Console.WriteLine("OuteTTS Configuration Examples:");
         Console.WriteLine();
 
         // Default configuration
-        var defaultConfig = OuteTTSConfig.GenerationOptions.Default;
+        var defaultConfig = outetts.DefaultOptions;
         Console.WriteLine("Default Configuration (Balanced):");
         Console.WriteLine($"  Temperature: {defaultConfig.Temperature}");
         Console.WriteLine($"  Repetition Penalty: {defaultConfig.RepetitionPenalty}");
         Console.WriteLine($"  Top-K: {defaultConfig.TopK}");
         Console.WriteLine($"  Top-P: {defaultConfig.TopP}");
-        Console.WriteLine($"  Max Length: {defaultConfig.MaxLength}");
+        Console.WriteLine($"  Max New Tokens: {defaultConfig.MaxNewTokens}");
         Console.WriteLine();
 
         // Fast configuration
-        var fastConfig = OuteTTSConfig.GenerationOptions.Fast;
+        var fastConfig = OuteTTSGenerationOptions.Fast;
         Console.WriteLine("Fast Configuration (Speed over Quality):");
         Console.WriteLine($"  Temperature: {fastConfig.Temperature}");
         Console.WriteLine($"  Repetition Penalty: {fastConfig.RepetitionPenalty}");
-        Console.WriteLine($"  Max Length: {fastConfig.MaxLength}");
+        Console.WriteLine($"  Max New Tokens: {fastConfig.MaxNewTokens}");
         Console.WriteLine();
 
         // High quality configuration
-        var hqConfig = OuteTTSConfig.GenerationOptions.HighQuality;
+        var hqConfig = OuteTTSGenerationOptions.HighQuality;
         Console.WriteLine("High Quality Configuration (Quality over Speed):");
         Console.WriteLine($"  Temperature: {hqConfig.Temperature}");
         Console.WriteLine($"  Repetition Penalty: {hqConfig.RepetitionPenalty}");
         Console.WriteLine($"  Top-P: {hqConfig.TopP}");
-        Console.WriteLine($"  Max Length: {hqConfig.MaxLength}");
+        Console.WriteLine($"  Max New Tokens: {hqConfig.MaxNewTokens}");
         Console.WriteLine();
 
         // Voice cloning configuration
-        var vcConfig = OuteTTSConfig.GenerationOptions.VoiceCloning;
+        var vcConfig = OuteTTSGenerationOptions.VoiceCloning;
         Console.WriteLine("Voice Cloning Configuration:");
         Console.WriteLine($"  Temperature: {vcConfig.Temperature}");
-        Console.WriteLine($"  Max Length: {vcConfig.MaxLength}");
+        Console.WriteLine($"  Max New Tokens: {vcConfig.MaxNewTokens}");
         Console.WriteLine();
 
         // Available languages
         Console.WriteLine("Supported Languages:");
-        Console.WriteLine($"  High Quality: {string.Join(", ", OuteTTSConfig.Languages.HighQuality)}");
-        Console.WriteLine($"  Moderate Quality: {string.Join(", ", OuteTTSConfig.Languages.Moderate)}");
+        Console.WriteLine($"  High Quality: {string.Join(", ", OuteTTSLanguages.HighQuality)}");
+        Console.WriteLine($"  Moderate Quality: {string.Join(", ", OuteTTSLanguages.Moderate)}");
     }
 }

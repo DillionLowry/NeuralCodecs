@@ -1,7 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Audio;
@@ -63,21 +62,16 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <param name="encoderPath">Path to the SNAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
-    /// Optional SNAC configuration. If null, <see cref="SNACConfig.SNAC24kHz"/> is used for a
-    /// three-level model and <see cref="SNACConfig.SNAC44kHz"/> for a four-level model; pass
-    /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
-    /// config's <see cref="SNACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
-    /// to run on a GPU.
+    /// The export's settings. Null reads the config.json next to the decoder or in its parent
+    /// folder, and without one picks <see cref="SNACConfig.SNAC24kHz"/> for a three-level model and
+    /// <see cref="SNACConfig.SNAC44kHz"/> for a four-level model.
     /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different number of levels than the model.
     /// </exception>
     public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device),
+        : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
             encoderPath, decoderPath, config)
     {
     }
@@ -91,21 +85,16 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// </remarks>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
-    /// Optional SNAC configuration. If null, <see cref="SNACConfig.SNAC24kHz"/> is used for a
-    /// three-level model and <see cref="SNACConfig.SNAC44kHz"/> for a four-level model; pass
-    /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
-    /// config's <see cref="SNACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
-    /// to run on a GPU.
+    /// The export's settings. Null reads the config.json next to the decoder or in its parent
+    /// folder, and without one picks <see cref="SNACConfig.SNAC24kHz"/> for a three-level model and
+    /// <see cref="SNACConfig.SNAC44kHz"/> for a four-level model.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The model file is missing, or <paramref name="config"/> has a different number of levels than the model.
     /// </exception>
     public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions, config?.Device), null, decoderPath, config)
+        : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config)
     {
     }
 
@@ -117,7 +106,7 @@ public partial class SNAC : INeuralCodec<long[][]>
         try
         {
             _codeNames = ReadCodeNames();
-            _config = ResolveConfig(config, _codeNames.Count);
+            _config = SNACConfig.Resolve(config, decoderPath, _codeNames.Count);
         }
         catch
         {
@@ -156,28 +145,6 @@ public partial class SNAC : INeuralCodec<long[][]>
         }
 
         return new(decoderNames);
-    }
-
-    /// <summary>
-    /// Picks the preset that matches the model's level count, or checks an explicit config against it.
-    /// </summary>
-    private SNACConfig ResolveConfig(SNACConfig? config, int levels)
-    {
-        if (config is null)
-        {
-            var preset = levels == SNACConfig.SNAC24kHz.VQStrides.Length ? SNACConfig.SNAC24kHz : SNACConfig.SNAC44kHz;
-            if (preset.VQStrides.Length != levels)
-                throw new LoadException(
-                    $"The SNAC model has {levels} code levels, which matches no preset. Pass a config.", "SNAC", _decoderPath);
-            return preset;
-        }
-
-        if (config.VQStrides.Length != levels)
-            throw new LoadException(
-                $"The SNAC config has {config.VQStrides.Length} VQ levels, but the model uses {levels}. " +
-                "Use SNACConfig.SNAC24kHz for the 24 kHz model.",
-                "SNAC", _decoderPath);
-        return config;
     }
 
     #region OrtValue-based inference

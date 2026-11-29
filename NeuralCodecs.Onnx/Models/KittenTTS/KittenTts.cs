@@ -20,7 +20,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
+public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
 {
     /// <summary>
     /// Sample rate of the generated audio, in Hz.
@@ -124,9 +124,15 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     public IReadOnlyList<string> Voices => [.. _aliases.Keys, .. _voices.Keys];
 
     /// <summary>
-    /// Synthesizes the full text and returns the concatenated audio.
+    /// Default generation settings of this model: voice expr-voice-5-m, speed 1.0 and text
+    /// cleanup on. Unset values in the options passed to a generation method are taken from here.
     /// </summary>
-    public AudioResult Synthesize(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
+    public KittenTtsGenerationOptions DefaultOptions => KittenTtsGenerationOptions.ModelDefaults;
+
+    /// <summary>
+    /// Generates the full text and returns the concatenated audio.
+    /// </summary>
+    public AudioResult Generate(string text, KittenTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var audio = new List<float>();
@@ -138,7 +144,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     /// <summary>
     /// Streams one result per sentence chunk.
     /// </summary>
-    public IAsyncEnumerable<AudioResult> SynthesizeStreamAsync(string text, KittenTtsOptions? options = null, CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, KittenTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var chunks = PrepareChunks(text, options, cancellationToken);
@@ -146,16 +152,15 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     }
 
     /// <summary>
-    /// Validates the request and returns a lazy sequence that synthesizes one chunk per step.
+    /// Validates the request and returns a lazy sequence that generates one chunk per step.
     /// </summary>
-    private IEnumerable<float[]> PrepareChunks(string text, KittenTtsOptions? options, CancellationToken cancellationToken)
+    private IEnumerable<float[]> PrepareChunks(string text, KittenTtsGenerationOptions? options, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        options ??= new KittenTtsOptions();
-        // ThrowIfNegativeOrZero lets NaN through
-        OptionChecks.Positive(options.Speed, nameof(KittenTtsOptions.Speed));
-        var voiceId = ResolveVoice(options.Voice);
-        return GenerateChunks(SplitText(text, options.CleanText), voiceId, options.Speed, cancellationToken);
+        var merged = (options ?? new()).WithDefaults(DefaultOptions);
+        merged.Validate();
+        var voiceId = ResolveVoice(merged.Voice!);
+        return GenerateChunks(SplitText(text, merged.CleanText!.Value), voiceId, merged.Speed!.Value, cancellationToken);
     }
 
     /// <summary>
@@ -192,11 +197,11 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            yield return SynthesizeChunk(chunk, voiceId, speed);
+            yield return GenerateChunk(chunk, voiceId, speed);
         }
     }
 
-    private float[] SynthesizeChunk(string chunk, string voiceId, float speed)
+    private float[] GenerateChunk(string chunk, string voiceId, float speed)
     {
         var ids = Tokenize(chunk);
         var voice = _voices[voiceId];
@@ -222,10 +227,10 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     private string ResolveVoice(string voice)
     {
         if (string.IsNullOrEmpty(voice))
-            throw new ArgumentException($"A voice is required. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsOptions.Voice));
+            throw new ArgumentException($"A voice is required. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsGenerationOptions.Voice));
         var voiceId = _aliases.GetValueOrDefault(voice, voice);
         if (!_voices.ContainsKey(voiceId))
-            throw new ArgumentException($"Voice '{voice}' is not available. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsOptions.Voice));
+            throw new ArgumentException($"Voice '{voice}' is not available. Choose from: {string.Join(", ", Voices)}.", nameof(KittenTtsGenerationOptions.Voice));
         return voiceId;
     }
 
@@ -299,25 +304,4 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
         _runOptions.Dispose();
         _session.Dispose();
     }
-}
-
-/// <summary>
-/// Per-call KittenTTS settings.
-/// </summary>
-public sealed class KittenTtsOptions
-{
-    /// <summary>
-    /// Friendly voice name or underlying voice identifier. Default: expr-voice-5-m.
-    /// </summary>
-    public string Voice { get; set; } = "expr-voice-5-m";
-
-    /// <summary>
-    /// Speech rate multiplier, applied on top of the voice's speed prior. Default: 1.0.
-    /// </summary>
-    public float Speed { get; set; } = 1f;
-
-    /// <summary>
-    /// Applies the reference text cleanup (numbers, abbreviations) before chunking. Default: true.
-    /// </summary>
-    public bool CleanText { get; set; } = true;
 }
