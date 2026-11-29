@@ -255,25 +255,32 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <param name="text">Text to synthesize</param>
     /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
     /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Stops between denoising steps and text chunks.</param>
     /// <returns>Audio samples as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
+    public float[] GenerateSpeech(
+        string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        using var owner = GenerateSpeechPooled(text, voiceStyle, options);
-        return owner.Memory.ToArray();
+        var parts = GenerateParts(text, voiceStyle, options, cancellationToken);
+        var audio = new float[TotalLength(parts)];
+        CopyParts(parts, audio);
+        return audio;
     }
 
     /// <param name="text">Text to synthesize</param>
     /// <param name="voiceStylePath">Path to voice style JSON file</param>
     /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Stops between denoising steps and text chunks.</param>
     /// <returns>Audio samples as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] GenerateSpeech(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
+    public float[] GenerateSpeech(
+        string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var voiceStyle = LoadVoiceStyle(voiceStylePath);
-        return GenerateSpeech(text, voiceStyle, options);
+        return GenerateSpeech(text, voiceStyle, options, cancellationToken);
     }
 
     #endregion
@@ -286,29 +293,18 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <param name="text">Text to synthesize</param>
     /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
     /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Stops between denoising steps and text chunks.</param>
     /// <returns>Pooled audio samples</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public IMemoryOwner<float> GenerateSpeechPooled(string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null)
+    public IMemoryOwner<float> GenerateSpeechPooled(
+        string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-
-        if (voiceStyle == null)
-            throw new ArgumentNullException(nameof(voiceStyle));
-
-        if (voiceStyle.TtlShape[0] != 1)
-            throw new ArgumentException("Single speaker synthesis only supports single voice style", nameof(voiceStyle));
-
-        options ??= SupertonicConfig.GenerationOptions.Default;
-        options.Validate();
-
-        var wavCat = new List<float>();
-        foreach (var part in GenerateChunks(text, voiceStyle, options, CancellationToken.None))
-            wavCat.AddRange(part);
-
-        var buffer = ArrayPool<float>.Shared.Rent(wavCat.Count);
-        wavCat.CopyTo(buffer);
-        return new PooledFloatMemoryOwner(buffer, wavCat.Count);
+        var parts = GenerateParts(text, voiceStyle, options, cancellationToken);
+        var length = TotalLength(parts);
+        var buffer = ArrayPool<float>.Shared.Rent(length);
+        CopyParts(parts, buffer);
+        return new PooledFloatMemoryOwner(buffer, length);
     }
 
     /// <summary>
@@ -316,16 +312,72 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// into a pooled buffer. The caller disposes the result.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IMemoryOwner<float> GenerateSpeechPooled(string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null)
+    public IMemoryOwner<float> GenerateSpeechPooled(
+        string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var voiceStyle = LoadVoiceStyle(voiceStylePath);
-        return GenerateSpeechPooled(text, voiceStyle, options);
+        return GenerateSpeechPooled(text, voiceStyle, options, cancellationToken);
+    }
+
+    private List<float[]> GenerateParts(
+        string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        CheckSingleVoice(voiceStyle, nameof(voiceStyle));
+
+        options ??= SupertonicConfig.GenerationOptions.Default;
+        options.Validate();
+
+        return [.. GenerateChunks(text, voiceStyle, options, cancellationToken)];
+    }
+
+    private static int TotalLength(List<float[]> parts) => checked((int)parts.Sum(part => (long)part.Length));
+
+    private static void CopyParts(List<float[]> parts, float[] destination)
+    {
+        var offset = 0;
+        foreach (var part in parts)
+        {
+            part.CopyTo(destination, offset);
+            offset += part.Length;
+        }
+    }
+
+    private void CheckSingleVoice(SupertonicConfig.VoiceStyle voiceStyle, string parameter)
+    {
+        CheckVoiceStyle(voiceStyle, parameter);
+        if (voiceStyle.TtlShape[0] != 1)
+            throw new ArgumentException("Single speaker synthesis only supports single voice style", parameter);
+    }
+
+    private void CheckVoiceStyle(SupertonicConfig.VoiceStyle voiceStyle, string parameter)
+    {
+        ArgumentNullException.ThrowIfNull(voiceStyle, parameter);
+        voiceStyle.Validate();
+        CheckStyleSize(_textEncSession, "style_ttl", voiceStyle.TtlShape, parameter);
+        CheckStyleSize(_dpSession, "style_dp", voiceStyle.DpShape, parameter);
+    }
+
+    // Sizes the graph leaves dynamic are not checked.
+    private static void CheckStyleSize(InferenceSession session, string input, long[] shape, string parameter)
+    {
+        var expected = session.InputMetadata[input].Dimensions;
+        if (expected.Length != shape.Length
+            || Enumerable.Range(1, shape.Length - 1).Any(i => expected[i] > 0 && expected[i] != shape[i]))
+        {
+            throw new ArgumentException(
+                $"The model's {input} takes [batch, {string.Join(", ", expected.Skip(1))}], but the voice style has [{string.Join(", ", shape)}].",
+                parameter);
+        }
     }
 
     /// <summary>
-    /// Synthesizes text chunks in turn. Each chunk after the first starts with
-    /// <see cref="SupertonicConfig.GenerationOptions.SilenceDuration"/> of silence.
+    /// Synthesizes text chunks in turn, each cut to its predicted duration. Each chunk after the
+    /// first starts with <see cref="SupertonicConfig.GenerationOptions.SilenceDuration"/> of silence.
     /// </summary>
     private IEnumerable<float[]> GenerateChunks(
         string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions options, CancellationToken cancellationToken)
@@ -337,16 +389,11 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         for (var i = 0; i < textChunks.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (wav, _) = InferSingle([textChunks[i]], voiceStyle, options.TotalSteps, options.Speed, random);
-            if (i == 0 || silenceLength == 0)
-            {
-                yield return wav;
-                continue;
-            }
-
-            var withSilence = new float[silenceLength + wav.Length];
-            wav.CopyTo(withSilence, silenceLength);
-            yield return withSilence;
+            var silence = i == 0 ? 0 : silenceLength;
+            var (wav, _) = InferSingle(
+                [textChunks[i]], voiceStyle, options.TotalSteps, options.Speed, random, silence,
+                trim: true, cancellationToken);
+            yield return wav;
         }
     }
 
@@ -393,18 +440,22 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <param name="textList">List of texts to synthesize</param>
     /// <param name="voiceStyle">Voice style (must match batch size)</param>
     /// <param name="options">Generation options (null for defaults)</param>
-    /// <returns>Tuple of audio samples and durations</returns>
+    /// <param name="cancellationToken">Stops between denoising steps.</param>
+    /// <returns>
+    /// The audio of all items padded to one length, [batch, length] row-major, and the duration of
+    /// each in seconds. <see cref="ExtractBatchSegments"/> cuts the items apart.
+    /// </returns>
     public (float[] wav, float[] duration) GenerateSpeechBatch(
         List<string> textList,
         SupertonicConfig.VoiceStyle voiceStyle,
-        SupertonicConfig.GenerationOptions? options = null)
+        SupertonicConfig.GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (textList == null || textList.Count == 0)
             throw new ArgumentException("Text list cannot be null or empty", nameof(textList));
 
-        if (voiceStyle == null)
-            throw new ArgumentNullException(nameof(voiceStyle));
+        CheckVoiceStyle(voiceStyle, nameof(voiceStyle));
 
         if (textList.Count != voiceStyle.TtlShape[0])
             throw new ArgumentException($"Number of texts ({textList.Count}) must match voice style batch size ({voiceStyle.TtlShape[0]})");
@@ -412,7 +463,9 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         options ??= SupertonicConfig.GenerationOptions.Default;
         options.Validate();
 
-        return InferSingle(textList, voiceStyle, options.TotalSteps, options.Speed, CreateRandom(options));
+        return InferSingle(
+            textList, voiceStyle, options.TotalSteps, options.Speed, CreateRandom(options), leadingSilence: 0,
+            trim: false, cancellationToken);
     }
 
     /// <param name="batchWav">Combined audio from batch inference</param>
@@ -440,14 +493,17 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             if (!float.IsFinite(durations[b]) || durations[b] < 0)
                 throw new ArgumentException($"Duration {b} is {durations[b]}; it must be a non-negative number.", nameof(durations));
 
-            // A duration can round past the padded row, the row holds all the audio there is.
-            int wavLen = (int)Math.Min((long)(SampleRate * durations[b]), segmentSize);
+            int wavLen = SpeechLength(durations[b], segmentSize);
             segments[b] = new float[wavLen];
             Array.Copy(batchWav, b * segmentSize, segments[b], 0, wavLen);
         }
 
         return segments;
     }
+
+    // A duration can round past the vocoder output, which holds all the audio there is.
+    private int SpeechLength(float duration, int available) =>
+        (int)Math.Clamp((long)(SampleRate * duration), 0, available);
 
     #endregion
 
@@ -462,10 +518,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var (voiceStyle, resolved) = PrepareSynthesis(text, options);
-        var audio = new List<float>();
-        foreach (var part in GenerateChunks(text, voiceStyle, resolved, cancellationToken))
-            audio.AddRange(part);
-        return new AudioResult(audio.ToArray(), SampleRate);
+        return new AudioResult(GenerateSpeech(text, voiceStyle, resolved, cancellationToken), SampleRate);
     }
 
     /// <summary>Streams one result per text chunk and uses the same voice resolution as Synthesize.</summary>
@@ -486,8 +539,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         options.Validate();
         var voiceStyle = options.VoiceStyle
             ?? (options.VoiceStylePath is { Length: > 0 } path ? LoadVoiceStyle(path) : GetDefaultVoiceStyle());
-        if (voiceStyle.TtlShape[0] != 1)
-            throw new ArgumentException("Single speaker synthesis only supports single voice style", nameof(options));
+        CheckSingleVoice(voiceStyle, nameof(options));
         return (voiceStyle, options);
     }
 
@@ -539,9 +591,20 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// Runs duration prediction, text encoding, denoising, and the vocoder for one batch.
     /// Every input uses an OrtValue backed by a managed buffer reused across denoising steps.
     /// </summary>
+    /// <param name="textList">One text per item of the batch.</param>
+    /// <param name="style">Voice style with the same batch size.</param>
+    /// <param name="totalStep">Number of denoising steps.</param>
+    /// <param name="speed">Divides the predicted durations.</param>
+    /// <param name="random">Source of the initial noise.</param>
+    /// <param name="leadingSilence">Zero samples to put before the audio.</param>
+    /// <param name="trim">Cuts the audio of a single item to its predicted duration.</param>
+    /// <param name="cancellationToken">Checked before each model run.</param>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private (float[] wav, float[] duration) InferSingle(List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed, Random random)
+    private (float[] wav, float[] duration) InferSingle(
+        List<string> textList, SupertonicConfig.VoiceStyle style, int totalStep, float speed, Random random,
+        int leadingSilence, bool trim, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         int bsz = textList.Count;
 
         var (textIds, textMask) = _textProcessor.Process(textList);
@@ -557,6 +620,8 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         float[] duration;
         using (var dpOutputs = _dpSession.Run(runOptions, DurationInputs, [textIdsValue, styleDpValue, textMaskValue], DurationOutputs))
             duration = dpOutputs[0].GetTensorDataAsSpan<float>().ToArray();
+        if (duration.Length != bsz)
+            throw new InvalidOperationException($"The duration predictor returned {duration.Length} values for {bsz} texts.");
 
         for (int i = 0; i < duration.Length; i++)
         {
@@ -566,7 +631,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         using var textEncOutputs = _textEncSession.Run(runOptions, TextEncoderInputs, [textIdsValue, styleTtlValue, textMaskValue], TextEncoderOutputs);
         var textEmb = textEncOutputs[0];
 
-        var (xt, latentDim, latentLength, latentMask, latentMaskLength) = SampleNoisyLatent(duration, bsz, random);
+        var (xt, latentDim, latentLength, latentMask) = SampleNoisyLatent(duration, bsz, random);
 
         var totalStepArray = new float[bsz];
         Array.Fill(totalStepArray, totalStep);
@@ -574,7 +639,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 
         // OrtValue pins these arrays, so updating xt and currentStepArray updates the inputs.
         using var latentValue = OrtValue.CreateTensorValueFromMemory(xt, [bsz, latentDim, latentLength]);
-        using var latentMaskValue = OrtValue.CreateTensorValueFromMemory(latentMask, [bsz, 1, latentMaskLength]);
+        using var latentMaskValue = OrtValue.CreateTensorValueFromMemory(latentMask, [bsz, 1, latentLength]);
         using var totalStepValue = OrtValue.CreateTensorValueFromMemory(totalStepArray, [bsz]);
         using var currentStepValue = OrtValue.CreateTensorValueFromMemory(currentStepArray, [bsz]);
         OrtValue[] vectorEstimatorInputs =
@@ -582,26 +647,39 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 
         for (int step = 0; step < totalStep; step++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Array.Fill(currentStepArray, step);
             using var vectorEstOutputs = _vectorEstSession.Run(runOptions, VectorEstimatorInputs, vectorEstimatorInputs, VectorEstimatorOutputs);
-            vectorEstOutputs[0].GetTensorDataAsSpan<float>()[..xt.Length].CopyTo(xt);
+            var denoised = vectorEstOutputs[0].GetTensorDataAsSpan<float>();
+            if (denoised.Length != xt.Length)
+                throw new InvalidOperationException(
+                    $"The vector estimator returned {denoised.Length} values for a latent of {xt.Length}.");
+            denoised.CopyTo(xt);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         using var vocoderOutputs = _vocoderSession.Run(runOptions, VocoderInputs, [latentValue], VocoderOutputs);
-        return (vocoderOutputs[0].GetTensorDataAsSpan<float>().ToArray(), duration);
+        var vocoded = vocoderOutputs[0].GetTensorDataAsSpan<float>();
+        if (vocoded.Length % bsz != 0)
+            throw new InvalidOperationException($"The vocoder returned {vocoded.Length} samples for {bsz} texts.");
+        if (trim)
+            vocoded = vocoded[..SpeechLength(duration[0], vocoded.Length)];
+
+        var wav = new float[leadingSilence + vocoded.Length];
+        vocoded.CopyTo(wav.AsSpan(leadingSilence));
+        return (wav, duration);
     }
 
     /// <summary>
     /// Samples masked Gaussian noise with layout [batch, latentDim, latentLength].
     /// This matches the reference implementation's value order so seeded output remains unchanged.
     /// </summary>
-    private (float[] noisyLatent, int latentDim, int latentLength, float[] latentMask, int latentMaskLength) SampleNoisyLatent(
+    private (float[] noisyLatent, int latentDim, int latentLength, float[] latentMask) SampleNoisyLatent(
         float[] duration, int bsz, Random random)
     {
-        float wavLenMax = duration.Max() * SampleRate;
+        // The latent length and its mask both come from the whole sample counts.
         var wavLengths = duration.Select(d => (long)(d * SampleRate)).ToArray();
-        int chunkSize = _config.BaseChunkSize * _config.ChunkCompressFactor;
-        int latentLen = (int)((wavLenMax + chunkSize - 1) / chunkSize);
+        var (latentMask, latentLen) = GetLatentMask(wavLengths);
         int latentDim = _config.LatentDim * _config.ChunkCompressFactor;
 
         var noisyLatent = new float[bsz * latentDim * latentLen];
@@ -612,13 +690,9 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             noisyLatent[i] = (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2));
         }
 
-        var (latentMask, maskLength) = GetLatentMask(wavLengths);
-        if (maskLength < latentLen)
-            throw new InvalidOperationException($"Latent mask length {maskLength} is shorter than the latent length {latentLen}.");
-
         for (int b = 0; b < bsz; b++)
         {
-            var mask = latentMask.AsSpan(b * maskLength, latentLen);
+            var mask = latentMask.AsSpan(b * latentLen, latentLen);
             for (int d = 0; d < latentDim; d++)
             {
                 var row = noisyLatent.AsSpan((b * latentDim + d) * latentLen, latentLen);
@@ -627,7 +701,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             }
         }
 
-        return (noisyLatent, latentDim, latentLen, latentMask, maskLength);
+        return (noisyLatent, latentDim, latentLen, latentMask);
     }
 
     private (float[] Mask, int Length) GetLatentMask(long[] wavLengths)
