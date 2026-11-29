@@ -59,9 +59,10 @@ public partial class NeuTTS
         public int MinLength { get; set; } = 0;
 
         /// <summary>
-        /// Ends generation when one token repeats 20 times in a row (mode collapse). Default: false.
+        /// Ends generation when one token repeats 20 times in a row (mode collapse), which is how FP16
+        /// exports fail. Not public while no tested FP16 export works.
         /// </summary>
-        public bool Fp16Mode { get; set; } = false;
+        internal bool Fp16Mode { get; set; }
 
         /// <summary>
         /// Shares past and present KV buffers. Default: false. Sharing needs a GroupQueryAttention
@@ -79,10 +80,10 @@ public partial class NeuTTS
         public bool ValidateCodes { get; set; } = true;
 
         /// <summary>
-        /// Applies output gain and clipping. Null uses the method default: enabled for streaming
-        /// and disabled for Synthesize.
+        /// Applies <see cref="OutputGain"/> and clips to [-1, 1], in one-shot and streaming
+        /// synthesis alike. Default: true.
         /// </summary>
-        public bool? ApplyPostProcessing { get; set; }
+        public bool ApplyPostProcessing { get; set; } = true;
 
         /// <summary>
         /// Output gain used by post-processing (0.0 to 2.0). Default: 1.0.
@@ -108,36 +109,5 @@ public partial class NeuTTS
         /// </summary>
         public static GenerationOptions Default => new();
 
-        /// <summary>
-        /// Top-k 50, top-p 0.8, repetition penalty 1.1 and <see cref="Fp16Mode"/> on.
-        /// </summary>
-        public static GenerationOptions Fp16Default => new()
-        {
-            TopK = 50,
-            TopP = 0.8f,
-            RepetitionPenalty = 1.1f,
-            Fp16Mode = true
-        };
-
-        /// <summary>
-        /// Max length 1024, min new tokens 25, temperature 1.2
-        /// </summary>
-        public static GenerationOptions Fast => new()
-        {
-            MaxLength = 1024,
-            MinNewTokens = 25,
-            Temperature = 1.2f
-        };
-
-        /// <summary>
-        /// Max length 4096, min new tokens 100, temperature 0.8, topK 100
-        /// </summary>
-        public static GenerationOptions HighQuality => new()
-        {
-            MaxLength = 4096,
-            Temperature = 0.8f,
-            TopK = 100,
-            MinNewTokens = 100
-        };
     }
 }

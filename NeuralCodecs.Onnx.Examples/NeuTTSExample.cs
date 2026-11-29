@@ -122,9 +122,7 @@ namespace NeuralCodecs.Onnx.Examples
             using var model = new NeuTTS(ttsModelPath, codecModelPath);
 
             var stopwatch = Stopwatch.StartNew();
-            //var options = NeuTTSModel.GenerationOptions.Fp16Default;
-            var options = NeuTTS.GenerationOptions.Default;
-            float[] result = model.Synthesize(text, refCodes, refText);
+            float[] result = model.SynthesizeWithCodes(text, refCodes, refText).Audio;
             stopwatch.Stop();
 
             Console.WriteLine($"  Synthesized: \"{text}\"");
@@ -160,7 +158,7 @@ namespace NeuralCodecs.Onnx.Examples
             {
                 options.TopK = topK;
                 var timer = System.Diagnostics.Stopwatch.StartNew();
-                var result = model.Synthesize(text, refCodes, refText, options);
+                var result = model.SynthesizeWithCodes(text, refCodes, refText, options);
                 var rtf = result.DurationSeconds > 0 ? timer.Elapsed.TotalSeconds / result.DurationSeconds : 0;
                 Console.WriteLine($"  [TopK={topK}] RTF: {rtf:F2}x, Duration: {result.DurationSeconds:F2}s, Codes: {result.CodeCount}");
                 if (result.Audio is not null && result.Audio.Length > 0)
@@ -441,7 +439,7 @@ namespace NeuralCodecs.Onnx.Examples
             {
                 Console.WriteLine($"  Processing text {i + 1}/{texts.Length}: \"{texts[i][..Math.Min(50, texts[i].Length)]}...\"");
 
-                var result = model.Synthesize(texts[i], refCodes, refText);
+                var result = model.SynthesizeWithCodes(texts[i], refCodes, refText).Audio;
                 results.Add(result);
 
                 await SaveAudioToWav(result, $"batch_{i + 1}.wav");
@@ -510,7 +508,7 @@ namespace NeuralCodecs.Onnx.Examples
 
             using var model = new NeuTTS(ttsModelPath, codecModelPath, runtimeOptions);
 
-            var result = model.Synthesize(text, refCodes, refText, options);
+            var result = model.SynthesizeWithCodes(text, refCodes, refText, options);
 
             Console.WriteLine($"  High-quality synthesis:");
             Console.WriteLine($"    Temperature: {options.Temperature}");

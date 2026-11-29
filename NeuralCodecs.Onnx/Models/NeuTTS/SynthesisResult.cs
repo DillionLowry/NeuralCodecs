@@ -4,7 +4,7 @@ namespace NeuralCodecs.Onnx.Models;
 public sealed partial class NeuTTS
 {
     /// <summary>
-    /// Audio and speech codes from <see cref="Synthesize(string, ReadOnlySpan{long}, string, GenerationOptions?)"/>.
+    /// Audio and speech codes from <see cref="SynthesizeWithCodes(string, ReadOnlySpan{long}, string, GenerationOptions?, CancellationToken)"/>.
     /// </summary>
     public sealed class SynthesisResult
     {
