@@ -3,7 +3,6 @@ using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
-using NeuralCodecs.Onnx.Models.Parakeet;
 
 namespace NeuralCodecs.Onnx;
 
@@ -141,7 +140,7 @@ public static partial class NeuralCodecs
 
         return Task.Run(() => encoder is null
             ? new NeuCodec(decoder, config, runtimeOptions)
-            : new NeuCodec(decoder, encoder, config, runtimeOptions), cancellationToken);
+            : new NeuCodec(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
     /// <summary>
@@ -176,22 +175,31 @@ public static partial class NeuralCodecs
     /// <param name="config">Optional device and model-size selection.</param>
     /// <param name="options">Optional load options. <see cref="ModelLoadOptions.Device"/> takes precedence over the config.</param>
     /// <param name="onnxDirectory">ONNX model directory, or null to find it from the model size.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Its <see cref="OnnxRuntimeOptions.Device"/> takes precedence over
+    /// <paramref name="options"/> and <paramref name="config"/>. The factory defaults to CPU, unlike the
+    /// <see cref="Models.Qwen3TTS"/> constructor, which defaults to CUDA.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded model.</returns>
-    public static Task<Models.Qwen3.Qwen3TTS> CreateQwen3TTSAsync(
+    public static Task<Models.Qwen3TTS> CreateQwen3TTSAsync(
         string path,
         Qwen3TTSConfig? config = null,
         ModelLoadOptions? options = null,
-        string? onnxDirectory = null)
+        string? onnxDirectory = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
-        var device = options?.Device ?? config?.Device ?? DeviceConfiguration.CPU;
+        var device = runtimeOptions?.Device ?? options?.Device ?? config?.Device ?? DeviceConfiguration.CPU;
+        var resolved = (runtimeOptions ?? new OnnxRuntimeOptions()) with { Device = device };
 
         return Task.Run(() =>
         {
-            var onnxPath = onnxDirectory ?? Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(path, config, device.Type == DeviceType.CUDA);
-            return new Models.Qwen3.Qwen3TTS(path, onnxPath, new OnnxRuntimeOptions { Device = device });
-        });
+            var onnxPath = onnxDirectory ?? Models.Qwen3TTS.ResolveOnnxDirectory(path, config, device.Type == DeviceType.CUDA);
+            return new Models.Qwen3TTS(path, onnxPath, resolved);
+        }, cancellationToken);
     }
 
     /// <summary>
