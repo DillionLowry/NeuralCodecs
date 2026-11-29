@@ -103,13 +103,14 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <summary>
     /// Transcribes speech from audio data to text (synchronous).
     /// </summary>
-    /// <param name="audioData">Audio samples (16kHz, mono)</param>
-    /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
+    /// <param name="audioData">Mono samples. Other rates than 16 kHz are resampled.</param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz.</param>
+    /// <param name="cancellationToken">Cancels the model run.</param>
     /// <returns>Transcribed text</returns>
-    public string Transcribe(float[] audioData, int sampleRate = 16000)
+    public string Transcribe(float[] audioData, int sampleRate = 16000, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return TranscribeDetailed(audioData, sampleRate).Text;
+        return TranscribeDetailed(audioData, sampleRate, cancellationToken).Text;
     }
 
     /// <inheritdoc/>
@@ -123,24 +124,29 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// Transcribes speech and returns the text with the details that <see cref="ParakeetConfig.InferenceOptions"/>
     /// requests: word and token timestamps, confidence scores, the frame alignment and beam search alternatives.
     /// </summary>
-    /// <param name="audioData">Audio samples (16kHz, mono)</param>
-    /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
+    /// <param name="audioData">
+    /// Mono samples. Other rates than 16 kHz are resampled with <see cref="AudioResampler.Resample"/>.
+    /// Empty audio gives an empty transcription.
+    /// </param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz.</param>
     /// <param name="cancellationToken">Cancels the model run.</param>
     /// <returns>The detailed transcription.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="audioData"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
     /// <exception cref="ArgumentException">
-    /// The sample rate is wrong, or the audio is shorter than <see cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/>.
+    /// The audio is not empty and is shorter than <see cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/>.
     /// </exception>
     public ParakeetTranscription TranscribeDetailed(float[] audioData, int sampleRate = 16000, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (audioData == null || audioData.Length == 0)
+        ArgumentNullException.ThrowIfNull(audioData);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        if (audioData.Length == 0)
             return EmptyTranscription;
 
-        if (sampleRate != _config.SampleRate)
-            throw new ArgumentException($"Sample rate must be {_config.SampleRate}Hz, got {sampleRate}Hz", nameof(sampleRate));
-
         ValidateDuration(audioData.Length, sampleRate);
+        audioData = AudioResampler.Resample(audioData, sampleRate, _config.SampleRate);
 
         var utterance = Prepare(audioData, cancellationToken);
         var batchSize = Math.Max(1, _options.BatchSize);
@@ -160,12 +166,13 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// Transcribes speech from audio file to text (synchronous).
     /// </summary>
     /// <param name="audioFilePath">Path to the audio file</param>
+    /// <param name="cancellationToken">Cancels the model run.</param>
     /// <returns>Transcribed text</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public string TranscribeFile(string audioFilePath)
+    public string TranscribeFile(string audioFilePath, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return TranscribeFileDetailed(audioFilePath).Text;
+        return TranscribeFileDetailed(audioFilePath, cancellationToken).Text;
     }
 
     /// <summary>
@@ -190,19 +197,20 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// even after one fails.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
+    /// <param name="cancellationToken">Checked between files and model runs.</param>
     /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
     /// <exception cref="TranscriptionBatchException">
     /// One or more files failed. The exception holds the transcriptions that succeeded and the
     /// error for each file that failed.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public string[] TranscribeFiles(string[] audioFilePaths)
+    public string[] TranscribeFiles(string[] audioFilePaths, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return [];
 
-        var detailed = TranscribeFilesCore(audioFilePaths, CancellationToken.None, out var failures);
+        var detailed = TranscribeFilesCore(audioFilePaths, cancellationToken, out var failures);
         var results = detailed.Select(d => d?.Text).ToArray();
 
         if (failures.Count > 0)
@@ -401,6 +409,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         var jobs = new List<(int File, int Window)>();
         for (int i = 0; i < audioFilePaths.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 var audio = LoadAudioFile(audioFilePaths[i]);
@@ -608,8 +617,8 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <summary>
     /// Transcribes speech from audio data to text (asynchronous).
     /// </summary>
-    /// <param name="audioData">Audio samples (16kHz, mono)</param>
-    /// <param name="sampleRate">Sample rate of the audio (must be 16000)</param>
+    /// <param name="audioData">Mono samples. Other rates than 16 kHz are resampled.</param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Transcribed text</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -649,7 +658,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// another, as in <see cref="TranscribeFiles"/>, because the model is not safe for concurrent calls.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
-    /// <param name="cancellationToken">Cancels the batch before it starts.</param>
+    /// <param name="cancellationToken">Checked between files and model runs.</param>
     /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/>.</returns>
     /// <exception cref="TranscriptionBatchException">One or more files failed.</exception>
     public Task<string[]> TranscribeFilesAsync(
@@ -660,7 +669,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return Task.FromResult(Array.Empty<string>());
 
-        return Task.Run(() => TranscribeFiles(audioFilePaths), cancellationToken);
+        return Task.Run(() => TranscribeFiles(audioFilePaths, cancellationToken), cancellationToken);
     }
 
     #endregion Transcription - Async API
@@ -877,10 +886,10 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     }
 
     /// <summary>
-    /// Checks whether <see cref="TranscribeDetailed"/> accepts the audio: it must be non-empty, at
-    /// <see cref="SampleRate"/> and at least <see
-    /// cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/> long. Long audio is windowed, so
-    /// there is no upper limit.
+    /// Checks whether <see cref="TranscribeDetailed"/> accepts the audio: the sample rate must be
+    /// positive, and audio that is not empty must be at least <see
+    /// cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/> long. Other rates are resampled, and
+    /// long audio is windowed, so there is no upper limit.
     /// </summary>
     /// <param name="audioData">Mono samples.</param>
     /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz.</param>
@@ -889,20 +898,21 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         errorMessage = CheckAudioInput(
-            audioData, sampleRate, _config.SampleRate, _options.AudioPreprocessing.MinDuration) ?? string.Empty;
+            audioData, sampleRate, _options.AudioPreprocessing.MinDuration) ?? string.Empty;
         return errorMessage.Length == 0;
     }
 
-    internal static string? CheckAudioInput(float[]? audioData, int sampleRate, int expectedRate, float minDuration)
+    internal static string? CheckAudioInput(float[]? audioData, int sampleRate, float minDuration)
     {
-        if (audioData == null || audioData.Length == 0)
-            return "Audio data is null or empty";
+        if (audioData == null)
+            return "Audio data is null";
 
-        if (sampleRate != expectedRate)
-            return $"Sample rate must be {expectedRate}Hz, got {sampleRate}Hz";
+        if (sampleRate <= 0)
+            return $"Sample rate must be positive, got {sampleRate}Hz";
 
+        // Empty audio transcribes to empty text.
         var seconds = audioData.Length / (double)sampleRate;
-        return seconds < minDuration
+        return audioData.Length > 0 && seconds < minDuration
             ? $"Audio too short: {seconds:F2}s (minimum {minDuration:F2}s)"
             : null;
     }
