@@ -18,7 +18,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
 {
     private readonly InferenceSession _session;
     private readonly VoiceBank _voices;
-    private readonly Tokenizer _tokenizer;
+    private readonly KokoroTokenizer _tokenizer;
     private readonly bool _usesInputIds;
     private readonly bool _ownsSession;
     private readonly RunOptions _runOptions = new();
@@ -31,12 +31,13 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// Config or tokenizer JSON with the vocabulary. If null, the first tokenizer.json or
     /// config.json with a vocabulary in the model's directory or its parent is used.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <exception cref="FileNotFoundException">
-    /// The model, the voices, or a vocabulary (when <paramref name="vocabConfigPath"/> is null) was not found.
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CUDA by default.
+    /// </param>
+    /// <exception cref="LoadException">
+    /// The model, the voices, or a vocabulary (when <paramref name="vocabConfigPath"/> is null) was not
+    /// found or cannot be loaded, or the warm-up run on the loaded model failed.
     /// </exception>
-    /// <exception cref="InvalidDataException">The vocabulary file is not valid.</exception>
-    /// <exception cref="LoadException">The warm-up run on the loaded model failed.</exception>
     public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
         // Arguments are evaluated left to right: the vocabulary is loaded before the session is built,
         // so a missing or malformed vocabulary cannot leak a session.
@@ -50,11 +51,21 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// name="vocabConfigPath"/> reads config.json from the application directory
     /// (<see cref="AppContext.BaseDirectory"/>), since there is no model path to search.
     /// </summary>
-    /// <exception cref="FileNotFoundException">The voices or the vocabulary file was not found.</exception>
-    /// <exception cref="InvalidDataException">The vocabulary file is not valid.</exception>
-    public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null) =>
-        new(VocabLoader.LoadFromFile(vocabConfigPath ?? Path.Combine(AppContext.BaseDirectory, "config.json")),
-            session, voicesPath, espeakConfig, ownsSession: false);
+    /// <exception cref="LoadException">The voices or the vocabulary file cannot be loaded.</exception>
+    public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null)
+    {
+        var vocabPath = vocabConfigPath ?? Path.Combine(AppContext.BaseDirectory, "config.json");
+        Dictionary<string, int> vocab;
+        try
+        {
+            vocab = VocabLoader.LoadFromFile(vocabPath);
+        }
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
+        {
+            throw ModelLoad.Wrap("Kokoro", vocabPath, ex);
+        }
+        return new(vocab, session, voicesPath, espeakConfig, ownsSession: false);
+    }
 
     private KokoroTts(Dictionary<string, int> vocab, InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, bool ownsSession)
     {
@@ -69,13 +80,15 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
                     "wget https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin");
 
             _voices = VoiceBank.Load(voicesPath);
-            _tokenizer = new Tokenizer(espeakConfig, vocab);
+            _tokenizer = new KokoroTokenizer(espeakConfig, vocab);
             _usesInputIds = _session.InputMetadata.ContainsKey(InputIdsKey);
         }
-        catch
+        catch (Exception ex)
         {
             _runOptions.Dispose();
             if (ownsSession) session.Dispose();
+            if (ModelLoad.IsLoadFailure(ex))
+                throw ModelLoad.Wrap("Kokoro", voicesPath, ex);
             throw;
         }
     }
@@ -86,8 +99,15 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
     /// </summary>
     private static Dictionary<string, int> LoadVocabulary(string modelPath, string? vocabConfigPath)
     {
-        ThrowIfModelMissing(modelPath);
-        return vocabConfigPath is not null ? VocabLoader.LoadFromFile(vocabConfigPath) : FindVocabulary(modelPath);
+        try
+        {
+            ThrowIfModelMissing(modelPath);
+            return vocabConfigPath is not null ? VocabLoader.LoadFromFile(vocabConfigPath) : FindVocabulary(modelPath);
+        }
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
+        {
+            throw ModelLoad.Wrap("Kokoro", modelPath, ex);
+        }
     }
 
     private static void ThrowIfModelMissing(string modelPath)
@@ -155,7 +175,16 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroOptions>
             EnableCpuMemArena = true,
         });
 
-        var session = OnnxSessionFactory.Create(modelPath, options);
+        InferenceSession session;
+        try
+        {
+            session = OnnxSessionFactory.Create(modelPath, options);
+        }
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
+        {
+            throw ModelLoad.Wrap("Kokoro", modelPath, ex);
+        }
+
         try
         {
             WarmUp(session);
