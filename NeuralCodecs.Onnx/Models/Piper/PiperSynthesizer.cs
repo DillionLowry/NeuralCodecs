@@ -1,10 +1,12 @@
 using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -31,6 +33,11 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private const float DefaultNoiseWScale = 0.8f;
     private const int DefaultHopLength = 256;
 
+    private const string IdsInput = "input";
+    private const string LengthsInput = "input_lengths";
+    private const string ScalesInput = "scales";
+    private const string SpeakerInput = "sid";
+
     // Stock espeak-ng has no terminator API, so sentences are split from punctuated phoneme text.
     private static readonly Regex SentenceBoundary = new(@"(?<=[.?!])\s+", RegexOptions.Compiled);
 
@@ -40,9 +47,10 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     private readonly string[] _outputNames;
     private readonly string _espeakVoice;
     private readonly EspeakPhonemizer _phonemizer;
+    private readonly bool _hasSpeakerInput;
     private readonly int _numSpeakers;
     private readonly IReadOnlyDictionary<int, long[]> _phonemeIdMap;
-    private readonly int _hopLength = DefaultHopLength;
+    private readonly int _hopLength;
 
     private readonly float _defaultLengthScale;
     private readonly float _defaultNoiseScale;
@@ -75,7 +83,13 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         _phonemizer = phonemizer;
         _outputNames = [.. session.OutputNames];
         _espeakVoice = (config.Espeak?.Voice ?? "en-us").ToLowerInvariant();
-        _numSpeakers = config.NumSpeakers;
+        // Whether a speaker id is fed depends on the graph. The config says how many there are.
+        _hasSpeakerInput = session.InputMetadata.ContainsKey(SpeakerInput);
+        _numSpeakers = _hasSpeakerInput ? Math.Max(config.NumSpeakers, 1) : 1;
+        if (!_hasSpeakerInput && config.NumSpeakers > 1)
+            Trace.TraceWarning(
+                $"Piper: the voice config lists {config.NumSpeakers} speakers, but the model has no '{SpeakerInput}' input. Only speaker 0 is available.");
+        _hopLength = config.HopLength ?? DefaultHopLength;
         SampleRate = sampleRate;
 
         _defaultLengthScale = config.Inference?.LengthScale ?? DefaultLengthScale;
@@ -87,15 +101,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         _noiseWScale = _defaultNoiseWScale;
 
         var phonemeIdMap = new Dictionary<int, long[]>();
-        if (config.PhonemeIdMap is not null)
+        foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap!)
         {
-            foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap)
+            int? codepoint = GetCodepoint(fromPhoneme);
+            if (codepoint is not null)
             {
-                int? codepoint = GetCodepoint(fromPhoneme);
-                if (codepoint is not null)
-                {
-                    phonemeIdMap[codepoint.Value] = toIds;
-                }
+                phonemeIdMap[codepoint.Value] = toIds;
             }
         }
 
@@ -106,29 +117,25 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
     /// <param name="configPath">Voice JSON. Defaults to the model path plus .json.</param>
     /// <param name="espeakDataPath">Directory containing espeak-ng-data.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <exception cref="PiperException">The voice config is unusable, or the model is not a Piper voice.</exception>
     public static PiperSynthesizer Create(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
 
         configPath ??= modelPath + ".json";
+        var config = ReadConfig(configPath);
 
-        PiperVoiceConfigDto config;
-        using (FileStream configStream = File.OpenRead(configPath))
-        {
-            config = JsonSerializer.Deserialize(configStream, PiperJsonContext.Default.PiperVoiceConfigDto)
-                ?? throw new InvalidDataException($"Failed to parse voice config '{configPath}'.");
-        }
-
-        var symbols = (config.PhonemeIdMap ?? [])
-            .Where(pair => pair.Value is { Length: > 0 })
+        var symbols = config.PhonemeIdMap!
+            .Where(pair => pair.Value.Length > 0)
             .ToDictionary(pair => pair.Key, pair => (int)pair.Value[0]);
         var phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, symbols);
 
         var sessionOptions = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
         {
             Device = DeviceConfiguration.CPU,
-            EnableMemoryPattern = true,
+            // Sentence lengths differ, so memory patterns recorded for one shape are not reused.
+            EnableMemoryPattern = false,
             EnableCpuMemArena = true,
             ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
             OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
@@ -139,7 +146,56 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         });
 
         var session = OnnxSessionFactory.Create(modelPath, sessionOptions);
-        return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
+        try
+        {
+            CheckModel(session, modelPath);
+            return new PiperSynthesizer(session, config, config.Audio?.SampleRate ?? 22050, phonemizer);
+        }
+        catch
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    private static PiperVoiceConfigDto ReadConfig(string configPath)
+    {
+        PiperVoiceConfigDto? config;
+        try
+        {
+            using FileStream configStream = File.OpenRead(configPath);
+            config = JsonSerializer.Deserialize(configStream, PiperJsonContext.Default.PiperVoiceConfigDto);
+        }
+        catch (JsonException ex)
+        {
+            throw new PiperException($"Failed to parse voice config '{configPath}': {ex.Message}", ex);
+        }
+
+        var problem = config switch
+        {
+            null => "it is null.",
+            { PhonemeIdMap: null or { Count: 0 } } => "it has no phoneme_id_map.",
+            _ when config.PhonemeIdMap.Values.Any(ids => ids is null) => "phoneme_id_map has a null entry.",
+            { Audio.SampleRate: <= 0 } => "audio.sample_rate must be positive.",
+            { HopLength: <= 0 } => "hop_length must be positive.",
+            _ => null
+        };
+        return problem is null
+            ? config!
+            : throw new PiperException($"Voice config '{configPath}' is not usable: {problem}");
+    }
+
+    private static void CheckModel(InferenceSession session, string modelPath)
+    {
+        foreach (var name in new[] { IdsInput, LengthsInput, ScalesInput })
+        {
+            if (!session.InputMetadata.ContainsKey(name))
+                throw new PiperException($"'{modelPath}' is not a Piper voice: it has no '{name}' input.");
+        }
+
+        var audio = session.OutputMetadata[session.OutputNames[0]];
+        if (!audio.IsTensor || audio.ElementDataType != TensorElementType.Float)
+            throw new PiperException($"'{modelPath}' is not a Piper voice: its audio output is not a float tensor.");
     }
 
     /// <summary>
@@ -283,35 +339,36 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
             _cpuMemoryInfo, _scalesBuffer.AsMemory(), [3]);
 
         using OrtIoBinding binding = _session.CreateIoBinding();
-        binding.BindInput("input", inputIds);
-        binding.BindInput("input_lengths", inputLengths);
-        binding.BindInput("scales", scales);
+        _speakerBuffer[0] = _speakerId;
+        using OrtValue? speakerValue = _hasSpeakerInput
+            ? OrtValue.CreateTensorValueFromMemory(_cpuMemoryInfo, _speakerBuffer.AsMemory(), [1])
+            : null;
 
-        OrtValue? speakerValue = null;
-        if (_numSpeakers > 1)
-        {
-            _speakerBuffer[0] = _speakerId;
-            speakerValue = OrtValue.CreateTensorValueFromMemory(_cpuMemoryInfo, _speakerBuffer.AsMemory(), [1]);
-            binding.BindInput("sid", speakerValue);
-        }
-
-        foreach (string outputName in _outputNames)
-        {
-            binding.BindOutputToDevice(outputName, _cpuMemoryInfo);
-        }
-
+        IDisposableReadOnlyCollection<OrtValue> results;
         try
         {
+            binding.BindInput(IdsInput, inputIds);
+            binding.BindInput(LengthsInput, inputLengths);
+            binding.BindInput(ScalesInput, scales);
+            if (speakerValue is not null)
+                binding.BindInput(SpeakerInput, speakerValue);
+
+            foreach (string outputName in _outputNames)
+            {
+                binding.BindOutputToDevice(outputName, _cpuMemoryInfo);
+            }
+
             _session.RunWithBinding(_runOptions, binding);
+            results = binding.GetOutputValues();
         }
-        finally
+        catch (OnnxRuntimeException ex)
         {
-            speakerValue?.Dispose();
+            throw new PiperException($"Piper synthesis failed: {ex.Message}", ex);
         }
 
-        using IDisposableReadOnlyCollection<OrtValue> outputs = binding.GetOutputValues();
+        using IDisposableReadOnlyCollection<OrtValue> outputs = results;
 
-        ReadOnlySpan<float> audioSpan = outputs[0].GetTensorDataAsSpan<float>();
+        ReadOnlySpan<float> audioSpan = ReadAudio(outputs[0]);
         if (_chunkSamples.Length < audioSpan.Length)
         {
             _chunkSamples = new float[audioSpan.Length];
@@ -334,20 +391,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
             }
         }
 
-        int numAlignments = 0;
-        if (outputs.Count > 1)
-        {
-            ReadOnlySpan<float> alignmentsSpan = outputs[1].GetTensorDataAsSpan<float>();
-            numAlignments = alignmentsSpan.Length;
-            if (_chunkAlignments.Length < numAlignments)
-            {
-                _chunkAlignments = new int[numAlignments];
-            }
-            for (int i = 0; i < numAlignments; i++)
-            {
-                _chunkAlignments[i] = (int)(alignmentsSpan[i] * _hopLength);
-            }
-        }
+        int numAlignments = outputs.Count > 1 ? ReadAlignments(outputs[1], nextIds.Length) : 0;
 
         chunk = new PiperAudioChunk
         {
@@ -360,6 +404,42 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperSynthesizeOptions?>
         };
 
         return PiperSynthesisStatus.Ok;
+    }
+
+    /// <summary>
+    /// The audio output, which must be float with every axis before the samples of size 1.
+    /// </summary>
+    private static ReadOnlySpan<float> ReadAudio(OrtValue output)
+    {
+        var info = output.GetTensorTypeAndShape();
+        var shape = info.Shape;
+        if (info.ElementDataType != TensorElementType.Float || shape.Length == 0 || shape.Take(shape.Length - 1).Any(d => d != 1))
+            throw new PiperException(
+                $"Piper audio output has type {info.ElementDataType} and shape [{string.Join(", ", shape)}]. Expected float [1, ..., samples].");
+        return output.GetTensorDataAsSpan<float>();
+    }
+
+    /// <summary>
+    /// Converts a second output holding the frames of each phoneme id (the VITS duration
+    /// <c>Ceil</c> tensor that upstream's alignment patch exposes) into sample counts. An output of
+    /// another type or size is not an alignment and gives none.
+    /// </summary>
+    private int ReadAlignments(OrtValue output, int idCount)
+    {
+        var info = output.GetTensorTypeAndShape();
+        if (info.ElementDataType != TensorElementType.Float || info.ElementCount != idCount)
+            return 0;
+
+        var frames = output.GetTensorDataAsSpan<float>();
+        if (_chunkAlignments.Length < idCount)
+        {
+            _chunkAlignments = new int[idCount];
+        }
+        for (int i = 0; i < idCount; i++)
+        {
+            _chunkAlignments[i] = (int)(frames[i] * _hopLength);
+        }
+        return idCount;
     }
 
     private void BuildPhonemeIdQueue(IReadOnlyList<string> sentencePhonemes)

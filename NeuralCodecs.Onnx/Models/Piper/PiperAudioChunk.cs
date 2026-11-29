@@ -21,8 +21,11 @@ public readonly ref struct PiperAudioChunk
     public required bool IsLast { get; init; }
 
     /// <summary>
-    /// Contains phoneme codepoints aligned with <see cref="PhonemeIds"/>.
-    /// Groups are separated by zero.
+    /// The phoneme codepoint behind each entry of <see cref="PhonemeIds"/>, in the grouped layout
+    /// of libpiper: a group repeats one codepoint once per id it produced (usually the phoneme id
+    /// and the following pad) and ends with a zero. Without the zeros there is exactly one
+    /// codepoint per id, so this span is longer than <see cref="PhonemeIds"/> and is not indexed
+    /// like it. The sentence start and end appear as <c>^</c> and <c>$</c>.
     /// </summary>
     public required ReadOnlySpan<int> Phonemes { get; init; }
 
@@ -31,8 +34,9 @@ public readonly ref struct PiperAudioChunk
     /// </summary>
     public required ReadOnlySpan<int> PhonemeIds { get; init; }
     /// <summary>
-    /// Number of audio samples for each phoneme ID. Empty when the voice model does not output
-    /// alignments.
+    /// Number of audio samples for each entry of <see cref="PhonemeIds"/>. Empty unless the voice
+    /// model has a second output with the frame count of each id, as models patched with
+    /// upstream's <c>piper.patch_voice_with_alignment</c> do.
     /// </summary>
     public required ReadOnlySpan<int> Alignments { get; init; }
 }
