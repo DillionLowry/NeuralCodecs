@@ -83,14 +83,18 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// Configuration for the specific variant. Null selects the variant that matches the model's
     /// codebook count.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="NeMoNanoConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different codebook count than the model.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>.</exception>
     public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("NeMoNano", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
+        : this(CodecSessions.Create("NeMoNano", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device),
             encoderPath, decoderPath, config)
     {
     }
@@ -107,14 +111,18 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// Configuration for the specific variant. Null selects the variant that matches the model's
     /// codebook count.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="NeMoNanoConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The decoder file is missing, or <paramref name="config"/> has a different codebook count than the model.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>.</exception>
     public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions), null, decoderPath, config)
+        : this(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions, config?.Device), null, decoderPath, config)
     {
     }
 
@@ -194,9 +202,13 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <param name="encoderPath">Path to encoder ONNX model</param>
     /// <param name="decoderPath">Path to decoder ONNX model</param>
     /// <param name="variant">Variant identifier (e.g., "0.6kbps", "1.78kbps", "1.89kbps")</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="NeMoNanoConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <returns>Configured NeMo Nano codec instance</returns>
-    public static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, OnnxRuntimeOptions? runtimeOptions = null)
+    internal static NeMoNano FromVariant(string encoderPath, string decoderPath, string variant, OnnxRuntimeOptions? runtimeOptions = null)
     {
         var config = NeMoNanoConfig.FromVariant(variant);
         return new NeMoNano(encoderPath, decoderPath, config, runtimeOptions);
@@ -211,7 +223,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
+    internal (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
@@ -411,7 +423,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
+    internal (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
@@ -437,7 +449,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="tokens"/> is not shaped [1, codebooks, frames].</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frameCount"/> is outside 1 to the tensor's frame count.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float[] DecodeAudio(Tensor<int> tokens, int frameCount)
+    internal float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(tokens);

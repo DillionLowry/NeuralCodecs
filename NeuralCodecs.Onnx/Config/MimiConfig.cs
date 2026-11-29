@@ -15,7 +15,7 @@ namespace NeuralCodecs.Onnx.Config;
 public class MimiConfig() : IModelConfig
 {
     /// <summary>
-    /// Gets or sets the compute device configuration for the model.
+    /// Device the codec runs on when its runtime options set none. Default: CPU.
     /// </summary>
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;

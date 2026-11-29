@@ -97,13 +97,12 @@ public class NeMoNanoExample
 
             // Encode
             Console.WriteLine("\nEncoding...");
-            var (tokens, frameCount) = codec.EncodeAudio(testAudio);
-            Console.WriteLine($"Encoded shape: [{string.Join(", ", tokens.Dimensions.ToArray())}]");
-            Console.WriteLine($"Frame count: {frameCount}");
+            var codes = codec.Encode(testAudio);
+            Console.WriteLine($"Encoded shape: [{codes.Codebooks}, {codes.Frames}]");
 
             // Decode
             Console.WriteLine("Decoding...");
-            var reconstructed = codec.DecodeAudio(tokens, frameCount);
+            var reconstructed = codec.Decode(codes).ToArray();
             Console.WriteLine($"Reconstructed samples: {reconstructed.Length}");
 
             // Calculate quality metrics

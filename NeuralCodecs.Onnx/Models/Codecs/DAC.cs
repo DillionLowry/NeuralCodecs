@@ -56,11 +56,15 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="DACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">A model file is missing or cannot be loaded.</exception>
     public DAC(string encoderPath, string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("DAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), config)
+        : this(CodecSessions.Create("DAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device), config)
     {
     }
 
@@ -73,11 +77,15 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// </remarks>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">Optional DAC configuration. If null, uses default 16kHz config</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="DACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">The model file is missing or cannot be loaded.</exception>
     public DAC(string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions), config)
+        : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions, config?.Device), config)
     {
     }
 
@@ -214,7 +222,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <returns>Encoded audio codes tensor with codes of shape [batch, codebooks, frames]</returns>
     /// <exception cref="CodecException">Thrown when encoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Tensor<long> EncodeAudio(float[] audio)
+    internal Tensor<long> EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
@@ -237,7 +245,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <returns>Reconstructed audio waveform</returns>
     /// <exception cref="CodecException">Thrown when decoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(Tensor<long> codes)
+    internal IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
@@ -259,7 +267,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <param name="codes">Encoder outputs. The collection is not disposed.</param>
     /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
+    internal IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
@@ -278,7 +286,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
+    internal IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
