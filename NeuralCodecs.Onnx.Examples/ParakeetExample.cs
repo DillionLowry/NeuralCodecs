@@ -156,7 +156,7 @@ public static class ParakeetExample
         Console.WriteLine($"Generated {audioData.Length} audio samples ({durationSeconds}s at {sampleRate}Hz)");
 
         // Validate audio input
-        if (ParakeetCTC.ValidateAudioInput(audioData, sampleRate, out var errorMessage))
+        if (parakeet.ValidateAudioInput(audioData, sampleRate, out var errorMessage))
         {
             Console.WriteLine("Audio validation passed");
 
@@ -214,7 +214,7 @@ public static class ParakeetExample
             // Test 3: Audio too short
             Console.WriteLine("\n3. Testing audio validation:");
             var shortAudio = new float[800]; // 0.05 seconds - too short
-            if (!ParakeetCTC.ValidateAudioInput(shortAudio, 16000, out var error))
+            if (!parakeet.ValidateAudioInput(shortAudio, 16000, out var error))
             {
                 Console.WriteLine($"   Validation failed as expected: {error}");
             }

@@ -17,7 +17,7 @@ internal readonly struct TokenInfo
 }
 
 /// <summary>
-/// Loads SentencePiece BPE rules and encodes text for the Parakeet CTC ASR model.
+/// Loads the vocabulary of a Parakeet CTC export and decodes its token ids.
 /// </summary>
 internal class ParakeetCTCTokenizer : IDisposable
 {
@@ -28,21 +28,24 @@ internal class ParakeetCTCTokenizer : IDisposable
 
     public const int UnkTokenId = 0;
 
-    public const int PadTokenId = 1024;
+    // Names a tokenizer.json gives the CTC blank.
+    private static readonly string[] BlankTokens = [PadToken, "<blk>", "<blank>"];
+
+    private const int TestPadTokenId = 1024;
 
     private readonly Dictionary<string, int> _vocab;
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
-    private readonly (string, string)[] _merges;
-    // Merge pair -> priority (index in _merges, lower merges first).
-    private readonly Dictionary<(string, string), int> _mergeRanks;
-    private readonly Regex _preTokenizeRegex;
     private readonly Regex _whitespaceRegex;
     private readonly ArrayPool<int> _intArrayPool;
-    private readonly ArrayPool<char> _charArrayPool;
 
     public int VocabSize => _vocab.Count;
-    public int BlankTokenId => PadTokenId;
+
+    /// <summary>
+    /// Id of the CTC blank: the id of the tokenizer's padding token.
+    /// </summary>
+    public int BlankTokenId { get; }
+
     public int UnknownTokenId => UnkTokenId;
 
     /// <summary>
@@ -60,14 +63,15 @@ internal class ParakeetCTCTokenizer : IDisposable
         _reverseVocab = [];
         _addedTokens = [];
         _intArrayPool = ArrayPool<int>.Shared;
-        _charArrayPool = ArrayPool<char>.Shared;
 
         LoadVocabulary(tokenizerData);
         LoadAddedTokens(tokenizerData);
-        _merges = LoadMergeRules(tokenizerData);
-        _mergeRanks = BuildMergeRanks(_merges);
 
-        _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
+        var blank = BlankTokens.FirstOrDefault(_vocab.ContainsKey)
+            ?? throw new InvalidDataException(
+                $"{tokenizerJsonPath} has no blank token ({string.Join(", ", BlankTokens)}).");
+        BlankTokenId = _vocab[blank];
+
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
     }
 
@@ -115,323 +119,6 @@ internal class ParakeetCTCTokenizer : IDisposable
                         _reverseVocab[id] = content;
                     }
                 }
-            }
-        }
-    }
-
-    private (string, string)[] LoadMergeRules(JsonDocument tokenizerData)
-    {
-        var mergesList = new List<(string, string)>();
-
-        if (tokenizerData.RootElement.TryGetProperty("model", out var model) &&
-            model.TryGetProperty("merges", out var mergesElement))
-        {
-            foreach (var merge in mergesElement.EnumerateArray())
-            {
-                // Merge entries can be an array pair or a space-separated string.
-                if (merge.ValueKind == JsonValueKind.Array)
-                {
-                    if (merge.GetArrayLength() == 2)
-                        mergesList.Add((merge[0].GetString() ?? "", merge[1].GetString() ?? ""));
-                    continue;
-                }
-
-                var mergeRule = merge.GetString();
-                if (!string.IsNullOrEmpty(mergeRule))
-                {
-                    var parts = mergeRule.Split(' ', 2);
-                    if (parts.Length == 2)
-                    {
-                        mergesList.Add((parts[0], parts[1]));
-                    }
-                }
-            }
-        }
-
-        return [.. mergesList];
-    }
-
-    /// <summary>
-    /// Converts text to lowercase and normalizes punctuation.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public string NormalizeText(string text)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrEmpty(text))
-            return string.Empty;
-
-        return NormalizeTextSpan(text.AsSpan());
-    }
-
-    private string NormalizeTextSpan(ReadOnlySpan<char> text)
-    {
-        var buffer = _charArrayPool.Rent(text.Length * 2);
-
-        try
-        {
-            int written = 0;
-
-            for (int i = 0; i < text.Length; i++)
-            {
-                char c = text[i];
-                char lower = char.ToLowerInvariant(c);
-
-                char normalized = NormalizePunctuationChar(lower);
-
-                if (normalized != '\0')
-                {
-                    buffer[written++] = normalized;
-                }
-            }
-
-            var intermediate = new string(buffer, 0, written);
-            intermediate = intermediate.Normalize(NormalizationForm.FormKC);
-            intermediate = _whitespaceRegex.Replace(intermediate, " ").Trim();
-
-            return intermediate;
-        }
-        finally
-        {
-            _charArrayPool.Return(buffer);
-        }
-    }
-
-    /// <summary>
-    /// Normalizes a single punctuation character. Returns '\0' to skip the character.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private char NormalizePunctuationChar(char c)
-    {
-        return c switch
-        {
-            '\u201C' or '\u201D' => ' ',  // Quotes -> space
-            '\u2018' or '\u2019' => '\'', // Single quotes
-            '\u2013' or '\u2014' => '-',  // Dashes
-            '\u2026' => '.',              // Ellipsis -> period
-            '"' or '(' or ')' or '[' or ']' or '{' or '}' or ':' or ';' or '!' or '?' => ' ',
-            _ => c
-        };
-    }
-
-    /// <summary>
-    /// Encodes text to token IDs using SentencePiece BPE.
-    /// </summary>
-    /// <param name="text">Input text to encode</param>
-    /// <param name="output">Output buffer for the token IDs</param>
-    /// <returns>Number of tokens written</returns>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="output"/> is too small for every token. Use <see cref="TryEncode"/> to
-    /// accept a truncated result instead.
-    /// </exception>
-    public int Encode(string text, Span<int> output)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrEmpty(text))
-            return 0;
-
-        var tokens = new List<int>();
-        EncodeWords(NormalizeText(text), tokens, int.MaxValue);
-        if (tokens.Count > output.Length)
-        {
-            throw new ArgumentException(
-                $"The output buffer holds {output.Length} tokens, but the text encodes to {tokens.Count}.", nameof(output));
-        }
-
-        CollectionsMarshal.AsSpan(tokens).CopyTo(output);
-        return tokens.Count;
-    }
-
-    /// <summary>
-    /// Encodes text to token IDs and allocates the result array.
-    /// </summary>
-    /// <param name="text">Input text to encode</param>
-    /// <returns>Array of token IDs</returns>
-    public int[] Encode(string text)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrEmpty(text))
-            return [];
-
-        var tokens = new List<int>();
-        EncodeWords(NormalizeText(text), tokens, int.MaxValue);
-        return [.. tokens];
-    }
-
-    /// <summary>
-    /// Tries to encode text into a pre-allocated buffer.
-    /// </summary>
-    /// <param name="text">Input text to encode</param>
-    /// <param name="output">Output buffer for token IDs</param>
-    /// <param name="tokensWritten">Number of tokens written to the buffer</param>
-    /// <returns>True if all tokens fit in the buffer, false if truncated</returns>
-    public bool TryEncode(string text, Span<int> output, out int tokensWritten)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        tokensWritten = 0;
-
-        if (string.IsNullOrEmpty(text))
-            return true;
-
-        // One token past the buffer is enough to know the result was truncated.
-        var tokens = new List<int>(Math.Min(output.Length + 1, 1024));
-        EncodeWords(NormalizeText(text), tokens, output.Length + 1);
-
-        tokensWritten = Math.Min(tokens.Count, output.Length);
-        CollectionsMarshal.AsSpan(tokens)[..tokensWritten].CopyTo(output);
-        return tokens.Count <= output.Length;
-    }
-
-    /// <summary>
-    /// Encodes each space-separated word of normalized text, stopping once
-    /// <paramref name="stopAfter"/> tokens have been produced.
-    /// </summary>
-    private void EncodeWords(string normalizedText, List<int> tokens, int stopAfter)
-    {
-        foreach (var range in normalizedText.AsSpan().Split(' '))
-        {
-            var wordSpan = normalizedText.AsSpan(range);
-            if (wordSpan.IsEmpty || wordSpan.IsWhiteSpace())
-                continue;
-
-            EncodeWord(string.Concat(SpacePrefix, wordSpan), tokens);
-            if (tokens.Count >= stopAfter)
-                return;
-        }
-    }
-
-    /// <summary>
-    /// Encodes multiple texts.
-    /// </summary>
-    /// <param name="texts">Texts to encode</param>
-    /// <returns>Array of token ID arrays</returns>
-    public int[][] EncodeBatch(ReadOnlySpan<string> texts)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var results = new int[texts.Length][];
-
-        for (int i = 0; i < texts.Length; i++)
-        {
-            results[i] = Encode(texts[i]);
-        }
-
-        return results;
-    }
-
-    /// <summary>
-    /// Encodes multiple texts from a list.
-    /// </summary>
-    public int[][] EncodeBatch(IReadOnlyList<string> texts)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var results = new int[texts.Count][];
-
-        for (int i = 0; i < texts.Count; i++)
-        {
-            results[i] = Encode(texts[i]);
-        }
-
-        return results;
-    }
-
-    /// <summary>
-    /// Encodes a single word (with space prefix) to token IDs.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void EncodeWord(string word, List<int> output)
-    {
-        if (_vocab.TryGetValue(word, out var directTokenId))
-        {
-            output.Add(directTokenId);
-            return;
-        }
-
-        var bpeTokens = ApplyBpe(word);
-        foreach (var token in bpeTokens)
-        {
-            if (_vocab.TryGetValue(token, out var tokenId))
-            {
-                output.Add(tokenId);
-            }
-            else
-            {
-                output.Add(UnkTokenId);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Applies BPE encoding to a single token.
-    /// </summary>
-    private List<string> ApplyBpe(string token)
-    {
-        if (token.Length <= 1)
-            return [token];
-
-        if (_vocab.ContainsKey(token))
-            return [token];
-
-        var word = new List<string>(token.Length);
-        foreach (char c in token)
-        {
-            word.Add(char.ToString(c));
-        }
-
-        while (word.Count > 1)
-        {
-            var bestMergeIndex = FindBestMergeIndexFast(word);
-            if (bestMergeIndex < 0)
-                break;
-
-            var merge = _merges[bestMergeIndex];
-            MergeTokensInPlace(word, merge);
-        }
-
-        return word;
-    }
-
-    private static Dictionary<(string, string), int> BuildMergeRanks((string, string)[] merges)
-    {
-        var ranks = new Dictionary<(string, string), int>(merges.Length);
-        for (int i = 0; i < merges.Length; i++)
-            ranks.TryAdd(merges[i], i); // A duplicate keeps its first (highest) priority.
-        return ranks;
-    }
-
-    /// <summary>
-    /// Finds the highest-priority merge among the word's adjacent pairs.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private int FindBestMergeIndexFast(List<string> word)
-    {
-        int bestIndex = int.MaxValue;
-
-        for (int i = 0; i < word.Count - 1; i++)
-        {
-            if (_mergeRanks.TryGetValue((word[i], word[i + 1]), out var rank) && rank < bestIndex)
-                bestIndex = rank;
-        }
-
-        return bestIndex == int.MaxValue ? -1 : bestIndex;
-    }
-
-    /// <summary>
-    /// Applies a merge in-place to reduce allocations.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void MergeTokensInPlace(List<string> word, (string first, string second) merge)
-    {
-        for (int i = 0; i < word.Count - 1;)
-        {
-            if (word[i] == merge.first && word[i + 1] == merge.second)
-            {
-                word[i] = string.Concat(word[i], word[i + 1]);
-                word.RemoveAt(i + 1);
-                // Recheck the merge at the current position after combining tokens.
-            }
-            else
-            {
-                i++;
             }
         }
     }
@@ -597,7 +284,7 @@ internal class ParakeetCTCTokenizer : IDisposable
             // Remove consecutive duplicates and blank tokens
             foreach (var token in path)
             {
-                if (token != previousToken && token != PadTokenId)
+                if (token != previousToken && token != BlankTokenId)
                 {
                     tokens[tokenCount++] = token;
                 }
@@ -689,9 +376,9 @@ internal class ParakeetCTCTokenizer : IDisposable
         var testReverse = new Dictionary<int, string>(3 + chars.Length * 2);
 
         testVocab[UnkToken] = UnkTokenId;
-        testVocab[PadToken] = PadTokenId;
+        testVocab[PadToken] = TestPadTokenId;
         testReverse[UnkTokenId] = UnkToken;
-        testReverse[PadTokenId] = PadToken;
+        testReverse[TestPadTokenId] = PadToken;
 
         testVocab[SpacePrefix] = 2;
         testReverse[2] = SpacePrefix;
@@ -728,14 +415,11 @@ internal class ParakeetCTCTokenizer : IDisposable
         _addedTokens = new Dictionary<string, int>
         {
             [UnkToken] = UnkTokenId,
-            [PadToken] = PadTokenId
+            [PadToken] = TestPadTokenId
         };
-        _merges = [];
-        _mergeRanks = [];
-        _preTokenizeRegex = new Regex(@"\S+", RegexOptions.Compiled);
+        BlankTokenId = TestPadTokenId;
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
         _intArrayPool = ArrayPool<int>.Shared;
-        _charArrayPool = ArrayPool<char>.Shared;
     }
 
     private bool _disposed;

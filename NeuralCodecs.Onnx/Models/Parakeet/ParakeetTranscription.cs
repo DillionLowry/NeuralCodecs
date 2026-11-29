@@ -82,8 +82,7 @@ public sealed record ParakeetTranscription
 
     /// <summary>
     /// Best hypotheses, best first, up to <see
-    /// cref="Config.ParakeetConfig.DecodingConfig.MaxAlternatives"/>. Greedy decoding and audio
-    /// split by <see cref="Config.ParakeetConfig.AudioPreprocessConfig.MaxDuration"/> return only
+    /// cref="Config.ParakeetConfig.DecodingConfig.MaxAlternatives"/>. Greedy decoding returns only
     /// the best hypothesis.
     /// </summary>
     public IReadOnlyList<TranscriptionHypothesis> Alternatives { get; init; } = [];
