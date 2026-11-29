@@ -19,7 +19,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// instance per thread. With the original export, generating while a stream from the same instance
+/// is unfinished throws <see cref="InvalidOperationException"/>. <see cref="DecodeAudio"/> may be
+/// called between chunks.
 /// </remarks>
 public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 {
@@ -398,7 +400,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var request = (options ?? new StreamingOptions()).ToStreaming(text);
         request.DecodeChunks = true;
-        // GenerateStreaming is an iterator and checks the options only when enumerated.
+        // GenerateStreaming is called only when the stream is enumerated, so check the options now.
         ValidateModelFeatures(request);
         return TtsStreaming.FromSynchronous(
             () => GenerateStreaming(request, cancellationToken).Select(chunk => chunk.Audio ?? []),
@@ -516,13 +518,22 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
     /// <returns>
     /// Enumerable of streaming chunks. Enumerator must be fully consumed or disposed to release resources.
     /// </returns>
+    /// <exception cref="ArgumentException">Thrown by this call if an argument is invalid.</exception>
     public IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions opts, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(opts);
         if (string.IsNullOrWhiteSpace(opts.Text))
             throw new ArgumentException("Text must not be empty.", nameof(opts));
         // Also checks ChunkSizeFrames and OverlapFrames (StreamingOptions.Validate).
         ValidateModelFeatures(opts);
+        return StreamCodes(opts, cancellationToken);
+    }
+
+    private IEnumerable<StreamingChunk> StreamCodes(StreamingOptions opts, CancellationToken cancellationToken)
+    {
+        // The model may have been disposed between the call and the first chunk.
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
         int overlapFrames = opts.OverlapFrames;
 
@@ -587,7 +598,7 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
         {
             // Take batch element 0 (single-text streaming)
             var chunk = coreOutput.Chunks[0];
-            bool isLast = coreOutput.Result != null;
+            bool isLast = chunk.IsLast;
 
             // Build codes array [frames, groups]
             long[,]? codesOut = null;
@@ -710,6 +721,9 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
                 TotalFramesSoFar = chunk.TotalFramesSoFar,
                 IsLast = isLast
             };
+
+            // Stop before touching the sessions again if the model was disposed between chunks.
+            ObjectDisposedException.ThrowIf(_disposed, this);
         }
     }
 
@@ -1011,6 +1025,16 @@ public class Qwen3TTS : IQwenTTS, ITextToSpeech<SynthesisOptions>
 
         if (_usesCommunityExport && opts.ReferenceAudio?.Length > 0 && type != "base")
             throw new ArgumentException($"Voice cloning requires a Base model, but this model is '{type}'.", nameof(opts));
+
+        var languages = _config.Talker.CodecLanguageId;
+        if (!string.IsNullOrEmpty(opts.Language)
+            && !string.Equals(opts.Language, "auto", StringComparison.OrdinalIgnoreCase)
+            && languages?.ContainsKey(opts.Language.ToLowerInvariant()) != true)
+        {
+            throw new ArgumentException(
+                $"Unknown language '{opts.Language}'. Use auto or one of: {string.Join(", ", languages?.Keys.ToArray() ?? [])}.",
+                nameof(opts));
+        }
 
         if (opts.ReferenceAudio?.Length > 0 && !opts.XVectorOnly && string.IsNullOrEmpty(opts.ReferenceText))
             throw new ArgumentException(

@@ -196,7 +196,7 @@ internal sealed class CommunityTalker : IQwen3Talker
                 {
                     yield return new StreamingCoreOutput
                     {
-                        Chunks = [CreateChunk(allCodes, chunkStart, frames, groups)]
+                        Chunks = [CreateChunk(allCodes, chunkStart, frames, groups, isLast: false)]
                     };
                     chunkStart = frames;
                 }
@@ -230,7 +230,7 @@ internal sealed class CommunityTalker : IQwen3Talker
 
             yield return new StreamingCoreOutput
             {
-                Chunks = [CreateChunk(allCodes, chunkStart, frames, groups)],
+                Chunks = [CreateChunk(allCodes, chunkStart, frames, groups, isLast: true)],
                 Result = CreateResult(allCodes, allHidden, frames, groups, hiddenSize)
             };
         }
@@ -328,12 +328,12 @@ internal sealed class CommunityTalker : IQwen3Talker
         return results;
     }
 
-    private static CodeChunk CreateChunk(long[] codes, int start, int end, int groups)
+    private static CodeChunk CreateChunk(long[] codes, int start, int end, int groups, bool isLast)
     {
         var frames = end - start;
         var chunk = new long[frames * groups];
         Array.Copy(codes, start * groups, chunk, 0, chunk.Length);
-        return new CodeChunk(chunk, frames, groups, end, isLast: false);
+        return new CodeChunk(chunk, frames, groups, end, isLast);
     }
 
     private static GenerationResult CreateResult(long[] codes, float[] hidden, int frames, int groups, int hiddenSize)

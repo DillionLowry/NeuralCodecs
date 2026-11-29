@@ -33,7 +33,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3;
         /// <summary>Transcript of the reference audio (required for ICL/voice-clone mode).</summary>
         public string? ReferenceText { get; set; }
 
-        /// <summary>Language hint: "auto", "chinese", "english", etc.</summary>
+        /// <summary>
+        /// "auto" or a language the model lists, such as "english" or "chinese", in any case.
+        /// Dialect keys such as "beijing_dialect" are accepted. Other values are rejected.
+        /// </summary>
         public string Language { get; set; } = "auto";
 
         /// <summary>Built-in speaker name. Requires a CustomVoice model.</summary>

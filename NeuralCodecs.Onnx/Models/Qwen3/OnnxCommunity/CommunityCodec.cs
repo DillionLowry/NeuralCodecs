@@ -186,18 +186,18 @@ internal sealed class CommunityCodec : IQwen3Codec
     }
 
     /// <summary>
-    /// Decodes through the 25-frame decoder. Each window restarts the decoder's state, so it starts
-    /// early and joins the previous window with a short crossfade.
+    /// Decodes through the 25-frame decoder. Shorter input is repeated to fill it and longer input
+    /// is decoded in windows.
     /// </summary>
     private float[] DecodeWindowed((long[] Codes, int Frames, int Groups) codes)
     {
         var frames = codes.Frames;
         var groups = codes.Groups;
-        var output = new float[frames * FrameSamples];
-        var windowCodes = new long[FixedDecoderFrames * groups];
 
         if (frames < FixedDecoderFrames)
         {
+            var output = new float[frames * FrameSamples];
+            var windowCodes = new long[FixedDecoderFrames * groups];
             for (var i = 0; i < FixedDecoderFrames; i++)
                 Array.Copy(codes.Codes, i % frames * groups, windowCodes, i * groups, groups);
             using var input = OrtTensor.FromLong(windowCodes, [1, FixedDecoderFrames, groups]);
@@ -206,34 +206,13 @@ internal sealed class CommunityCodec : IQwen3Codec
             return output;
         }
 
-        var start = 0;
-        var writtenFrames = 0;
-        while (writtenFrames < frames)
-        {
-            Array.Copy(codes.Codes, start * groups, windowCodes, 0, windowCodes.Length);
-            using var input = OrtTensor.FromLong(windowCodes, [1, FixedDecoderFrames, groups]);
-            using var results = RunDecoder(input);
-            var window = results[0].GetTensorDataAsSpan<float>();
-
-            var joinSample = writtenFrames * FrameSamples;
-            var windowOrigin = start * FrameSamples;
-            if (writtenFrames > 0)
+        return CodecWindows.Decode(
+            codes, FixedDecoderFrames, DecoderWarmupFrames, DecoderFadeSamples, FrameSamples, window =>
             {
-                for (var i = 0; i < DecoderFadeSamples; i++)
-                {
-                    var sample = joinSample - DecoderFadeSamples + i;
-                    var amount = (i + 0.5f) / DecoderFadeSamples;
-                    output[sample] = output[sample] * (1f - amount) + window[sample - windowOrigin] * amount;
-                }
-            }
-
-            var endFrame = start + FixedDecoderFrames;
-            window[(joinSample - windowOrigin)..(endFrame * FrameSamples - windowOrigin)]
-                .CopyTo(output.AsSpan(joinSample));
-            writtenFrames = endFrame;
-            start = Math.Min(start + FixedDecoderFrames - DecoderWarmupFrames, frames - FixedDecoderFrames);
-        }
-        return output;
+                using var input = OrtTensor.FromLong(window, [1, FixedDecoderFrames, groups]);
+                using var results = RunDecoder(input);
+                return results[0].GetTensorDataAsSpan<float>()[..(FixedDecoderFrames * FrameSamples)].ToArray();
+            });
     }
 
     /// <summary>
