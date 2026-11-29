@@ -25,7 +25,7 @@ internal sealed class PocketTtsText
     public int[] Encode(string text) => [.. _tokenizer.EncodeToIds(text)];
 
     /// <summary>
-    /// Returns token IDs for a prepared chunk.
+    /// Returns token IDs for a chunk, applying the prompt rules first.
     /// </summary>
     public long[] Tokenize(string text) => [.. Encode(PreparePrompt(text).Text).Select(id => (long)id)];
 

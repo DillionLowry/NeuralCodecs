@@ -26,6 +26,25 @@ internal sealed class PocketTtsState : IDisposable
 
     public ReadOnlySpan<OrtValue> Values => _values;
 
+    /// <summary>
+    /// Cache positions already used: the first <c>step</c> counter. Zero without one.
+    /// </summary>
+    public long Position
+    {
+        get
+        {
+            for (var i = 0; i < _entries.Length; i++)
+            {
+                if (_entries[i] is { Key: "step", DataType: "int64" })
+                {
+                    var step = _values[i].GetTensorDataAsSpan<long>();
+                    return step.IsEmpty ? 0 : step[0];
+                }
+            }
+            return 0;
+        }
+    }
+
     public static PocketTtsState Create(PocketTtsStateEntry[] entries)
     {
         var values = new OrtValue[entries.Length];

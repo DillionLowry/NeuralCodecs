@@ -9,6 +9,7 @@ using NeuralCodecs.Onnx.Utils;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models.PocketTTS;
 
@@ -44,7 +45,10 @@ public sealed record PocketTtsGenerationOptions
     public int? Seed { get; init; }
 
     /// <summary>
-    /// Frame limit per text chunk. Null estimates the limit from the text length.
+    /// Frame limit per text chunk. Null estimates the limit from the text length. The voice, a
+    /// chunk's text tokens and its frames share the model's cache (1000 positions in the published
+    /// bundles), so a limit that does not fit beside the voice and the text is rejected. An
+    /// estimate is shortened to what fits.
     /// </summary>
     public int? MaxFrames { get; init; }
 
@@ -73,14 +77,30 @@ public sealed record PocketTtsGenerationOptions
 /// </summary>
 public sealed class PocketTtsVoice : IDisposable
 {
-    internal PocketTtsVoice(PocketTtsState state) => State = state;
+    private readonly PocketTtsState _state;
+    private bool _disposed;
 
-    internal PocketTtsState State { get; }
+    internal PocketTtsVoice(PocketTtsState state) => _state = state;
+
+    /// <exception cref="ObjectDisposedException">The voice was disposed.</exception>
+    internal PocketTtsState State
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _state;
+        }
+    }
 
     /// <summary>
-    /// Releases the voice state.
+    /// Releases the voice state. Using the voice afterwards throws <see
+    /// cref="ObjectDisposedException"/>.
     /// </summary>
-    public void Dispose() => State.Dispose();
+    public void Dispose()
+    {
+        _disposed = true;
+        _state.Dispose();
+    }
 }
 
 /// <summary>
@@ -129,7 +149,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     /// <param name="modelsDirectory">
     /// A bundle directory, or a directory containing one folder per language.
     /// </param>
-    /// <param name="language">Language bundle to load.</param>
+    /// <param name="language">
+    /// Language bundle to load. A date written with underscores, as in english_2026_04, also
+    /// matches the bundle name english_2026-04.
+    /// </param>
     /// <param name="precision">Graph precision. Int8 uses quantized graphs, and Fp32 uses full-precision graphs.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
@@ -143,7 +166,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         ArgumentException.ThrowIfNullOrEmpty(modelsDirectory);
         ArgumentException.ThrowIfNullOrEmpty(language);
 
-        Language = language == "english" ? DefaultLanguage : language.Replace("_2026_", "_2026-");
+        Language = ResolveLanguage(modelsDirectory, language);
         _bundleDirectory = ResolveBundleDirectory(modelsDirectory, Language);
         _bundle = PocketTtsBundle.Load(Path.Combine(_bundleDirectory, "bundle.json"));
         _voicesDirectory = voicesDirectory;
@@ -153,6 +176,9 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         {
             using var stream = File.OpenRead(Path.Combine(_bundleDirectory, bosFile));
             var bos = NpyReader.ReadNpy(stream);
+            if (bos.Data.Length == 0 || bos.Data.Length % _bundle.ConditioningDim != 0)
+                throw new InvalidDataException(
+                    $"'{bosFile}' holds {bos.Data.Length} values, not whole frames of {_bundle.ConditioningDim}.");
             _bosBeforeVoice = bos.Data;
         }
 
@@ -285,6 +311,10 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 
         var prefix = _bundle.InsertBosBeforeVoice ? _bosBeforeVoice : null;
         var combined = new float[(prefix?.Length ?? 0) + embeddings.Length];
+        if (_bundle.CachePositions is { } capacity && combined.Length / depth > capacity)
+            throw new ArgumentException(
+                $"The voice takes {combined.Length / depth} cache positions, but the model has {capacity}. Use a shorter reference clip.",
+                nameof(embeddings));
         prefix?.CopyTo(combined, 0);
         embeddings.CopyTo(combined, prefix?.Length ?? 0);
 
@@ -315,7 +345,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         Validate(text, voice, ref options);
         var random = CreateRandom(options);
         var latents = new List<float>();
-        foreach (var chunk in _text.SplitIntoChunks(text))
+        foreach (var chunk in PlanChunks(text, voice, options))
         {
             foreach (var frame in RunFlowChunk(voice.State, chunk, options, random, cancellationToken))
                 latents.AddRange(frame);
@@ -336,7 +366,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         var random = CreateRandom(options);
         var audio = new List<float>();
 
-        foreach (var chunk in _text.SplitIntoChunks(text))
+        foreach (var chunk in PlanChunks(text, voice, options))
         {
             using var queue = new BlockingCollection<float[]>();
             var decoded = new List<float[]>();
@@ -484,7 +514,8 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         Validate(text, voice, ref options);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(firstChunkFrames);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxChunkFrames);
-        return StreamChunks(text, voice, options, firstChunkFrames, targetBufferSeconds, maxChunkFrames, cancellationToken);
+        return StreamChunks(
+            PlanChunks(text, voice, options), voice, options, firstChunkFrames, targetBufferSeconds, maxChunkFrames, cancellationToken);
     }
 
     /// <summary>
@@ -501,13 +532,13 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     }
 
     private IEnumerable<float[]> StreamChunks(
-        string text, PocketTtsVoice voice, PocketTtsGenerationOptions options,
+        List<ChunkPlan> chunks, PocketTtsVoice voice, PocketTtsGenerationOptions options,
         int firstChunkFrames, double targetBufferSeconds, int maxChunkFrames, CancellationToken cancellationToken)
     {
         var random = CreateRandom(options);
         var frameDuration = (double)SamplesPerFrame / SampleRate;
 
-        foreach (var chunk in _text.SplitIntoChunks(text))
+        foreach (var chunk in chunks)
         {
             using var state = PocketTtsState.Create(_bundle.MimiState);
             var generated = new List<float[]>();
@@ -552,15 +583,57 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         }
     }
 
+    // The token ids and frame limits of one text chunk.
+    private sealed record ChunkPlan(long[] Ids, int FrameLimit, int FramesAfterEos);
+
+    /// <summary>
+    /// Splits the text and checks every chunk against the model's cache before any is generated.
+    /// </summary>
+    /// <exception cref="ArgumentException">A chunk does not fit beside the voice.</exception>
+    private List<ChunkPlan> PlanChunks(string text, PocketTtsVoice voice, PocketTtsGenerationOptions options)
+    {
+        var voicePositions = voice.State.Position;
+        var plans = new List<ChunkPlan>();
+        foreach (var chunk in _text.SplitIntoChunks(text))
+        {
+            var (prompt, guess) = _text.PreparePrompt(chunk);
+            long[] ids = [.. _text.Encode(prompt).Select(id => (long)id)];
+            plans.Add(new ChunkPlan(
+                ids,
+                FrameLimit(ids.Length, voicePositions, options.MaxFrames),
+                options.FramesAfterEos ?? _bundle.RecommendedFramesAfterEos ?? guess + 2));
+        }
+        return plans;
+    }
+
+    private int FrameLimit(int tokens, long voicePositions, int? maxFrames)
+    {
+        var estimate = maxFrames
+            ?? (int)Math.Ceiling((tokens / TokensPerSecondEstimate + GenerationPaddingSeconds) * FrameRate);
+        if (_bundle.CachePositions is not { } capacity)
+            return estimate;
+
+        var room = capacity - voicePositions - tokens;
+        if (estimate <= room)
+            return estimate;
+
+        // The estimate includes padding, so it can be shortened as long as the speech still fits.
+        if (maxFrames is null && room >= Math.Ceiling(tokens / TokensPerSecondEstimate * FrameRate))
+            return (int)room;
+
+        throw new ArgumentException(
+            $"The voice ({voicePositions} positions), a chunk of {tokens} text tokens and " +
+            $"{(maxFrames is null ? "about " : "MaxFrames = ")}{estimate} frames do not fit in the model's " +
+            $"{capacity} cache positions. Use a shorter voice clip" +
+            (maxFrames is null ? " or shorter sentences." : " or lower MaxFrames."),
+            nameof(maxFrames));
+    }
+
     private IEnumerable<float[]> RunFlowChunk(
-        PocketTtsState baseState, string chunk, PocketTtsGenerationOptions options, Random random,
+        PocketTtsState baseState, ChunkPlan chunk, PocketTtsGenerationOptions options, Random random,
         CancellationToken cancellationToken)
     {
-        var (_, guess) = _text.PreparePrompt(chunk);
-        var framesAfterEos = options.FramesAfterEos ?? _bundle.RecommendedFramesAfterEos ?? guess + 2;
-        var ids = _text.Tokenize(chunk);
-        var frameLimit = options.MaxFrames
-            ?? (int)Math.Ceiling((ids.Length / TokensPerSecondEstimate + GenerationPaddingSeconds) * FrameRate);
+        var (ids, frameLimit, framesAfterEos) = chunk;
 
         using var state = baseState.Borrow();
         using (var textIds = OrtValue.CreateTensorValueFromMemory(ids, [1, ids.Length]))
@@ -717,6 +790,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         ArgumentNullException.ThrowIfNull(voice);
+        _ = voice.State;
         options = CheckOptions(options);
     }
 
@@ -727,6 +801,8 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     private static PocketTtsGenerationOptions CheckOptions(PocketTtsGenerationOptions? options)
     {
         options ??= new PocketTtsGenerationOptions();
+        // Throws for a disposed voice when the call is made rather than during the generation.
+        _ = options.PreparedVoice?.State;
         OptionChecks.NonNegative(options.Temperature, nameof(PocketTtsGenerationOptions.Temperature));
         OptionChecks.Positive(options.LsdSteps, nameof(PocketTtsGenerationOptions.LsdSteps));
         if (options.MaxFrames is { } maxFrames)
@@ -773,6 +849,16 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         return candidates.FirstOrDefault(File.Exists) ?? throw new FileNotFoundException(
             $"Predefined voice '{voice}' was not found. Download languages/{Language}/embeddings/{voice}.safetensors " +
             "from the gated kyutai/pocket-tts repository and pass its folder as voicesDirectory.");
+    }
+
+    internal static string ResolveLanguage(string root, string language)
+    {
+        if (language == "english")
+            return DefaultLanguage;
+        if (Directory.Exists(Path.Combine(root, language)))
+            return language;
+        // Bundle names end in a date written yyyy-mm. Upstream also accepts yyyy_mm.
+        return Regex.Replace(language, @"_(\d{4})_(\d{2})(?!\d)", "_$1-$2");
     }
 
     private static string ResolveBundleDirectory(string root, string language)
