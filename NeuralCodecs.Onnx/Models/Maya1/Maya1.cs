@@ -264,7 +264,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// when the last 14 tokens are the same 7 tokens twice, and the repeat is not returned.
     /// </remarks>
     /// <exception cref="ArgumentException">
-    /// The text or description is empty, or the length settings are invalid for the prompt.
+    /// The text or description is empty, the length settings are invalid for the prompt, or
+    /// <see cref="Maya1Config.GenerationOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
@@ -273,10 +274,46 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         return GenerateTokens(text, options, CancellationToken.None);
     }
 
+    /// <summary>
+    /// Generates <see cref="Maya1Config.GenerationOptions.NumReturnSequences"/> candidate token
+    /// sequences, best first. More than one needs beam search:
+    /// <see cref="Maya1Config.GenerationOptions.NumBeams"/> at least as large and
+    /// <see cref="SamplingOptions.DoSample"/> false. Decode a sequence with
+    /// <see cref="DecodeAudioTokens"/>.
+    /// </summary>
+    /// <param name="text">The text to generate tokens for.</param>
+    /// <param name="options">Options for token generation (null for defaults).</param>
+    /// <param name="cancellationToken">Checked between model steps.</param>
+    /// <remarks>
+    /// With <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/>, each beam search
+    /// result is cut before its first repeated frame after the search, which does not stop it early.
+    /// </remarks>
+    public IReadOnlyList<long[]> GenerateTokenSequences(
+        string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Generate(text, options ?? Maya1Config.GenerationOptions.Default, cancellationToken);
+    }
+
     private long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
     {
         options ??= Maya1Config.GenerationOptions.Default;
+        RequireSingleSequence(options);
+        return Generate(text, options, cancellationToken)[0];
+    }
 
+    private static void RequireSingleSequence(Maya1Config.GenerationOptions options)
+    {
+        if (options.NumReturnSequences > 1)
+            throw new ArgumentException(
+                $"{nameof(options.NumReturnSequences)} is {options.NumReturnSequences}, but this method returns " +
+                $"one result. Use {nameof(GenerateTokenSequences)} and {nameof(DecodeAudioTokens)}.",
+                nameof(options));
+    }
+
+    private long[][] Generate(string text, Maya1Config.GenerationOptions options, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         var promptTokens = BuildPromptTokens(text, options.Description);
 
         using var generatorParams = new GeneratorParams(_model);
@@ -286,6 +323,17 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         try
         {
             generator.AppendTokens(promptTokens);
+
+            if (options.NumBeams > 1)
+            {
+                // Sequences are read only after the search (see ReadBeamSequences).
+                while (!generator.IsDone())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    generator.GenerateNextToken();
+                }
+                return ReadBeams(generator, options, promptTokens.Length);
+            }
 
             var tokenList = new List<long>(options.MaxLength - promptTokens.Length);
             var loopDetector = options.DetectRepetitionLoops ? new Maya1RepetitionDetector() : null;
@@ -311,12 +359,25 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
                 }
             }
 
-            return [.. tokenList];
+            return [[.. tokenList]];
         }
         finally
         {
             generator.Dispose();
         }
+    }
+
+    private long[][] ReadBeams(Generator generator, Maya1Config.GenerationOptions options, int promptLength)
+    {
+        // The end tokens of genai_config.json are Maya1's only stop tokens.
+        var results = GenAiTokens.ReadBeamSequences(
+            generator, options.NumReturnSequences, promptLength, _endTokenIds, stopTokenId: null);
+        if (options.DetectRepetitionLoops)
+        {
+            for (int i = 0; i < results.Length; i++)
+                results[i] = Maya1RepetitionDetector.CutAtRepeat(results[i]);
+        }
+        return results;
     }
 
     #endregion Token Generation
@@ -340,10 +401,13 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <remarks>
     /// If <see cref="Maya1Config.GenerationOptions.DetectRepetitionLoops"/> is enabled, the newest
     /// six tokens are held back until they cannot be part of a repeated frame, so a repeat is
-    /// never yielded.
+    /// never yielded. With beam search (<see cref="Maya1Config.GenerationOptions.NumBeams"/>
+    /// above 1) the beams change until the search ends, so the tokens of the best sequence are
+    /// yielded after generation.
     /// </remarks>
     /// <exception cref="ArgumentException">
-    /// The text or description is empty, or the length settings are invalid for the prompt.
+    /// The text or description is empty, the length settings are invalid for the prompt, or
+    /// <see cref="Maya1Config.GenerationOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
@@ -355,6 +419,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= Maya1Config.GenerationOptions.Default;
+        RequireSingleSequence(options);
 
         var promptTokens = BuildPromptTokens(text, options.Description);
 
@@ -365,6 +430,23 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         try
         {
             generator.AppendTokens(promptTokens);
+
+            if (options.NumBeams > 1)
+            {
+                while (!generator.IsDone())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                    generator.GenerateNextToken();
+                }
+
+                foreach (var token in ReadBeams(generator, options, promptTokens.Length)[0])
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    yield return token;
+                }
+                yield break;
+            }
 
             // With loop detection on, the newest tokens are held back until they cannot complete a
             // repeated frame, so the repeat is never yielded. That delays output by six tokens.
@@ -470,29 +552,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
         try
         {
-            var allTokens = GenerateTokens(text, options, cancellationToken);
-
-            var audioTokens = ExtractAudioTokens(allTokens);
-
-            if (audioTokens.Length == 0)
-            {
-                Trace.TraceWarning("Maya1 generated no audio tokens.");
-                return [];
-            }
-
-            var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd);
-            var audio = DecodeAndDispose(snacCodes);
-
-            if (audio.Length > WarmupSamples)
-            {
-                var trimmedLength = audio.Length - WarmupSamples;
-                var trimmedAudio = new float[trimmedLength];
-                Array.Copy(audio, WarmupSamples, trimmedAudio, 0, trimmedLength);
-
-                return trimmedAudio;
-            }
-
-            return audio;
+            return DecodeAudioTokens(GenerateTokens(text, options, cancellationToken));
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -504,6 +564,28 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
                 ex
             );
         }
+    }
+
+    /// <summary>
+    /// Decodes one generated token sequence to audio, as
+    /// <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> does, including the
+    /// warmup trim.
+    /// </summary>
+    /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or GenerateTokens.</param>
+    /// <returns>Audio samples, empty when the tokens hold no audio.</returns>
+    public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var audioTokens = ExtractAudioTokens(tokens);
+        if (audioTokens.Length == 0)
+        {
+            Trace.TraceWarning("Maya1 generated no audio tokens.");
+            return [];
+        }
+
+        var snacCodes = Maya1TokenConverter.ConvertTokensToSnacCodes(audioTokens.AsSpan(), Maya1Config.SpecialTokens.CodeEnd);
+        var audio = DecodeAndDispose(snacCodes);
+        return audio.Length > WarmupSamples ? audio[WarmupSamples..] : audio;
     }
 
     /// <summary>
@@ -522,7 +604,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <remarks>
     /// Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks
     /// match <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> without clicks at
-    /// the joins. A chunk is decoded once the four frames after it have been generated.
+    /// the joins. A chunk is decoded once the four frames after it have been generated. With beam
+    /// search the first chunk is yielded after generation ends.
     /// </remarks>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
@@ -624,6 +707,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         options ??= Maya1Config.GenerationOptions.Default;
         options.Validate();
+        RequireSingleSequence(options);
         CheckDescription(options.Description, nameof(options));
         return options;
     }

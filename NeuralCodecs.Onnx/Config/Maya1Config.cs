@@ -138,12 +138,15 @@ public class Maya1Config : IModelConfig
         public float LengthPenalty { get; set; } = 1.0f;
 
         /// <summary>
-        /// Number of beams for beam search. Default: 1 (greedy).
+        /// Number of beams. Above 1 uses beam search, which does not sample, so
+        /// <see cref="SamplingOptions.DoSample"/> must be false. Streaming methods then return
+        /// output only after the search finishes. Default: 1.
         /// </summary>
         public int NumBeams { get; set; } = 1;
 
         /// <summary>
-        /// Number of sequences to return. Default: 1.
+        /// Number of sequences <c>GenerateTokenSequences</c> returns, at most
+        /// <see cref="NumBeams"/>. Methods that return one result require 1. Default: 1.
         /// </summary>
         public int NumReturnSequences { get; set; } = 1;
 
@@ -158,7 +161,10 @@ public class Maya1Config : IModelConfig
             OptionChecks.Positive(MaxLength, nameof(MaxLength));
             OptionChecks.InRange(MinLength, 0, MaxLength, nameof(MinLength));
             OptionChecks.Positive(NumBeams, nameof(NumBeams));
-            OptionChecks.Positive(NumReturnSequences, nameof(NumReturnSequences));
+            OptionChecks.InRange(NumReturnSequences, 1, NumBeams, nameof(NumReturnSequences));
+            if (NumBeams > 1 && DoSample && TopK != 1)
+                throw new ArgumentOutOfRangeException(nameof(NumBeams), NumBeams,
+                    "Beam search does not sample. Set DoSample to false to use more than one beam.");
         }
 
         /// <summary>

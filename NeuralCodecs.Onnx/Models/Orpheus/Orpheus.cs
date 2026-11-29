@@ -217,6 +217,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
     /// <returns>Array containing generated tokens</returns>
+    /// <exception cref="ArgumentException">
+    /// <see cref="GenerationOptions.NumReturnSequences"/> is above 1, or the length settings are
+    /// invalid for the prompt.
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, GenerationOptions? options = null)
     {
@@ -224,10 +228,45 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         return GenerateTokens(text, options, CancellationToken.None);
     }
 
+    /// <summary>
+    /// Generates <see cref="GenerationOptions.NumReturnSequences"/> candidate token sequences,
+    /// best first. More than one needs beam search: <see cref="GenerationOptions.NumBeams"/> at
+    /// least as large and <see cref="SamplingOptions.DoSample"/> false. Decode a sequence with
+    /// <see cref="DecodeAudioTokens"/>.
+    /// </summary>
+    /// <param name="text">Text to synthesize</param>
+    /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Checked between model steps.</param>
+    /// <remarks>
+    /// Beam search scores whole sequences, including the tokens the model produces after
+    /// <see cref="GenerationOptions.StopTokenId"/>, which are then removed from the results.
+    /// </remarks>
+    public IReadOnlyList<long[]> GenerateTokenSequences(
+        string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return Generate(text, options ?? GenerationOptions.Default, cancellationToken);
+    }
+
     private long[] GenerateTokens(string text, GenerationOptions? options, CancellationToken cancellationToken)
     {
         options ??= GenerationOptions.Default;
+        RequireSingleSequence(options);
+        return Generate(text, options, cancellationToken)[0];
+    }
 
+    private static void RequireSingleSequence(GenerationOptions options)
+    {
+        if (options.NumReturnSequences > 1)
+            throw new ArgumentException(
+                $"{nameof(options.NumReturnSequences)} is {options.NumReturnSequences}, but this method returns " +
+                $"one result. Use {nameof(GenerateTokenSequences)} and {nameof(DecodeAudioTokens)}.",
+                nameof(options));
+    }
+
+    private long[][] Generate(string text, GenerationOptions options, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         string prompt = FormatPrompt(text, options.Voice, options.UseSpecialTokens);
         using var sequences = _tokenizer.Encode(prompt);
 
@@ -238,6 +277,17 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         try
         {
             generator.AppendTokenSequences(sequences);
+
+            if (options.NumBeams > 1)
+            {
+                // Sequences are read only after the search (see ReadBeamSequences).
+                while (!generator.IsDone())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    generator.GenerateNextToken();
+                }
+                return ReadBeams(generator, options, sequences[0].Length);
+            }
 
             var allTokens = new List<long>();
             int sequenceLength = generator.GetSequence(0).Length;
@@ -261,13 +311,17 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                     break;
             }
 
-            return [.. allTokens];
+            return [[.. allTokens]];
         }
         finally
         {
             generator.Dispose();
         }
     }
+
+    private long[][] ReadBeams(Generator generator, GenerationOptions options, int promptLength) =>
+        GenAiTokens.ReadBeamSequences(
+            generator, options.NumReturnSequences, promptLength, _endTokenIds, options.StopTokenId);
 
     #endregion Synchronous Token Generation
 
@@ -280,6 +334,14 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <param name="options">Generation options (null for defaults)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Async enumerable of generated tokens</returns>
+    /// <remarks>
+    /// With beam search (<see cref="GenerationOptions.NumBeams"/> above 1) the beams change until
+    /// the search ends, so the tokens of the best sequence are yielded after generation.
+    /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// <see cref="GenerationOptions.NumReturnSequences"/> is above 1, or the length settings are
+    /// invalid for the prompt.
+    /// </exception>
     public async IAsyncEnumerable<long> GenerateTokensAsync(
         string text,
         GenerationOptions? options = null,
@@ -287,6 +349,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         options ??= GenerationOptions.Default;
+        RequireSingleSequence(options);
 
         string prompt = FormatPrompt(text, options.Voice, options.UseSpecialTokens);
         using var sequences = _tokenizer.Encode(prompt);
@@ -298,6 +361,24 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         try
         {
             generator.AppendTokenSequences(sequences);
+
+            if (options.NumBeams > 1)
+            {
+                while (!generator.IsDone())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                    generator.GenerateNextToken();
+                }
+
+                foreach (var token in ReadBeams(generator, options, sequences[0].Length)[0])
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    yield return token;
+                }
+                yield break;
+            }
+
             int sequenceLength = generator.GetSequence(0).Length;
 
             while (!generator.IsDone())
@@ -383,16 +464,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         try
         {
-            var allTokens = GenerateTokens(text, options, cancellationToken);
-            var audioTokens = ExtractAudioTokens(allTokens);
-
-            if (audioTokens.Length == 0)
-            {
-                return [];
-            }
-
-            var snacCodes = OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens);
-            return DecodeAndDispose(snacCodes);
+            return DecodeAudioTokens(GenerateTokens(text, options, cancellationToken));
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -404,6 +476,22 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
                 ex
             );
         }
+    }
+
+    /// <summary>
+    /// Decodes one generated token sequence to audio, as
+    /// <see cref="GenerateSpeech(string, GenerationOptions?)"/> does.
+    /// </summary>
+    /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or GenerateTokens.</param>
+    /// <returns>Audio samples, empty when the tokens hold no complete audio frame.</returns>
+    public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var audioTokens = ExtractAudioTokens(tokens);
+        if (audioTokens.Length == 0)
+            return [];
+
+        return DecodeAndDispose(OrpheusTokenConverter.ConvertTokensToSnacCodes(audioTokens));
     }
 
     /// <summary>
@@ -420,7 +508,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <remarks>
     /// Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks
     /// match <see cref="GenerateSpeech(string, GenerationOptions?)"/> without clicks at the joins.
-    /// A chunk is decoded once the four frames after it have been generated.
+    /// A chunk is decoded once the four frames after it have been generated. With beam search the
+    /// first chunk is yielded after generation ends.
     /// </remarks>
     public async IAsyncEnumerable<float[]> GenerateSpeechAsync(
         string text,
@@ -522,6 +611,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         options ??= GenerationOptions.Default;
         options.Validate();
+        RequireSingleSequence(options);
         return options;
     }
 
