@@ -67,13 +67,14 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
     /// <param name="config">
-    /// Model configuration. Its <see cref="NeuCodecConfig.Device"/> selects the decoder device, and
+    /// Model configuration. Its <see cref="NeuCodecConfig.Device"/> is the default decoder device, and
     /// decoding rejects codes outside <see cref="NeuCodecConfig.MinCode"/>..<see
     /// cref="NeuCodecConfig.MaxCode"/>.
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. <see
-    /// cref="OnnxRuntimeOptions.Device"/> is ignored. The decoder defaults to CPU because on CUDA
+    /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
+    /// take precedence over the configured device. The decoder defaults to CPU because on CUDA
     /// it is about 12x slower (RTF 0.29 vs 0.016 on an RTX 3090): ORT adds 177 Memcpy nodes around
     /// ops with no CUDA kernel.
     /// </param>
@@ -86,7 +87,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
             throw new ArgumentNullException(nameof(modelPath));
 
         if (!File.Exists(modelPath))
-            throw new FileNotFoundException($"Model file not found: {modelPath}");
+            throw new LoadException($"Model file not found: {modelPath}", "NeuCodec-Decoder", modelPath);
 
         _modelPath = modelPath;
         _config = config ?? new NeuCodecConfig();
@@ -94,18 +95,9 @@ public class NeuCodec : INeuralCodec<AudioCodes>
 
         try
         {
-            var device = _config.Device ?? DeviceConfiguration.CUDA();
-            if (runtimeOptions?.Device is { } requested && requested != device)
-                System.Diagnostics.Trace.TraceWarning(
-                    $"NeuCodec decoder ignored requested device {requested.Type}:{requested.Index} and is using " +
-                    $"{device.Type}:{device.Index}. Set NeuCodecConfig.Device to change it.");
-
-            if (!string.IsNullOrEmpty(runtimeOptions?.ExecutionProviderName))
-                System.Diagnostics.Trace.TraceWarning(
-                    $"NeuCodec decoder ignored execution provider '{runtimeOptions.ExecutionProviderName}' and is using {device.Type}:{device.Index}.");
-
-            _sessionManager = new OnnxSessionManager((runtimeOptions ?? new OnnxRuntimeOptions()) with { Device = device, ExecutionProviderName = null }, new OnnxRuntimeOptions
+            _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
+                Device = _config.Device ?? DeviceConfiguration.CPU,
                 IntraOpNumThreads = Environment.ProcessorCount,
                 InterOpNumThreads = 1
             });
@@ -119,10 +111,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Initializes the decoder and the encoder model, which enables <see cref="Encode"/> and <see cref="EncodeAudio"/>.
+    /// Initializes the encoder and decoder models, which enables <see cref="Encode"/>.
     /// </summary>
-    /// <param name="modelPath">Path to the NeuCodec ONNX decoder</param>
-    /// <param name="encoderModelPath">Path to the NeuCodec ONNX encoder</param>
+    /// <param name="encoderPath">Path to the NeuCodec ONNX encoder</param>
+    /// <param name="decoderPath">Path to the NeuCodec ONNX decoder</param>
     /// <param name="config">
     /// Model configuration (null for defaults). Its <see cref="NeuCodecConfig.Device"/> selects the
     /// decoder device (CPU by default).
@@ -132,12 +124,12 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// cref="OnnxRuntimeOptions.Device"/> and <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
     /// select the encoder's device (CUDA by default) and do not affect the decoder.
     /// </param>
-    public NeuCodec(string modelPath, string encoderModelPath, NeuCodecConfig? config, OnnxRuntimeOptions? runtimeOptions)
-        : this(modelPath, config, runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null })
+    public NeuCodec(string encoderPath, string decoderPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+        : this(decoderPath, config, runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null })
     {
         try
         {
-            _encoder = new NeuCodecEncoder(encoderModelPath, runtimeOptions);
+            _encoder = new NeuCodecEncoder(encoderPath, runtimeOptions);
         }
         catch
         {
@@ -152,14 +144,14 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <param name="audio">Mono audio waveform at 16 kHz</param>
     /// <returns>FSQ codes at 50 Hz</returns>
     /// <exception cref="InvalidOperationException">No encoder model was provided</exception>
-    public int[] EncodeAudio(float[] audio)
+    internal int[] EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoder is null)
             throw new InvalidOperationException(
-                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderModelPath.");
+                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.");
 
         return _encoder.Encode(audio);
     }
@@ -176,7 +168,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoder is null)
             throw new CodecException(
-                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderModelPath.",
+                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.",
                 "NeuCodec", CodecOperation.Encoding);
 
         var codes = _encoder.Encode(audio.Span);
@@ -232,7 +224,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentOutOfRangeException">
     /// A code is outside <see cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
     /// </exception>
-    public float[,,] DecodeToAudio(int[,,] codes)
+    internal float[,,] DecodeToAudio(int[,,] codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
@@ -322,7 +314,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="codes">FSQ codes array with shape [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>
-    public float[] DecodeToMonoAudio(int[] codes)
+    internal float[] DecodeToMonoAudio(int[] codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return DecodeToMonoAudio(codes.AsSpan());
@@ -333,7 +325,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="codes">FSQ codes span with shape [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>
-    public float[] DecodeToMonoAudio(ReadOnlySpan<int> codes)
+    internal float[] DecodeToMonoAudio(ReadOnlySpan<int> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int seqLength = codes.Length;
@@ -360,7 +352,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <param name="codes">FSQ codes span</param>
     /// <param name="destination">Destination span for audio output</param>
     /// <returns>Number of samples written</returns>
-    public int DecodeToMonoAudio(ReadOnlySpan<int> codes, Span<float> destination)
+    internal int DecodeToMonoAudio(ReadOnlySpan<int> codes, Span<float> destination)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var audio = DecodeToMonoAudio(codes);
@@ -375,7 +367,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="codes">FSQ codes as long array</param>
     /// <returns>Decoded mono audio waveform</returns>
-    public float[] DecodeToMonoAudio(long[] codes)
+    internal float[] DecodeToMonoAudio(long[] codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return DecodeToMonoAudio(codes.AsSpan());
@@ -389,7 +381,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentOutOfRangeException">
     /// A code is outside <see cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
     /// </exception>
-    public float[] DecodeToMonoAudio(ReadOnlySpan<long> codes)
+    internal float[] DecodeToMonoAudio(ReadOnlySpan<long> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -429,7 +421,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </remarks>
     /// <param name="batchCodes">FSQ code sequences</param>
     /// <returns>Decoded audio waveforms, in input order</returns>
-    public List<float[]> DecodeBatch(List<int[]> batchCodes)
+    internal List<float[]> DecodeBatch(List<int[]> batchCodes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (batchCodes == null || batchCodes.Count == 0)
@@ -444,7 +436,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="batchCodes">FSQ code sequences</param>
     /// <returns>Decoded audio waveforms, in input order</returns>
-    public List<float[]> DecodeBatch(ReadOnlySpan<int[]> batchCodes)
+    internal List<float[]> DecodeBatch(ReadOnlySpan<int[]> batchCodes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (batchCodes.IsEmpty)
@@ -489,7 +481,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <param name="codes">FSQ codes array</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Task containing decoded mono audio waveform</returns>
-    public async Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
+    internal async Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return await Task.Run(() =>
@@ -505,7 +497,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <param name="codes">FSQ codes as ReadOnlyMemory</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Task containing decoded mono audio waveform</returns>
-    public async Task<float[]> DecodeToMonoAudioAsync(ReadOnlyMemory<int> codes, CancellationToken cancellationToken = default)
+    internal async Task<float[]> DecodeToMonoAudioAsync(ReadOnlyMemory<int> codes, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return await Task.Run(() =>
@@ -522,10 +514,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if valid, false otherwise</returns>
-    public static bool ValidateFSQCodes(ReadOnlySpan<int> codes) => FullRange.ValidateCodes(codes);
+    internal static bool ValidateFSQCodes(ReadOnlySpan<int> codes) => FullRange.ValidateCodes(codes);
 
     /// <inheritdoc cref="ValidateFSQCodes(ReadOnlySpan{int})"/>
-    public static bool ValidateFSQCodes(int[] codes) => codes is not null && FullRange.ValidateCodes(codes.AsSpan());
+    internal static bool ValidateFSQCodes(int[] codes) => codes is not null && FullRange.ValidateCodes(codes.AsSpan());
 
     private static readonly NeuCodecConfig FullRange = new();
 

@@ -48,7 +48,7 @@ public sealed class NeuCodecEncoder : IDisposable
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
         if (!File.Exists(modelPath))
-            throw new FileNotFoundException($"Encoder model file not found: {modelPath}");
+            throw new LoadException($"Encoder model file not found: {modelPath}", "NeuCodec-Encoder", modelPath);
 
         try
         {
