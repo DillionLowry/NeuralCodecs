@@ -40,7 +40,7 @@ public class ParakeetConfig : IModelConfig
         public const string Large_1_1B = "parakeet-ctc-1.1b";
 
         /// <summary>Every model size.</summary>
-        public static readonly string[] All = [Small_0_6B, Large_1_1B];
+        public static IReadOnlyList<string> All { get; } = Array.AsReadOnly<string>([Small_0_6B, Large_1_1B]);
     }
 
     /// <summary>
@@ -50,7 +50,7 @@ public class ParakeetConfig : IModelConfig
     {
         public const string English = "en";
 
-        public static readonly string[] All = [English];
+        public static IReadOnlyList<string> All { get; } = Array.AsReadOnly<string>([English]);
     }
 
     /// <summary>
