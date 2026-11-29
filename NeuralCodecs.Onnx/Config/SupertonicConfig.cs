@@ -10,7 +10,8 @@ namespace NeuralCodecs.Onnx.Config;
 public class SupertonicConfig : IModelConfig
 {
     /// <summary>
-    /// Gets or sets the device configuration for model execution.
+    /// Not read by the model, which defaults to CPU. Choose the device with
+    /// <see cref="OnnxRuntimeOptions.Device"/>.
     /// </summary>
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
