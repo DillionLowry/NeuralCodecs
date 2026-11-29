@@ -221,7 +221,7 @@ public class Qwen3TTSConfig : IModelConfig
         /// Attention dropout used in training. Informational.
         /// </summary>
         [JsonPropertyName("attention_dropout")]
-        public int AttentionDropout { get; set; } = 0;
+        public float AttentionDropout { get; set; }
 
         /// <summary>
         /// Codec token that starts the audio codes, after the codec prefix.
@@ -491,7 +491,7 @@ public class Qwen3TTSConfig : IModelConfig
         /// Attention dropout used in training. Informational.
         /// </summary>
         [JsonPropertyName("attention_dropout")]
-        public int AttentionDropout { get; set; } = 0;
+        public float AttentionDropout { get; set; }
 
         /// <summary>
         /// Attention head dimension.

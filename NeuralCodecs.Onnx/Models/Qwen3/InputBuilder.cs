@@ -74,7 +74,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 for (int idx = 0; idx < B; idx++)
                 {
                     var ids = inputIds[idx];
-                    var language = languages[idx];
+                    var language = string.IsNullOrEmpty(languages[idx]) ? "auto" : languages[idx];
                     var speaker = speakers != null && idx < speakers.Count ? speakers[idx] : null;
 
                     // Single TextProject call for [bos, eos, pad]. MakeIds2D pins the array
@@ -104,7 +104,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     {
                         if (!string.IsNullOrEmpty(speaker) &&
                             config.Talker.SpkId != null &&
-                            config.Talker.SpkId.TryGetValue(speaker.ToLower(), out int spkId))
+                            config.Talker.SpkId.TryGetValue(speaker.ToLowerInvariant(), out int spkId))
                         {
                             using var spkOrt = MakeIds2DSmall(spkId, 1, 1);
                             speakerEmbed = scope.Own(embeddings.CodecEmbed(spkOrt));
@@ -132,7 +132,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     if ((string.Equals(language, "chinese", StringComparison.OrdinalIgnoreCase) ||
                          string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase)) &&
                         !string.IsNullOrEmpty(speaker) &&
-                        config.Talker.SpkIsDialect?.TryGetValue(speaker.ToLower(), out var dialectObj) == true &&
+                        config.Talker.SpkIsDialect?.TryGetValue(speaker.ToLowerInvariant(), out var dialectObj) == true &&
                         dialectObj is string dialect &&
                         config.Talker.CodecLanguageId?.TryGetValue(dialect.ToLowerInvariant(), out int dialectId) == true)
                     {

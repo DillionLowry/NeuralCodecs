@@ -35,8 +35,9 @@ public interface IQwenTTS
 
 
     /// <summary>
-    /// Yields audio chunks as they are generated, enabling low-latency playback. The enumerator
-    /// must be fully consumed or disposed to release ONNX resources.
+    /// Yields audio chunks as they are generated, enabling low-latency playback. Arguments are
+    /// checked when this is called. The enumerator must be fully consumed or disposed to release
+    /// ONNX resources.
     /// </summary>
     IEnumerable<StreamingChunk> GenerateStreaming(StreamingOptions options, CancellationToken cancellationToken = default);
 
@@ -52,7 +53,7 @@ public interface IQwenTTS
         int maxNewTokens = 1024,
         int chunkSizeFrames = 10,
         bool decodeChunks = true,
-        int overlapFrames = 1,
+        int overlapFrames = 3,
         int? seed = null);
 
     /// <summary>

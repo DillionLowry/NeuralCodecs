@@ -30,6 +30,13 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         public int DecodeUpsampleRate => _decodeUpsampleRate;
 
+        // Context decoded ahead of each window after the first, and the crossfade between windows.
+        private const int WindowWarmupFrames = 72;
+        private const int WindowFadeSamples = 480;
+
+        // Frames that fit the decoder's output buffer, learned from the first run.
+        private int _capacityFrames = int.MaxValue;
+
         /// <summary>
         /// Initializes tokenizer with configurable sample rates and quantizers.
         /// </summary>
@@ -39,7 +46,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// <param name="outputSr">Output audio sample rate. Default: 24000.</param>
         /// <param name="encodeDownsampleRate">Downsampling rate for encoding. Default: 1920.</param>
         /// <param name="decodeUpsampleRate">Upsampling rate for decoding. Default: 1920.</param>
-        /// <param name="numQuantizers">Number of quantizers in codec. Default: 16.</param>
         /// <param name="paddingValue">Padding value for audio. Default: 0.</param>
         /// <param name="paddingSide">Padding direction: "left" or "right". Default: "right".</param>
         public Tokenizer12Hz(
@@ -49,7 +55,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             int outputSr = 24000,
             int encodeDownsampleRate = 1920,
             int decodeUpsampleRate = 1920,
-            int numQuantizers = 16,
             float paddingValue = 0f,
             string paddingSide = "right")
         {
@@ -146,40 +151,67 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         }
 
         /// <summary>
-        /// Decodes codec codes back into audio waveforms.
+        /// Decodes codec codes back into audio waveforms. The exported graph writes a fixed-length
+        /// buffer (about 1023 frames), so longer sequences are decoded in overlapping windows.
         /// </summary>
         /// <param name="audioCodesList">List of codec codes to decode.</param>
-        /// <returns>Decoded audio waveforms and sample rate.</returns>
+        /// <returns>Decoded audio waveforms and sample rate. No frames give no samples.</returns>
         public (List<float[]> Wavs, int SampleRate) Decode(
             List<(long[] Codes, int Frames, int Groups)> audioCodesList)
         {
-            int B = audioCodesList.Count;
+            var wavs = new float[audioCodesList.Count][];
+            var together = new List<int>(audioCodesList.Count);
+            for (int i = 0; i < wavs.Length; i++)
+            {
+                var frames = audioCodesList[i].Frames;
+                if (frames == 0)
+                    wavs[i] = [];
+                else if (frames <= _capacityFrames)
+                    together.Add(i);
+            }
 
-            int maxLen = 0;
-            for (int i = 0; i < B; i++)
-                if (audioCodesList[i].Frames > maxLen) maxLen = audioCodesList[i].Frames;
+            if (together.Count > 0)
+            {
+                var decoded = DecodeBatch([.. together.Select(i => audioCodesList[i])]);
+                for (int k = 0; k < together.Count; k++)
+                    wavs[together[k]] = decoded[k]!;
+            }
 
-            int Q = audioCodesList[0].Groups;
+            // Left for windows: sequences longer than the buffer, including any the run above cut off.
+            for (int i = 0; i < wavs.Length; i++)
+                wavs[i] ??= DecodeLong(audioCodesList[i]);
+
+            return ([.. wavs], _outputSr);
+        }
+
+        /// <summary>
+        /// Decodes sequences in one run. An entry is null when it did not fit the output buffer.
+        /// </summary>
+        private float[]?[] DecodeBatch(List<(long[] Codes, int Frames, int Groups)> sequences)
+        {
+            int B = sequences.Count;
+            int maxLen = sequences.Max(sequence => sequence.Frames);
+            int Q = sequences[0].Groups;
 
             using var codesOrt = OrtTensor.AllocLong([B, maxLen, Q]);
             var codesSpan = codesOrt.GetTensorMutableDataAsSpan<long>();
+            codesSpan.Clear();
 
             for (int i = 0; i < B; i++)
             {
-                var (codes, frames, _) = audioCodesList[i];
-                codes.AsSpan().CopyTo(codesSpan.Slice(i * maxLen * Q, frames * Q));
+                var (codes, frames, _) = sequences[i];
+                codes.AsSpan(0, frames * Q).CopyTo(codesSpan.Slice(i * maxLen * Q, frames * Q));
             }
 
             _decodeFeeds["audio_codes"] = codesOrt;
             using var results = RunDecode();
 
-            var avInfo = results[0].GetTensorTypeAndShape();
-            int L = (int)avInfo.Shape[1];
-            int resultCount = results.Count;
+            int L = (int)results[0].GetTensorTypeAndShape().Shape[1];
+            _capacityFrames = L / _decodeUpsampleRate;
 
             ReadOnlySpan<long> outLengths = default;
             bool hasOutLengths = false;
-            if (resultCount > 1)
+            if (results.Count > 1)
             {
                 try
                 {
@@ -190,21 +222,33 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             }
 
             var avSpan = results[0].GetTensorDataAsSpan<float>();
-            var wavs = new List<float[]>(B);
+            var wavs = new float[]?[B];
 
             for (int i = 0; i < B; i++)
             {
-                var (_, frames, _) = audioCodesList[i];
-                int length = Math.Min(frames * _decodeUpsampleRate, L);
+                var frames = sequences[i].Frames;
+                if (frames > _capacityFrames)
+                    continue;
+
+                int length = frames * _decodeUpsampleRate;
                 if (hasOutLengths && i < outLengths.Length && outLengths[i] > 0)
                     length = Math.Min(length, (int)outLengths[i]);
 
                 var wav = new float[length];
                 avSpan.Slice(i * L, length).CopyTo(wav);
-                wavs.Add(wav);
+                wavs[i] = wav;
             }
 
-            return (wavs, _outputSr);
+            return wavs;
+        }
+
+        private float[] DecodeLong((long[] Codes, int Frames, int Groups) codes)
+        {
+            var window = _capacityFrames;
+            var warmup = Math.Min(WindowWarmupFrames, window / 2);
+            return CodecWindows.Decode(
+                codes, window, warmup, Math.Min(WindowFadeSamples, warmup * _decodeUpsampleRate), _decodeUpsampleRate,
+                part => DecodeBatch([(part, window, codes.Groups)])[0]!);
         }
 
         /// <summary>

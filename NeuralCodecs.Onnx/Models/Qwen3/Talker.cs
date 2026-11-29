@@ -2,6 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace NeuralCodecs.Onnx.Models.Qwen3
@@ -63,6 +64,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         private OrtIoBinding? _ioBinding;
 
         private OrtValue[]? _kvCache;
+
+        // Set while a generation owns the buffers and bindings above.
+        private bool _generating;
         private OrtMemoryInfo? _gpuMem;
         private OrtMemoryInfo? _cpuMem;
 
@@ -202,6 +206,9 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// Core autoregressive loop that yields intermediate code chunks for streaming and produces
         /// the complete <see cref="GenerationResult"/> on the final yield.
         /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// Another generation on this instance has not finished. Its buffers are shared.
+        /// </exception>
         private IEnumerable<StreamingCoreOutput> GenerateCodesCore(
             OrtValue inputsEmbeds,
             OrtValue attentionMask,
@@ -216,6 +223,10 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             int? seed,
             CancellationToken cancellationToken)
         {
+            if (_generating)
+                throw new InvalidOperationException(
+                    "Another generation on this instance is still running. Finish or dispose its stream first.");
+
             var rng = seed.HasValue ? new Random(seed.Value) : _rng;
 
             var embedInfo = inputsEmbeds.GetTensorTypeAndShape();
@@ -256,10 +267,11 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 _subcodeIds = new long[subIdLen];
 
             OrtValue? logitsOrt = null, hiddenOrt = null;
-            OrtValue[]? pastKvs = null;
+            KvOutputs? pastKvs = null;
             SamplingScratch? subScratch = null;
             bool useIoBinding = false;
 
+            _generating = true;
             try
             {
                 var initMask = mask.CreateView();
@@ -276,7 +288,12 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 if (_gpuAvailable && _decodePastNames.Length > 0)
                 {
                     try { InitIoBinding(); useIoBinding = true; }
-                    catch (Exception) { CleanupIoBinding(); }
+                    catch (Exception ex)
+                    {
+                        Trace.TraceWarning(
+                            $"Qwen3 talker IO binding failed. The KV cache is copied through host memory each step: {ex.Message}");
+                        CleanupIoBinding();
+                    }
                 }
 
                 // Initialize hot-loop embed buffers. Use IO binding on GPU and pre-allocated output on CPU.
@@ -417,7 +434,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     if (framesSinceLastChunk >= chunkSizeFrames || isLastStep)
                     {
                         var chunks = ExtractChunksForBatch(
-                            allCodesFlat, batch, numGroups, lastChunkEnd, stepsFilled, eosTokenId);
+                            allCodesFlat, batch, numGroups, lastChunkEnd, stepsFilled, eosTokenId, isLastStep);
                         lastChunkEnd = stepsFilled;
 
                         var output = new StreamingCoreOutput { Chunks = chunks };
@@ -450,7 +467,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                             curEmbeds = null;
                         }
                         growEmbeds.AppendFrame(codecSumOrt.GetTensorDataAsSpan<float>());
-                        DisposeKvs(pastKvs); pastKvs = null;
+                        pastKvs?.Dispose(); pastKvs = null;
                         using var embedOrt = growEmbeds.CreateView();
                         using var maskOrt = mask.CreateView();
                         (logitsOrt, hiddenOrt, pastKvs) = RunPrefill(embedOrt, maskOrt);
@@ -461,7 +478,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                         using var maskOrt = mask.CreateView();
                         RunDecodeStepBound(codecSumOrt, maskOrt, isFirst ? pastKvs : null,
                             out logitsOrt, out hiddenOrt);
-                        if (isFirst) { DisposeKvs(pastKvs); pastKvs = null; }
+                        if (isFirst) { pastKvs?.Dispose(); pastKvs = null; }
                     }
                     else
                     {
@@ -469,17 +486,19 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                         _decodeInputs[_decode.InputNames[0]] = codecSumOrt;
                         _decodeInputs[_decode.InputNames[1]] = maskOrt;
                         if (pastKvs != null)
-                            for (int i = 0; i < _decodePastNames.Length && i < pastKvs.Length; i++)
+                            for (int i = 0; i < _decodePastNames.Length && i < pastKvs.Count; i++)
                                 _decodeInputs[_decodePastNames[i]] = pastKvs[i];
 
-                        // Copy decode outputs into pre-allocated buffers.
-                        using var decRes = _decode.Run(_runOpts, _decodeInputs);
+                        // The new cache stays in the run's own outputs. The previous one is released.
+                        var decRes = _decode.Run(_runOpts, _decodeInputs);
+                        pastKvs?.Dispose();
+                        pastKvs = new KvOutputs(decRes, 2);
+
+                        // Copy logits and hidden states into the pre-allocated buffers.
                         decRes[0].GetTensorDataAsSpan<float>().CopyTo(_preLogits.GetTensorMutableDataAsSpan<float>());
                         decRes[1].GetTensorDataAsSpan<float>().CopyTo(_preHidden.GetTensorMutableDataAsSpan<float>());
                         logitsOrt = _preLogits;
                         hiddenOrt = _preHidden;
-                        DisposeKvs(pastKvs);
-                        pastKvs = ExtractKvOutputs(decRes, 2);
                     }
                 }
             }
@@ -494,35 +513,40 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 if (hiddenOrt != null && hiddenOrt != _preHidden) hiddenOrt.Dispose();
                 CleanupIoBinding();
                 _embeddings.CleanupHotLoop();
-                DisposeKvs(pastKvs);
+                pastKvs?.Dispose();
                 curEmbeds?.Dispose();
+                _generating = false;
             }
         }
 
-        private (OrtValue logitsOrt, OrtValue hiddenOrt, OrtValue[] pastKvs)
+        private (OrtValue logitsOrt, OrtValue hiddenOrt, KvOutputs pastKvs)
             RunPrefill(OrtValue embeds, OrtValue mask)
         {
             _prefillInputs[_prefill.InputNames[0]] = embeds;
             _prefillInputs[_prefill.InputNames[1]] = mask;
-            using var res = _prefill.Run(_runOpts, _prefillInputs);
-            return (OrtTensor.CloneFloat(res[0]), OrtTensor.CloneFloat(res[1]), ExtractKvOutputs(res, 2));
+            var res = _prefill.Run(_runOpts, _prefillInputs);
+            try
+            {
+                return (OrtTensor.CloneFloat(res[0]), OrtTensor.CloneFloat(res[1]), new KvOutputs(res, 2));
+            }
+            catch
+            {
+                res.Dispose();
+                throw;
+            }
         }
 
-        private static OrtValue[] ExtractKvOutputs(IDisposableReadOnlyCollection<OrtValue> res, int start)
+        /// <summary>
+        /// The KV cache outputs of one run, which start at output <paramref name="first"/>. Owns the
+        /// run's results, so the cache is fed to the next step without being copied.
+        /// </summary>
+        private sealed class KvOutputs(IDisposableReadOnlyCollection<OrtValue> results, int first) : IDisposable
         {
-            // Use IReadOnlyCollection<T>.Count to avoid enumerating the result.
-            int total = ((IReadOnlyCollection<OrtValue>)res).Count;
-            int count = Math.Max(0, total - start);
-            var kvs = new OrtValue[count];
-            for (int i = 0; i < count; i++)
-            {
-                var info = res[start + i].GetTensorTypeAndShape();
-                var dst = OrtTensor.AllocFloat(info.Shape);
-                res[start + i].GetTensorDataAsSpan<float>()
-                               .CopyTo(dst.GetTensorMutableDataAsSpan<float>());
-                kvs[i] = dst;
-            }
-            return kvs;
+            public int Count => Math.Max(0, results.Count - first);
+
+            public OrtValue this[int index] => results[first + index];
+
+            public void Dispose() => results.Dispose();
         }
 
         [MemberNotNull(nameof(_ioBinding), nameof(_gpuMem), nameof(_cpuMem))]
@@ -536,7 +560,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
 
         private void RunDecodeStepBound(
             OrtValue codecOrt, OrtValue maskOrt,
-            OrtValue[]? initialPast,
+            KvOutputs? initialPast,
             out OrtValue logitsOrt, out OrtValue hiddenOrt)
         {
             if (_ioBinding == null || _cpuMem == null || _gpuMem == null)
@@ -554,7 +578,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                 for (int i = 0; i < _decodePastNames.Length && i < _kvCache.Length; i++)
                     _ioBinding.BindInput(_decodePastNames[i], _kvCache[i]);
             else if (initialPast != null)
-                for (int i = 0; i < _decodePastNames.Length && i < initialPast.Length; i++)
+                for (int i = 0; i < _decodePastNames.Length && i < initialPast.Count; i++)
                     _ioBinding.BindInput(_decodePastNames[i], initialPast[i]);
 
             // Copy CPU outputs into pre-allocated buffers.
@@ -597,33 +621,6 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
             _cpuMem?.Dispose(); _cpuMem = null;
         }
 
-        private static void DisposeKvs(OrtValue[]? kvs)
-        {
-            if (kvs == null) return;
-            foreach (var v in kvs) v?.Dispose();
-        }
-
-        private static OrtValue ExtractLastFrameOrt(OrtValue hidden, int B, int D)
-        {
-            var info = hidden.GetTensorTypeAndShape();
-            int S = (int)info.Shape[1];
-            var dst = OrtTensor.AllocFloat([B, 1, D]);
-            var src = hidden.GetTensorDataAsSpan<float>();
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-            for (int b = 0; b < B; b++)
-                src.Slice((b * S + S - 1) * D, D)
-                   .CopyTo(dstSpan.Slice(b * D, D));
-            return dst;
-        }
-
-        private static OrtValue ExtractLastFrameOrt(float[] flatBuf, int bufOffset, int B, int D)
-        {
-            var dst = OrtTensor.AllocFloat([B, 1, D]);
-            new ReadOnlySpan<float>(flatBuf, bufOffset, B * D)
-                .CopyTo(dst.GetTensorMutableDataAsSpan<float>());
-            return dst;
-        }
-
         private static void ExtractLastFrameInto(OrtValue hidden, int B, int D, float[] dest, int destOffset)
         {
             var info = hidden.GetTensorTypeAndShape();
@@ -649,7 +646,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
         /// </summary>
         private static CodeChunk[] ExtractChunksForBatch(
             long[] allCodesFlat, int batch, int numGroups,
-            int chunkStart, int chunkEnd, int eosTokenId)
+            int chunkStart, int chunkEnd, int eosTokenId, bool isLast)
         {
             var chunks = new CodeChunk[batch];
             for (int b = 0; b < batch; b++)
@@ -667,7 +664,7 @@ namespace NeuralCodecs.Onnx.Models.Qwen3
                     Array.Copy(allCodesFlat, (chunkStart + s) * batch * numGroups + b * numGroups,
                                codes, s * numGroups, numGroups);
 
-                chunks[b] = new CodeChunk(codes, eff, numGroups, chunkEnd, isLast: false);
+                chunks[b] = new CodeChunk(codes, eff, numGroups, chunkEnd, isLast);
             }
             return chunks;
         }
