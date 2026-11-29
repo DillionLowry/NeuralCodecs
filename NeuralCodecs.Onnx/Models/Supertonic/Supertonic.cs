@@ -6,7 +6,6 @@ using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Runtime;
-using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -37,7 +36,9 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     public int SampleRate => _config.SampleRate;
 
     /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and config files</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
+    /// </param>
     public Supertonic(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelDirectory))
@@ -285,41 +286,7 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
 
     #endregion
 
-    #region Speech Generation - Pooled API (Advanced)
-
-    /// <summary>
-    /// Generates speech with pooled memory. The caller must dispose the returned IMemoryOwner.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="voiceStyle">Voice style containing speaker embeddings</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="cancellationToken">Stops between denoising steps and text chunks.</param>
-    /// <returns>Pooled audio samples</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public IMemoryOwner<float> GenerateSpeechPooled(
-        string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        var parts = GenerateParts(text, voiceStyle, options, cancellationToken);
-        var length = TotalLength(parts);
-        var buffer = ArrayPool<float>.Shared.Rent(length);
-        CopyParts(parts, buffer);
-        return new PooledFloatMemoryOwner(buffer, length);
-    }
-
-    /// <summary>
-    /// Loads the voice style JSON at <paramref name="voiceStylePath"/> and generates speech with it
-    /// into a pooled buffer. The caller disposes the result.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IMemoryOwner<float> GenerateSpeechPooled(
-        string text, string voiceStylePath, SupertonicConfig.GenerationOptions? options = null,
-        CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var voiceStyle = LoadVoiceStyle(voiceStylePath);
-        return GenerateSpeechPooled(text, voiceStyle, options, cancellationToken);
-    }
+    #region Text Chunks
 
     private List<float[]> GenerateParts(
         string text, SupertonicConfig.VoiceStyle voiceStyle, SupertonicConfig.GenerationOptions? options,
@@ -397,39 +364,6 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         }
     }
 
-    private sealed class PooledFloatMemoryOwner : IMemoryOwner<float>
-    {
-        private float[]? _array;
-        private readonly int _length;
-
-        public PooledFloatMemoryOwner(float[] array, int length)
-        {
-            _array = array;
-            _length = length;
-        }
-
-        public Memory<float> Memory
-        {
-            get
-            {
-                var array = _array;
-                if (array == null)
-                    throw new ObjectDisposedException(nameof(PooledFloatMemoryOwner));
-                return new Memory<float>(array, 0, _length);
-            }
-        }
-
-        public void Dispose()
-        {
-            var array = _array;
-            if (array != null)
-            {
-                _array = null;
-                ArrayPool<float>.Shared.Return(array);
-            }
-        }
-    }
-
     #endregion
 
     #region Batch Generation
@@ -441,11 +375,8 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
     /// <param name="voiceStyle">Voice style (must match batch size)</param>
     /// <param name="options">Generation options (null for defaults)</param>
     /// <param name="cancellationToken">Stops between denoising steps.</param>
-    /// <returns>
-    /// The audio of all items padded to one length, [batch, length] row-major, and the duration of
-    /// each in seconds. <see cref="ExtractBatchSegments"/> cuts the items apart.
-    /// </returns>
-    public (float[] wav, float[] duration) GenerateSpeechBatch(
+    /// <returns>The audio of each text, in order, cut to its predicted duration.</returns>
+    public float[][] GenerateSpeechBatch(
         List<string> textList,
         SupertonicConfig.VoiceStyle voiceStyle,
         SupertonicConfig.GenerationOptions? options = null,
@@ -463,22 +394,14 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
         options ??= SupertonicConfig.GenerationOptions.Default;
         options.Validate();
 
-        return InferSingle(
+        var (wav, durations) = InferSingle(
             textList, voiceStyle, options.TotalSteps, options.Speed, CreateRandom(options), leadingSilence: 0,
             trim: false, cancellationToken);
+        return SplitBatch(wav, durations);
     }
 
-    /// <param name="batchWav">Combined audio from batch inference</param>
-    /// <param name="durations">Duration of each segment in seconds</param>
-    /// <returns>Array of individual audio segments</returns>
-    public float[][] ExtractBatchSegments(float[] batchWav, float[] durations)
+    private float[][] SplitBatch(float[] batchWav, float[] durations)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(batchWav);
-        ArgumentNullException.ThrowIfNull(durations);
-        if (durations.Length == 0)
-            throw new ArgumentException("At least one duration is required.", nameof(durations));
-
         // The vocoder pads every item to the longest, so batchWav is [batch, rowLength] row-major.
         int bsz = durations.Length;
         if (batchWav.Length % bsz != 0)
@@ -753,19 +676,6 @@ public class Supertonic : ITextToSpeech<SupertonicConfig.GenerationOptions>
             }
         }
         return result;
-    }
-
-    #endregion
-
-    #region Utility Methods
-
-    /// <param name="filename">Output path.</param>
-    /// <param name="audioData">Mono samples.</param>
-    /// <param name="sampleRate">Sample rate, or null for <see cref="SampleRate"/>.</param>
-    public void WriteWavFile(string filename, float[] audioData, int? sampleRate = null)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        AudioFile.WriteWav(filename, audioData, sampleRate ?? SampleRate);
     }
 
     #endregion

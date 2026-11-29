@@ -1,4 +1,5 @@
 using NAudio.Wave;
+using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 
@@ -50,7 +51,7 @@ public static class SupertonicExample
 
         // Save the output
         string outputPath = "supertonic_basic.wav";
-        supertonic.WriteWavFile(outputPath, audioSamples);
+        AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
         Console.WriteLine($"Audio saved to: {outputPath}");
         Console.WriteLine($"Duration: {audioSamples.Length / (float)supertonic.SampleRate:F2}s\n");
     }
@@ -76,7 +77,7 @@ public static class SupertonicExample
         var audioSamples = supertonic.GenerateSpeech(text, voiceStylePath);
 
         string outputPath = "supertonic_convenience.wav";
-        supertonic.WriteWavFile(outputPath, audioSamples);
+        AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
         Console.WriteLine($"Audio saved to: {outputPath}\n");
     }
 
@@ -112,7 +113,7 @@ public static class SupertonicExample
             var audioSamples = supertonic.GenerateSpeech(text, voiceStyle, options);
 
             string outputPath = $"supertonic_{name.ToLower()}.wav";
-            supertonic.WriteWavFile(outputPath, audioSamples);
+            AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
             Console.WriteLine($"Audio saved to: {outputPath}");
         }
     }
@@ -156,7 +157,7 @@ she had created before, blending the real world with fantastical elements.";
         var audioSamples = supertonic.GenerateSpeech(longText, voiceStyle, options);
 
         string outputPath = "supertonic_long_text.wav";
-        supertonic.WriteWavFile(outputPath, audioSamples);
+        AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
         Console.WriteLine($"\nAudio saved to: {outputPath}");
         Console.WriteLine($"Total duration: {audioSamples.Length / (float)supertonic.SampleRate:F2}s\n");
     }
@@ -197,17 +198,14 @@ she had created before, blending the real world with fantastical elements.";
         };
 
         // Generate batch
-        var (batchWav, durations) = supertonic.GenerateSpeechBatch(texts, voiceStyle, options);
-
-        // Extract individual segments
-        var segments = supertonic.ExtractBatchSegments(batchWav, durations);
+        var segments = supertonic.GenerateSpeechBatch(texts, voiceStyle, options);
 
         // Save each segment
         for (int i = 0; i < segments.Length; i++)
         {
             string filename = $"supertonic_batch_{i + 1}.wav";
-            supertonic.WriteWavFile(filename, segments[i]);
-            Console.WriteLine($"Saved: {filename} ({durations[i]:F2}s)");
+            AudioFile.WriteWav(filename, segments[i], supertonic.SampleRate);
+            Console.WriteLine($"Saved: {filename} ({segments[i].Length / (float)supertonic.SampleRate:F2}s)");
         }
 
         Console.WriteLine("\nBatch processing complete!\n");
@@ -243,7 +241,7 @@ she had created before, blending the real world with fantastical elements.";
         var audioSamples = await audioTask;
 
         string outputPath = "supertonic_async.wav";
-        supertonic.WriteWavFile(outputPath, audioSamples);
+        AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
         Console.WriteLine($"Audio saved to: {outputPath}\n");
     }
 
@@ -278,7 +276,7 @@ she had created before, blending the real world with fantastical elements.";
 
             string outputPath = $"supertonic_speed_{speed:F2}.wav".Replace(".", "_");
             outputPath = outputPath.Replace("_wav", ".wav");
-            supertonic.WriteWavFile(outputPath, audioSamples);
+            AudioFile.WriteWav(outputPath, audioSamples, supertonic.SampleRate);
 
             Console.WriteLine($"  Saved: {outputPath} ({audioSamples.Length / (float)supertonic.SampleRate:F2}s)");
         }
