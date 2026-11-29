@@ -1,3 +1,4 @@
+using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Asr;
 using NeuralCodecs.Core.Configuration;
@@ -39,24 +40,32 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default.</param>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
     public NemotronStreamingAsr(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null, int? languageIndex = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
         if (!File.Exists(Path.Combine(modelDirectory, "genai_config.json")))
-            throw new FileNotFoundException($"genai_config.json was not found in {modelDirectory}.");
+            throw new LoadException($"genai_config.json was not found in {modelDirectory}.", "Nemotron", modelDirectory);
         if (languageIndex is < 0 or >= 128)
             throw new ArgumentOutOfRangeException(nameof(languageIndex), "The encoder accepts language indices 0 through 127.");
 
-        _languageIndex = languageIndex;
-        _model = GenAiModelLoader.Load(modelDirectory, runtimeOptions, DeviceConfiguration.CUDA());
         try
         {
-            _tokenizer = new GenAiTokenizer(_model);
+            _languageIndex = languageIndex;
+            _model = GenAiModelLoader.Load(modelDirectory, runtimeOptions, DeviceConfiguration.CUDA());
+            try
+            {
+                _tokenizer = new GenAiTokenizer(_model);
+            }
+            catch
+            {
+                _model.Dispose();
+                throw;
+            }
         }
-        catch
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            _model.Dispose();
-            throw;
+            throw ModelLoad.Wrap("Nemotron", modelDirectory, ex);
         }
     }
 
@@ -110,10 +119,23 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     }
 
     /// <summary>
-    /// Transcribes a complete mono clip on the thread pool. See
+    /// Transcribes a complete mono 16 kHz clip on the thread pool. See
     /// <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.
     /// </summary>
-    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, int sampleRate = SampleRate, CancellationToken cancellationToken = default)
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
+    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
+        TranscribeAsync(audio, SampleRate, cancellationToken);
+
+    /// <summary>
+    /// Transcribes a complete mono clip on the thread pool, resampling it to 16 kHz first when
+    /// <paramref name="sampleRate"/> differs.
+    /// </summary>
+    /// <param name="audio">Mono samples.</param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
+    /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
+    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, int sampleRate, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
@@ -153,9 +175,6 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         Transcribe(audio.Span, SampleRate, cancellationToken);
 
     int IAutomaticSpeechRecognition.SampleRate => SampleRate;
-
-    Task<string> IAutomaticSpeechRecognition.TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken) =>
-        TranscribeAsync(audio, SampleRate, cancellationToken);
 
     /// <summary>
     /// Disposes the open streams, then releases the model and tokenizer.
