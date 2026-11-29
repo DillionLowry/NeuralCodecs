@@ -7,8 +7,11 @@ namespace NeuralCodecs.Onnx.Config;
 /// </summary>
 public class ParakeetConfig : IModelConfig
 {
-    /// <inheritdoc/>
-    public DeviceConfiguration Device { get; set; } = new DeviceConfiguration();
+    /// <summary>
+    /// Device the encoder runs on when the model's runtime options set none. Default: CUDA, which
+    /// falls back to CPU.
+    /// </summary>
+    public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CUDA();
 
     /// <inheritdoc/>
     /// <remarks>Parakeet models require 16kHz audio input.</remarks>
@@ -100,12 +103,22 @@ public class ParakeetConfig : IModelConfig
         public float PaddingValue { get; set; } = 0.0f;
 
         /// <summary>
-        /// Longest audio, in seconds, that runs through the model in one pass. Longer audio is
-        /// split into consecutive windows of this length, transcribed separately and joined, with
-        /// timestamps offset to the window start. A word that crosses a window boundary can be
-        /// split or misrecognized. Null or zero runs the whole audio in one pass. Default: null.
+        /// Longest audio, in seconds, that runs through the encoder in one pass. Longer audio is
+        /// encoded in overlapping windows of this length. Only the middle of each window is kept,
+        /// and the kept encoder frames are decoded as one utterance, so words are not cut at
+        /// window boundaries. Encoder memory grows with the square of the window length: on the
+        /// 0.6B export a 390 s window needs about 9 GB more than a 60 s one. Null or zero runs the
+        /// whole audio in one pass. Default: 60.
         /// </summary>
-        public float? MaxDuration { get; set; }
+        public float? MaxDuration { get; set; } = 60f;
+
+        /// <summary>
+        /// Audio, in seconds, that each window shares with its neighbor on each side and that is
+        /// encoded for context but not decoded from that window. Less than half of <see
+        /// cref="MaxDuration"/>. Null uses 5 s, or a sixth of <see cref="MaxDuration"/> when that
+        /// is smaller. Default: null.
+        /// </summary>
+        public float? OverlapDuration { get; set; }
 
         /// <summary>
         /// Shortest audio, in seconds, that can be transcribed. Shorter non-empty audio throws <see
@@ -135,6 +148,10 @@ public class ParakeetConfig : IModelConfig
                 throw new ArgumentException($"MinDuration must not be negative, but is {MinDuration}.");
             if (MaxDuration is < 0f || (MaxDuration is { } max && float.IsNaN(max)))
                 throw new ArgumentException($"MaxDuration must not be negative, but is {MaxDuration}.");
+            if (OverlapDuration is { } overlap &&
+                (!(overlap >= 0f) || (MaxDuration is > 0f && overlap * 2 >= MaxDuration)))
+                throw new ArgumentException(
+                    $"OverlapDuration must be at least 0 and less than half of MaxDuration ({MaxDuration}), but is {overlap}.");
             if (PaddingSide is not ("right" or "left"))
                 throw new ArgumentException($"PaddingSide must be 'right' or 'left', but is '{PaddingSide}'.");
         }

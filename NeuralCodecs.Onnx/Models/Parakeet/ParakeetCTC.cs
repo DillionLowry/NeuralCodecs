@@ -65,7 +65,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         _options = options ?? ParakeetConfig.InferenceOptions.Default;
         _options.AudioPreprocessing.Validate();
 
-        _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions { Device = DeviceConfiguration.CUDA() });
+        _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions { Device = _config.Device });
 
         try
         {
@@ -142,9 +142,18 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
 
         ValidateDuration(audioData.Length, sampleRate);
 
-        var windows = SplitWindows(audioData, sampleRate);
-        var parts = RunBatches([.. windows.Select(w => w.Samples)], sampleRate, cancellationToken);
-        return ParakeetCtcDecoder.Merge(parts, windows.Select(w => w.Offset).ToList());
+        var utterance = Prepare(audioData, cancellationToken);
+        var batchSize = Math.Max(1, _options.BatchSize);
+        for (int start = 0; start < utterance.Windows.Count; start += batchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var count = Math.Min(batchSize, utterance.Windows.Count - start);
+            var logits = RunModel(
+                [.. Enumerable.Range(start, count).Select(utterance.Input)], cancellationToken);
+            for (int j = 0; j < count; j++)
+                utterance.Store(start + j, logits[j]);
+        }
+        return Decode(utterance);
     }
 
     /// <summary>
@@ -245,43 +254,151 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
                 $"Audio is {seconds:F2}s, shorter than AudioPreprocessing.MinDuration ({minDuration:F2}s).");
     }
 
+    // Mel frames per encoder output frame: three stride-2 convolutions.
+    private const int SubsamplingFactor = 8;
+
     /// <summary>
-    /// Splits audio longer than <see cref="ParakeetConfig.AudioPreprocessConfig.MaxDuration"/> into
-    /// consecutive windows of that length. Audio within the limit, or with no limit, is one window.
+    /// A part of an utterance's mel frames that is encoded in one pass. <see cref="KeepFrom"/> and
+    /// <see cref="KeepTo"/> bound the encoder output frames of the window that are decoded.
     /// </summary>
-    private List<(float[] Samples, double Offset)> SplitWindows(float[] audio, int sampleRate)
+    internal readonly record struct Window(int Start, int Length, int KeepFrom, int KeepTo);
+
+    /// <summary>
+    /// Splits mel frames into windows of <paramref name="windowFrames"/> encoder output frames that
+    /// share <paramref name="overlapFrames"/> of context on each side. The kept ranges follow one
+    /// another without gaps. Zero <paramref name="windowFrames"/>, or audio that fits, gives one
+    /// window.
+    /// </summary>
+    internal static List<Window> PlanWindows(int melFrames, int windowFrames, int overlapFrames)
     {
-        var maxDuration = _options.AudioPreprocessing.MaxDuration;
-        if (maxDuration is not > 0f)
-            return [(audio, 0.0)];
+        var total = (melFrames + SubsamplingFactor - 1) / SubsamplingFactor;
+        if (windowFrames <= 0 || total <= windowFrames)
+            return [new Window(0, melFrames, 0, int.MaxValue)];
 
-        var windowSamples = Math.Max(1, (int)(maxDuration.Value * sampleRate));
-        if (audio.Length <= windowSamples)
-            return [(audio, 0.0)];
-
-        var windows = new List<(float[] Samples, double Offset)>();
-        for (int start = 0; start < audio.Length; start += windowSamples)
+        overlapFrames = Math.Clamp(overlapFrames, 0, (windowFrames - 1) / 2);
+        var step = windowFrames - 2 * overlapFrames;
+        var windows = new List<Window>();
+        for (int offset = 0; ; offset += step)
         {
-            var length = Math.Min(windowSamples, audio.Length - start);
-            windows.Add((audio.AsSpan(start, length).ToArray(), start / (double)sampleRate));
+            // Windows start on a whole output frame, so their outputs line up.
+            var start = offset * SubsamplingFactor;
+            var length = Math.Min(windowFrames * SubsamplingFactor, melFrames - start);
+            var last = start + length >= melFrames;
+            windows.Add(new Window(
+                start,
+                length,
+                offset == 0 ? 0 : overlapFrames,
+                last ? int.MaxValue : windowFrames - overlapFrames));
+            if (last)
+                return windows;
         }
-        return windows;
     }
+
+    private List<Window> PlanWindows(int melFrames)
+    {
+        var preprocessing = _options.AudioPreprocessing;
+        if (preprocessing.MaxDuration is not { } maxDuration || maxDuration <= 0f)
+            return PlanWindows(melFrames, 0, 0);
+
+        var overlap = preprocessing.OverlapDuration ?? Math.Min(5f, maxDuration / 6f);
+        var framesPerSecond = _config.SampleRate / (double)(preprocessing.HopLength * SubsamplingFactor);
+        return PlanWindows(
+            melFrames,
+            Math.Max(1, (int)(maxDuration * framesPerSecond)),
+            (int)Math.Round(overlap * framesPerSecond));
+    }
+
+    /// <summary>
+    /// The features of one audio and the encoder logits of its windows as they arrive.
+    /// </summary>
+    private sealed class Utterance(ReadOnlyMemory<float> features, int melFrames, double duration, List<Window> windows, int melBins)
+    {
+        private readonly float[][] _kept = new float[windows.Count][];
+
+        public int MelFrames { get; } = melFrames;
+        public double Duration { get; } = duration;
+        public List<Window> Windows { get; } = windows;
+        public int VocabSize { get; private set; }
+        public int Remaining { get; private set; } = windows.Count;
+
+        public ReadOnlyMemory<float> Input(int window) =>
+            features.Slice(Windows[window].Start * melBins, Windows[window].Length * melBins);
+
+        public void Store(int window, EncoderOutput output)
+        {
+            var (_, _, keepFrom, keepTo) = Windows[window];
+            var vocabSize = output.VocabSize;
+            var frames = output.Logits.Length / vocabSize;
+            var from = Math.Min(keepFrom, frames);
+            var to = Math.Min(keepTo, frames);
+            _kept[window] = from == 0 && to == frames
+                ? output.Logits
+                : output.Logits.AsSpan(from * vocabSize, (to - from) * vocabSize).ToArray();
+            VocabSize = vocabSize;
+            Remaining--;
+        }
+
+        /// <summary>
+        /// The kept logits of every window in order. Releases the stored windows.
+        /// </summary>
+        public float[] TakeLogits()
+        {
+            var logits = _kept.Length == 1 ? _kept[0] : [.. _kept.SelectMany(k => k)];
+            Array.Clear(_kept);
+            return logits;
+        }
+    }
+
+    // Logits of one window's valid frames, [frames, VocabSize] row-major.
+    private readonly record struct EncoderOutput(float[] Logits, int VocabSize);
+
+    private Utterance Prepare(float[] audio, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var preprocessing = _options.AudioPreprocessing;
+        try
+        {
+            var mel = AudioToMelSpectrogram(audio, preprocessing);
+            var frames = mel.Dimensions[1];
+            return new Utterance(
+                mel.Buffer, frames, audio.Length / (double)_config.SampleRate, PlanWindows(frames), preprocessing.NumMelBins);
+        }
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
+        {
+            throw TranscriptionFailed(ex, $"{audio.Length} samples");
+        }
+    }
+
+    private ParakeetTranscription Decode(Utterance utterance)
+    {
+        try
+        {
+            var vocabSize = utterance.VocabSize;
+            var logits = utterance.TakeLogits();
+            var frames = logits.Length / vocabSize;
+            var frameDuration = _options.AudioPreprocessing.HopLength / (double)_config.SampleRate * utterance.MelFrames / frames;
+            return ParakeetCtcDecoder.Decode(
+                logits, frames, vocabSize, _tokenizer!.BlankTokenId, _tokenizer, _options, frameDuration, utterance.Duration);
+        }
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
+        {
+            throw TranscriptionFailed(ex, $"{utterance.Duration:F1} s of audio");
+        }
+    }
+
+    private static CodecException TranscriptionFailed(Exception ex, string input) => new(
+        $"Failed to transcribe audio: {ex.Message}", "ParakeetCTC", CodecOperation.Decoding, input, ex);
 
     private ParakeetTranscription?[] TranscribeFilesCore(
         string[] audioFilePaths, CancellationToken cancellationToken, out List<TranscriptionFailure> failures)
     {
         failures = [];
-        var sampleRate = _config.SampleRate;
         var results = new ParakeetTranscription?[audioFilePaths.Length];
+        var errors = new Exception?[audioFilePaths.Length];
+        var utterances = new Utterance?[audioFilePaths.Length];
 
         // Collect windows from every file so batches can combine them.
-        var owners = new List<int>();
-        var windowAudio = new List<float[]>();
-        var windowOffsets = new List<double>();
-        var errors = new Exception?[audioFilePaths.Length];
-        var hasAudio = new bool[audioFilePaths.Length];
-
+        var jobs = new List<(int File, int Window)>();
         for (int i = 0; i < audioFilePaths.Length; i++)
         {
             try
@@ -293,36 +410,48 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
                     continue;
                 }
 
-                ValidateDuration(audio.Length, sampleRate);
-                foreach (var (samples, offset) in SplitWindows(audio, sampleRate))
-                {
-                    owners.Add(i);
-                    windowAudio.Add(samples);
-                    windowOffsets.Add(offset);
-                }
-                hasAudio[i] = true;
+                ValidateDuration(audio.Length, _config.SampleRate);
+                var utterance = utterances[i] = Prepare(audio, cancellationToken);
+                for (int w = 0; w < utterance.Windows.Count; w++)
+                    jobs.Add((i, w));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 errors[i] = ex;
             }
         }
 
-        var windowResults = new ParakeetTranscription?[windowAudio.Count];
-        var batchSize = Math.Max(1, _options.BatchSize);
+        // Keeps a window's logits, and decodes the file once all of its windows have run.
+        void Complete((int File, int Window) job, EncoderOutput output)
+        {
+            var utterance = utterances[job.File]!;
+            utterance.Store(job.Window, output);
+            if (utterance.Remaining > 0 || errors[job.File] is not null)
+                return;
+
+            try
+            {
+                results[job.File] = Decode(utterance);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                errors[job.File] = ex;
+            }
+        }
 
         // Keep similar-length windows together to reduce padding within each batch.
-        var order = Enumerable.Range(0, windowAudio.Count).OrderByDescending(w => windowAudio[w].Length).ToArray();
+        var order = jobs.OrderByDescending(j => utterances[j.File]!.Windows[j.Window].Length).ToArray();
+        var batchSize = Math.Max(1, _options.BatchSize);
         for (int start = 0; start < order.Length; start += batchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var members = order.AsSpan(start, Math.Min(batchSize, order.Length - start)).ToArray();
-            var batch = members.Select(w => windowAudio[w]).ToList();
             try
             {
-                var decoded = RunModel(batch, sampleRate, cancellationToken);
+                var outputs = RunModel(
+                    [.. members.Select(j => utterances[j.File]!.Input(j.Window))], cancellationToken);
                 for (int j = 0; j < members.Length; j++)
-                    windowResults[members[j]] = decoded[j];
+                    Complete(members[j], outputs[j]);
             }
             catch (OperationCanceledException)
             {
@@ -331,69 +460,37 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
             catch (Exception) when (members.Length > 1)
             {
                 // Retry windows individually so failures identify their source files.
-                foreach (var w in members)
+                foreach (var job in members)
                 {
                     try
                     {
-                        windowResults[w] = RunModel([windowAudio[w]], sampleRate, cancellationToken)[0];
+                        Complete(job, RunModel([utterances[job.File]!.Input(job.Window)], cancellationToken)[0]);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        errors[owners[w]] ??= ex;
+                        errors[job.File] ??= ex;
                     }
                 }
             }
             catch (Exception ex)
             {
-                errors[owners[members[0]]] ??= ex;
+                errors[members[0].File] ??= ex;
             }
         }
 
         for (int i = 0; i < audioFilePaths.Length; i++)
         {
             if (errors[i] is { } error)
-            {
                 failures.Add(new TranscriptionFailure(i, audioFilePaths[i], error));
-                continue;
-            }
-            if (!hasAudio[i])
-                continue;
-
-            var parts = new List<ParakeetTranscription>();
-            var offsets = new List<double>();
-            for (int w = 0; w < owners.Count; w++)
-            {
-                if (owners[w] != i)
-                    continue;
-                parts.Add(windowResults[w]!);
-                offsets.Add(windowOffsets[w]);
-            }
-            results[i] = ParakeetCtcDecoder.Merge(parts, offsets);
         }
 
         return results;
     }
 
     /// <summary>
-    /// Runs windows through the model <see cref="ParakeetConfig.InferenceOptions.BatchSize"/> at a time.
-    /// </summary>
-    private List<ParakeetTranscription> RunBatches(List<float[]> windows, int sampleRate, CancellationToken cancellationToken)
-    {
-        var batchSize = Math.Max(1, _options.BatchSize);
-        var results = new List<ParakeetTranscription>(windows.Count);
-        for (int start = 0; start < windows.Count; start += batchSize)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            results.AddRange(RunModel(windows.GetRange(start, Math.Min(batchSize, windows.Count - start)), sampleRate, cancellationToken));
-        }
-        return results;
-    }
-
-    /// <summary>
-    /// Runs one batch of audio through the model and decodes each item. Mel features of different
-    /// lengths are padded to the longest with <see
-    /// cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/>, and only the valid output frames
-    /// of each item are decoded.
+    /// Runs one batch of mel features through the encoder and returns the logits of each item's
+    /// valid frames. Items of different lengths are padded to the longest with <see
+    /// cref="ParakeetConfig.AudioPreprocessConfig.PaddingValue"/>.
     /// </summary>
     /// <remarks>
     /// The attention mask is all ones. The Parakeet CTC ONNX export returns NaN logits for every
@@ -401,7 +498,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// ordinary feature frames instead.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private List<ParakeetTranscription> RunModel(List<float[]> batch, int sampleRate, CancellationToken cancellationToken)
+    private List<EncoderOutput> RunModel(List<ReadOnlyMemory<float>> batch, CancellationToken cancellationToken)
     {
         var preprocessing = _options.AudioPreprocessing;
         var padLeft = preprocessing.PaddingSide switch
@@ -414,10 +511,9 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
 
         try
         {
-            var mels = batch.Select(audio => AudioToMelSpectrogram(audio, sampleRate)).ToList();
-            var lengths = mels.Select(m => m.Dimensions[1]).ToArray();
-            var maxFrames = lengths.Max();
             var features = preprocessing.NumMelBins;
+            var lengths = batch.Select(m => m.Length / features).ToArray();
+            var maxFrames = lengths.Max();
             var batchCount = batch.Count;
 
             var input = new float[batchCount * maxFrames * features];
@@ -430,7 +526,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
                 var first = padLeft ? pad : 0;
                 var itemInput = input.AsSpan(b * maxFrames * features, maxFrames * features);
                 itemInput.Fill(preprocessing.PaddingValue);
-                mels[b].Buffer.Span.CopyTo(itemInput.Slice(first * features, length * features));
+                batch[b].Span.CopyTo(itemInput.Slice(first * features, length * features));
             }
 
             using var melValue = OrtValue.CreateTensorValueFromMemory(input, [batchCount, maxFrames, features]);
@@ -453,19 +549,20 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
             var shape = outputs[0].GetTensorTypeAndShape().Shape;
             var outFrames = (int)shape[1];
             var vocabSize = (int)shape[2];
+            if (_tokenizer!.BlankTokenId >= vocabSize)
+                throw new CodecException(
+                    $"The tokenizer's blank id {_tokenizer.BlankTokenId} is outside the model's {vocabSize} classes.",
+                    "ParakeetCTC",
+                    CodecOperation.Decoding);
             var logits = outputs[0].GetTensorDataAsSpan<float>();
 
-            var frameDuration = preprocessing.HopLength / (double)sampleRate * maxFrames / outFrames;
-
-            var results = new List<ParakeetTranscription>(batchCount);
+            var results = new List<EncoderOutput>(batchCount);
             for (int b = 0; b < batchCount; b++)
             {
                 var valid = Math.Min(outFrames, SubsampledLength(lengths[b], maxFrames, outFrames));
                 var first = padLeft ? outFrames - valid : 0;
-                var itemLogits = logits.Slice((b * outFrames + first) * vocabSize, valid * vocabSize);
-                results.Add(ParakeetCtcDecoder.Decode(
-                    itemLogits, valid, vocabSize, _tokenizer!.BlankTokenId, _tokenizer, _options,
-                    frameDuration, batch[b].Length / (double)sampleRate));
+                results.Add(new EncoderOutput(
+                    logits.Slice((b * outFrames + first) * vocabSize, valid * vocabSize).ToArray(), vocabSize));
             }
             return results;
         }
@@ -480,12 +577,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException)
         {
-            throw new CodecException(
-                $"Failed to transcribe audio: {ex.Message}",
-                "ParakeetCTC",
-                CodecOperation.Decoding,
-                $"{batch.Sum(a => a.Length)} samples in {batch.Count} item(s)",
-                ex);
+            throw TranscriptionFailed(ex, $"{batch.Sum(m => m.Length)} features in {batch.Count} item(s)");
         }
     }
 
@@ -575,16 +667,22 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
 
     #region Audio Processing
 
-    private Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float> AudioToMelSpectrogram(float[] audioData, int sampleRate)
+    /// <summary>
+    /// Log mel features of shape [1, frames, mel bins], computed as Hugging Face's
+    /// <c>ParakeetFeatureExtractor</c> does: preemphasis, a centered STFT with a symmetric Hann
+    /// window, Slaney mel filters, log, and per-bin normalization over the utterance.
+    /// </summary>
+    /// <remarks>
+    /// There is one frame per whole hop of audio. The extractor also emits a last frame that its
+    /// attention mask excludes. This export returns NaN for a whole item when the mask removes an
+    /// output frame, so that frame is left out instead.
+    /// </remarks>
+    internal static Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float> AudioToMelSpectrogram(
+        float[] audioData, ParakeetConfig.AudioPreprocessConfig config)
     {
-        var config = _options.AudioPreprocessing;
-
-        var preemphasizedAudio = ApplyPreemphasisProper(audioData, config.Preemphasis);
+        var preemphasizedAudio = ApplyPreemphasis(audioData, config.Preemphasis);
         var window = CreateHannWindow(config.WinLength, config.FFTSize);
-
-        var paddedLength = preemphasizedAudio.Length + config.FFTSize;
-        var numFrames = (paddedLength - config.FFTSize) / config.HopLength + 1;
-        numFrames = Math.Max(1, numFrames);
+        var numFrames = Math.Max(1, audioData.Length / config.HopLength);
 
         var melFilters = GetMelFilterbank(config);
         var melSpec = new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>([1, numFrames, config.NumMelBins]);
@@ -617,7 +715,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return melSpec;
     }
 
-    private double[] ApplyPreemphasisProper(float[] audio, float preemphasis)
+    private static double[] ApplyPreemphasis(float[] audio, float preemphasis)
     {
         var filtered = new double[audio.Length];
         filtered[0] = audio[0];
@@ -630,20 +728,21 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return filtered;
     }
 
-    private double[] CreateHannWindow(int windowLength, int fftSize)
+    // Symmetric (periodic=False) Hann window, centered in the FFT frame.
+    private static double[] CreateHannWindow(int windowLength, int fftSize)
     {
         var window = new double[fftSize];
         int offset = (fftSize - windowLength) / 2;
 
         for (int i = 0; i < windowLength; i++)
         {
-            window[offset + i] = 0.5 * (1 - Math.Cos(2 * Math.PI * i / windowLength));
+            window[offset + i] = windowLength == 1 ? 1.0 : 0.5 * (1 - Math.Cos(2 * Math.PI * i / (windowLength - 1)));
         }
 
         return window;
     }
 
-    private double[] ExtractFrameWithPadding(double[] audio, int startIdx, int frameSize)
+    private static double[] ExtractFrameWithPadding(double[] audio, int startIdx, int frameSize)
     {
         var frame = new double[frameSize];
         int audioStart = startIdx - frameSize / 2;
@@ -660,79 +759,61 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return frame;
     }
 
-    private static readonly ConcurrentDictionary<string, float[,]> _melFilterbankCache = new();
+    private static readonly ConcurrentDictionary<(int, int, int), float[,]> _melFilterbankCache = new();
 
-    private float[,] GetMelFilterbank(ParakeetConfig.AudioPreprocessConfig config)
+    private static float[,] GetMelFilterbank(ParakeetConfig.AudioPreprocessConfig config) =>
+        _melFilterbankCache.GetOrAdd(
+            (config.NumMelBins, config.FFTSize, config.SampleRate),
+            static key => CreateMelFilterbank(key.Item1, key.Item2, key.Item3));
+
+    /// <summary>
+    /// Triangular filters on the Slaney mel scale from 0 Hz to Nyquist with Slaney area
+    /// normalization, as <c>librosa.filters.mel</c> builds them.
+    /// </summary>
+    internal static float[,] CreateMelFilterbank(int melBins, int fftSize, int sampleRate)
     {
-        string cacheKey = $"{config.NumMelBins}_{config.FFTSize}_{config.SampleRate}";
+        int numFreqBins = fftSize / 2 + 1;
+        var filterbank = new float[melBins, numFreqBins];
 
-        return _melFilterbankCache.GetOrAdd(cacheKey, _ => CreateMelFilterbank(config));
-    }
-
-    private static float[,] CreateMelFilterbank(ParakeetConfig.AudioPreprocessConfig config)
-    {
-        int numFreqBins = config.FFTSize / 2 + 1;
-        var filterbank = new float[config.NumMelBins, numFreqBins];
-
-        double minMel = FreqToMel(0);
-        double maxMel = FreqToMel(config.SampleRate / 2.0);
-
-        var melPoints = new double[config.NumMelBins + 2];
-        for (int i = 0; i < melPoints.Length; i++)
+        double maxMel = HzToMel(sampleRate / 2.0);
+        var points = new double[melBins + 2];
+        for (int i = 0; i < points.Length; i++)
         {
-            melPoints[i] = MelToFreq(minMel + i * (maxMel - minMel) / (config.NumMelBins + 1));
+            points[i] = MelToHz(i * maxMel / (melBins + 1));
         }
 
-        var binPoints = new int[melPoints.Length];
-        for (int i = 0; i < binPoints.Length; i++)
+        for (int mel = 0; mel < melBins; mel++)
         {
-            binPoints[i] = (int)Math.Floor(melPoints[i] * config.FFTSize / config.SampleRate + 0.5);
-        }
-
-        for (int melIdx = 0; melIdx < config.NumMelBins; melIdx++)
-        {
-            int leftBin = binPoints[melIdx];
-            int centerBin = binPoints[melIdx + 1];
-            int rightBin = binPoints[melIdx + 2];
-
-            for (int bin = leftBin; bin < centerBin; bin++)
+            double lower = points[mel], center = points[mel + 1], upper = points[mel + 2];
+            double norm = 2.0 / (upper - lower);
+            for (int bin = 0; bin < numFreqBins; bin++)
             {
-                if (bin < numFreqBins)
-                {
-                    filterbank[melIdx, bin] = (float)(bin - leftBin) / (centerBin - leftBin);
-                }
-            }
-
-            for (int bin = centerBin; bin < rightBin; bin++)
-            {
-                if (bin < numFreqBins)
-                {
-                    filterbank[melIdx, bin] = (float)(rightBin - bin) / (rightBin - centerBin);
-                }
-            }
-
-            if (melPoints[melIdx + 2] > melPoints[melIdx])
-            {
-                float norm = 2.0f / (float)(melPoints[melIdx + 2] - melPoints[melIdx]);
-                for (int bin = 0; bin < numFreqBins; bin++)
-                {
-                    filterbank[melIdx, bin] *= norm;
-                }
+                double frequency = bin * (double)sampleRate / fftSize;
+                double weight = Math.Min(
+                    (frequency - lower) / (center - lower),
+                    (upper - frequency) / (upper - center));
+                filterbank[mel, bin] = (float)(Math.Max(0.0, weight) * norm);
             }
         }
 
         return filterbank;
     }
 
-    private static double FreqToMel(double freq)
-    {
-        return 1127.0 * Math.Log(1 + freq / 700.0);
-    }
+    // The Slaney scale is linear up to 1 kHz and logarithmic above it.
+    private const double MelLinearStep = 200.0 / 3.0;
+    private const double MelBreakHz = 1000.0;
+    private const double MelBreak = MelBreakHz / MelLinearStep;
+    private static readonly double MelLogStep = Math.Log(6.4) / 27.0;
 
-    private static double MelToFreq(double mel)
-    {
-        return 700.0 * (Math.Exp(mel / 1127.0) - 1);
-    }
+    private static double HzToMel(double frequency) =>
+        frequency < MelBreakHz
+            ? frequency / MelLinearStep
+            : MelBreak + Math.Log(frequency / MelBreakHz) / MelLogStep;
+
+    private static double MelToHz(double mel) =>
+        mel < MelBreak
+            ? mel * MelLinearStep
+            : MelBreakHz * Math.Exp(MelLogStep * (mel - MelBreak));
 
     private static void NormalizeMelSpectrogramInPlace(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> melSpec, int numFrames, int numFeatures)
     {
@@ -796,38 +877,34 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     }
 
     /// <summary>
-    /// Validates input audio parameters.
+    /// Checks whether <see cref="TranscribeDetailed"/> accepts the audio: it must be non-empty, at
+    /// <see cref="SampleRate"/> and at least <see
+    /// cref="ParakeetConfig.AudioPreprocessConfig.MinDuration"/> long. Long audio is windowed, so
+    /// there is no upper limit.
     /// </summary>
-    public static bool ValidateAudioInput(float[] audioData, int sampleRate, out string errorMessage)
+    /// <param name="audioData">Mono samples.</param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz.</param>
+    /// <param name="errorMessage">Why the audio is rejected, or empty.</param>
+    public bool ValidateAudioInput(float[] audioData, int sampleRate, out string errorMessage)
     {
-        errorMessage = string.Empty;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        errorMessage = CheckAudioInput(
+            audioData, sampleRate, _config.SampleRate, _options.AudioPreprocessing.MinDuration) ?? string.Empty;
+        return errorMessage.Length == 0;
+    }
 
+    internal static string? CheckAudioInput(float[]? audioData, int sampleRate, int expectedRate, float minDuration)
+    {
         if (audioData == null || audioData.Length == 0)
-        {
-            errorMessage = "Audio data is null or empty";
-            return false;
-        }
+            return "Audio data is null or empty";
 
-        if (sampleRate != 16000)
-        {
-            errorMessage = $"Sample rate must be 16000Hz, got {sampleRate}Hz";
-            return false;
-        }
+        if (sampleRate != expectedRate)
+            return $"Sample rate must be {expectedRate}Hz, got {sampleRate}Hz";
 
-        var durationSeconds = audioData.Length / (float)sampleRate;
-        if (durationSeconds < 0.1f)
-        {
-            errorMessage = $"Audio too short: {durationSeconds:F2}s (minimum 0.1s)";
-            return false;
-        }
-
-        if (durationSeconds > 30.0f)
-        {
-            errorMessage = $"Audio too long: {durationSeconds:F2}s (maximum 30s)";
-            return false;
-        }
-
-        return true;
+        var seconds = audioData.Length / (double)sampleRate;
+        return seconds < minDuration
+            ? $"Audio too short: {seconds:F2}s (minimum {minDuration:F2}s)"
+            : null;
     }
 
     #endregion Utility Methods

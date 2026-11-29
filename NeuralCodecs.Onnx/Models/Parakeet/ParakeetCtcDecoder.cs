@@ -98,50 +98,6 @@ internal static class ParakeetCtcDecoder
         };
     }
 
-    /// <summary>
-    /// Joins the results of consecutive audio windows, shifting their times by each window's start.
-    /// </summary>
-    public static ParakeetTranscription Merge(IReadOnlyList<ParakeetTranscription> parts, IReadOnlyList<double> offsets)
-    {
-        if (parts.Count == 1)
-            return parts[0];
-
-        var text = string.Join(" ", parts.Select(p => p.Text).Where(t => t.Length > 0));
-        var duration = parts.Sum(p => p.Duration);
-
-        List<TranscribedWord>? words = parts[0].Words is null ? null : [];
-        List<TranscribedToken>? tokens = parts[0].Tokens is null ? null : [];
-        List<int>? alignment = parts[0].Alignment is null ? null : [];
-        var confidences = new List<(float Confidence, int Weight)>();
-
-        for (int i = 0; i < parts.Count; i++)
-        {
-            var part = parts[i];
-            var offset = offsets[i];
-            words?.AddRange(part.Words!.Select(w => w with { Start = w.Start + offset, End = w.End + offset }));
-            tokens?.AddRange(part.Tokens!.Select(t => t with { Start = t.Start + offset, End = t.End + offset }));
-            alignment?.AddRange(part.Alignment!);
-            if (part.Confidence is { } c)
-                confidences.Add((c, Math.Max(1, part.Text.Length)));
-        }
-
-        float? confidence = confidences.Count == 0
-            ? null
-            : (float)(confidences.Sum(c => (double)c.Confidence * c.Weight) / confidences.Sum(c => c.Weight));
-
-        return new ParakeetTranscription
-        {
-            Text = text,
-            Duration = duration,
-            Confidence = confidence,
-            Words = words,
-            Tokens = tokens,
-            Alignment = alignment,
-            FrameDuration = parts[0].FrameDuration,
-            Alternatives = [new TranscriptionHypothesis(text, parts.Sum(p => p.Alternatives.Count > 0 ? p.Alternatives[0].LogProbability : 0))]
-        };
-    }
-
     internal static float[] LogSoftmax(ReadOnlySpan<float> logits, int frames, int vocabSize)
     {
         var result = new float[frames * vocabSize];
@@ -201,13 +157,47 @@ internal static class ParakeetCtcDecoder
 
     internal sealed record Hypothesis(int[] Tokens, double Score);
 
-    private sealed class Beam(int[] tokens)
+    /// <summary>
+    /// A token sequence as a node of a prefix tree, so that extending it does not copy it. Each
+    /// sequence has exactly one node.
+    /// </summary>
+    private sealed class Prefix(Prefix? parent, int token)
     {
-        public int[] Tokens { get; } = tokens;
+        private Dictionary<int, Prefix>? _children;
+
+        public int Last { get; } = token;
+
+        public int Length { get; } = parent is null ? 0 : parent.Length + 1;
+
+        public Prefix Extend(int next)
+        {
+            _children ??= [];
+            if (!_children.TryGetValue(next, out var child))
+                _children[next] = child = new Prefix(this, next);
+            return child;
+        }
+
+        public int[] ToTokens()
+        {
+            var tokens = new int[Length];
+            var node = this;
+            for (int i = tokens.Length - 1; i >= 0; i--)
+            {
+                tokens[i] = node!.Last;
+                node = node.Parent;
+            }
+            return tokens;
+        }
+
+        private Prefix? Parent { get; } = parent;
+    }
+
+    private sealed class Beam(Prefix prefix)
+    {
+        public Prefix Prefix { get; } = prefix;
         public double Blank { get; set; } = double.NegativeInfinity;
         public double NonBlank { get; set; } = double.NegativeInfinity;
         public double Total => LogAdd(Blank, NonBlank);
-        public int Last => Tokens.Length == 0 ? -1 : Tokens[^1];
     }
 
     /// <summary>
@@ -228,56 +218,54 @@ internal static class ParakeetCtcDecoder
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(beamWidth);
 
         var candidatesPerFrame = Math.Min(vocabSize - 1, Math.Max(2 * beamWidth, 8));
-        var beams = new Dictionary<string, Beam>(StringComparer.Ordinal) { [""] = new Beam([]) { Blank = 0 } };
+        var beams = new List<Beam> { new(new Prefix(null, -1)) { Blank = 0 } };
         var candidates = new int[candidatesPerFrame];
+        var next = new Dictionary<Prefix, Beam>(ReferenceEqualityComparer.Instance);
 
         for (int t = 0; t < frames; t++)
         {
             var row = logProbs.AsSpan(t * vocabSize, vocabSize);
             var count = TopTokens(row, blankId, candidates);
-            var next = new Dictionary<string, Beam>(StringComparer.Ordinal);
+            next.Clear();
 
-            foreach (var (key, beam) in beams)
+            foreach (var beam in beams)
             {
                 var total = beam.Total;
+                var last = beam.Prefix.Last;
 
                 // The prefix stays the same: a blank, or a repeat of the last token without a blank between.
-                var same = GetOrAdd(next, key, beam.Tokens);
+                var same = GetOrAdd(next, beam.Prefix);
                 same.Blank = LogAdd(same.Blank, total + row[blankId]);
-                if (beam.Last >= 0)
-                    same.NonBlank = LogAdd(same.NonBlank, beam.NonBlank + row[beam.Last]);
+                if (last >= 0)
+                    same.NonBlank = LogAdd(same.NonBlank, beam.NonBlank + row[last]);
 
                 for (int i = 0; i < count; i++)
                 {
                     var token = candidates[i];
                     var p = row[token];
-                    var extendedKey = key.Length == 0 ? token.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        : string.Concat(key, ",", token.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    var extended = GetOrAdd(next, extendedKey, [.. beam.Tokens, token]);
+                    var extended = GetOrAdd(next, beam.Prefix.Extend(token));
 
                     // A repeated token is a new emission only after a blank.
-                    extended.NonBlank = LogAdd(extended.NonBlank, (token == beam.Last ? beam.Blank : total) + p);
+                    extended.NonBlank = LogAdd(extended.NonBlank, (token == last ? beam.Blank : total) + p);
                 }
             }
 
-            beams = next.OrderByDescending(b => b.Value.Total)
-                .Take(beamWidth)
-                .ToDictionary(b => b.Key, b => b.Value, StringComparer.Ordinal);
+            beams = [.. next.Values.OrderByDescending(b => b.Total).Take(beamWidth)];
         }
 
-        return [.. beams.Values
-            .Select(b => new Hypothesis(b.Tokens, lengthPenalty == 0f
+        return [.. beams
+            .Select(b => new Hypothesis(b.Prefix.ToTokens(), lengthPenalty == 0f
                 ? b.Total
-                : b.Total / Math.Pow(Math.Max(1, b.Tokens.Length), lengthPenalty)))
+                : b.Total / Math.Pow(Math.Max(1, b.Prefix.Length), lengthPenalty)))
             .OrderByDescending(h => h.Score)];
     }
 
-    private static Beam GetOrAdd(Dictionary<string, Beam> beams, string key, int[] tokens)
+    private static Beam GetOrAdd(Dictionary<Prefix, Beam> beams, Prefix prefix)
     {
-        if (!beams.TryGetValue(key, out var beam))
+        if (!beams.TryGetValue(prefix, out var beam))
         {
-            beam = new Beam(tokens);
-            beams[key] = beam;
+            beam = new Beam(prefix);
+            beams[prefix] = beam;
         }
         return beam;
     }
@@ -316,7 +304,9 @@ internal static class ParakeetCtcDecoder
 
         var score = new double[states];
         var nextScore = new double[states];
-        var back = new int[frames, states];
+        // How many states back each path came from (0, 1 or 2), one byte per frame and state, which
+        // keeps the alignment of long audio in memory.
+        var back = new byte[frames][];
         Array.Fill(score, double.NegativeInfinity);
         score[0] = logProbs[blankId];
         if (states > 1)
@@ -325,14 +315,15 @@ internal static class ParakeetCtcDecoder
         for (int t = 1; t < frames; t++)
         {
             var row = t * vocabSize;
+            back[t] = new byte[states];
             for (int s = 0; s < states; s++)
             {
                 double best = score[s];
-                int from = s;
-                if (s >= 1 && score[s - 1] > best) { best = score[s - 1]; from = s - 1; }
-                if (s >= 2 && (s & 1) == 1 && Label(s) != Label(s - 2) && score[s - 2] > best) { best = score[s - 2]; from = s - 2; }
+                byte step = 0;
+                if (s >= 1 && score[s - 1] > best) { best = score[s - 1]; step = 1; }
+                if (s >= 2 && (s & 1) == 1 && Label(s) != Label(s - 2) && score[s - 2] > best) { best = score[s - 2]; step = 2; }
                 nextScore[s] = best + logProbs[row + Label(s)];
-                back[t, s] = from;
+                back[t][s] = step;
             }
             (score, nextScore) = (nextScore, score);
         }
@@ -349,7 +340,7 @@ internal static class ParakeetCtcDecoder
         {
             path[t] = Label(state);
             if (t > 0)
-                state = back[t, state];
+                state -= back[t][state];
         }
         return path;
     }
