@@ -209,6 +209,43 @@ namespace NeuralCodecs.Onnx.Sampling
             return result;
         }
 
+        /// <summary>
+        /// Samples the next token of one row with its own settings, history and random source. The
+        /// math matches <see cref="SampleNextToken"/> for that row.
+        /// </summary>
+        internal static int SampleSingle(
+            ReadOnlySpan<float> logits,
+            ReadOnlySpan<long> history,
+            float repetitionPenalty,
+            int[]? suppressTokens,
+            bool doSample, int topK, float topP, float temperature,
+            SamplingScratch scratch,
+            Random rng)
+        {
+            var V = logits.Length;
+            scratch.EnsureCapacity(1, V);
+            var row = scratch.ScaledSpan[..V];
+            var invTemp = 1f / (temperature <= 0f ? 1f : temperature);
+            for (var i = 0; i < V; i++) row[i] = logits[i] * invTemp;
+
+            ApplySuppressTokens(row, 1, V, suppressTokens);
+            ApplyRepetitionPenalty(row, 1, V, history, history.Length, repetitionPenalty);
+
+            if (!doSample)
+                return Argmax(row);
+
+            TopKTopPFilterInPlace(row, 1, V, topK, topP, scratch);
+            SoftmaxInPlace(row, 1, V);
+
+            var sum = 0f;
+            var valid = false;
+            for (var i = 0; i < V; i++)
+            {
+                if (float.IsFinite(row[i])) { valid = true; sum += row[i]; }
+            }
+            return !valid || sum <= 0f ? Argmax(row) : SampleRow(row, sum, rng);
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static int Argmax(Span<float> row)
         {
