@@ -13,6 +13,9 @@ internal sealed class PiperVoiceConfigDto
     [JsonPropertyName("num_speakers")]
     public int NumSpeakers { get; set; } = 1;
 
+    [JsonPropertyName("hop_length")]
+    public int? HopLength { get; set; }
+
     [JsonPropertyName("phoneme_id_map")]
     public Dictionary<string, long[]>? PhonemeIdMap { get; set; }
 
