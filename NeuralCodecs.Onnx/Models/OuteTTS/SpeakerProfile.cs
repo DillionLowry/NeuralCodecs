@@ -96,8 +96,8 @@ public class SpeakerProfile
     public AudioFeatures GlobalFeatures { get; set; }
 
     /// <summary>
-    /// Version of the outetts interface the profile was made for. 3 is the OuteTTS 1.0 interface.
-    /// It is not checked.
+    /// Version of the outetts interface the profile was made for. Only 3, the OuteTTS 1.0
+    /// interface, is accepted.
     /// </summary>
     [JsonPropertyName("interface_version")]
     public int InterfaceVersion { get; set; } = 3;
@@ -119,23 +119,98 @@ public class SpeakerProfile
     /// <summary>
     /// Loads a speaker profile from a JSON file.
     /// </summary>
+    /// <exception cref="InvalidDataException">The file does not hold a usable profile.</exception>
     public static async Task<SpeakerProfile> LoadFromFileAsync(string filePath)
     {
         var json = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
-        var profile = System.Text.Json.JsonSerializer.Deserialize<SpeakerProfile>(json);
-        return profile ?? throw new InvalidOperationException($"Failed to deserialize speaker profile from {filePath}");
+        return Parse(json, filePath);
     }
 
     /// <summary>
     /// Parses a speaker profile from JSON in the format <see cref="SaveToFileAsync"/> writes.
     /// </summary>
-    /// <exception cref="System.Text.Json.JsonException">The JSON is not a valid profile.</exception>
-    /// <exception cref="InvalidOperationException">The JSON is the literal null.</exception>
-    public static SpeakerProfile FromJson(string json)
+    /// <exception cref="InvalidDataException">The JSON does not hold a usable profile.</exception>
+    public static SpeakerProfile FromJson(string json) => Parse(json, "The speaker profile JSON");
+
+    private static SpeakerProfile Parse(string json, string source)
     {
-        var profile = System.Text.Json.JsonSerializer.Deserialize<SpeakerProfile>(json);
-        return profile ?? throw new InvalidOperationException("Failed to deserialize speaker profile from JSON string");
+        SpeakerProfile? profile;
+        try
+        {
+            profile = System.Text.Json.JsonSerializer.Deserialize<SpeakerProfile>(json);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            throw new InvalidDataException($"{source} is not a speaker profile: {ex.Message}", ex);
+        }
+
+        if (profile is null)
+            throw new InvalidDataException($"{source} is not a speaker profile: it is null.");
+        if (profile.FindProblem() is { } problem)
+            throw new InvalidDataException($"{source} is not a usable speaker profile: {problem}");
+        return profile;
     }
+
+    private const int CodebookSize = 1024;
+
+    /// <summary>
+    /// Checks that the profile can be used in a prompt: interface version 3, a transcript and words
+    /// (or neither, as in <see cref="None"/>), the same number of codes in both codebooks of each
+    /// word, codes from 0 to 1023 and features from 0 to 100.
+    /// </summary>
+    /// <exception cref="ArgumentException">The profile is not usable. The message says why.</exception>
+    public void Validate()
+    {
+        if (FindProblem() is { } problem)
+            throw new ArgumentException($"Invalid speaker profile: {problem}");
+    }
+
+    private string? FindProblem()
+    {
+        if (InterfaceVersion != 3)
+            return $"interface_version is {InterfaceVersion}. Only version 3 profiles work with OuteTTS 1.0.";
+        if (Text is null)
+            return "text is null.";
+        if (Words is null)
+            return "words is null.";
+        if (Words.Count == 0)
+            return string.IsNullOrWhiteSpace(Text) ? null : "it has a transcript but no words.";
+        if (string.IsNullOrWhiteSpace(Text))
+            return "it has words but no transcript.";
+        if (!InRange(GlobalFeatures))
+            return "a global feature is outside 0 to 100.";
+
+        var codes = 0;
+        for (int i = 0; i < Words.Count; i++)
+        {
+            var word = Words[i];
+            if (word is null)
+                return $"word {i} is null.";
+            if (string.IsNullOrWhiteSpace(word.Word))
+                return $"word {i} has no text.";
+            if (word.C1 is null || word.C2 is null)
+                return $"word {i} ('{word.Word}') has a null code list.";
+            if (word.C1.Count != word.C2.Count)
+                return $"word {i} ('{word.Word}') has {word.C1.Count} c1 codes and {word.C2.Count} c2 codes.";
+            if (!double.IsFinite(word.Duration) || word.Duration < 0)
+                return $"word {i} ('{word.Word}') has duration {word.Duration}.";
+            if (!InRange(word.Features))
+                return $"word {i} ('{word.Word}') has a feature outside 0 to 100.";
+            for (int c = 0; c < word.C1.Count; c++)
+            {
+                if (word.C1[c] is < 0 or >= CodebookSize || word.C2[c] is < 0 or >= CodebookSize)
+                    return $"word {i} ('{word.Word}') has a code outside 0 to {CodebookSize - 1}.";
+            }
+            codes += word.C1.Count;
+        }
+
+        return codes == 0 ? "no word has audio codes." : null;
+    }
+
+    private static bool InRange(AudioFeatures features) =>
+        features.Energy is >= 0 and <= 100 &&
+        features.SpectralCentroid is >= 0 and <= 100 &&
+        features.Pitch is >= 0 and <= 100;
 
     /// <summary>
     /// Gets the total duration of the speaker audio in seconds.
@@ -170,7 +245,7 @@ public class SpeakerProfile
             using var reader = new StreamReader(stream);
             return FromJson(reader.ReadToEnd());
         }
-        catch (Exception ex) when (ex is not InvalidOperationException)
+        catch (Exception ex) when (ex is not InvalidOperationException and not InvalidDataException)
         {
             throw new InvalidOperationException("Failed to load default speaker profile from embedded resource", ex);
         }

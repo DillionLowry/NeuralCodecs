@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -44,12 +45,12 @@ internal static class OuteTTSTokenConverter
 
 
     /// <summary>
-    /// Converts OuteTTS token IDs to DAC audio codes. Automatically filters out non-audio tokens
-    /// and converts to DAC's dual-codebook format.
+    /// Converts OuteTTS token IDs to DAC audio codes of shape [1, 2, frames]. The frames are the
+    /// pairs that <see cref="PairCodes"/> finds.
     /// </summary>
     /// <param name="tokenIds">Token IDs from OuteTTS model</param>
-    /// <returns>Collection of OrtValue objects representing DAC codes for c1 and c2 codebooks</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    /// <returns>Collection holding one OrtValue with the c1 codes followed by the c2 codes</returns>
+    /// <exception cref="ArgumentException">The tokens hold no complete frame.</exception>
     public static ReadOnlyCollection<OrtValue> ConvertTokensToDacCodes(ReadOnlySpan<long> tokenIds)
     {
         if (tokenIds.IsEmpty)
@@ -57,14 +58,56 @@ internal static class OuteTTSTokenConverter
             throw new ArgumentException("No tokens provided", nameof(tokenIds));
         }
 
-        var audioTokens = FilterAudioTokensToMemory(tokenIds);
+        var (c1, c2) = PairCodes(tokenIds);
 
-        if (audioTokens.Length == 0)
+        if (c1.Length == 0)
         {
-            throw new ArgumentException("No valid audio tokens found in input", nameof(tokenIds));
+            throw new ArgumentException("No pair of c1 and c2 audio tokens found in input", nameof(tokenIds));
         }
 
-        return ConvertToDacCodes(audioTokens.Span);
+        return ConvertSeparatedCodebooksToDacCodes(c1, c2);
+    }
+
+    /// <summary>
+    /// Collects the audio frames of a token sequence. A frame is a c1 token directly followed by a
+    /// c2 token. A c1 or c2 token without its partner is skipped with a trace warning, so one bad
+    /// token cannot shift the pairing of later frames.
+    /// </summary>
+    /// <returns>The c1 and c2 codes from 0 to 1023, one of each per frame.</returns>
+    public static (int[] C1, int[] C2) PairCodes(ReadOnlySpan<long> tokenIds)
+    {
+        var c1 = new List<int>(tokenIds.Length / NUM_CODEBOOKS);
+        var c2 = new List<int>(tokenIds.Length / NUM_CODEBOOKS);
+        int pending = -1;
+        int skipped = 0;
+
+        foreach (var token in tokenIds)
+        {
+            if (token >= C2_TOKEN_START && token <= C2_TOKEN_END)
+            {
+                if (pending < 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                c1.Add(pending);
+                c2.Add((int)(token - C2_TOKEN_START));
+                pending = -1;
+                continue;
+            }
+
+            if (pending >= 0)
+                skipped++;
+            pending = token >= C1_TOKEN_START && token <= C1_TOKEN_END ? (int)(token - C1_TOKEN_START) : -1;
+        }
+
+        if (pending >= 0)
+            skipped++;
+        if (skipped > 0)
+            Trace.TraceWarning($"OuteTTS: skipped {skipped} audio tokens without a c1/c2 partner.");
+
+        return ([.. c1], [.. c2]);
     }
 
     /// <inheritdoc cref="ConvertTokensToDacCodes(ReadOnlySpan{long})"/>
@@ -208,91 +251,6 @@ internal static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Filters c1 tokens 128256-129279 and c2 tokens 129281-130304, then converts them to DAC
-    /// code values from 0 to 1023.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static ReadOnlyMemory<long> FilterAudioTokensToMemory(ReadOnlySpan<long> tokenIds)
-    {
-        if (tokenIds.IsEmpty)
-            return ReadOnlyMemory<long>.Empty;
-
-        int audioTokenCount = 0;
-        foreach (var token in tokenIds)
-        {
-            if ((token >= C1_TOKEN_START && token <= C1_TOKEN_END) ||
-                (token >= C2_TOKEN_START && token <= C2_TOKEN_END))
-            {
-                audioTokenCount++;
-            }
-        }
-
-        if (audioTokenCount == 0)
-        {
-            return ReadOnlyMemory<long>.Empty;
-        }
-
-        var audioTokens = new long[audioTokenCount];
-        int writeIndex = 0;
-
-        foreach (var token in tokenIds)
-        {
-            long codeValue = -1;
-
-            if (token >= C1_TOKEN_START && token <= C1_TOKEN_END)
-            {
-                codeValue = token - C1_TOKEN_START;
-            }
-            else if (token >= C2_TOKEN_START && token <= C2_TOKEN_END)
-            {
-                codeValue = token - C2_TOKEN_START;
-            }
-
-            if (codeValue >= 0 && codeValue < CODEBOOK_SIZE)
-            {
-                audioTokens[writeIndex++] = codeValue;
-            }
-        }
-
-        return audioTokens.AsMemory(0, writeIndex);
-    }
-
-    /// <summary>
-    /// Converts filtered audio tokens to DAC's dual-codebook format.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static ReadOnlyCollection<OrtValue> ConvertToDacCodes(ReadOnlySpan<long> audioTokens)
-    {
-        int numTimeSteps = audioTokens.Length / NUM_CODEBOOKS;
-
-        if (numTimeSteps == 0)
-        {
-            throw new ArgumentException("Not enough audio tokens for DAC decoding", nameof(audioTokens));
-        }
-
-        // truncate incomplete trailing tokens
-        int tokensToUse = numTimeSteps * NUM_CODEBOOKS;
-        if (tokensToUse < audioTokens.Length)
-        {
-            audioTokens = audioTokens[..tokensToUse];
-        }
-
-        // expected input shape for DAC decoder: [1, 2, numTimeSteps]
-        var codes = new long[NUM_CODEBOOKS * numTimeSteps];
-
-        // [c1_0, c2_0, c1_1, c2_1, ...] -> [batch, codebook, frame] tensor
-        for (int timeStep = 0; timeStep < numTimeSteps; timeStep++)
-        {
-            int baseIdx = timeStep * NUM_CODEBOOKS;
-
-            codes[timeStep] = audioTokens[baseIdx];
-            codes[numTimeSteps + timeStep] = audioTokens[baseIdx + 1];
-        }
-        var ortValue = OrtValue.CreateTensorValueFromMemory(codes, [1, NUM_CODEBOOKS, numTimeSteps]);
-        return new ReadOnlyCollection<OrtValue>([ortValue]);
-    }
-
-    /// <summary>
     /// Validates token IDs are within the OuteTTS audio token ranges.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -314,7 +272,8 @@ internal static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Gets total tokens, audio tokens, and time steps for a token sequence.
+    /// Gets total tokens, audio tokens, and time steps (complete c1/c2 frames) for a token
+    /// sequence.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokenIds)
@@ -330,7 +289,7 @@ internal static class OuteTTSTokenConverter
             }
         }
 
-        int timeSteps = audioTokenCount / NUM_CODEBOOKS;
+        int timeSteps = PairCodes(tokenIds).C1.Length;
 
         return (tokenIds.Length, audioTokenCount, timeSteps);
     }
