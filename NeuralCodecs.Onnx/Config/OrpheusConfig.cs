@@ -10,7 +10,8 @@ namespace NeuralCodecs.Onnx.Config;
 public class OrpheusConfig : IModelConfig
 {
     /// <summary>
-    /// Gets or sets the device configuration for model execution.
+    /// Not read by the model, which defaults to CUDA. Choose the device with
+    /// <see cref="OnnxRuntimeOptions.Device"/>.
     /// </summary>
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
@@ -75,7 +76,7 @@ public class OrpheusConfig : IModelConfig
         /// <summary>
         /// Every voice name, in the order of the model card.
         /// </summary>
-        public static readonly string[] All = [Tara, Leah, Jess, Leo, Dan, Mia, Zac, Zoe];
+        public static IReadOnlyList<string> All { get; } = Array.AsReadOnly<string>([Tara, Leah, Jess, Leo, Dan, Mia, Zac, Zoe]);
     }
 
     /// <summary>
@@ -103,7 +104,7 @@ public class OrpheusConfig : IModelConfig
         /// <summary>
         /// Every emotive tag.
         /// </summary>
-        public static readonly string[] All = [Laugh, Chuckle, Sigh, Cough, Sniffle, Groan, Yawn, Gasp];
+        public static IReadOnlyList<string> All { get; } = Array.AsReadOnly<string>([Laugh, Chuckle, Sigh, Cough, Sniffle, Groan, Yawn, Gasp]);
     }
 
     /// <summary>

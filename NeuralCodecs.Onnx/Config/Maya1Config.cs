@@ -10,7 +10,8 @@ namespace NeuralCodecs.Onnx.Config;
 public class Maya1Config : IModelConfig
 {
     /// <summary>
-    /// Gets or sets the device configuration for model execution.
+    /// Not read by the model, which defaults to CUDA. Choose the device with
+    /// <see cref="OnnxRuntimeOptions.Device"/>.
     /// </summary>
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
@@ -229,7 +230,7 @@ public class Maya1Config : IModelConfig
         /// <summary>
         /// Every example description.
         /// </summary>
-        public static readonly string[] All =
+        public static IReadOnlyList<string> All { get; } = Array.AsReadOnly<string>(
         [
             FriendlyFemale,
             BritishMale,
@@ -237,6 +238,6 @@ public class Maya1Config : IModelConfig
             EnergeticMale,
             WarmFemale,
             ProfessionalMale
-        ];
+        ]);
     }
 }
