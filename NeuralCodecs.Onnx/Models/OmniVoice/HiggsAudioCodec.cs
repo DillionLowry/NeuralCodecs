@@ -56,6 +56,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="directory">Directory holding the graphs.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults (CUDA, full graph optimization).</param>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
     public HiggsAudioCodec(string directory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
@@ -66,19 +67,26 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
 
         try
         {
-            _acoustic = OnnxSessionFactory.Create(Path.Combine(directory, "acoustic_encoder.onnx"), options);
-            _semantic = OnnxSessionFactory.Create(Path.Combine(directory, "semantic_encoder.onnx"), options);
-            _quantizer = OnnxSessionFactory.Create(Path.Combine(directory, "quantizer_encoder.onnx"), options);
-            _decoder = OnnxSessionFactory.Create(Path.Combine(directory, "higgs_decoder.onnx"), options);
+            try
+            {
+                _acoustic = OnnxSessionFactory.Create(Path.Combine(directory, "acoustic_encoder.onnx"), options);
+                _semantic = OnnxSessionFactory.Create(Path.Combine(directory, "semantic_encoder.onnx"), options);
+                _quantizer = OnnxSessionFactory.Create(Path.Combine(directory, "quantizer_encoder.onnx"), options);
+                _decoder = OnnxSessionFactory.Create(Path.Combine(directory, "higgs_decoder.onnx"), options);
+            }
+            catch
+            {
+                _acoustic?.Dispose();
+                _semantic?.Dispose();
+                _quantizer?.Dispose();
+                _decoder?.Dispose();
+                _runOptions.Dispose();
+                throw;
+            }
         }
-        catch
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            _acoustic?.Dispose();
-            _semantic?.Dispose();
-            _quantizer?.Dispose();
-            _decoder?.Dispose();
-            _runOptions.Dispose();
-            throw;
+            throw ModelLoad.Wrap("HiggsAudioCodec", directory, ex);
         }
     }
 

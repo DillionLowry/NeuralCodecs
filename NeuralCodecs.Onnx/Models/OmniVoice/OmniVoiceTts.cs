@@ -1,3 +1,4 @@
+using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
@@ -55,6 +56,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to "{modelDirectory}-Bidirectional".</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
     public OmniVoiceTts(
         string modelDirectory,
         string? coreDirectory = null,
@@ -65,30 +67,37 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         var normalized = Path.TrimEndingDirectorySeparator(modelDirectory);
         var corePath = Path.Combine(coreDirectory ?? normalized + "-Bidirectional", CoreFileName);
         if (!File.Exists(corePath))
-            throw new FileNotFoundException(
+            throw new LoadException(
                 "The OmniVoice bidirectional core is missing. Create it with " +
-                "python_tools/conversion-scripts/export_omnivoice_core.py.", corePath);
+                "python_tools/conversion-scripts/export_omnivoice_core.py.", "OmniVoice", corePath);
 
-        var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
-        {
-            Device = DeviceConfiguration.CUDA(),
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-        });
-
-        _core = OnnxSessionFactory.Create(corePath, options);
         try
         {
-            ValidateCore(_core, corePath);
-            _tokenizer = new OmniVoiceTextTokenizer(Path.Combine(normalized, "tokenizer.json"));
-            _codec = new HiggsAudioCodec(Path.Combine(normalized, "audio_tokenizer"), options);
+            var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
+            {
+                Device = DeviceConfiguration.CUDA(),
+                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+            });
+
+            _core = OnnxSessionFactory.Create(corePath, options);
+            try
+            {
+                ValidateCore(_core, corePath);
+                _tokenizer = new OmniVoiceTextTokenizer(Path.Combine(normalized, "tokenizer.json"));
+                _codec = new HiggsAudioCodec(Path.Combine(normalized, "audio_tokenizer"), options);
+            }
+            catch
+            {
+                _core.Dispose();
+                _runOptions.Dispose();
+                throw;
+            }
+            _transcriber = transcriber;
         }
-        catch
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            _core.Dispose();
-            _runOptions.Dispose();
-            throw;
+            throw ModelLoad.Wrap("OmniVoice", modelDirectory, ex);
         }
-        _transcriber = transcriber;
     }
 
     /// <inheritdoc/>
@@ -109,7 +118,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        return new(Generate(SingleRequest(text, options), options, cancellationToken)[0], SampleRate);
+        return new(GenerateRequest(SingleRequest(text, options), options, cancellationToken)[0], SampleRate);
     }
 
     /// <summary>
@@ -220,10 +229,36 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// <param name="cancellationToken">
     /// Checked between decoding steps and chunks. A cancellation during a model run stops the run.
     /// </param>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="config"/> is an <see cref="OmniVoiceOptions"/> that sets a voice or pacing
+    /// value, which belongs in <paramref name="request"/>.
+    /// </exception>
     public List<float[]> Generate(OmniVoiceRequest request, OmniVoiceGenerationConfig? config = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(request);
+        RejectVoiceSettings(config, nameof(config));
+        return GenerateRequest(request, config, cancellationToken);
+    }
+
+    /// <summary>
+    /// The batch and per-call methods take the voice separately, so voice settings on an
+    /// <see cref="OmniVoiceOptions"/> passed as the decoding config would be ignored.
+    /// </summary>
+    private static void RejectVoiceSettings(OmniVoiceGenerationConfig? config, string paramName)
+    {
+        if (config is OmniVoiceOptions
+            { Language: not null } or OmniVoiceOptions { Instruct: not null } or OmniVoiceOptions { VoiceClonePrompt: not null }
+            or OmniVoiceOptions { Duration: not null } or OmniVoiceOptions { Speed: not null })
+        {
+            throw new ArgumentException(
+                "This method does not read Language, Instruct, VoiceClonePrompt, Duration or Speed from the decoding " +
+                "config. Pass them in the request or arguments, or use Synthesize.", paramName);
+        }
+    }
+
+    private List<float[]> GenerateRequest(OmniVoiceRequest request, OmniVoiceGenerationConfig? config, CancellationToken cancellationToken)
+    {
         config ??= new OmniVoiceGenerationConfig();
         config.Validate();
 
@@ -295,6 +330,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        RejectVoiceSettings(config, nameof(config));
         config ??= new OmniVoiceGenerationConfig();
         config.Validate();
         var random = config.Seed is { } seed ? new Random(seed) : Random.Shared;
@@ -393,7 +429,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceOptions>
     /// <summary>
     /// Returns how many codebook positions are unmasked at each decoding step.
     /// </summary>
-    public static int[] BuildSchedule(int totalMask, int numStep, double tShift)
+    internal static int[] BuildSchedule(int totalMask, int numStep, double tShift)
     {
         var timesteps = GetTimeSteps(numStep, tShift);
         var schedule = new int[numStep];
