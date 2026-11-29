@@ -40,7 +40,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     /// <param name="modelPath">The directory path containing the ONNX model files.</param>
     /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CUDA by default.
+    /// </param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="modelPath"/> is null or empty.
     /// </exception>
@@ -82,7 +84,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     /// <param name="model">The ONNX Runtime model instance.</param>
     /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CUDA by default.
+    /// </param>
     /// <param name="ownsModel">
     /// Whether this instance disposes <paramref name="model"/>. Defaults to true. Ownership passes
     /// only when the constructor succeeds: if it throws, the model is not disposed and the caller
@@ -253,6 +257,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </summary>
     /// <param name="text">The text to generate tokens for.</param>
     /// <param name="options">Options for token generation</param>
+    /// <param name="cancellationToken">Checked between tokens.</param>
     /// <returns>
     /// The generated tokens, without the prompt and without the end token (genai_config.json
     /// <c>eos_token_id</c>) that stopped generation.
@@ -268,10 +273,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <see cref="Maya1Config.GenerationOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null)
+    public long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return GenerateTokens(text, options, CancellationToken.None);
+        options ??= Maya1Config.GenerationOptions.Default;
+        RequireSingleSequence(options);
+        return Generate(text, options, cancellationToken)[0];
     }
 
     /// <summary>
@@ -293,13 +300,6 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Generate(text, options ?? Maya1Config.GenerationOptions.Default, cancellationToken);
-    }
-
-    private long[] GenerateTokens(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
-    {
-        options ??= Maya1Config.GenerationOptions.Default;
-        RequireSingleSequence(options);
-        return Generate(text, options, cancellationToken)[0];
     }
 
     private static void RequireSingleSequence(Maya1Config.GenerationOptions options)
@@ -395,7 +395,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </param>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <returns>
-    /// The tokens <see cref="GenerateTokens(string, Maya1Config.GenerationOptions?)"/> returns,
+    /// The tokens <see cref="GenerateTokens(string, Maya1Config.GenerationOptions?, CancellationToken)"/> returns,
     /// yielded as they are generated.
     /// </returns>
     /// <remarks>
@@ -504,7 +504,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// and <see cref="Maya1Config.SpecialTokens.CodeEnd"/>, which represent audio codes for the decoder.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
+    internal long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Maya1TokenConverter.ExtractAudioTokens(allTokens, Maya1Config.SpecialTokens.CodeEnd);
@@ -512,7 +512,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public long[] ExtractAudioTokens(long[] allTokens)
+    internal long[] ExtractAudioTokens(long[] allTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return ExtractAudioTokens(allTokens.AsSpan());
@@ -529,6 +529,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <param name="options">
     /// Generation options including description and other synthesis parameters. Uses defaults if null.
     /// </param>
+    /// <param name="cancellationToken">Checked between tokens.</param>
     /// <returns>An array of audio samples (float values, typically in the range [-1.0, 1.0]).</returns>
     /// <remarks>
     /// This method runs the synthesis pipeline:
@@ -540,14 +541,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// </remarks>
     /// <exception cref="CodecException">Thrown when speech generation fails.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null)
+    public float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return GenerateSpeech(text, options, CancellationToken.None);
-    }
-
-    private float[] GenerateSpeech(string text, Maya1Config.GenerationOptions? options, CancellationToken cancellationToken)
-    {
         options ??= Maya1Config.GenerationOptions.Default;
 
         try
@@ -568,7 +564,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
     /// <summary>
     /// Decodes one generated token sequence to audio, as
-    /// <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> does, including the
+    /// <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?, CancellationToken)"/> does, including the
     /// warmup trim.
     /// </summary>
     /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or GenerateTokens.</param>
@@ -603,7 +599,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
     /// <returns>An async enumerable that yields audio chunks as they are generated.</returns>
     /// <remarks>
     /// Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks
-    /// match <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> without clicks at
+    /// match <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?, CancellationToken)"/> without clicks at
     /// the joins. A chunk is decoded once the four frames after it have been generated. With beam
     /// search the first chunk is yielded after generation ends.
     /// </remarks>
@@ -721,7 +717,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1Config.GenerationOptions>
 
     /// <summary>
     /// Drops the first <see cref="WarmupSamples"/> samples of the stream, as
-    /// <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?)"/> does.
+    /// <see cref="GenerateSpeech(string, Maya1Config.GenerationOptions?, CancellationToken)"/> does.
     /// </summary>
     private static float[] TrimWarmup(float[] audio, ref int warmupRemaining)
     {
