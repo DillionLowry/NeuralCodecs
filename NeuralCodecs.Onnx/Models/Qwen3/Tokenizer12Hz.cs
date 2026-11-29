@@ -262,7 +262,7 @@ namespace NeuralCodecs.Onnx.Models
             var result = new List<float[]>(wavs.Count);
             for (int i = 0; i < wavs.Count; i++)
                 result.Add(sampleRates[i] != _inputSr
-                    ? AudioResampler.ResampleLinear(wavs[i], sampleRates[i], _inputSr)
+                    ? AudioResampler.Resample(wavs[i], sampleRates[i], _inputSr)
                     : wavs[i]);
             return result;
         }

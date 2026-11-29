@@ -6,33 +6,34 @@ namespace NeuralCodecs.Onnx.Models;
 /// Qwen3-TTS generation methods beyond <see cref="ITextToSpeech"/>, with
 /// results that include the codec codes.
 /// </summary>
-public interface IQwenTTS
+internal interface IQwenTTS
 {
     /// <summary>
     /// Generates audio for <see cref="SynthesisOptions.Text"/> with the voice and sampling settings
     /// in <paramref name="options"/>.
     /// </summary>
-    SynthesisResult Generate(SynthesisOptions options);
+    Qwen3TTS.SynthesisResult Generate(SynthesisOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Generates audio for <paramref name="text"/> with the default voice and sampling settings.
     /// </summary>
-    SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null);
+    Qwen3TTS.SynthesisResult Generate(string text, int maxNewTokens = 1024, int? seed = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Generates audio in the voice of a reference WAV file. <paramref name="referenceText"/> is
-    /// the transcript, or a path to a text file that holds it. With <paramref name="xVectorOnly"/>,
-    /// only the speaker embedding is used and no transcript is needed.
+    /// Generates audio in the voice of a reference recording. The transcript comes from
+    /// <paramref name="referenceText"/> or the file at <paramref name="referenceTextPath"/>. With
+    /// <paramref name="xVectorOnly"/>, only the speaker embedding is used and no transcript is needed.
     /// </summary>
-    SynthesisResult GenerateWithVoiceClone(
+    Qwen3TTS.SynthesisResult GenerateWithVoiceClone(
         string text,
         string referenceAudioPath,
         string? referenceText = null,
         string language = "auto",
         bool xVectorOnly = false,
         int maxNewTokens = 1024,
-        int? seed = null);
-
+        int? seed = null,
+        string? referenceTextPath = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Yields audio chunks as they are generated, enabling low-latency playback. Arguments are
@@ -54,18 +55,20 @@ public interface IQwenTTS
         int chunkSizeFrames = 10,
         bool decodeChunks = true,
         int overlapFrames = 3,
-        int? seed = null);
+        int? seed = null,
+        string? referenceTextPath = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Synthesizes multiple texts in a single batched forward pass through the model. More
-    /// efficient than calling <see cref="Generate(SynthesisOptions)"/> in a loop.
+    /// efficient than calling <see cref="Generate(SynthesisOptions, CancellationToken)"/> in a loop.
     /// </summary>
-    List<SynthesisResult> GenerateBatch(BatchSynthesisOptions options);
+    List<Qwen3TTS.SynthesisResult> GenerateBatch(BatchSynthesisOptions options, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Batch generation convenience overload for multiple plain texts.
     /// </summary>
-    List<SynthesisResult> GenerateBatch(IReadOnlyList<string> texts, int maxNewTokens = 1024, int? seed = null);
+    List<Qwen3TTS.SynthesisResult> GenerateBatch(IReadOnlyList<string> texts, int maxNewTokens = 1024, int? seed = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Computes the speaker embedding of mono audio. Requires a Base model.

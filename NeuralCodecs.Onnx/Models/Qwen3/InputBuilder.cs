@@ -54,7 +54,7 @@ namespace NeuralCodecs.Onnx.Models
             IReadOnlyList<long[]> inputIds,
             IReadOnlyList<long[]?>? instructIds,
             IReadOnlyList<long[]?>? refIds,
-            VoiceClonePrompt? voiceClonePrompt,
+            Qwen3VoiceClonePrompt? voiceClonePrompt,
             IReadOnlyList<string> languages,
             IReadOnlyList<string?>? speakers,
             bool nonStreamingMode)
