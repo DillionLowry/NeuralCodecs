@@ -1,5 +1,4 @@
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -192,8 +191,8 @@ public static class AudioFile
 
     /// <summary>
     /// Loads any audio file NAudio can read on this platform as mono at <paramref
-    /// name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with NAudio's
-    /// WDL resampler.
+    /// name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with <see
+    /// cref="AudioResampler.Resample"/>.
     /// </summary>
     /// <param name="path">Path to the audio file.</param>
     /// <param name="targetSampleRate">Output sample rate in Hz.</param>
@@ -207,16 +206,14 @@ public static class AudioFile
         ISampleProvider provider = audioFile;
         if (provider.WaveFormat.Channels > 1)
             provider = new DownmixSampleProvider(provider);
-        if (provider.WaveFormat.SampleRate != targetSampleRate)
-            provider = new WdlResamplingSampleProvider(provider, targetSampleRate);
 
         var estimate = audioFile.Length / Math.Max(1, audioFile.WaveFormat.BlockAlign);
-        var samples = new List<float>((int)Math.Min(int.MaxValue, estimate * (long)targetSampleRate / Math.Max(1, audioFile.WaveFormat.SampleRate) + 1));
+        var samples = new List<float>((int)Math.Min(int.MaxValue, estimate + 1));
         var buffer = new float[8192];
         int read;
         while ((read = provider.Read(buffer.AsSpan())) > 0)
             samples.AddRange(buffer.AsSpan(0, read));
-        return [.. samples];
+        return AudioResampler.Resample([.. samples], provider.WaveFormat.SampleRate, targetSampleRate);
     }
 
     /// <summary>
