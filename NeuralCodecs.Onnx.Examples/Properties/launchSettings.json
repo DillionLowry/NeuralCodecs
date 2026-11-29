@@ -9,7 +9,8 @@
     },
     "Smoke test": {
       "commandName": "Project",
-      "commandLineArgs": "--smoke"
+      "commandLineArgs": "-c Release --smoke --device cuda --runs 3",
+      "hotReloadEnabled": false
     }
   }
 }
