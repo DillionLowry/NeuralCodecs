@@ -58,14 +58,15 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// </param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults.</param>
     /// <exception cref="ArgumentException">A path is null or empty.</exception>
-    /// <exception cref="DirectoryNotFoundException">The model directory does not exist.</exception>
-    /// <exception cref="FileNotFoundException">The codec file does not exist.</exception>
-    /// <exception cref="LoadException">The model, tokenizer, phonemizer or codec cannot be loaded.</exception>
+    /// <exception cref="LoadException">
+    /// The model directory or codec file does not exist, or the model, tokenizer, phonemizer or codec
+    /// cannot be loaded.
+    /// </exception>
     public NeuTTS(string modelPath, string codecModelPath, OnnxRuntimeOptions? runtimeOptions = null, EspeakConfig? espeakConfig = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
         if (!Directory.Exists(modelPath))
-            throw new DirectoryNotFoundException($"Model directory not found: {modelPath}");
+            throw new LoadException($"Model directory not found: {modelPath}", "NeuTTS", modelPath);
         ThrowIfCodecMissing(codecModelPath);
 
         _modelPath = modelPath;
@@ -73,7 +74,14 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
         _ownsModel = true;
         _ownsDecoder = true;
-        _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
+        try
+        {
+            _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions, DeviceConfiguration.CUDA());
+        }
+        catch (Exception ex) when (global::NeuralCodecs.Onnx.Runtime.ModelLoad.IsLoadFailure(ex))
+        {
+            throw global::NeuralCodecs.Onnx.Runtime.ModelLoad.Wrap("NeuTTS", modelPath, ex);
+        }
         try
         {
             _tokenizer = new Tokenizer(_model);
@@ -113,8 +121,9 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// and use the constructor that takes one.
     /// </param>
     /// <exception cref="ArgumentException">The codec path is null or empty.</exception>
-    /// <exception cref="FileNotFoundException">The codec file does not exist.</exception>
-    /// <exception cref="LoadException">The tokenizer, phonemizer or codec cannot be loaded.</exception>
+    /// <exception cref="LoadException">
+    /// The codec file does not exist, or the tokenizer, phonemizer or codec cannot be loaded.
+    /// </exception>
     public NeuTTS(Model model, string codecModelPath, bool ownsModel = true, EspeakConfig? espeakConfig = null, OnnxRuntimeOptions? codecRuntimeOptions = null)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -192,7 +201,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     {
         ArgumentException.ThrowIfNullOrEmpty(codecModelPath);
         if (!File.Exists(codecModelPath))
-            throw new FileNotFoundException($"Codec model file not found: {codecModelPath}", codecModelPath);
+            throw new LoadException($"Codec model file not found: {codecModelPath}", "NeuTTS", codecModelPath);
     }
 
     private static NeuTTSPhonemizer CreatePhonemizer(EspeakConfig? espeakConfig)
@@ -409,8 +418,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// </summary>
     /// <remarks>
     /// The text is sent as one prompt, so speech that does not fit
-    /// <see cref="GenerationOptions.MaxLength"/> is cut off. <see cref="Synthesize(string,
-    /// ReadOnlySpan{long}, string, GenerationOptions?)"/> splits long text instead.
+    /// <see cref="GenerationOptions.MaxLength"/> is cut off. <see cref="SynthesizeWithCodes(string,
+    /// ReadOnlySpan{long}, string, GenerationOptions?, CancellationToken)"/> splits long text instead.
     /// </remarks>
     /// <exception cref="ArgumentException">The text, reference codes or reference text are empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A reference code or an option is out of range.</exception>
@@ -649,10 +658,10 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     /// <summary>
     /// Yields audio in chunks of 25 speech codes (0.5 s) as they are generated. Each chunk is decoded
-    /// with the codes around it and crossfaded into the next, and post-processing is on unless
-    /// <see cref="GenerationOptions.ApplyPostProcessing"/> is false. Text too long for
+    /// with the codes around it and crossfaded into the next, and post-processing follows
+    /// <see cref="GenerationOptions.ApplyPostProcessing"/>. Text too long for
     /// <see cref="GenerationOptions.MaxLength"/> is generated in parts, as in <see
-    /// cref="Synthesize(string, ReadOnlySpan{long}, string, GenerationOptions?)"/>, and the parts
+    /// cref="SynthesizeWithCodes(string, ReadOnlySpan{long}, string, GenerationOptions?, CancellationToken)"/>, and the parts
     /// stream as one continuous signal. The arguments are checked when this is called.
     /// </summary>
     /// <exception cref="ArgumentException">The text, reference codes or reference text are empty.</exception>
@@ -701,7 +710,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
 
     private static float[] PostProcessStreamed(float[] audio, GenerationOptions options)
     {
-        if (options.ApplyPostProcessing ?? true)
+        if (options.ApplyPostProcessing)
             PostProcessAudioInPlace(audio.AsSpan(), options.OutputGain);
         return audio;
     }
@@ -711,29 +720,18 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     #region Generation Methods
 
     /// <summary>
-    /// Synthesizes <paramref name="text"/> in the voice of the reference codes and transcript with
-    /// the default options, and returns the audio.
-    /// </summary>
-    public float[] Synthesize(string text, long[] referenceCodes, string referenceText)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return Synthesize(text, referenceCodes.AsSpan(), referenceText, null).Audio;
-    }
-
-    /// <summary>
     /// Synthesizes <paramref name="text"/> in the voice of the reference codes and transcript. See
-    /// <see cref="Synthesize(string, ReadOnlySpan{long}, string, GenerationOptions?)"/>.
+    /// <see cref="SynthesizeWithCodes(string, ReadOnlySpan{long}, string, GenerationOptions?, CancellationToken)"/>.
     /// </summary>
-    public SynthesisResult Synthesize(string text, long[] referenceCodes, string referenceText, GenerationOptions? options)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return Synthesize(text, referenceCodes.AsSpan(), referenceText, options);
-    }
+    public SynthesisResult SynthesizeWithCodes(
+        string text, long[] referenceCodes, string referenceText, GenerationOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        SynthesizeWithCodes(text, referenceCodes.AsSpan(), referenceText, options, cancellationToken);
 
     /// <summary>
     /// Synthesizes <paramref name="text"/> in the voice of the reference codes and transcript, and
-    /// returns the audio with the speech codes. Post-processing is off unless
-    /// <see cref="GenerationOptions.ApplyPostProcessing"/> is true.
+    /// returns the audio with the speech codes. Post-processing follows
+    /// <see cref="GenerationOptions.ApplyPostProcessing"/>.
     /// </summary>
     /// <remarks>
     /// Text whose prompt and estimated speech exceed <see cref="GenerationOptions.MaxLength"/> is
@@ -747,13 +745,9 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// No decoder was loaded, a generated code is out of range, or the model generated no speech.
     /// </exception>
     /// <exception cref="CodecException">ONNX Runtime or GenAI failed during generation or decoding.</exception>
-    public SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return Synthesize(text, referenceCodes, referenceText, options, CancellationToken.None);
-    }
-
-    private SynthesisResult Synthesize(string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options, CancellationToken cancellationToken)
+    public SynthesisResult SynthesizeWithCodes(
+        string text, ReadOnlySpan<long> referenceCodes, string referenceText, GenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         EnsureDecoderInitialized();
@@ -781,7 +775,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
                 };
             }
 
-            var audio = DecodeSpeechCodes(speechCodes, options, postProcessByDefault: false);
+            var audio = DecodeSpeechCodes(speechCodes, options);
 
             return new SynthesisResult
             {
@@ -804,7 +798,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     public AudioResult Synthesize(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var (codes, referenceText) = CheckRequest(text, options);
-        return new AudioResult(Synthesize(text, codes.Span, referenceText, options, cancellationToken).Audio, SampleRate);
+        return new AudioResult(SynthesizeWithCodes(text, codes.Span, referenceText, options, cancellationToken).Audio, SampleRate);
     }
 
     /// <summary>
@@ -895,7 +889,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// <summary>
     /// Decodes token IDs to text with the model tokenizer.
     /// </summary>
-    public string DecodeTokens(ReadOnlySpan<long> tokens)
+    internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var tokenizerStream = _tokenizer.CreateStream();
@@ -912,7 +906,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// <summary>
     /// Counts the tokens, the speech tokens among them, and the rest.
     /// </summary>
-    public (int totalTokens, int speechTokens, int textTokens) GetTokenStats(long[] tokens)
+    internal (int totalTokens, int speechTokens, int textTokens) GetTokenStats(long[] tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return GetTokenStats(tokens.AsSpan());
@@ -921,7 +915,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// <summary>
     /// Counts the tokens, the speech tokens among them, and the rest.
     /// </summary>
-    public (int totalTokens, int speechTokens, int textTokens) GetTokenStats(ReadOnlySpan<long> tokens)
+    internal (int totalTokens, int speechTokens, int textTokens) GetTokenStats(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int speechTokens = 0;
@@ -1080,14 +1074,14 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
         }
     }
 
-    private float[] DecodeSpeechCodes(long[] codes, GenerationOptions options, bool postProcessByDefault)
+    private float[] DecodeSpeechCodes(long[] codes, GenerationOptions options)
     {
         if (options.ValidateCodes)
             ValidateSpeechCodes(codes);
 
         var audio = _neuCodecDecoder!.DecodeToMonoAudio(codes.AsSpan());
 
-        if (options.ApplyPostProcessing ?? postProcessByDefault)
+        if (options.ApplyPostProcessing)
             PostProcessAudioInPlace(audio.AsSpan(), options.OutputGain);
 
         return audio;
