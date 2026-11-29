@@ -109,7 +109,7 @@ internal sealed class CommunityCodec : IQwen3Codec
         {
             var wav = sampleRates[i] == SampleRate
                 ? wavs[i]
-                : AudioResampler.ResampleLinear(wavs[i], sampleRates[i], SampleRate);
+                : AudioResampler.Resample(wavs[i], sampleRates[i], SampleRate);
             if (wav.Length == 0)
                 throw new ArgumentException("Audio to encode must not be empty.", nameof(wavs));
             encoded.Add(_variableEncoder ? EncodeWhole(wav) : EncodeWindowed(wav));

@@ -1,11 +1,11 @@
 using Microsoft.ML.OnnxRuntime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Container for voice cloning data including reference codes and speaker embeddings.
     /// </summary>
-    public class VoiceClonePrompt : IDisposable
+    internal sealed class Qwen3VoiceClonePrompt : IDisposable
     {
         /// <summary>
         /// Reference codec codes for ICL mode.

@@ -1,6 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Learned embedding lookups used to build the talker prompt.
@@ -24,6 +24,13 @@ internal interface ITalkerEmbeddings : IDisposable
 }
 
 /// <summary>
+/// The sampling settings and seed of one row of a batch.
+/// </summary>
+internal readonly record struct TalkerSampling(
+    bool DoSample, int TopK, float TopP, float Temperature, float RepetitionPenalty,
+    bool SubDoSample, int SubTopK, float SubTopP, float SubTemperature, int? Seed);
+
+/// <summary>
 /// Autoregressive code generator.
 /// </summary>
 internal interface IQwen3Talker : IDisposable
@@ -39,7 +46,8 @@ internal interface IQwen3Talker : IDisposable
     bool SupportsBatch { get; }
 
     /// <summary>
-    /// Generates all codes and returns the complete result.
+    /// Generates all codes and returns the complete result. <paramref name="rowSampling"/>, when
+    /// given, holds one entry per batch row and replaces the shared sampling settings and seed.
     /// </summary>
     GenerationResult GenerateCodes(
         OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
@@ -49,7 +57,8 @@ internal interface IQwen3Talker : IDisposable
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
         int? seed = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<TalkerSampling>? rowSampling = null);
 
     /// <summary>
     /// Generates codes and yields them in chunks of <paramref name="chunkSizeFrames"/>.

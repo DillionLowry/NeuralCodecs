@@ -153,7 +153,8 @@ namespace NeuralCodecs.Onnx.Models
             int eosTokenId, int[] suppressTokens,
             bool subDoSample, int subTopK, float subTopP, float subTemperature,
             int? seed = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyList<TalkerSampling>? rowSampling = null)
         {
             // Request the maximum chunk size so the loop receives only the final result.
             GenerationResult? result = null;
@@ -162,7 +163,7 @@ namespace NeuralCodecs.Onnx.Models
                 maxNewTokens, doSample, topK, topP, temperature,
                 repetitionPenalty, eosTokenId, suppressTokens,
                 subDoSample, subTopK, subTopP, subTemperature,
-                chunkSizeFrames: int.MaxValue, seed, cancellationToken))
+                chunkSizeFrames: int.MaxValue, seed, cancellationToken, rowSampling))
             {
                 result = chunk.Result;
             }
@@ -199,7 +200,7 @@ namespace NeuralCodecs.Onnx.Models
                 maxNewTokens, doSample, topK, topP, temperature,
                 repetitionPenalty, eosTokenId, suppressTokens,
                 subDoSample, subTopK, subTopP, subTemperature,
-                chunkSizeFrames, seed, cancellationToken);
+                chunkSizeFrames, seed, cancellationToken, rowSampling: null);
         }
 
         /// <summary>
@@ -221,16 +222,36 @@ namespace NeuralCodecs.Onnx.Models
             bool subDoSample, int subTopK, float subTopP, float subTemperature,
             int chunkSizeFrames,
             int? seed,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            IReadOnlyList<TalkerSampling>? rowSampling)
         {
             if (_generating)
                 throw new InvalidOperationException(
                     "Another generation on this instance is still running. Finish or dispose its stream first.");
 
-            var rng = seed.HasValue ? new Random(seed.Value) : _rng;
-
             var embedInfo = inputsEmbeds.GetTensorTypeAndShape();
             int batch = (int)embedInfo.Shape[0];
+
+            if (rowSampling is not null && rowSampling.Count != batch)
+                throw new ArgumentException($"Expected {batch} sampling entries, got {rowSampling.Count}.", nameof(rowSampling));
+
+            // Each row of a batch keeps its own settings and random source.
+            var shared = new TalkerSampling(
+                doSample, topK, topP, temperature, repetitionPenalty,
+                subDoSample, subTopK, subTopP, subTemperature, seed);
+            var sharedRng = seed.HasValue ? new Random(seed.Value) : _rng;
+            var sampling = new TalkerSampling[batch];
+            var rngs = new Random[batch];
+            var penalize = false;
+            for (int b = 0; b < batch; b++)
+            {
+                sampling[b] = rowSampling?[b] ?? shared;
+                rngs[b] = rowSampling is null ? sharedRng
+                    : sampling[b].Seed is { } rowSeed ? new Random(rowSeed) : _rng;
+                penalize |= sampling[b].RepetitionPenalty != 1f;
+            }
+            var nextIds = new long[batch];
+            var subNext = new long[batch];
             int hidDim = (int)embedInfo.Shape[2];
             int numGroups = _config.NumCodeGroups;
 
@@ -307,15 +328,21 @@ namespace NeuralCodecs.Onnx.Models
                     int S = (int)ls.Shape[1];
                     int V = (int)ls.Shape[2];
 
-                    var nextIds = SamplingUtils.SampleNextToken(
-                        logitsOrt, batch, S, V,
-                        (repetitionPenalty != 1f && histCurrentT > 0) ? histOrt : null,
-                        histCurrentT,
-                        repetitionPenalty, suppressTokens,
-                        doSample, topK, topP, temperature,
-                        mainScratch, rng);
+                    var logitsSpan = logitsOrt.GetTensorDataAsSpan<float>();
+                    for (int b = 0; b < batch; b++)
+                    {
+                        ReadOnlySpan<long> history = histOrt is null
+                            ? default
+                            : histOrt.GetTensorDataAsSpan<long>().Slice(b * histCapT, histCurrentT);
+                        var row = sampling[b];
+                        nextIds[b] = SamplingUtils.SampleSingle(
+                            logitsSpan.Slice((b * S + S - 1) * V, V), history,
+                            row.RepetitionPenalty, suppressTokens,
+                            row.DoSample, row.TopK, row.TopP, row.Temperature,
+                            mainScratch, rngs[b]);
+                    }
 
-                    if (repetitionPenalty != 1f)
+                    if (penalize)
                     {
                         if (histOrt == null)
                         {
@@ -386,11 +413,15 @@ namespace NeuralCodecs.Onnx.Models
                         subScratch ??= new SamplingScratch(subV, batch);
                         subScratch.EnsureCapacity(batch, subV);
 
-                        var subNext = SamplingUtils.SampleNextToken(
-                            subRes[0], batch, 1, subV,
-                            null, 0, 1f, null,
-                            subDoSample, subTopK, subTopP, subTemperature,
-                            subScratch, rng);
+                        var subLogits = subRes[0].GetTensorDataAsSpan<float>();
+                        for (int b = 0; b < batch; b++)
+                        {
+                            var row = sampling[b];
+                            subNext[b] = SamplingUtils.SampleSingle(
+                                subLogits.Slice(b * subV, subV), default, 1f, null,
+                                row.SubDoSample, row.SubTopK, row.SubTopP, row.SubTemperature,
+                                subScratch, rngs[b]);
+                        }
 
                         for (int b = 0; b < batch; b++)
                             subcodeSpan[b * (numGroups - 1) + g] = subNext[b];

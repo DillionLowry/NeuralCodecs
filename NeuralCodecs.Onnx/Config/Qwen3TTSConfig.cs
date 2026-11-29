@@ -56,7 +56,7 @@ public class Qwen3TTSConfig : IModelConfig
     #region config.json
 
     /// <summary>
-    /// ONNX directory the model was loaded from. Set by <see cref="Models.Qwen3.Qwen3TTS"/>.
+    /// ONNX directory the model was loaded from. Set by <see cref="Models.Qwen3TTS"/>.
     /// </summary>
     [JsonIgnore]
     public string? OnnxDir { get; set; }

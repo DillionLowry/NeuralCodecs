@@ -67,8 +67,11 @@ internal sealed class CommunityTalker : IQwen3Talker
         int eosTokenId, int[] suppressTokens,
         bool subDoSample, int subTopK, float subTopP, float subTemperature,
         int? seed = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<TalkerSampling>? rowSampling = null)
     {
+        if (rowSampling is not null)
+            throw new NotSupportedException("The onnx-community talker generates one sequence at a time.");
         GenerationResult? result = null;
         foreach (var output in GenerateCodesStreaming(
             inputsEmbeds, attentionMask, trailingTextHidden, ttsPadEmbed, maxNewTokens,
