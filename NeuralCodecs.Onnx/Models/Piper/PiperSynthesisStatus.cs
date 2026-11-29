@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Piper;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Result of <see cref="PiperSynthesizer.SynthesizeNext"/>.

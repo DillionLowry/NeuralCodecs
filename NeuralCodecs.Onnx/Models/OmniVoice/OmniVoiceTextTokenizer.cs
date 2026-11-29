@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Reads the Qwen byte-level BPE tokenizer from a Hugging Face tokenizer.json file.

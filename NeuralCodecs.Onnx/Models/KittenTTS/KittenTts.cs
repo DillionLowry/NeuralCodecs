@@ -12,7 +12,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.KittenTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.

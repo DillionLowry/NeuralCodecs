@@ -15,7 +15,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// OuteTTS text-to-speech model based on OuteAI/Llama-OuteTTS-1.0-1B. It uses DAC (Descript Audio

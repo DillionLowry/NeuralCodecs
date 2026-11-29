@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Parakeet;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// One file in a batch transcription that failed.

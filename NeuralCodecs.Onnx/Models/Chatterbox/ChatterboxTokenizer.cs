@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Chatterbox;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Chatterbox tokenizer implementation supporting both Standard and Turbo models.

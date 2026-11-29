@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Result of a synthesis operation.

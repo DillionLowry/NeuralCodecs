@@ -5,7 +5,7 @@ using NeuralCodecs.Onnx.Sampling;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Result of codec generation containing codes and optional hidden states.

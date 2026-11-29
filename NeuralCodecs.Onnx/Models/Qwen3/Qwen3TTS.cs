@@ -9,7 +9,7 @@ using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Text.Json;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning

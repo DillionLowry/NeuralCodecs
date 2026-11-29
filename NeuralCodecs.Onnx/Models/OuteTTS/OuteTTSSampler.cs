@@ -1,7 +1,7 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
 using static NeuralCodecs.Onnx.Config.OuteTTSConfig;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Picks the next OuteTTS token from raw model logits, with the sampling OuteTTS recommends: a

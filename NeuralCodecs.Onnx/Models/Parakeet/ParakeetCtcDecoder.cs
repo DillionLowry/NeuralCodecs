@@ -1,6 +1,6 @@
 using NeuralCodecs.Onnx.Config;
 
-namespace NeuralCodecs.Onnx.Models.Parakeet;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// CTC decoding for Parakeet: greedy and prefix beam search, frame alignment, token and word

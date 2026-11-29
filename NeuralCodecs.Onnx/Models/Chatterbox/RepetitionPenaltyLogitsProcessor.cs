@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Chatterbox;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Repetition penalty logits processor for Chatterbox models. Implements the same logic as transformers.generation.logits_process.RepetitionPenaltyLogitsProcessor

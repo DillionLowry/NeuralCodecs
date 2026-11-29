@@ -11,7 +11,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 
-namespace NeuralCodecs.Onnx.Models.Parakeet;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Parakeet CTC automatic speech recognition model implementation. Supports FastConformer-CTC

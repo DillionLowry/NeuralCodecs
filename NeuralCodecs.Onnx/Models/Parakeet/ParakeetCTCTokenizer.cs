@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Parakeet;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Counts tokens and occurrences of special tokens in a sequence.

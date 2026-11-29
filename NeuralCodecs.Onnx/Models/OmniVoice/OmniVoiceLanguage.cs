@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Resolves language IDs and names using the table shipped with OmniVoice.

@@ -4,7 +4,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
-namespace NeuralCodecs.Onnx.Models.PocketTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Holds the streaming state tensors for one ONNX graph. Tensors are allocated by ONNX Runtime so a

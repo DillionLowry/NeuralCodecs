@@ -1,6 +1,6 @@
 using System.Linq;
 
-namespace NeuralCodecs.Onnx.Models.Kokoro;
+namespace NeuralCodecs.Onnx.Models;
 
 internal static class AudioTrim
 {

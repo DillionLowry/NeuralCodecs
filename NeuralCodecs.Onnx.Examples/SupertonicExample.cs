@@ -1,6 +1,6 @@
 using NAudio.Wave;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.Supertonic;
+using NeuralCodecs.Onnx.Models;
 
 namespace NeuralCodecs.Onnx.Examples;
 

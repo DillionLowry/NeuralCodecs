@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
+namespace NeuralCodecs.Onnx.Models;
 
 internal sealed record NormalizedSpan(
     int OriginalStartChar, int OriginalEndChar,

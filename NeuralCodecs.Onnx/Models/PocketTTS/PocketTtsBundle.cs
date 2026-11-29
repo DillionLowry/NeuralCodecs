@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace NeuralCodecs.Onnx.Models.PocketTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Describes one streaming state tensor in a PocketTTS ONNX graph.

@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
+namespace NeuralCodecs.Onnx.Models;
 
 internal sealed class TextPreprocessorOptions
 {

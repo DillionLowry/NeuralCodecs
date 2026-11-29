@@ -4,7 +4,7 @@ using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
 using System.Diagnostics;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Generates code frames with the onnx-community KV-cache talker, code predictor, and residual embedding.

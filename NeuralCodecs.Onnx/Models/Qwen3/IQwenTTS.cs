@@ -1,6 +1,6 @@
 using NeuralCodecs.Core.Tts;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Qwen3-TTS generation methods beyond <see cref="ITextToSpeech"/>, with

@@ -1,4 +1,4 @@
-﻿namespace NeuralCodecs.Onnx.Models.Qwen3;
+﻿namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Decodes code sequences that are longer than one decoder run can take.

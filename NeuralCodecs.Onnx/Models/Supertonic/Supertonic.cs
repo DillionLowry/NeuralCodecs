@@ -11,7 +11,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
-namespace NeuralCodecs.Onnx.Models.Supertonic;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Supertonic text-to-speech model using ONNX Runtime.

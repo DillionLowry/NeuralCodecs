@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Buffers;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Text and codec embeddings for the Talker model. It encodes text tokens and codec codes as

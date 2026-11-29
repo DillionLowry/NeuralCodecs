@@ -1,7 +1,7 @@
 using NeuralCodecs.Onnx.Audio;
 using System.Numerics;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Computes the energy, spectral centroid and pitch of a speaker profile, as the

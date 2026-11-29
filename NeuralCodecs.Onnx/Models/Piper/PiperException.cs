@@ -1,8 +1,9 @@
-namespace NeuralCodecs.Onnx.Models.Piper;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Reports an unusable voice config, a model that is not a Piper voice, or a failed synthesis run.
-/// A missing file is a <see cref="FileNotFoundException"/> or the session factory's error.
+/// The constructor reports load problems as <see cref="global::NeuralCodecs.Core.Exceptions.LoadException"/>,
+/// with this exception as the cause for an unusable config or model.
 /// </summary>
 public sealed class PiperException : Exception
 {

@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 using GenAiModel = Microsoft.ML.OnnxRuntimeGenAI.Model;
 using GenAiTokenizer = Microsoft.ML.OnnxRuntimeGenAI.Tokenizer;
 
-namespace NeuralCodecs.Onnx.Models.Nemotron;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Nemotron 3.5 multilingual streaming ASR, running the ONNX export through the ONNX Runtime GenAI
