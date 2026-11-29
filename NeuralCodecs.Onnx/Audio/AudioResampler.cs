@@ -74,7 +74,7 @@ public static class AudioResampler
 
     /// <summary>
     /// Resamples with linear interpolation without low-pass filtering, so downsampling can alias.
-    /// This preserves the Qwen3-TTS reference-audio path.
+    /// Use <see cref="Resample"/> unless that is acceptable.
     /// </summary>
     /// <param name="input">Mono samples.</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz.</param>
