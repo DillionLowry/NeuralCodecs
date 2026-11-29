@@ -154,8 +154,11 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     /// matches the bundle name english_2026-04.
     /// </param>
     /// <param name="precision">Graph precision. Int8 uses quantized graphs, and Fp32 uses full-precision graphs.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
+    /// </param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The bundle is missing or cannot be loaded.</exception>
     public PocketTts(
         string modelsDirectory,
         string language = DefaultLanguage,
@@ -166,49 +169,56 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         ArgumentException.ThrowIfNullOrEmpty(modelsDirectory);
         ArgumentException.ThrowIfNullOrEmpty(language);
 
-        Language = ResolveLanguage(modelsDirectory, language);
-        _bundleDirectory = ResolveBundleDirectory(modelsDirectory, Language);
-        _bundle = PocketTtsBundle.Load(Path.Combine(_bundleDirectory, "bundle.json"));
-        _voicesDirectory = voicesDirectory;
-        _text = new PocketTtsText(Path.Combine(_bundleDirectory, _bundle.TokenizerFile), _bundle);
-
-        if (_bundle.BosBeforeVoiceFile is { } bosFile)
-        {
-            using var stream = File.OpenRead(Path.Combine(_bundleDirectory, bosFile));
-            var bos = NpyReader.ReadNpy(stream);
-            if (bos.Data.Length == 0 || bos.Data.Length % _bundle.ConditioningDim != 0)
-                throw new InvalidDataException(
-                    $"'{bosFile}' holds {bos.Data.Length} values, not whole frames of {_bundle.ConditioningDim}.");
-            _bosBeforeVoice = bos.Data;
-        }
-
-        var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
-        {
-            Device = DeviceConfiguration.CPU,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = Math.Min(Environment.ProcessorCount, MaxSessionThreads),
-            InterOpNumThreads = 1,
-        });
-
-        _flowMainInputs = ["sequence", "text_embeddings", .. _bundle.FlowState.Select(entry => entry.InputName)];
-        _decoderInputs = ["latent", .. _bundle.MimiState.Select(entry => entry.InputName)];
-
-        // Native handles are created last, inside the try, so a failure disposes everything built so far.
-        _runOptions = new RunOptions();
         try
         {
-            _mimiEncoder = Load("mimi_encoder.onnx", options);
-            _textConditioner = Load("text_conditioner.onnx", options);
-            _flowMain = Load(ResolveModelFile("flow_lm_main", precision), options);
-            _flow = Load(ResolveModelFile("flow_lm_flow", precision), options);
-            _mimiDecoder = Load(ResolveModelFile("mimi_decoder", precision), options);
+            Language = ResolveLanguage(modelsDirectory, language);
+            _bundleDirectory = ResolveBundleDirectory(modelsDirectory, Language);
+            _bundle = PocketTtsBundle.Load(Path.Combine(_bundleDirectory, "bundle.json"));
+            _voicesDirectory = voicesDirectory;
+            _text = new PocketTtsText(Path.Combine(_bundleDirectory, _bundle.TokenizerFile), _bundle);
+
+            if (_bundle.BosBeforeVoiceFile is { } bosFile)
+            {
+                using var stream = File.OpenRead(Path.Combine(_bundleDirectory, bosFile));
+                var bos = NpyReader.ReadNpy(stream);
+                if (bos.Data.Length == 0 || bos.Data.Length % _bundle.ConditioningDim != 0)
+                    throw new InvalidDataException(
+                        $"'{bosFile}' holds {bos.Data.Length} values, not whole frames of {_bundle.ConditioningDim}.");
+                _bosBeforeVoice = bos.Data;
+            }
+
+            var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
+            {
+                Device = DeviceConfiguration.CPU,
+                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+                IntraOpNumThreads = Math.Min(Environment.ProcessorCount, MaxSessionThreads),
+                InterOpNumThreads = 1,
+            });
+
+            _flowMainInputs = ["sequence", "text_embeddings", .. _bundle.FlowState.Select(entry => entry.InputName)];
+            _decoderInputs = ["latent", .. _bundle.MimiState.Select(entry => entry.InputName)];
+
+            // Native handles are created last, inside the try, so a failure disposes everything built so far.
+            _runOptions = new RunOptions();
+            try
+            {
+                _mimiEncoder = Load("mimi_encoder.onnx", options);
+                _textConditioner = Load("text_conditioner.onnx", options);
+                _flowMain = Load(ResolveModelFile("flow_lm_main", precision), options);
+                _flow = Load(ResolveModelFile("flow_lm_flow", precision), options);
+                _mimiDecoder = Load(ResolveModelFile("mimi_decoder", precision), options);
+            }
+            catch
+            {
+                foreach (var session in _sessions)
+                    session.Dispose();
+                _runOptions.Dispose();
+                throw;
+            }
         }
-        catch
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            foreach (var session in _sessions)
-                session.Dispose();
-            _runOptions.Dispose();
-            throw;
+            throw ModelLoad.Wrap("PocketTTS", modelsDirectory, ex);
         }
     }
 
@@ -235,7 +245,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     /// <summary>
     /// Names of the voices that ship with the bundle.
     /// </summary>
-    public IReadOnlyList<string> PredefinedVoices => _bundle.PredefinedVoices;
+    public IReadOnlyList<string> PredefinedVoices => Array.AsReadOnly(_bundle.PredefinedVoices);
 
     /// <summary>
     /// Splits text into the chunks that are generated one at a time.
