@@ -1,5 +1,5 @@
 using NeuralCodecs.Core.Configuration;
-using NeuralCodecs.Onnx.Models.OuteTTS;
+using NeuralCodecs.Onnx.Models;
 using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Config;
@@ -56,7 +56,8 @@ public class OuteTTSConfig : IModelConfig
     public const int OriginalMaxPositionEmbeddings = 8192;
 
     /// <summary>
-    /// Gets or sets the device configuration for model execution.
+    /// Not read by the model, which defaults to CUDA. Choose the device with
+    /// <see cref="OnnxRuntimeOptions.Device"/>.
     /// </summary>
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
@@ -157,24 +158,24 @@ public class OuteTTSConfig : IModelConfig
         /// Languages with the most training data, which the OuteTTS model card lists as high
         /// quality.
         /// </summary>
-        public static readonly string[] HighQuality = [
+        public static IReadOnlyList<string> HighQuality { get; } = Array.AsReadOnly<string>([
             English, Arabic, Chinese, Dutch, French, German, Italian,
             Japanese, Korean, Lithuanian, Russian, Spanish
-        ];
+        ]);
 
         /// <summary>
         /// Languages with less training data, which the OuteTTS model card lists as moderate
         /// quality.
         /// </summary>
-        public static readonly string[] Moderate = [
+        public static IReadOnlyList<string> Moderate { get; } = Array.AsReadOnly<string>([
             Portuguese, Belarusian, Bengali, Georgian, Hungarian,
             Latvian, Persian, Polish, Swahili, Tamil, Ukrainian
-        ];
+        ]);
 
         /// <summary>
         /// Every language in <see cref="HighQuality"/> and <see cref="Moderate"/>.
         /// </summary>
-        public static readonly string[] All = [.. HighQuality, .. Moderate];
+        public static IReadOnlyList<string> All { get; } = Array.AsReadOnly<string>([.. HighQuality, .. Moderate]);
     }
 
     /// <summary>

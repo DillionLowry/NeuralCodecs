@@ -220,31 +220,13 @@ public static class OuteTTSExample
 
         string text = "Analyzing token generation for OuteTTS.";
 
-        // Generate tokens and analyze
+        // Generate tokens, then decode them to audio
         var allTokens = outetts.GenerateTokens(text);
-        var audioTokens = outetts.ExtractAudioTokens(allTokens);
-        var stats = outetts.GetTokenStats(allTokens.Span);
+        var audio = outetts.DecodeAudioTokens(allTokens.Span);
 
         Console.WriteLine($"Token Analysis:");
-        Console.WriteLine($"  Total tokens: {stats.totalTokens}");
-        Console.WriteLine($"  Audio tokens: {stats.audioTokens}");
-        Console.WriteLine($"  Time steps: {stats.timeSteps}");
-        Console.WriteLine($"  Audio length: ~{stats.timeSteps * 0.02:F2} seconds"); // Approximate
-
-        // DAC configuration info
-        var (numCodebooks, codebookSize, c1Start, c2Start) = OuteTTS.GetDacInfo();
-        Console.WriteLine($"DAC Configuration:");
-        Console.WriteLine($"  Codebooks: {numCodebooks}");
-        Console.WriteLine($"  Codebook size: {codebookSize}");
-        Console.WriteLine($"  C1 token start: {c1Start}");
-        Console.WriteLine($"  C2 token start: {c2Start}");
-
-        // Decode some tokens for debugging
-        if (allTokens.Length > 0)
-        {
-            var decoded = outetts.DecodeTokens(allTokens.Span.Slice(0, Math.Min(10, allTokens.Length)));
-            Console.WriteLine($"First few decoded tokens: {decoded}");
-        }
+        Console.WriteLine($"  Total tokens: {allTokens.Length}");
+        Console.WriteLine($"  Audio length: {audio.Length / (double)outetts.SampleRate:F2} seconds");
     }
 
     /// <summary>
