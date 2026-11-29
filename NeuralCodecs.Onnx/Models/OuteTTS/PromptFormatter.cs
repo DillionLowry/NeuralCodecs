@@ -82,8 +82,10 @@ internal partial class PromptFormatter
     /// <summary>
     /// Creates a prompt with speaker codes for voice cloning.
     /// </summary>
+    /// <exception cref="ArgumentException">The profile fails <see cref="SpeakerProfile.Validate"/>.</exception>
     public static string CreatePromptWithSpeaker(string text, SpeakerProfile speaker)
     {
+        speaker.Validate();
         var normalized = NormalizeText(text);
 
         var (mergedText, separator) = MergeSpeakerText(normalized, speaker.Text);
@@ -188,8 +190,7 @@ internal partial class PromptFormatter
         sb.Append(SpecialTokens.FormatFeatures(word.Features));
 
         sb.Append(SpecialTokens.Code);
-        int codeCount = Math.Min(word.C1.Count, word.C2.Count);
-        for (int i = 0; i < codeCount; i++)
+        for (int i = 0; i < word.C1.Count; i++)
         {
             sb.Append(SpecialTokens.FormatC1Token(word.C1[i]));
             sb.Append(SpecialTokens.FormatC2Token(word.C2[i]));

@@ -4,162 +4,181 @@ using System.Numerics;
 namespace NeuralCodecs.Onnx.Models.OuteTTS;
 
 /// <summary>
-/// Extracts audio features for OuteTTS speaker profiling. Features include energy, spectral
-/// centroid, and pitch.
+/// Computes the energy, spectral centroid and pitch of a speaker profile, as the
+/// <c>Features</c> class of outetts 0.4.4 (<c>version/v3/audio_processor.py</c>) does. Each value
+/// is from 0 to 100.
 /// </summary>
-internal class AudioFeatureExtractor
+internal static class AudioFeatureExtractor
 {
-    private const float EPS = 1e-10f;
+    private const double Epsilon = 1e-10;
+    private const double MinPitch = 75.0;
+    private const double MaxPitch = 600.0;
+    private const int PitchFrame = 400;
+    private const int PitchHop = 160;
+    private const double VoicingThreshold = 0.3;
 
     /// <summary>
-    /// Scales a value from [0,1] to [0,100] and rounds to nearest integer.
+    /// Computes the features of mono audio. Empty audio and audio holding NaN or infinity give
+    /// zeros.
     /// </summary>
-    private static int ScaleValue(float value)
+    public static AudioFeatures ExtractFeatures(ReadOnlySpan<float> audio, int sampleRate)
     {
-        return (int)Math.Round(Math.Clamp(value, 0f, 1f) * 100f);
-    }
+        if (audio.IsEmpty)
+            return new AudioFeatures(0, 0, 0);
 
-    private static bool ValidateAudio(float[] audio)
-    {
-        if (audio == null || audio.Length == 0)
-            return false;
-
-        return !audio.Any(sample => float.IsNaN(sample) || float.IsInfinity(sample));
-    }
-
-    /// <summary>
-    /// Returns default features when audio is invalid.
-    /// </summary>
-    private static AudioFeatures GetDefaultFeatures()
-    {
-        return new AudioFeatures(0, 0, 0);
-    }
-
-    /// <summary>
-    /// Extracts audio features from a mono audio segment.
-    /// </summary>
-    /// <param name="audio">Mono audio samples</param>
-    /// <param name="sampleRate">Sample rate in Hz</param>
-    /// <returns>Extracted and normalized features</returns>
-    public static AudioFeatures ExtractFeatures(float[] audio, int sampleRate)
-    {
-        if (!ValidateAudio(audio))
-            return GetDefaultFeatures();
-
-        var monoAudio = audio;
-        var energy = CalculateEnergy(monoAudio);
-        var spectralCentroid = CalculateSpectralCentroid(monoAudio, sampleRate);
-        var pitch = CalculatePitch(monoAudio, sampleRate);
-
-        return new AudioFeatures(
-            ScaleValue(energy),
-            ScaleValue(spectralCentroid),
-            ScaleValue(pitch)
-        );
-    }
-
-    /// <summary>
-    /// Calculates RMS energy (loudness) normalized to [0, 1].
-    /// </summary>
-    private static float CalculateEnergy(float[] audio)
-    {
-        if (audio.Length == 0)
-            return 0f;
-
-        double sumSquares = 0;
         foreach (var sample in audio)
         {
-            sumSquares += sample * sample;
+            if (!float.IsFinite(sample))
+                return new AudioFeatures(0, 0, 0);
         }
 
-        var rms = (float)Math.Sqrt(sumSquares / audio.Length);
-        return Math.Clamp(rms, 0f, 1f);
+        return new AudioFeatures(
+            Scale(Energy(audio)),
+            Scale(SpectralCentroid(audio, sampleRate)),
+            Scale(Pitch(audio, sampleRate)));
+    }
+
+    // Rounds half to even, as Python's round does. The clamp keeps the value inside the token range.
+    private static int Scale(double value) => (int)Math.Round(Math.Clamp(value, 0.0, 1.0) * 100.0);
+
+    private static double Energy(ReadOnlySpan<float> audio)
+    {
+        double sum = 0;
+        foreach (var sample in audio)
+            sum += (double)sample * sample;
+        return Math.Sqrt(sum / audio.Length);
     }
 
     /// <summary>
-    /// Calculates spectral centroid normalized to [0, 1]. The spectral centroid indicates where the
-    /// "center of mass" of the spectrum is located.
+    /// Magnitude-weighted mean frequency over every bin of the whole signal, as a fraction of
+    /// Nyquist. The bin frequencies are spaced evenly from 0 to Nyquist, also for odd lengths.
     /// </summary>
-    private static float CalculateSpectralCentroid(float[] audio, int sampleRate)
+    private static double SpectralCentroid(ReadOnlySpan<float> audio, int sampleRate)
     {
-        if (audio.Length == 0)
-            return 0f;
+        var magnitudes = Magnitudes(audio);
+        var nyquist = sampleRate / 2.0;
+        var step = magnitudes.Length > 1 ? nyquist / (magnitudes.Length - 1) : 0;
 
-        // Zero-pad to a power of two so PowerSpectrum takes its radix-2 FFT path.
-        var fftSize = (int)BitOperations.RoundUpToPowerOf2((uint)audio.Length);
-        var padded = new double[fftSize];
-        for (int i = 0; i < audio.Length; i++)
-            padded[i] = audio[i];
-
-        // Power spectrum bins 0..N/2. The centroid uses bins 0..N/2-1 (Nyquist excluded).
-        var power = PowerSpectrum.Compute(padded);
-
-        var freqResolution = sampleRate / (float)fftSize;
-        float weightedSum = 0;
-        float totalMagnitude = 0;
-
-        for (int i = 0; i < fftSize / 2; i++)
+        double weighted = 0, total = 0;
+        for (int i = 0; i < magnitudes.Length; i++)
         {
-            var magnitude = MathF.Sqrt(power[i]);
-            var freq = i * freqResolution;
-            weightedSum += freq * magnitude;
-            totalMagnitude += magnitude;
+            weighted += i * step * magnitudes[i];
+            total += magnitudes[i];
         }
-
-        if (totalMagnitude < EPS)
-            return 0f;
-
-        var centroid = weightedSum / totalMagnitude;
-        var nyquist = sampleRate / 2f;
-
-        return Math.Clamp(centroid / nyquist, 0f, 1f);
+        return weighted / (total + Epsilon) / nyquist;
     }
 
     /// <summary>
-    /// Calculates average pitch using autocorrelation, normalized to [0, 1].
+    /// DFT magnitudes of bins 0 to N/2 for any length N (Bluestein's algorithm).
     /// </summary>
-    private static float CalculatePitch(float[] audio, int sampleRate, float minFreq = 75f, float maxFreq = 600f)
+    internal static double[] Magnitudes(ReadOnlySpan<float> signal)
     {
-        if (audio.Length < 400)
-            return 0f;
+        var n = signal.Length;
+        var size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(1, 2 * n - 1));
+        var aReal = new double[size];
+        var aImaginary = new double[size];
+        var bReal = new double[size];
+        var bImaginary = new double[size];
 
-        int frameLength = Math.Min(400, audio.Length);
-        int minLag = (int)(sampleRate / maxFreq);
-        int maxLag = Math.Min((int)(sampleRate / minFreq), frameLength);
-
-        // Autocorrelation
-        var autocorr = new float[maxLag + 1];
-        for (int lag = minLag; lag <= maxLag; lag++)
+        for (int i = 0; i < n; i++)
         {
-            float sum = 0;
-            for (int i = 0; i < frameLength - lag; i++)
+            // i*i mod 2N keeps the chirp angle accurate for long signals.
+            var angle = Math.PI * ((long)i * i % (2L * n)) / n;
+            var cos = Math.Cos(angle);
+            var sin = Math.Sin(angle);
+            aReal[i] = signal[i] * cos;
+            aImaginary[i] = -signal[i] * sin;
+            bReal[i] = cos;
+            bImaginary[i] = sin;
+            if (i > 0)
             {
-                sum += audio[i] * audio[i + lag];
-            }
-            autocorr[lag] = sum;
-        }
-
-        // Find peak
-        int bestLag = minLag;
-        float maxCorr = autocorr[minLag];
-
-        for (int lag = minLag + 1; lag <= maxLag; lag++)
-        {
-            if (autocorr[lag] > maxCorr)
-            {
-                maxCorr = autocorr[lag];
-                bestLag = lag;
+                bReal[size - i] = cos;
+                bImaginary[size - i] = sin;
             }
         }
 
-        // Calculate pitch
-        if (maxCorr <= 0 || bestLag == 0)
-            return 0f;
+        // Circular convolution of the two chirps. The inverse transform is a forward transform of
+        // the conjugate, and only the magnitude of each output is needed.
+        PowerSpectrum.Fft(aReal, aImaginary);
+        PowerSpectrum.Fft(bReal, bImaginary);
+        for (int i = 0; i < size; i++)
+        {
+            var real = aReal[i] * bReal[i] - aImaginary[i] * bImaginary[i];
+            var imaginary = aReal[i] * bImaginary[i] + aImaginary[i] * bReal[i];
+            aReal[i] = real;
+            aImaginary[i] = -imaginary;
+        }
+        PowerSpectrum.Fft(aReal, aImaginary);
 
-        var estimatedFreq = sampleRate / (float)bestLag;
+        var magnitudes = new double[n / 2 + 1];
+        for (int i = 0; i < magnitudes.Length; i++)
+            magnitudes[i] = Math.Sqrt(aReal[i] * aReal[i] + aImaginary[i] * aImaginary[i]) / size;
+        return magnitudes;
+    }
 
-        // Normalize to [0, 1] range
-        var normalized = (estimatedFreq - minFreq) / (maxFreq - minFreq);
-        return Math.Clamp(normalized, 0f, 1f);
+    /// <summary>
+    /// Mean autocorrelation pitch of Hann-windowed frames, mapped from 75..600 Hz to 0..1.
+    /// Unvoiced frames count as 75 Hz.
+    /// </summary>
+    private static double Pitch(ReadOnlySpan<float> audio, int sampleRate)
+    {
+        // Upstream pads the end with (frame - length % hop) % hop zeros.
+        var length = audio.Length + (PitchFrame - audio.Length % PitchHop) % PitchHop;
+        // Upstream fails on audio shorter than one frame. Such audio is treated as unvoiced.
+        if (length < PitchFrame)
+            return 0;
+
+        var minLag = Math.Max(1, (int)(sampleRate / MaxPitch));
+        var maxLag = Math.Min(PitchFrame, (int)(sampleRate / MinPitch));
+        if (minLag >= maxLag)
+            return 0;
+
+        var window = new double[PitchFrame];
+        for (int i = 0; i < PitchFrame; i++)
+            window[i] = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / PitchFrame);
+
+        var frame = new double[PitchFrame];
+        var correlation = new double[PitchFrame];
+        var frames = (length - PitchFrame) / PitchHop + 1;
+        double total = 0;
+
+        for (int f = 0; f < frames; f++)
+        {
+            var start = f * PitchHop;
+            for (int i = 0; i < PitchFrame; i++)
+                frame[i] = start + i < audio.Length ? audio[start + i] * window[i] : 0;
+
+            for (int lag = 0; lag < PitchFrame; lag++)
+            {
+                double sum = 0;
+                for (int i = 0; i + lag < PitchFrame; i++)
+                    sum += frame[i] * frame[i + lag];
+                correlation[lag] = sum;
+            }
+
+            var peak = minLag;
+            for (int lag = minLag + 1; lag < maxLag; lag++)
+            {
+                if (correlation[lag] > correlation[peak])
+                    peak = lag;
+            }
+
+            // Parabolic interpolation around the peak.
+            var index = Math.Clamp(peak, 1, PitchFrame - 2);
+            var alpha = correlation[index - 1];
+            var beta = correlation[index];
+            var gamma = correlation[index + 1];
+            var delta = peak < PitchFrame - 1
+                ? 0.5 * (alpha - gamma) / (alpha - 2 * beta + gamma + 1e-8)
+                : 0;
+
+            var period = (peak + delta) / sampleRate;
+            var pitch = period > 0 ? 1.0 / period : 0;
+            if (correlation[peak] / (correlation[0] + 1e-8) <= VoicingThreshold)
+                pitch = 0;
+            total += Math.Clamp(pitch, MinPitch, MaxPitch);
+        }
+
+        return (total / frames - MinPitch) / (MaxPitch - MinPitch);
     }
 }

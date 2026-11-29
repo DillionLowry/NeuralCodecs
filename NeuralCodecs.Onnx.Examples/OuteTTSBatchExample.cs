@@ -122,7 +122,7 @@ public static class OuteTTSBatchExample
         var options = new OuteTTSConfig.GenerationOptions
         {
             GenerationType = OuteTTSConfig.GenerationType.Batch,
-            MaxBatchSize = 16, // Process up to 16 chunks in parallel
+            MaxBatchSize = 4, // Process up to 4 chunks in parallel
             Temperature = 0.4f,
             RepetitionPenalty = 1.1f,
             MaxLength = 8000

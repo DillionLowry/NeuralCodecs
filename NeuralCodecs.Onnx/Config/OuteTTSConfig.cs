@@ -216,12 +216,15 @@ public class OuteTTSConfig : IModelConfig
         }
 
         /// <summary>
-        /// Language code for speech synthesis. Default: "en" (English).
+        /// Language code of the text. It does not change the output: OuteTTS 1.0 prompts have no
+        /// language field, and the model takes the language from the text. Default: "en".
         /// </summary>
         public string Language { get; set; } = Languages.English;
 
         /// <summary>
-        /// Speaker profile for voice cloning. Can be default speaker ID or custom speaker profile.
+        /// Speaker profile for voice cloning, used when a generation method gets no speaker
+        /// argument. A null or empty profile, such as <see cref="SpeakerProfile.None"/> (the
+        /// default), uses the model's own voice.
         /// </summary>
         public SpeakerProfile? Speaker { get; set; } = SpeakerProfile.None;
 
@@ -265,10 +268,12 @@ public class OuteTTSConfig : IModelConfig
         public GenerationType GenerationType { get; set; } = GenerationType.Regular;
 
         /// <summary>
-        /// Maximum batch size for parallel processing (used in Batch generation type).
-        /// Default: 16 (matches Python implementation).
+        /// Number of text chunks that <see cref="GenerationType.Batch"/> generates at the same time.
+        /// Default: 4. Each running chunk holds its own KV cache, about 256 MB at a <see
+        /// cref="MaxLength"/> of 7000 with the 1B fp16 export. On an RTX 3090, throughput rose from
+        /// 190 tokens/s with one chunk to 219 with four, and did not rise further with 8 or 16.
         /// </summary>
-        public int MaxBatchSize { get; set; } = 16;
+        public int MaxBatchSize { get; set; } = 4;
 
         /// <summary>
         /// Whether to stop generation early when all beams finish. Default: true.
@@ -292,7 +297,9 @@ public class OuteTTSConfig : IModelConfig
         public int NumBeams { get; set; } = 1;
 
         /// <summary>
-        /// Number of independent sequence candidates to return. Default: 1.
+        /// Number of beam search candidates that <see cref="OuteTTS.GenerateTokenSequences"/>
+        /// returns, at most <see cref="NumBeams"/>. Methods that return one result require 1.
+        /// Default: 1.
         /// </summary>
         public int NumReturnSequences { get; set; } = 1;
 
@@ -307,7 +314,7 @@ public class OuteTTSConfig : IModelConfig
             OptionChecks.Positive(MaxLength, nameof(MaxLength));
             OptionChecks.InRange(MinLength, 0, MaxLength, nameof(MinLength));
             OptionChecks.Positive(NumBeams, nameof(NumBeams));
-            OptionChecks.Positive(NumReturnSequences, nameof(NumReturnSequences));
+            OptionChecks.InRange(NumReturnSequences, 1, NumBeams, nameof(NumReturnSequences));
             OptionChecks.InRange(MinP, 0, 1, nameof(MinP));
             OptionChecks.Positive(MaxBatchSize, nameof(MaxBatchSize));
             if (!Enum.IsDefined(GenerationType))
