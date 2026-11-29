@@ -56,13 +56,17 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <param name="encoderPath">Path to the Mimi encoder ONNX model</param>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">Optional configuration for the Mimi model</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="MimiConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
     /// </exception>
     public Mimi(string encoderPath, string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), config)
+        : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device), config)
     {
     }
 
@@ -75,13 +79,17 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// </remarks>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">Optional configuration for the Mimi model</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="MimiConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
     /// </exception>
     public Mimi(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), config)
+        : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions, config?.Device), config)
     {
     }
 
@@ -229,7 +237,7 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <returns>Encoded audio codes tensor with codes of shape [batch, 32, frames]</returns>
     /// <exception cref="CodecException">Thrown when encoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Tensor<long> EncodeAudio(float[] audio)
+    internal Tensor<long> EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
@@ -252,7 +260,7 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <returns>Reconstructed audio waveform</returns>
     /// <exception cref="CodecException">Thrown when decoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(Tensor<long> codes)
+    internal IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);

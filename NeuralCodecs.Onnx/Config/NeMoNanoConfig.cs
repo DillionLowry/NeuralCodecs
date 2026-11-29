@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx.Config;
 public class NeMoNanoConfig : IModelConfig
 {
     /// <summary>
-    /// Gets or sets the device configuration for model execution.
+    /// Device the codec runs on when its runtime options set none. Default: CPU.
     /// </summary>
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;

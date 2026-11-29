@@ -41,9 +41,12 @@ internal sealed class CodecSessions : IDisposable
     /// <param name="encoderPath">Encoder model file, or null for none.</param>
     /// <param name="decoderPath">Decoder model file.</param>
     /// <param name="runtimeOptions">Caller runtime options. Unset values use the session manager defaults.</param>
+    /// <param name="defaultDevice">The codec config's device, used when the options set none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">A model file is missing or a session cannot be created.</exception>
-    public static CodecSessions Create(string codecName, string? encoderPath, string decoderPath, OnnxRuntimeOptions? runtimeOptions)
+    public static CodecSessions Create(
+        string codecName, string? encoderPath, string decoderPath, OnnxRuntimeOptions? runtimeOptions,
+        DeviceConfiguration? defaultDevice = null)
     {
         ArgumentNullException.ThrowIfNull(decoderPath);
 
@@ -54,7 +57,7 @@ internal sealed class CodecSessions : IDisposable
             throw new LoadException($"Decoder model not found at: {decoderPath}", $"{codecName}-Decoder", decoderPath);
 
         // The manager tracks every session it creates and disposes them with itself.
-        var manager = new OnnxSessionManager(runtimeOptions);
+        var manager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions { Device = defaultDevice });
         OrtMemoryInfo? cpuMemory = null;
         try
         {

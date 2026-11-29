@@ -67,13 +67,17 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// three-level model and <see cref="SNACConfig.SNAC44kHz"/> for a four-level model; pass
     /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="SNACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different number of levels than the model.
     /// </exception>
     public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
+        : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions, config?.Device),
             encoderPath, decoderPath, config)
     {
     }
@@ -91,13 +95,17 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// three-level model and <see cref="SNACConfig.SNAC44kHz"/> for a four-level model; pass
     /// <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz model.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to the
+    /// config's <see cref="SNACConfig.Device"/>, which is CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/>
+    /// to run on a GPU.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
     /// The model file is missing, or <paramref name="config"/> has a different number of levels than the model.
     /// </exception>
     public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config)
+        : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions, config?.Device), null, decoderPath, config)
     {
     }
 
@@ -309,7 +317,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <returns>List of encoded representations at different hierarchical levels</returns>
     /// <exception cref="CodecException">Thrown when encoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public List<Tensor<long>> EncodeAudio(float[] audio)
+    internal List<Tensor<long>> EncodeAudio(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);
@@ -344,7 +352,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <returns>Reconstructed audio waveform</returns>
     /// <exception cref="CodecException">Thrown when decoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(List<Tensor<long>> codes)
+    internal IEnumerable<float> DecodeAudio(List<Tensor<long>> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count == 0)
@@ -381,7 +389,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <param name="codes">Encoder outputs. The collection is not disposed.</param>
     /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
+    internal IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(codes);
@@ -404,7 +412,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
+    internal IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(audio);

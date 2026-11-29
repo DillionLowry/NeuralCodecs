@@ -103,13 +103,13 @@ public static class MimiExample
 
         // Encode
         Console.WriteLine("Encoding...");
-        var codes = mimi.EncodeAudio(audio);
-        Console.WriteLine($"Encoded codes shape: [{string.Join(", ", codes.Dimensions.ToArray())}]");
-        // Expected: [1, 32, codes_length] where codes_length depends on input duration
+        var codes = mimi.Encode(audio);
+        Console.WriteLine($"Encoded codes shape: [{codes.Codebooks}, {codes.Frames}]");
+        // Expected: [32, frames] where frames depends on input duration
 
         // Decode
         Console.WriteLine("Decoding...");
-        var reconstructed = mimi.DecodeAudio(codes).ToArray();
+        var reconstructed = mimi.Decode(codes).ToArray();
         Console.WriteLine($"Reconstructed audio: {reconstructed.Length} samples");
 
         // Save
@@ -257,18 +257,18 @@ public static class MimiExample
         Console.WriteLine($"Loaded audio: {audio.Length} samples");
 
         var startTime = DateTime.UtcNow;
-        var codes = mimi.EncodeAudio(audio);
+        var codes = mimi.Encode(audio);
         var csharpEncodeTime = DateTime.UtcNow - startTime;
 
         Console.WriteLine($"C# Encoding time: {csharpEncodeTime.TotalMilliseconds:F1}ms");
-        Console.WriteLine($"C# Codes shape: [{string.Join(", ", codes.Dimensions.ToArray())}]");
+        Console.WriteLine($"C# Codes shape: [{codes.Codebooks}, {codes.Frames}]");
 
         // Save codes to numpy file for comparison
         SaveCodesToNumpy(codes, codesOutputCSharp);
         Console.WriteLine($"Saved C# codes to: {codesOutputCSharp}");
 
         startTime = DateTime.UtcNow;
-        var reconstructed = mimi.DecodeAudio(codes).ToArray();
+        var reconstructed = mimi.Decode(codes).ToArray();
         var csharpDecodeTime = DateTime.UtcNow - startTime;
 
         Console.WriteLine($"C# Decoding time: {csharpDecodeTime.TotalMilliseconds:F1}ms");
@@ -427,10 +427,11 @@ print("Listen to both files to verify audio quality match!")
     /// <summary>
     /// Saves encoded codes tensor to a numpy-compatible file format.
     /// </summary>
-    private static void SaveCodesToNumpy(Microsoft.ML.OnnxRuntime.Tensors.Tensor<long> codes, string outputPath)
+    private static void SaveCodesToNumpy(AudioCodes codes, string outputPath)
     {
-        var dims = codes.Dimensions.ToArray();
-        var data = codes.ToArray();
+        // The exported model's layout, [batch, codebooks, frames].
+        int[] dims = [1, codes.Codebooks, codes.Frames];
+        var data = codes.Data;
 
         // Create a simple numpy-compatible file For proper numpy format, we'll write a basic .npy file
         using var fs = new FileStream(outputPath, FileMode.Create);
