@@ -1,11 +1,11 @@
 using NeuralCodecs.Onnx.Text;
 
-namespace NeuralCodecs.Onnx.Models.Kokoro;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Phonemizes text with espeak-ng and maps the phonemes to Kokoro token IDs.
 /// </summary>
-internal sealed class Tokenizer
+internal sealed class KokoroTokenizer
 {
     private readonly Dictionary<string, int> _vocab;
     private readonly EspeakPhonemizer _phonemizer;
@@ -15,7 +15,7 @@ internal sealed class Tokenizer
     /// </summary>
     /// <param name="espeakConfig">espeak-ng library and data locations, or null for the defaults.</param>
     /// <param name="vocab">Phoneme vocabulary. Phonemes outside it are dropped.</param>
-    public Tokenizer(EspeakConfig? espeakConfig, Dictionary<string, int> vocab)
+    public KokoroTokenizer(EspeakConfig? espeakConfig, Dictionary<string, int> vocab)
     {
         ArgumentNullException.ThrowIfNull(vocab);
         _vocab = vocab;

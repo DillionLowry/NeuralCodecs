@@ -3,8 +3,6 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
-using NeuralCodecs.Onnx.Models.KittenTTS.Text;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using NeuralCodecs.Onnx.Utils;
@@ -50,61 +48,70 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsOptions>
     /// Directory containing kitten_config.json, voices.npz, and the ONNX model.
     /// </param>
     /// <param name="espeakDataPath">Directory containing the espeak-ng library and data.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
-    /// <exception cref="FileNotFoundException">kitten_config.json, the voices file or the model is missing.</exception>
-    /// <exception cref="InvalidDataException">
-    /// kitten_config.json is not valid (a value of the wrong type, a speed prior that is not a
-    /// positive number, or an alias for a voice the voices file lacks), or a voice is not a
-    /// [rows, style] table.
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
+    /// </param>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">
+    /// kitten_config.json, the voices file or the model is missing or cannot be loaded. The inner
+    /// exception is <see cref="InvalidDataException"/> when kitten_config.json is not valid (a value of
+    /// the wrong type, a speed prior that is not a positive number, or an alias for a voice the voices
+    /// file lacks) or a voice is not a [rows, style] table.
     /// </exception>
     public KittenTts(string modelDirectory, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
 
-        var configPath = Path.Combine(modelDirectory, "kitten_config.json");
-        using var config = ParseConfig(configPath);
-        var root = config.RootElement;
-        _aliases = ReadMap(root, "voice_aliases", configPath,
-            (key, element) => element.ValueKind == JsonValueKind.String && element.GetString() is { Length: > 0 } voice
-                ? voice
-                : throw InvalidConfig(configPath, $"voice_aliases.{key} must be a voice name."));
-        _speedPriors = ReadMap(root, "speed_priors", configPath,
-            (key, element) => element.ValueKind == JsonValueKind.Number && element.GetDouble() is var prior && double.IsFinite(prior) && prior > 0
-                ? prior
-                : throw InvalidConfig(configPath, $"speed_priors.{key} must be a number greater than 0."));
-
-        var voicesFile = ReadOptionalString(root, "voices", configPath) ?? "voices.npz";
-        _voices = NpyReader.ReadNpz(Path.Combine(modelDirectory, voicesFile));
-        foreach (var (name, voice) in _voices)
-        {
-            // Each voice is a [rows, style] table indexed by the chunk's character count.
-            if (voice.Shape is not [> 0, > 0])
-                throw new InvalidDataException($"Voice '{name}' in {voicesFile} has shape [{string.Join(", ", voice.Shape)}], expected [rows, style] with both above 0.");
-        }
-        foreach (var (alias, voice) in _aliases)
-        {
-            if (!_voices.ContainsKey(voice))
-                throw InvalidConfig(configPath, $"voice_aliases.{alias} names '{voice}', which {voicesFile} does not contain.");
-        }
-        _phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, _cleaner.ToVocabulary());
-
-        var modelPath = ResolveModelPath(modelDirectory, root);
-        _session = OnnxSessionFactory.Create(modelPath, OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
-        {
-            Device = DeviceConfiguration.CPU,
-            OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
-        }));
-
-        // Native handles are created last so a failure above leaves nothing to dispose.
         try
         {
-            _runOptions = new RunOptions();
+            var configPath = Path.Combine(modelDirectory, "kitten_config.json");
+            using var config = ParseConfig(configPath);
+            var root = config.RootElement;
+            _aliases = ReadMap(root, "voice_aliases", configPath,
+                (key, element) => element.ValueKind == JsonValueKind.String && element.GetString() is { Length: > 0 } voice
+                    ? voice
+                    : throw InvalidConfig(configPath, $"voice_aliases.{key} must be a voice name."));
+            _speedPriors = ReadMap(root, "speed_priors", configPath,
+                (key, element) => element.ValueKind == JsonValueKind.Number && element.GetDouble() is var prior && double.IsFinite(prior) && prior > 0
+                    ? prior
+                    : throw InvalidConfig(configPath, $"speed_priors.{key} must be a number greater than 0."));
+
+            var voicesFile = ReadOptionalString(root, "voices", configPath) ?? "voices.npz";
+            _voices = NpyReader.ReadNpz(Path.Combine(modelDirectory, voicesFile));
+            foreach (var (name, voice) in _voices)
+            {
+                // Each voice is a [rows, style] table indexed by the chunk's character count.
+                if (voice.Shape is not [> 0, > 0])
+                    throw new InvalidDataException($"Voice '{name}' in {voicesFile} has shape [{string.Join(", ", voice.Shape)}], expected [rows, style] with both above 0.");
+            }
+            foreach (var (alias, voice) in _aliases)
+            {
+                if (!_voices.ContainsKey(voice))
+                    throw InvalidConfig(configPath, $"voice_aliases.{alias} names '{voice}', which {voicesFile} does not contain.");
+            }
+            _phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, _cleaner.ToVocabulary());
+
+            var modelPath = ResolveModelPath(modelDirectory, root);
+            _session = OnnxSessionFactory.Create(modelPath, OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions
+            {
+                Device = DeviceConfiguration.CPU,
+                OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+            }));
+
+            // Native handles are created last so a failure above leaves nothing to dispose.
+            try
+            {
+                _runOptions = new RunOptions();
+            }
+            catch
+            {
+                _session.Dispose();
+                throw;
+            }
         }
-        catch
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            _session.Dispose();
-            throw;
+            throw ModelLoad.Wrap("KittenTTS", modelDirectory, ex);
         }
     }
 
