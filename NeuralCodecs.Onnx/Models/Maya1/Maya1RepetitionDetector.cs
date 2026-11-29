@@ -13,6 +13,20 @@ internal sealed class Maya1RepetitionDetector
     private int _count;
 
     /// <summary>
+    /// The tokens up to the first repeated frame, without the repeat.
+    /// </summary>
+    public static long[] CutAtRepeat(long[] tokens)
+    {
+        var detector = new Maya1RepetitionDetector();
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            if (detector.Add(tokens[i]))
+                return tokens[..(i + 1 - FrameTokens)];
+        }
+        return tokens;
+    }
+
+    /// <summary>
     /// Adds a generated token. Returns true when it completes a repeated frame.
     /// </summary>
     public bool Add(long token)

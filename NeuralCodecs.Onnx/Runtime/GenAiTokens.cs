@@ -46,4 +46,46 @@ internal static class GenAiTokens
         token = last;
         return Array.IndexOf(endTokenIds, last) < 0;
     }
+
+    /// <summary>
+    /// Reads the generated part of each sequence of a finished beam search, best first.
+    /// </summary>
+    /// <param name="generator">A beam search generator whose <see cref="Generator.IsDone"/> is true.</param>
+    /// <param name="count">Number of sequences, at most <c>num_return_sequences</c>.</param>
+    /// <param name="promptLength">Number of prompt tokens, which are not returned.</param>
+    /// <param name="endTokenIds">The export's end tokens (see <see cref="EndTokenIds"/>).</param>
+    /// <param name="stopTokenId">A model token that ends a sequence and is returned, or null.</param>
+    /// <remarks>
+    /// Beams are reordered while they grow, and the first <see cref="Generator.GetSequence"/> call
+    /// finalizes the search. Do not read a sequence before the search is done.
+    /// </remarks>
+    public static long[][] ReadBeamSequences(
+        Generator generator, int count, int promptLength, int[] endTokenIds, int? stopTokenId)
+    {
+        var results = new long[count][];
+        for (int i = 0; i < count; i++)
+            results[i] = TrimBeamSequence(generator.GetSequence((ulong)i), promptLength, endTokenIds, stopTokenId);
+        return results;
+    }
+
+    /// <summary>
+    /// The generated part of a finished sequence. It stops before an end token (finished beams are
+    /// padded after it) and after <paramref name="stopTokenId"/>, as the step by step loops do.
+    /// </summary>
+    internal static long[] TrimBeamSequence(
+        ReadOnlySpan<int> sequence, int promptLength, int[] endTokenIds, int? stopTokenId)
+    {
+        var tokens = new List<long>(Math.Max(0, sequence.Length - promptLength));
+        for (int i = promptLength; i < sequence.Length; i++)
+        {
+            int token = sequence[i];
+            if (Array.IndexOf(endTokenIds, token) >= 0)
+                break;
+
+            tokens.Add(token);
+            if (token == stopTokenId)
+                break;
+        }
+        return [.. tokens];
+    }
 }
