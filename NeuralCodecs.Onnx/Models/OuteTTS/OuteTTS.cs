@@ -47,7 +47,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// </summary>
     /// <param name="modelPath">Path to the OuteTTS ONNX model directory</param>
     /// <param name="dacDecoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the DAC run on CUDA by default.
+    /// </param>
     public OuteTTS(string modelPath, string dacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
         : this(modelPath, null, dacDecoderPath, runtimeOptions)
     {
@@ -62,7 +64,9 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// Speaking with an existing profile needs no encoder.
     /// </param>
     /// <param name="dacDecoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the DAC run on CUDA by default.
+    /// </param>
     public OuteTTS(string modelPath, string? dacEncoderPath, string dacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -381,73 +385,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     #endregion Token Generation - Primary API
 
-    #region Token Generation - Pooled API (Advanced)
-
-    /// <summary>
-    /// Generates audio tokens with pooled memory. The caller must dispose the returned
-    /// IMemoryOwner.
-    /// </summary>
-    /// <param name="text">Text to synthesize</param>
-    /// <param name="options">Generation options (null for defaults)</param>
-    /// <param name="speaker">
-    /// Speaker profile for voice cloning. Null uses <see cref="GenerationOptions.Speaker"/>.
-    /// </param>
-    /// <param name="cancellationToken">Checked before the prompt run and between tokens.</param>
-    /// <returns>IMemoryOwner containing generated tokens - caller must dispose</returns>
-    public IMemoryOwner<long> GenerateTokensPooled(
-        string text, GenerationOptions? options = null, SpeakerProfile? speaker = null, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var tokens = GenerateTokens(text, options, speaker, cancellationToken);
-
-        var buffer = ArrayPool<long>.Shared.Rent(tokens.Length);
-        tokens.Span.CopyTo(buffer);
-
-        return new PooledMemoryOwner(buffer, tokens.Length);
-    }
-
-    private sealed class PooledMemoryOwner : IMemoryOwner<long>
-    {
-        private long[]? _array;
-        private readonly int _length;
-
-        public PooledMemoryOwner(long[] array, int length)
-        {
-            _array = array;
-            _length = length;
-        }
-
-        public Memory<long> Memory
-        {
-            get
-            {
-                var array = _array;
-                if (array == null)
-                    throw new ObjectDisposedException(nameof(PooledMemoryOwner));
-                return new Memory<long>(array, 0, _length);
-            }
-        }
-
-        public void Dispose()
-        {
-            var array = _array;
-            if (array != null)
-            {
-                _array = null;
-                ArrayPool<long>.Shared.Return(array);
-            }
-        }
-    }
-
-    #endregion Token Generation - Pooled API (Advanced)
-
     #region Audio Token Extraction
 
     /// <summary>
     /// Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;= OuteTTSTokenConverter.AUDIO_TOKEN_OFFSET.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
+    internal ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return OuteTTSTokenConverter.ExtractAudioTokens(allTokens.Span);
@@ -472,8 +416,29 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         string text, GenerationOptions? options = null, SpeakerProfile? speaker = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var owner = GenerateSpeechPooled(text, options, speaker, cancellationToken);
-        return owner.Memory.ToArray();
+        options ??= GenerationOptions.Default;
+        RequireSingleSequence(options);
+
+        try
+        {
+            return options.GenerationType switch
+            {
+                GenerationType.Regular => GenerateSpeechRegular(text, options, speaker, cancellationToken),
+                GenerationType.Chunked => GenerateSpeechChunked(text, options, speaker, cancellationToken),
+                GenerationType.Batch => throw new NotSupportedException(
+                    "Batch generation requires async API. Use GenerateSpeechBatchAsync instead."),
+                _ => throw new ArgumentOutOfRangeException(nameof(options.GenerationType))
+            };
+        }
+        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not ArgumentException
+                                       and not OperationCanceledException)
+        {
+            throw new CodecException(
+                $"Error generating speech: {ex.Message}",
+                "OuteTTS",
+                CodecOperation.Encoding,
+                innerException: ex);
+        }
     }
 
     /// <summary>
@@ -483,8 +448,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var audio = DecodeTokensToAudioPooled(tokens);
-        return audio.Memory.ToArray();
+        return DecodeTokensToAudio(tokens);
     }
 
     #endregion Speech Generation - Primary API
@@ -557,50 +521,14 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
     #endregion Speaker Profiles
 
-    #region Speech Generation - Pooled API (Advanced)
-
-    /// <summary>
-    /// Generates speech with pooled memory. The caller must dispose the returned IMemoryOwner.
-    /// </summary>
-    /// <inheritdoc cref="GenerateSpeech" path="/param"/>
-    /// <returns>IMemoryOwner containing audio samples - caller must dispose</returns>
-    public IMemoryOwner<float> GenerateSpeechPooled(
-        string text, GenerationOptions? options = null, SpeakerProfile? speaker = null, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        options ??= GenerationOptions.Default;
-        RequireSingleSequence(options);
-
-        try
-        {
-            return options.GenerationType switch
-            {
-                GenerationType.Regular => GenerateSpeechRegularPooled(text, options, speaker, cancellationToken),
-                GenerationType.Chunked => GenerateSpeechChunkedPooled(text, options, speaker, cancellationToken),
-                GenerationType.Batch => throw new NotSupportedException(
-                    "Batch generation requires async API. Use GenerateSpeechBatchAsync instead."),
-                _ => throw new ArgumentOutOfRangeException(nameof(options.GenerationType))
-            };
-        }
-        catch (Exception ex) when (ex is not CodecException and not NotSupportedException and not ArgumentException
-                                       and not OperationCanceledException)
-        {
-            throw new CodecException(
-                $"Error generating speech: {ex.Message}",
-                "OuteTTS",
-                CodecOperation.Encoding,
-                innerException: ex);
-        }
-    }
-
-    private IMemoryOwner<float> GenerateSpeechRegularPooled(
+    private float[] GenerateSpeechRegular(
         string text, GenerationOptions options, SpeakerProfile? speaker, CancellationToken cancellationToken)
     {
         var allTokens = GenerateTokens(text, options, speaker, cancellationToken);
-        return DecodeTokensToAudioPooled(allTokens.Span);
+        return DecodeTokensToAudio(allTokens.Span);
     }
 
-    private IMemoryOwner<float> GenerateSpeechChunkedPooled(
+    private float[] GenerateSpeechChunked(
         string text, GenerationOptions options, SpeakerProfile? speaker, CancellationToken cancellationToken)
     {
         var chunks = TextChunker.ChunkText(text);
@@ -609,19 +537,13 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         for (int i = 0; i < chunks.Length; i++)
         {
             var tokens = GenerateTokens(chunks[i], options, speaker, cancellationToken);
-
-            using var audioChunkOwner = DecodeTokensToAudioPooled(tokens.Span);
-            allAudioChunks.Add(audioChunkOwner.Memory.ToArray());
+            allAudioChunks.Add(DecodeTokensToAudio(tokens.Span));
         }
 
-        var concatenated = ConcatenateAudio([.. allAudioChunks]);
-        var buffer = ArrayPool<float>.Shared.Rent(concatenated.Length);
-        concatenated.CopyTo(buffer, 0);
-
-        return new PooledFloatMemoryOwner(buffer, concatenated.Length);
+        return ConcatenateAudio([.. allAudioChunks]);
     }
 
-    private IMemoryOwner<float> DecodeTokensToAudioPooled(ReadOnlySpan<long> allTokens)
+    private float[] DecodeTokensToAudio(ReadOnlySpan<long> allTokens)
     {
         if (OuteTTSTokenConverter.PairCodes(allTokens).C1.Length == 0)
         {
@@ -635,12 +557,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
 
         try
         {
-            var audio = _dac.DecodeOrt(dacCodes);
-
-            var buffer = ArrayPool<float>.Shared.Rent(audio.Length);
-            audio.CopyTo(buffer, 0);
-
-            return new PooledFloatMemoryOwner(buffer, audio.Length);
+            return _dac.DecodeOrt(dacCodes);
         }
         finally
         {
@@ -650,49 +567,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
             }
         }
     }
-
-    private sealed class PooledFloatMemoryOwner : IMemoryOwner<float>
-    {
-        private float[]? _array;
-        private readonly int _length;
-
-        public PooledFloatMemoryOwner(float[] array, int length)
-        {
-            _array = array;
-            _length = length;
-        }
-
-        public Memory<float> Memory
-        {
-            get
-            {
-                var array = _array;
-                if (array == null)
-                    throw new ObjectDisposedException(nameof(PooledFloatMemoryOwner));
-                return new Memory<float>(array, 0, _length);
-            }
-        }
-
-        public void Dispose()
-        {
-            var array = _array;
-            if (array != null)
-            {
-                _array = null;
-                ArrayPool<float>.Shared.Return(array);
-            }
-        }
-    }
-
-    private sealed class EmptyMemoryOwner : IMemoryOwner<float>
-    {
-        public Memory<float> Memory => Memory<float>.Empty;
-
-        public void Dispose()
-        { }
-    }
-
-    #endregion Speech Generation - Pooled API (Advanced)
 
     #region ITextToSpeech
 
@@ -757,8 +631,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
         try
         {
             var tokens = GenerateTokens(text, options, speaker, cancellationToken);
-            using var audio = DecodeTokensToAudioPooled(tokens.Span);
-            return audio.Memory.ToArray();
+            return DecodeTokensToAudio(tokens.Span);
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -888,7 +761,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// <summary>
     /// Decodes token IDs to text with the model tokenizer.
     /// </summary>
-    public string DecodeTokens(ReadOnlySpan<long> tokens)
+    internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (tokens.IsEmpty)
@@ -927,14 +800,14 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// Gets the available languages for speech synthesis.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static string[] GetAvailableLanguages() => Languages.All;
+    public static IReadOnlyList<string> GetAvailableLanguages() => Languages.All;
 
     /// <summary>
     /// Counts the tokens, the audio code tokens among them, and the audio frames they make (two
     /// codes per frame).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokens)
+    internal (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return OuteTTSTokenConverter.GetTokenStats(tokens);
@@ -944,7 +817,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSConfig.GenerationOptions>
     /// Returns the DAC codebook count and size, and the first token ID of each codebook.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static (int numCodebooks, int codebookSize, int c1Start, int c2Start) GetDacInfo()
+    internal static (int numCodebooks, int codebookSize, int c1Start, int c2Start) GetDacInfo()
     {
         return OuteTTSTokenConverter.GetDacInfo();
     }
