@@ -40,7 +40,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     /// <param name="modelPath">Path to the Orpheus ONNX model directory</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CUDA by default.
+    /// </param>
     public Orpheus(string modelPath, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -75,7 +77,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     /// <param name="model">The model to use</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CUDA by default.
+    /// </param>
     /// <param name="ownsModel">
     /// Whether this instance disposes <paramref name="model"/>. Ownership passes only when the
     /// constructor succeeds: if it throws, the model is not disposed and the caller still owns it.
@@ -197,7 +201,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     }
 
     /// <summary>
-    /// Number of prompt tokens <see cref="GenerateTokens(string, GenerationOptions?)"/> sends for
+    /// Number of prompt tokens <see cref="GenerateTokens(string, GenerationOptions?, CancellationToken)"/> sends for
     /// these arguments. <see cref="GenerationOptions.MaxLength"/> must be larger.
     /// </summary>
     internal int CountPromptTokens(string text, GenerationOptions? options = null)
@@ -216,16 +220,19 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Checked between tokens.</param>
     /// <returns>Array containing generated tokens</returns>
     /// <exception cref="ArgumentException">
     /// <see cref="GenerationOptions.NumReturnSequences"/> is above 1, or the length settings are
     /// invalid for the prompt.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public long[] GenerateTokens(string text, GenerationOptions? options = null)
+    public long[] GenerateTokens(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return GenerateTokens(text, options, CancellationToken.None);
+        options ??= GenerationOptions.Default;
+        RequireSingleSequence(options);
+        return Generate(text, options, cancellationToken)[0];
     }
 
     /// <summary>
@@ -246,13 +253,6 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return Generate(text, options ?? GenerationOptions.Default, cancellationToken);
-    }
-
-    private long[] GenerateTokens(string text, GenerationOptions? options, CancellationToken cancellationToken)
-    {
-        options ??= GenerationOptions.Default;
-        RequireSingleSequence(options);
-        return Generate(text, options, cancellationToken)[0];
     }
 
     private static void RequireSingleSequence(GenerationOptions options)
@@ -413,7 +413,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;= 128266 (OrpheusTokenConverter.CODE_TOKEN_OFFSET).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
+    internal long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int count = 0;
@@ -437,7 +437,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// Extracts only audio tokens from an array.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public long[] ExtractAudioTokens(long[] allTokens)
+    internal long[] ExtractAudioTokens(long[] allTokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return ExtractAudioTokens(allTokens.AsSpan());
@@ -452,16 +452,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="options">Generation options (null for defaults)</param>
+    /// <param name="cancellationToken">Checked between tokens.</param>
     /// <returns>Audio samples as float array</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public float[] GenerateSpeech(string text, GenerationOptions? options = null)
+    public float[] GenerateSpeech(string text, GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return GenerateSpeech(text, options, CancellationToken.None);
-    }
-
-    private float[] GenerateSpeech(string text, GenerationOptions? options, CancellationToken cancellationToken)
-    {
         try
         {
             return DecodeAudioTokens(GenerateTokens(text, options, cancellationToken));
@@ -480,7 +476,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
 
     /// <summary>
     /// Decodes one generated token sequence to audio, as
-    /// <see cref="GenerateSpeech(string, GenerationOptions?)"/> does.
+    /// <see cref="GenerateSpeech(string, GenerationOptions?, CancellationToken)"/> does.
     /// </summary>
     /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or GenerateTokens.</param>
     /// <returns>Audio samples, empty when the tokens hold no complete audio frame.</returns>
@@ -507,7 +503,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <returns>Async enumerable of audio sample arrays</returns>
     /// <remarks>
     /// Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks
-    /// match <see cref="GenerateSpeech(string, GenerationOptions?)"/> without clicks at the joins.
+    /// match <see cref="GenerateSpeech(string, GenerationOptions?, CancellationToken)"/> without clicks at the joins.
     /// A chunk is decoded once the four frames after it have been generated. With beam search the
     /// first chunk is yielded after generation ends.
     /// </remarks>
@@ -627,7 +623,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <summary>
     /// Decodes token IDs back to text.
     /// </summary>
-    public string DecodeTokens(ReadOnlySpan<long> tokens)
+    internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         using var tokenizerStream = _tokenizer.CreateStream();
@@ -652,17 +648,17 @@ public sealed class Orpheus : ITextToSpeech<OrpheusConfig.GenerationOptions>
     /// <summary>
     /// Gets the available voices for speech synthesis.
     /// </summary>
-    public static string[] GetAvailableVoices() => Voices.All;
+    public static IReadOnlyList<string> GetAvailableVoices() => Voices.All;
 
     /// <summary>
     /// Gets the available emotive tags for expressive speech.
     /// </summary>
-    public static string[] GetAvailableEmotiveTags() => EmotiveTags.All;
+    public static IReadOnlyList<string> GetAvailableEmotiveTags() => EmotiveTags.All;
 
     /// <summary>
     /// Returns a requested runtime service, or null if the service is unsupported.
     /// </summary>
-    public object? GetService(Type serviceType, object? serviceKey = null)
+    internal object? GetService(Type serviceType, object? serviceKey = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return
