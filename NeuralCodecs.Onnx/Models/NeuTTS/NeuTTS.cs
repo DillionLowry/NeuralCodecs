@@ -53,8 +53,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// <param name="codecModelPath">NeuCodec ONNX decoder file.</param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults (CUDA for the language model).
-    /// The codec decoder takes the other settings but keeps its own device, CPU, where it is about
-    /// 12x faster than on CUDA.
+    /// The codec decoder takes the other settings but keeps its own device, CPU, where its int8
+    /// export is fastest.
     /// </param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults.</param>
     /// <exception cref="ArgumentException">A path is null or empty.</exception>
@@ -88,8 +88,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             VerifySpeechTokenLayout(_tokenizer);
             _phonemizer = CreatePhonemizer(espeakConfig);
-            // The codec keeps its own device (NeuCodecConfig.Device, CPU), where it is about 12x
-            // faster than on CUDA but the other runtime settings carry over.
+            // The codec keeps its own device (NeuCodecConfig.Device, CPU), where the int8 export is
+            // fastest. The other runtime settings carry over.
             _neuCodecDecoder = new NeuCodec(codecModelPath,
                 runtimeOptions: runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null });
         }
@@ -108,17 +108,15 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTS.GenerationOptions>
     /// Creates NeuTTS from a loaded GenAI model and a NeuCodec decoder file.
     /// </summary>
     /// <param name="model">The GenAI model. Use an FP32 export.</param>
-    /// <param name="codecModelPath">NeuCodec ONNX decoder file. The decoder runs on CPU.</param>
+    /// <param name="codecModelPath">NeuCodec ONNX decoder file. The decoder runs on CPU by default.</param>
     /// <param name="ownsModel">
     /// Whether this instance disposes <paramref name="model"/>. Ownership passes only when the
     /// constructor succeeds: if it throws, the model is not disposed and the caller still owns it.
     /// </param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults.</param>
     /// <param name="codecRuntimeOptions">
-    /// ONNX Runtime settings for the codec decoder. Unset values use the decoder's defaults. The
-    /// decoder keeps its own device (CPU) and ignores <see cref="OnnxRuntimeOptions.Device"/>, so
-    /// to choose it, create a <see cref="NeuCodec"/> with a <see cref="NeuCodecConfig"/>
-    /// and use the constructor that takes one.
+    /// ONNX Runtime settings for the codec decoder. Unset values use the decoder's defaults, so it
+    /// runs on CPU unless <see cref="OnnxRuntimeOptions.Device"/> is set.
     /// </param>
     /// <exception cref="ArgumentException">The codec path is null or empty.</exception>
     /// <exception cref="LoadException">
