@@ -2,7 +2,7 @@
 using NeuralCodecs.Onnx.Audio;
 using System.Diagnostics;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// A word of a reference recording and where it is spoken, used to create a speaker profile.

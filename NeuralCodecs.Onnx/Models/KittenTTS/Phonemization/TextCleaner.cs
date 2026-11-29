@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.KittenTTS.Phonemization;
+namespace NeuralCodecs.Onnx.Models;
 
 internal static partial class BasicEnglishTokenizer
 {

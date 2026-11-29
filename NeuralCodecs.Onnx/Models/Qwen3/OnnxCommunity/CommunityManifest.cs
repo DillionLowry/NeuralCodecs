@@ -6,7 +6,7 @@ using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Reads the manifest.json that lists an onnx-community export's sub-models.

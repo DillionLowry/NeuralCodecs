@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Prepare text to match omnivoice.utils.text and the OmniVoice model helpers.

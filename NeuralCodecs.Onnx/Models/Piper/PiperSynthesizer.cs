@@ -11,7 +11,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Piper;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch

@@ -11,7 +11,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using static NeuralCodecs.Onnx.Config.OrpheusConfig;
 
-namespace NeuralCodecs.Onnx.Models.Orpheus;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Orpheus text-to-speech model using ONNX Runtime GenAI. It generates SNAC audio codec tokens

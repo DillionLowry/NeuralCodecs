@@ -8,7 +8,7 @@ using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Kokoro;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <remarks>
 /// An instance is not safe for concurrent use. It reuses inference sessions, scratch buffers

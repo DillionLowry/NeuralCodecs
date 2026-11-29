@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// A session that reopens its model on CPU, for the rest of its lifetime, the first time a run on

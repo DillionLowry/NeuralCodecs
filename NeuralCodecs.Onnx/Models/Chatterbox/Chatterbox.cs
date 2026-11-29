@@ -14,7 +14,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 
-namespace NeuralCodecs.Onnx.Models.Chatterbox;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Chatterbox Text-to-Speech model using ONNX Runtime with support for standard and turbo modes.
@@ -98,7 +98,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxConfig.GenerationOptions>
     /// <param name="modelDirectory">
     /// The directory path containing the Chatterbox model files and configuration.
     /// </param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.</param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CUDA by default.
+    /// </param>
     /// <exception cref="ArgumentNullException">
     /// Thrown when <paramref name="modelDirectory"/> is null or empty.
     /// </exception>

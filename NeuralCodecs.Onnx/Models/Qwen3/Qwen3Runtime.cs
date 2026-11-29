@@ -3,7 +3,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Resolves runtime options for the Qwen3 pipeline.

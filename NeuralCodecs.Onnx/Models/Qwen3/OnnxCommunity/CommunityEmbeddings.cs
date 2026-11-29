@@ -2,7 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Embedding lookups backed by the onnx-community text, codec, and residual models.

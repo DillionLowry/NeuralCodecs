@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Convert OuteTTS model tokens to DAC audio codes. OuteTTS uses c1 tokens 128256-129279 and c2

@@ -11,7 +11,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.PocketTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Selects the quantized or full-precision generator and decoder graphs.

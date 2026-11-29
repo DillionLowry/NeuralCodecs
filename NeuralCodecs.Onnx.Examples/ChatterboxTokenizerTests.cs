@@ -1,5 +1,5 @@
 using NeuralCodecs.Onnx.Examples;
-using NeuralCodecs.Onnx.Models.Chatterbox;
+using NeuralCodecs.Onnx.Models;
 
 namespace NeuralCodecs.Onnx.Tests;
 

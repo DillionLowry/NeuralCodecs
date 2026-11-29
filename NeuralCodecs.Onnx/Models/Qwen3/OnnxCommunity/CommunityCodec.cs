@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3.OnnxCommunity;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Qwen3 12 Hz codec. Uses the variable-length export when available, and otherwise stitches the

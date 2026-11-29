@@ -1,6 +1,6 @@
 using NeuralCodecs.Onnx.Utils;
 
-namespace NeuralCodecs.Onnx.Models.Kokoro;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// The style banks of a Kokoro voices file, keyed by voice name.

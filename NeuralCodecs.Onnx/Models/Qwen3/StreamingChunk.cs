@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Qwen3;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Represents a chunk of generated audio during streaming synthesis. Each chunk contains a batch of

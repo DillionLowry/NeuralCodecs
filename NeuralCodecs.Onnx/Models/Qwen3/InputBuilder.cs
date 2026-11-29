@@ -2,7 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Container for pre-computed embeddings and masks for Talker model input.

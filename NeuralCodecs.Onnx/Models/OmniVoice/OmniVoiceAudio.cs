@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Mono audio processing matching omnivoice.utils.audio, including the pydub silence rules. Loading

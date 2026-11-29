@@ -1,7 +1,7 @@
 using Microsoft.ML.Tokenizers;
 using System.Text;
 
-namespace NeuralCodecs.Onnx.Models.PocketTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Normalizes prompts and splits long text into chunks the model can generate.

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Audio features for OuteTTS voice synthesis. Values are normalized to 0-100 range.

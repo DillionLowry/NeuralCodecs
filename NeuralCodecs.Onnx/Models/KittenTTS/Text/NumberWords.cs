@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.KittenTTS.Text;
+namespace NeuralCodecs.Onnx.Models;
 
 internal static class NumberWords
 {

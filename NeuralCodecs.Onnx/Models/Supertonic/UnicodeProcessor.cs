@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Supertonic;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Processes text for Supertonic synthesis and converts characters to Unicode indices.

@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace NeuralCodecs.Onnx.Models.OuteTTS;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Special tokens used by OuteTTS prompt formatting.

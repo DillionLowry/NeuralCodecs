@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Models.Orpheus;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Converts Orpheus TTS model tokens to SNAC audio codes. Orpheus is a Llama-3B based TTS model

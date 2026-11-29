@@ -5,7 +5,7 @@ using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// The Higgs Audio V2 tokenizer used by OmniVoice. It encodes 24 kHz audio to 8 codebooks of

@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Parakeet;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// One decoded subword token with its position in the audio.

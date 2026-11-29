@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Maya1;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Detects a repetition loop: the last 14 tokens are the same 7 tokens (one SNAC frame) twice.

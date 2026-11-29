@@ -3,7 +3,7 @@ using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace NeuralCodecs.Onnx.Models.Maya1;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Converts Maya1 TTS model tokens to SNAC audio codes. Maya1 generates audio tokens in groups of 7

@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Codec tokenizer for encoding and decoding audio at 12 Hz. It handles resampling,

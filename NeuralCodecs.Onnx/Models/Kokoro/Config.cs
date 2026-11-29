@@ -1,7 +1,7 @@
 using NeuralCodecs.Onnx.Text;
 using System.Text.Json;
 
-namespace NeuralCodecs.Onnx.Models.Kokoro;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Per-call Kokoro settings.

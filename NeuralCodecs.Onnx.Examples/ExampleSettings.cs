@@ -273,7 +273,7 @@ public sealed class Qwen3Settings
 
     /// <summary>Returns the configured ONNX directory, or the best downloaded export for the device.</summary>
     public string ResolveOnnxDirectory(bool gpu) => string.IsNullOrWhiteSpace(OnnxDirectory)
-        ? global::NeuralCodecs.Onnx.Models.Qwen3.Qwen3TTS.ResolveOnnxDirectory(ModelDirectory, preferGpu: gpu)
+        ? global::NeuralCodecs.Onnx.Models.Qwen3TTS.ResolveOnnxDirectory(ModelDirectory, preferGpu: gpu)
         : OnnxDirectory;
 }
 

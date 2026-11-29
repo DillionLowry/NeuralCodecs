@@ -1,6 +1,5 @@
 ﻿using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.Chatterbox;
-using NeuralCodecs.Onnx.Models.Chatterbox;
+using NeuralCodecs.Onnx.Models;
 using System.Diagnostics;
 using static NeuralCodecs.Onnx.Config.ChatterboxConfig;
 

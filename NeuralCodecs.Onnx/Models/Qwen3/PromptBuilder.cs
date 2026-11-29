@@ -1,4 +1,4 @@
-namespace NeuralCodecs.Onnx.Models.Qwen3
+namespace NeuralCodecs.Onnx.Models
 {
     /// <summary>
     /// Utility class for building prompt templates with Qwen3 TTS format markers.

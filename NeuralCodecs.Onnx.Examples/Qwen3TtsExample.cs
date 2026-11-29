@@ -1,6 +1,6 @@
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Models.Qwen3;
+using NeuralCodecs.Onnx.Models;
 using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Examples;

@@ -8,7 +8,7 @@ using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
 
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design, automatic

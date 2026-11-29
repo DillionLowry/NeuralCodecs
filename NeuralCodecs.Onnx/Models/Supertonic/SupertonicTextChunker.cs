@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace NeuralCodecs.Onnx.Models.Supertonic;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Splits Supertonic text with abbreviation-aware sentence and paragraph handling.

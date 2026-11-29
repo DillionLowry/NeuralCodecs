@@ -1,6 +1,6 @@
 using NeuralCodecs.Onnx.Config;
 
-namespace NeuralCodecs.Onnx.Models.OmniVoice;
+namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Controls OmniVoice iterative decoding and audio post-processing.
