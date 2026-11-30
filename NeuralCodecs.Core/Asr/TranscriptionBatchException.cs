@@ -10,7 +10,7 @@ public sealed record TranscriptionFailure(int Index, string Path, Exception Erro
 
 /// <summary>
 /// Thrown when one or more files in a batch transcription fail. The batch still attempts every
-/// file, so <see cref="Results"/> holds the transcriptions that succeeded.
+/// file, so <see cref="Results"/> holds the detailed transcriptions that succeeded.
 /// </summary>
 public sealed class TranscriptionBatchException : AggregateException
 {
@@ -19,7 +19,7 @@ public sealed class TranscriptionBatchException : AggregateException
     /// </summary>
     /// <param name="results">One entry per input file. An entry is null where the file failed.</param>
     /// <param name="failures">The files that failed.</param>
-    public TranscriptionBatchException(IReadOnlyList<string?> results, IReadOnlyList<TranscriptionFailure> failures)
+    public TranscriptionBatchException(IReadOnlyList<Transcription?> results, IReadOnlyList<TranscriptionFailure> failures)
         : base(
             $"{failures.Count} of {results.Count} files failed to transcribe: " +
             string.Join("; ", failures.Select(f => $"{f.Path}: {f.Error.Message}")),
@@ -30,9 +30,10 @@ public sealed class TranscriptionBatchException : AggregateException
     }
 
     /// <summary>
-    /// One entry per input file, in input order. Null where the file failed.
+    /// One entry per input file, in input order. Null where the file failed. The details each
+    /// entry carries depend on the options of the call.
     /// </summary>
-    public IReadOnlyList<string?> Results { get; }
+    public IReadOnlyList<Transcription?> Results { get; }
 
     /// <summary>
     /// The files that failed, in input order.
