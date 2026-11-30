@@ -159,8 +159,8 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate();
-        var voiceId = ResolveVoice(merged.Voice!);
-        return GenerateChunks(SplitText(text, merged.CleanText!.Value), voiceId, merged.Speed!.Value, cancellationToken);
+        var voiceId = ResolveVoice(OptionChecks.Required(merged.Voice));
+        return GenerateChunks(SplitText(text, OptionChecks.Required(merged.CleanText)), voiceId, OptionChecks.Required(merged.Speed), cancellationToken);
     }
 
     /// <summary>

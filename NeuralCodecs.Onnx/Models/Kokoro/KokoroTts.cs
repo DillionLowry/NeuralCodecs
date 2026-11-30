@@ -287,17 +287,17 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate();
-        return GenerateBatches(text, merged, _voices.GetStyleBank(merged.Voice!), cancellationToken);
+        return GenerateBatches(text, merged, _voices.GetStyleBank(OptionChecks.Required(merged.Voice)), cancellationToken);
     }
 
     private IEnumerable<float[]> GenerateBatches(string text, KokoroGenerationOptions options, StyleBank styleBank, CancellationToken cancellationToken)
     {
-        var phonemes = options.IsPhonemes!.Value ? text : _tokenizer.Phonemize(text, options.Language!);
+        var phonemes = OptionChecks.Required(options.IsPhonemes) ? text : _tokenizer.Phonemize(text, OptionChecks.Required(options.Language));
         foreach (var batch in SplitPhonemes(phonemes))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var audio = CreateAudio(batch, styleBank, options.Speed!.Value);
-            yield return options.Trim!.Value ? AudioTrim.Trim(audio).Trimmed : audio;
+            var audio = CreateAudio(batch, styleBank, OptionChecks.Required(options.Speed));
+            yield return OptionChecks.Required(options.Trim) ? AudioTrim.Trim(audio).Trimmed : audio;
         }
     }
 

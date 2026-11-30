@@ -316,10 +316,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     private static int ConfigureGeneratorParams(GeneratorParams generatorParams, OuteTTSGenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(
-            generatorParams, promptLength, options.MaxNewTokens!.Value, options.MinNewTokens!.Value,
+            generatorParams, promptLength, OptionChecks.Required(options.MaxNewTokens), OptionChecks.Required(options.MinNewTokens),
             OuteTTSSpecialTokens.TrainedContextLength, options.Beams, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
-        return GenAiSearchOptions.MaxLength(promptLength, options.MaxNewTokens!.Value, OuteTTSSpecialTokens.TrainedContextLength);
+        return GenAiSearchOptions.MaxLength(promptLength, OptionChecks.Required(options.MaxNewTokens), OuteTTSSpecialTokens.TrainedContextLength);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -411,7 +411,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     {
         var resolved = CheckRequest(text, options);
 
-        switch (resolved.GenerationType!.Value)
+        switch (OptionChecks.Required(resolved.GenerationType))
         {
             case OuteTTSGenerationType.Batch:
                 var batched = Task.Run(() => GenerateBatchedCoreAsync(text, resolved, cancellationToken), cancellationToken)
@@ -666,7 +666,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         private readonly OuteTTSGenerationOptions _options;
 
         public OuteTTSBatchGenerator(OuteTTS parent, OuteTTSGenerationOptions options)
-            : base(options.MaxBatchSize!.Value)
+            : base(OptionChecks.Required(options.MaxBatchSize))
         {
             _parent = parent;
             _options = options;

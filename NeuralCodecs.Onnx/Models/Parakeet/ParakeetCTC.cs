@@ -56,7 +56,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// Transcription settings used when a call leaves them unset. Null keeps the model defaults.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
-    /// <exception cref="ArgumentException">A setting of <paramref name="config"/> is out of range.</exception>
+    /// <exception cref="ConfigurationException">A setting of <paramref name="config"/> is out of range.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A setting of <paramref name="defaultOptions"/> is out of range.</exception>
     /// <exception cref="LoadException">The model or tokenizer cannot be loaded.</exception>
     public ParakeetCTC(
@@ -175,7 +175,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         audioData = AudioResampler.Resample(audioData, sampleRate, _config.SampleRate);
 
         var utterance = Prepare(audioData, merged, cancellationToken);
-        var batchSize = merged.BatchSize!.Value;
+        var batchSize = OptionChecks.Required(merged.BatchSize);
         for (int start = 0; start < utterance.Windows.Count; start += batchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -241,12 +241,11 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
             return [];
 
         var detailed = TranscribeFilesCore(audioFilePaths, merged, cancellationToken, out var failures);
-        var results = detailed.Select(d => d?.Text).ToArray();
 
         if (failures.Count > 0)
-            throw new TranscriptionBatchException(results, failures);
+            throw new TranscriptionBatchException(detailed, failures);
 
-        return results!;
+        return [.. detailed.Select(d => d!.Text)];
     }
 
     /// <summary>
@@ -267,7 +266,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         var detailed = TranscribeFilesCore(audioFilePaths, merged, cancellationToken, out var failures);
 
         if (failures.Count > 0)
-            throw new TranscriptionBatchException(detailed.Select(d => d?.Text).ToArray(), failures);
+            throw new TranscriptionBatchException(detailed, failures);
 
         return detailed!;
     }
@@ -287,7 +286,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
 
     private static void ValidateDuration(int samples, int sampleRate, ParakeetTranscriptionOptions options)
     {
-        var minDuration = options.MinDuration!.Value;
+        var minDuration = OptionChecks.Required(options.MinDuration);
         var seconds = samples / (double)sampleRate;
         if (seconds < minDuration)
             throw new ArgumentException(
@@ -480,7 +479,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
 
         // Keep similar-length windows together to reduce padding within each batch.
         var order = jobs.OrderByDescending(j => utterances[j.File]!.Windows[j.Window].Length).ToArray();
-        var batchSize = options.BatchSize!.Value;
+        var batchSize = OptionChecks.Required(options.BatchSize);
         for (int start = 0; start < order.Length; start += batchSize)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -540,7 +539,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     private List<EncoderOutput> RunModel(List<ReadOnlyMemory<float>> batch, ParakeetTranscriptionOptions options, CancellationToken cancellationToken)
     {
         var padLeft = options.PaddingSide == ParakeetPaddingSide.Left;
-        var paddingValue = options.PaddingValue!.Value;
+        var paddingValue = OptionChecks.Required(options.PaddingValue);
 
         try
         {
@@ -931,7 +930,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         errorMessage = CheckAudioInput(
-            audioData, sampleRate, DefaultOptions.MinDuration!.Value) ?? string.Empty;
+            audioData, sampleRate, OptionChecks.Required(DefaultOptions.MinDuration)) ?? string.Empty;
         return errorMessage.Length == 0;
     }
 

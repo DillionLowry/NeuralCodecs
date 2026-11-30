@@ -324,7 +324,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
-        return GenerateCore(text, merged, merged.MaxNewTokens!.Value, cancellationToken);
+        return GenerateCore(text, merged, OptionChecks.Required(merged.MaxNewTokens), cancellationToken);
     }
 
     private SpeechGenerationResult GenerateCore(string text, Qwen3GenerationOptions opts, int maxNewTokens, CancellationToken cancellationToken)
@@ -368,21 +368,21 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
-            [opts.Language!],
+            [OptionChecks.Required(opts.Language)],
             [opts.Speaker],
             nonStreamingMode: useNonStreamingMode);
 
         int eosId = _config.Talker.CodecEosTokenId;
-        var sub = opts.Subtalker!;
+        var sub = OptionChecks.Required(opts.Subtalker);
 
         var genResult = _talker.GenerateCodes(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
             maxNewTokens,
-            opts.DoSample!.Value, opts.TopK!.Value, opts.TopP!.Value, opts.Temperature!.Value,
-            opts.RepetitionPenalty!.Value,
+            OptionChecks.Required(opts.DoSample), OptionChecks.Required(opts.TopK), OptionChecks.Required(opts.TopP), OptionChecks.Required(opts.Temperature),
+            OptionChecks.Required(opts.RepetitionPenalty),
             eosId, _suppressTokens,
-            sub.DoSample!.Value, sub.TopK!.Value, sub.TopP!.Value, sub.Temperature!.Value,
+            OptionChecks.Required(sub.DoSample), OptionChecks.Required(sub.TopK), OptionChecks.Required(sub.TopP), OptionChecks.Required(sub.Temperature),
             opts.Seed, cancellationToken);
 
         // Dispose voiceClone - OrtValues inside are no longer needed after GenerateCodes
@@ -421,7 +421,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
-        merged = merged with { Streaming = merged.Streaming! with { DecodeChunks = true } };
+        merged = merged with { Streaming = OptionChecks.Required(merged.Streaming) with { DecodeChunks = true } };
         return TtsStreaming.FromSynchronous(
             () => StreamCodes(text, merged, cancellationToken).Select(chunk => chunk.Audio ?? []),
             SampleRate,
@@ -585,9 +585,9 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         // The model may have been disposed between the call and the first chunk.
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var streaming = opts.Streaming!;
-        int overlapFrames = streaming.OverlapFrames!.Value;
-        bool decodeChunks = streaming.DecodeChunks!.Value;
+        var streaming = OptionChecks.Required(opts.Streaming);
+        int overlapFrames = OptionChecks.Required(streaming.OverlapFrames);
+        bool decodeChunks = OptionChecks.Required(streaming.DecodeChunks);
         var voice = opts.Voice;
         var xVectorOnly = voice?.XVectorOnly ?? false;
 
@@ -622,12 +622,12 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             _config, _talker.Embeddings,
             inputIdsFlat, BuildInstructIds(opts), refIds,
             voiceClone,
-            [opts.Language!],
+            [OptionChecks.Required(opts.Language)],
             [opts.Speaker],
             nonStreamingMode: false);
 
         int eosId = _config.Talker.CodecEosTokenId;
-        var sub = opts.Subtalker!;
+        var sub = OptionChecks.Required(opts.Subtalker);
 
         int chunkIdx = 0;
         int refSamples = hasRef ? refCode.Frames * _tokenizer.DecodeUpsampleRate : 0;
@@ -642,12 +642,12 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         foreach (var coreOutput in _talker.GenerateCodesStreaming(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
-            opts.MaxNewTokens!.Value,
-            opts.DoSample!.Value, opts.TopK!.Value, opts.TopP!.Value, opts.Temperature!.Value,
-            opts.RepetitionPenalty!.Value,
+            OptionChecks.Required(opts.MaxNewTokens),
+            OptionChecks.Required(opts.DoSample), OptionChecks.Required(opts.TopK), OptionChecks.Required(opts.TopP), OptionChecks.Required(opts.Temperature),
+            OptionChecks.Required(opts.RepetitionPenalty),
             eosId, _suppressTokens,
-            sub.DoSample!.Value, sub.TopK!.Value, sub.TopP!.Value, sub.Temperature!.Value,
-            streaming.ChunkSizeFrames!.Value,
+            OptionChecks.Required(sub.DoSample), OptionChecks.Required(sub.TopK), OptionChecks.Required(sub.TopP), OptionChecks.Required(sub.Temperature),
+            OptionChecks.Required(streaming.ChunkSizeFrames),
             opts.Seed, cancellationToken))
         {
             // Take batch element 0 (single-text streaming)
@@ -817,7 +817,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             // The KV-cache talker has a fixed batch of 1.
             var sequential = new List<SpeechGenerationResult>(B);
             for (int i = 0; i < B; i++)
-                sequential.Add(GenerateCore(requests[i].Text, items[i], maxNewTokens ?? items[i].MaxNewTokens!.Value, cancellationToken));
+                sequential.Add(GenerateCore(requests[i].Text, items[i], maxNewTokens ?? OptionChecks.Required(items[i].MaxNewTokens), cancellationToken));
             return sequential;
         }
 
@@ -878,7 +878,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             var opts = items[i];
             var inputText = PromptBuilder.BuildAssistantText(requests[i].Text);
             inputIdsFlat.Add(_bpeTokenizer.Encode(inputText));
-            languages.Add(opts.Language!);
+            languages.Add(OptionChecks.Required(opts.Language));
             speakers.Add(opts.Speaker);
             instructIds.Add(BuildInstructIds(opts)?[0]);
 
@@ -903,22 +903,26 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
 
         // The loop runs to the longest limit, and each item's codes are cut to its own below.
         var first = items[0];
-        var firstSub = first.Subtalker!;
+        var firstSub = OptionChecks.Required(first.Subtalker);
         int eosId = _config.Talker.CodecEosTokenId;
-        int maxTokens = maxNewTokens ?? items.Max(o => o.MaxNewTokens!.Value);
-        var rowSampling = items.Select(item => new TalkerSampling(
-            item.DoSample!.Value, item.TopK!.Value, item.TopP!.Value, item.Temperature!.Value, item.RepetitionPenalty!.Value,
-            item.Subtalker!.DoSample!.Value, item.Subtalker.TopK!.Value, item.Subtalker.TopP!.Value, item.Subtalker.Temperature!.Value,
-            item.Seed)).ToArray();
+        int maxTokens = maxNewTokens ?? items.Max(o => OptionChecks.Required(o.MaxNewTokens));
+        var rowSampling = items.Select(item =>
+        {
+            var sub = OptionChecks.Required(item.Subtalker);
+            return new TalkerSampling(
+                OptionChecks.Required(item.DoSample), OptionChecks.Required(item.TopK), OptionChecks.Required(item.TopP), OptionChecks.Required(item.Temperature), OptionChecks.Required(item.RepetitionPenalty),
+                OptionChecks.Required(sub.DoSample), OptionChecks.Required(sub.TopK), OptionChecks.Required(sub.TopP), OptionChecks.Required(sub.Temperature),
+                item.Seed);
+        }).ToArray();
 
         var genResult = _talker.GenerateCodes(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
             maxTokens,
-            first.DoSample!.Value, first.TopK!.Value, first.TopP!.Value, first.Temperature!.Value,
-            first.RepetitionPenalty!.Value,
+            OptionChecks.Required(first.DoSample), OptionChecks.Required(first.TopK), OptionChecks.Required(first.TopP), OptionChecks.Required(first.Temperature),
+            OptionChecks.Required(first.RepetitionPenalty),
             eosId, _suppressTokens,
-            firstSub.DoSample!.Value, firstSub.TopK!.Value, firstSub.TopP!.Value, firstSub.Temperature!.Value,
+            OptionChecks.Required(firstSub.DoSample), OptionChecks.Required(firstSub.TopK), OptionChecks.Required(firstSub.TopP), OptionChecks.Required(firstSub.Temperature),
             seed: null, cancellationToken, rowSampling);
 
         voiceClone.Dispose();
@@ -929,7 +933,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (codes, frames, groups) = genResult.Codes[i];
-            var itemMax = items[i].MaxNewTokens!.Value;
+            var itemMax = OptionChecks.Required(items[i].MaxNewTokens);
             if (maxNewTokens is null && frames > itemMax)
             {
                 frames = itemMax;

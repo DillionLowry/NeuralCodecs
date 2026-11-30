@@ -11,11 +11,11 @@ internal static class GenAiSearchOptions
     /// <summary>Applies merged sampling options, where every value is set.</summary>
     public static void ApplySampling(GeneratorParams generatorParams, SamplingOptions options)
     {
-        generatorParams.SetSearchOption("do_sample", OptionChecks.Required(options.DoSample, nameof(options.DoSample)));
-        generatorParams.SetSearchOption("temperature", OptionChecks.Required(options.Temperature, nameof(options.Temperature)));
-        generatorParams.SetSearchOption("top_k", OptionChecks.Required(options.TopK, nameof(options.TopK)));
-        generatorParams.SetSearchOption("top_p", OptionChecks.Required(options.TopP, nameof(options.TopP)));
-        generatorParams.SetSearchOption("repetition_penalty", OptionChecks.Required(options.RepetitionPenalty, nameof(options.RepetitionPenalty)));
+        generatorParams.SetSearchOption("do_sample", OptionChecks.Required(options.DoSample));
+        generatorParams.SetSearchOption("temperature", OptionChecks.Required(options.Temperature));
+        generatorParams.SetSearchOption("top_k", OptionChecks.Required(options.TopK));
+        generatorParams.SetSearchOption("top_p", OptionChecks.Required(options.TopP));
+        generatorParams.SetSearchOption("repetition_penalty", OptionChecks.Required(options.RepetitionPenalty));
 
         if (options.Seed is int seed)
             generatorParams.SetSearchOption("random_seed", seed);

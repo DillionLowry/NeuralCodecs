@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntimeGenAI;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -27,13 +28,13 @@ internal sealed class OuteTTSSampler
     /// <param name="options">Merged options, where every sampling value is set.</param>
     public OuteTTSSampler(OuteTTSGenerationOptions options)
     {
-        _doSample = options.DoSample!.Value;
-        _temperature = options.Temperature!.Value;
-        _topK = options.TopK!.Value;
-        _topP = options.TopP!.Value;
-        _minP = options.MinP!.Value;
-        _repetitionPenalty = options.RepetitionPenalty!.Value;
-        _repetitionPenaltyRange = options.RepetitionPenaltyRange!.Value;
+        _doSample = OptionChecks.Required(options.DoSample);
+        _temperature = OptionChecks.Required(options.Temperature);
+        _topK = OptionChecks.Required(options.TopK);
+        _topP = OptionChecks.Required(options.TopP);
+        _minP = OptionChecks.Required(options.MinP);
+        _repetitionPenalty = OptionChecks.Required(options.RepetitionPenalty);
+        _repetitionPenaltyRange = OptionChecks.Required(options.RepetitionPenaltyRange);
         _random = options.Seed is int seed ? new Random(seed) : new Random();
     }
 

@@ -101,9 +101,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
             NoiseWScale = config.Inference?.NoiseW ?? DefaultNoiseWScale
         };
 
-        _lengthScale = DefaultOptions.LengthScale!.Value;
-        _noiseScale = DefaultOptions.NoiseScale!.Value;
-        _noiseWScale = DefaultOptions.NoiseWScale!.Value;
+        _lengthScale = OptionChecks.Required(DefaultOptions.LengthScale);
+        _noiseScale = OptionChecks.Required(DefaultOptions.NoiseScale);
+        _noiseWScale = OptionChecks.Required(DefaultOptions.NoiseWScale);
 
         var phonemeIdMap = new Dictionary<int, long[]>();
         foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap!)
@@ -246,10 +246,10 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 
         var merged = Resolve(options);
 
-        _lengthScale = merged.LengthScale!.Value;
-        _noiseScale = merged.NoiseScale!.Value;
-        _noiseWScale = merged.NoiseWScale!.Value;
-        _speakerId = merged.SpeakerId!.Value;
+        _lengthScale = OptionChecks.Required(merged.LengthScale);
+        _noiseScale = OptionChecks.Required(merged.NoiseScale);
+        _noiseWScale = OptionChecks.Required(merged.NoiseWScale);
+        _speakerId = OptionChecks.Required(merged.SpeakerId);
 
         List<string> sentencePhonemes = PhonemizeSentences(text);
         BuildPhonemeIdQueue(sentencePhonemes);

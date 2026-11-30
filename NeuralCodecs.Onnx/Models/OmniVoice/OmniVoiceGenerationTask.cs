@@ -1,3 +1,5 @@
+using NeuralCodecs.Onnx.Config;
+
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
@@ -18,7 +20,7 @@ internal sealed class GenerationTask
     public (List<int> ShortIdx, List<int> LongIdx) GetIndices(OmniVoiceGenerationOptions config, int frameRate)
     {
         var threshold = config.AudioChunkDuration > 0
-            ? (int)(config.AudioChunkThreshold!.Value * frameRate)
+            ? (int)(OptionChecks.Required(config.AudioChunkThreshold) * frameRate)
             : int.MaxValue;
         var shortIdx = new List<int>();
         var longIdx = new List<int>();

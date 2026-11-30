@@ -269,11 +269,11 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// <param name="options">Merged options with a voice.</param>
     internal string[] SplitToFit(string text, NeuTTSGenerationOptions options)
     {
-        if (!options.SplitLongText!.Value)
+        if (!OptionChecks.Required(options.SplitLongText))
             return [text];
 
         var voice = options.Voice!;
-        var maxNewTokens = options.MaxNewTokens!.Value;
+        var maxNewTokens = OptionChecks.Required(options.MaxNewTokens);
         var codes = FormatSpeechCodes(voice.Codes);
         var referencePhones = ToPhones(voice.Text);
 
@@ -472,7 +472,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             int sequenceLength = promptLength;
             bool reachedMaxLength = false;
             var tokenList = new List<long>(maxLength - promptLength);
-            var fp16Mode = options.Fp16Mode!.Value;
+            var fp16Mode = OptionChecks.Required(options.Fp16Mode);
 
             long lastToken = -1;
             int duplicateCount = 0;
@@ -571,7 +571,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             bool reachedMaxLength = false;
             var tokenList = new List<long>(maxLength - promptLength);
             int streamedCount = 0;
-            var fp16Mode = options.Fp16Mode!.Value;
+            var fp16Mode = OptionChecks.Required(options.Fp16Mode);
 
             long lastToken = -1;
             int duplicateCount = 0;
@@ -659,8 +659,8 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
 
     private static float[] PostProcessStreamed(float[] audio, NeuTTSGenerationOptions options)
     {
-        if (options.ApplyPostProcessing!.Value)
-            PostProcessAudioInPlace(audio.AsSpan(), options.OutputGain!.Value);
+        if (OptionChecks.Required(options.ApplyPostProcessing))
+            PostProcessAudioInPlace(audio.AsSpan(), OptionChecks.Required(options.OutputGain));
         return audio;
     }
 
@@ -981,13 +981,13 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
 
     private float[] DecodeSpeechCodes(long[] codes, NeuTTSGenerationOptions options)
     {
-        if (options.ValidateCodes!.Value)
+        if (OptionChecks.Required(options.ValidateCodes))
             ValidateSpeechCodes(codes);
 
         var audio = _neuCodecDecoder!.DecodeToMonoAudio(codes.AsSpan());
 
-        if (options.ApplyPostProcessing!.Value)
-            PostProcessAudioInPlace(audio.AsSpan(), options.OutputGain!.Value);
+        if (OptionChecks.Required(options.ApplyPostProcessing))
+            PostProcessAudioInPlace(audio.AsSpan(), OptionChecks.Required(options.OutputGain));
 
         return audio;
     }
@@ -996,7 +996,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     private static int ConfigureGeneratorParams(GeneratorParams generatorParams, NeuTTSGenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(generatorParams, promptLength,
-            options.MaxNewTokens!.Value, options.MinNewTokens!.Value, MaxContextTokens,
+            OptionChecks.Required(options.MaxNewTokens), OptionChecks.Required(options.MinNewTokens), MaxContextTokens,
             beams: null, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
         return GenAiSearchOptions.MaxLength(promptLength, options.MaxNewTokens.Value, MaxContextTokens);

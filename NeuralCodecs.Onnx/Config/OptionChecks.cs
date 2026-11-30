@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace NeuralCodecs.Onnx.Config;
 
 /// <summary>
@@ -87,12 +89,13 @@ internal static class OptionChecks
 
     /// <summary>
     /// Returns <paramref name="value"/>. Null means a model's default options leave the value unset,
-    /// which is a bug in the model, not in the caller's options.
+    /// which is a bug in the model, not in the caller's options. Read merged options through this.
+    /// <paramref name="name"/> defaults to the argument expression.
     /// </summary>
-    public static T Required<T>(T? value, string name) where T : struct =>
+    public static T Required<T>(T? value, [CallerArgumentExpression(nameof(value))] string name = "") where T : struct =>
         value ?? throw new InvalidOperationException($"{name} has no value after the model defaults were applied.");
 
     /// <inheritdoc cref="Required{T}(T?, string)"/>
-    public static T Required<T>(T? value, string name) where T : class =>
+    public static T Required<T>(T? value, [CallerArgumentExpression(nameof(value))] string name = "") where T : class =>
         value ?? throw new InvalidOperationException($"{name} has no value after the model defaults were applied.");
 }

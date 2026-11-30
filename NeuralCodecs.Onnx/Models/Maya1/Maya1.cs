@@ -340,7 +340,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 return ReadBeams(generator, options, promptTokens.Length);
             }
 
-            var tokenList = new List<long>(options.MaxNewTokens!.Value);
+            var tokenList = new List<long>(OptionChecks.Required(options.MaxNewTokens));
             var loopDetector = options.DetectRepetitionLoops == true ? new Maya1RepetitionDetector() : null;
             int sequenceLength = generator.GetSequence(0).Length;
 
@@ -603,7 +603,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     private async IAsyncEnumerable<AudioResult> StreamResults(
         string text, Maya1GenerationOptions options, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        int framesPerChunk = options.StreamChunkFrames!.Value;
+        int framesPerChunk = OptionChecks.Required(options.StreamChunkFrames);
         var stream = new SnacStreamDecoder(_decoder);
         var frameCodes = new long[SnacTokensPerFrame];
         int filled = 0;
@@ -668,7 +668,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, Maya1GenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(
-            generatorParams, promptLength, options.MaxNewTokens!.Value, options.MinNewTokens!.Value, contextLimit: null,
+            generatorParams, promptLength, OptionChecks.Required(options.MaxNewTokens), OptionChecks.Required(options.MinNewTokens), contextLimit: null,
             options.Beams, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
     }
