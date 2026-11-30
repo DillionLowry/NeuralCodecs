@@ -391,20 +391,27 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     /// cref="PocketTtsGenerationOptions.FirstChunkFrames"/> frames, then chunks grow up to <see
     /// cref="PocketTtsGenerationOptions.MaxChunkFrames"/> while at least <see
     /// cref="PocketTtsGenerationOptions.TargetBufferSeconds"/> of audio is ahead of playback. The
-    /// voice is chosen as in <see cref="Generate"/>.
+    /// voice is chosen as in <see cref="Generate"/>. With a <see
+    /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, every chunk is checked against the cache
+    /// size by this call. Other voices are prepared, and then checked, when enumeration starts.
     /// </summary>
+    /// <exception cref="ArgumentException">The text is empty, or a chunk does not fit beside the prepared voice.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
-        return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, merged, cancellationToken), SampleRate, cancellationToken);
+        var plans = merged.PreparedVoice is { } prepared ? PlanChunks(text, prepared, merged) : null;
+        return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, plans, merged, cancellationToken), SampleRate, cancellationToken);
     }
 
-    private IEnumerable<float[]> StreamWithVoice(string text, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
+    // plans is null when the voice is only prepared here.
+    private IEnumerable<float[]> StreamWithVoice(
+        string text, List<ChunkPlan>? plans, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
     {
         var (voice, owned) = ResolveVoice(options);
         try
         {
-            foreach (var chunk in StreamChunks(PlanChunks(text, voice, options), voice, options, cancellationToken))
+            foreach (var chunk in StreamChunks(plans ?? PlanChunks(text, voice, options), voice, options, cancellationToken))
                 yield return chunk;
         }
         finally
@@ -458,9 +465,9 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     private IEnumerable<float[]> StreamChunks(
         List<ChunkPlan> chunks, PocketTtsVoice voice, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
     {
-        var firstChunkFrames = options.FirstChunkFrames!.Value;
-        var targetBufferSeconds = options.TargetBufferSeconds!.Value;
-        var maxChunkFrames = options.MaxChunkFrames!.Value;
+        var firstChunkFrames = OptionChecks.Required(options.FirstChunkFrames);
+        var targetBufferSeconds = OptionChecks.Required(options.TargetBufferSeconds);
+        var maxChunkFrames = OptionChecks.Required(options.MaxChunkFrames);
         var random = CreateRandom(options);
         var frameDuration = (double)SamplesPerFrame / SampleRate;
 
@@ -570,8 +577,8 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             RunFlowMain(sequence, embeddings ?? textOutputs[0], state, keepConditioning: false, out _);
         }
 
-        var lsdSteps = options.LsdSteps!.Value;
-        var temperature = options.Temperature!.Value;
+        var lsdSteps = OptionChecks.Required(options.LsdSteps);
+        var temperature = OptionChecks.Required(options.Temperature);
         var dt = 1f / lsdSteps;
         var current = new float[LatentDim];
         Array.Fill(current, float.NaN);
