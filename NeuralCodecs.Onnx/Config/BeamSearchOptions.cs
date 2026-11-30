@@ -30,8 +30,9 @@ public sealed record BeamSearchOptions
         OptionChecks.Positive(NumBeams, nameof(NumBeams));
         OptionChecks.InRange(NumReturnSequences, 1, NumBeams, nameof(NumReturnSequences));
         OptionChecks.Finite(LengthPenalty, nameof(LengthPenalty));
-        // TopK 1 picks the most likely token, which is what beam search expects.
-        if (NumBeams > 1 && sampling.DoSample == true && sampling.TopK != 1)
+        // TopK 1 picks the most likely token, which is what beam search expects. An unset TopK is
+        // checked once the model's default has been merged in.
+        if (NumBeams > 1 && sampling.DoSample == true && sampling.TopK is not (null or 1))
             throw new ArgumentOutOfRangeException(nameof(NumBeams), NumBeams,
                 "Beam search does not sample. Set DoSample to false to use more than one beam.");
     }
