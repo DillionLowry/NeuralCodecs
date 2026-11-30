@@ -88,9 +88,9 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
-    /// A model file is missing, or <paramref name="config"/> has a different codebook count than the model.
+    /// A model file is missing, <paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>,
+    /// or it has a different codebook count than the model.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>.</exception>
     public NeMoNano(string encoderPath, string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("NeMoNano", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
             encoderPath, decoderPath, config)
@@ -115,9 +115,9 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">
-    /// The decoder file is missing, or <paramref name="config"/> has a different codebook count than the model.
+    /// The decoder file is missing, <paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>,
+    /// or it has a different codebook count than the model.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="config"/> fails <see cref="NeMoNanoConfig.Validate"/>.</exception>
     public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions), null, decoderPath, config)
     {
@@ -167,7 +167,15 @@ public class NeMoNano : INeuralCodec<AudioCodes>
             };
         }
 
-        config.Validate();
+        try
+        {
+            config.Validate();
+        }
+        catch (ConfigurationException ex)
+        {
+            throw new LoadException(ex.Message, ex, "NeMoNano", _decoderPath);
+        }
+
         if (modelCodebooks is int m && m != config.NumCodebooks)
             throw new LoadException(
                 $"The config has {config.NumCodebooks} codebooks but the model uses {m}. " +

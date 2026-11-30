@@ -221,12 +221,20 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         using var generator = new Generator(_model, generatorParams);
         generator.AppendTokenSequences(sequences);
 
+        ReadOnlyMemory<long>[] results;
         if (options.NeedsSampler)
-            return [GenerateTokensWithSampler(generator, options, maxLength, cancellationToken)];
+            results = [GenerateTokensWithSampler(generator, options, maxLength, cancellationToken)];
+        else if (options.Beams is { NumBeams: > 1 } beams)
+            results = GenerateTokensWithBeams(generator, beams.NumReturnSequences, promptLength, cancellationToken);
+        else
+            results = [GenerateTokensOptimized(generator, cancellationToken)];
 
-        return options.Beams is { NumBeams: > 1 } beams
-            ? GenerateTokensWithBeams(generator, beams.NumReturnSequences, promptLength, cancellationToken)
-            : [GenerateTokensOptimized(generator, cancellationToken)];
+        foreach (var result in results)
+        {
+            GenerationLimit.WarnIfReached(
+                "OuteTTS", result.Span, maxLength - promptLength, OuteTTSSpecialTokens.AudioEndTokenId);
+        }
+        return results;
     }
 
     /// <summary>
@@ -609,29 +617,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
             var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken).ConfigureAwait(false);
 
-            var allC1 = new List<int>();
-            var allC2 = new List<int>();
-
-            foreach (var result in results.OrderBy(r => r.Id))
-            {
-                var (c1, c2) = result.Output;
-
-                if (c1.Length == 0 || c2.Length == 0)
-                {
-                    continue;
-                }
-
-                allC1.AddRange(c1);
-                allC2.AddRange(c2);
-            }
-
-            if (allC1.Count == 0 || allC2.Count == 0)
-            {
-                throw new CodecException(
-                    "No valid audio codes generated from batch processing",
-                    "OuteTTS",
-                    CodecOperation.Encoding);
-            }
+            var (allC1, allC2) = JoinBatchCodes([.. results.OrderBy(r => r.Id).Select(r => r.Output)]);
 
             var ortCodes = OuteTTSTokenConverter.ConvertSeparatedCodebooksToDacCodes(
                 CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2));
@@ -658,6 +644,35 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
                 CodecOperation.Encoding,
                 innerException: ex);
         }
+    }
+
+    /// <summary>
+    /// Concatenates the codes of every text chunk in order. A chunk without codes fails the whole
+    /// request, because leaving it out would drop its text from the audio.
+    /// </summary>
+    /// <exception cref="CodecException">A chunk has no audio codes.</exception>
+    internal static (List<int> C1, List<int> C2) JoinBatchCodes(IReadOnlyList<(int[] C1, int[] C2)> chunks)
+    {
+        var allC1 = new List<int>();
+        var allC2 = new List<int>();
+
+        for (int i = 0; i < chunks.Count; i++)
+        {
+            var (c1, c2) = chunks[i];
+
+            if (c1.Length == 0 || c2.Length == 0)
+            {
+                throw new CodecException(
+                    $"No audio tokens were generated for text chunk {i + 1} of {chunks.Count}",
+                    "OuteTTS",
+                    CodecOperation.Encoding);
+            }
+
+            allC1.AddRange(c1);
+            allC2.AddRange(c2);
+        }
+
+        return (allC1, allC2);
     }
 
     private class OuteTTSBatchGenerator : AsyncBatchGenerator<string, (int[] c1, int[] c2)>

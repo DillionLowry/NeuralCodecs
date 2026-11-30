@@ -337,7 +337,10 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                     cancellationToken.ThrowIfCancellationRequested();
                     generator.GenerateNextToken();
                 }
-                return ReadBeams(generator, options, promptTokens.Length);
+                var beamResults = ReadBeams(generator, options, promptTokens.Length);
+                foreach (var result in beamResults)
+                    GenerationLimit.WarnIfReached("Maya1", result, OptionChecks.Required(options.MaxNewTokens));
+                return beamResults;
             }
 
             var tokenList = new List<long>(OptionChecks.Required(options.MaxNewTokens));
@@ -364,6 +367,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 }
             }
 
+            // Removing a repeat leaves the list below the limit, so a loop stop is not reported.
+            GenerationLimit.WarnIfReached("Maya1", CollectionsMarshal.AsSpan(tokenList), OptionChecks.Required(options.MaxNewTokens));
             return [[.. tokenList]];
         }
         finally
@@ -446,7 +451,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                     generator.GenerateNextToken();
                 }
 
-                foreach (var token in ReadBeams(generator, options, promptTokens.Length)[0])
+                var best = ReadBeams(generator, options, promptTokens.Length)[0];
+                GenerationLimit.WarnIfReached("Maya1", best, OptionChecks.Required(options.MaxNewTokens));
+                foreach (var token in best)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     yield return token;
@@ -459,6 +466,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
             var loopDetector = options.DetectRepetitionLoops == true ? new Maya1RepetitionDetector() : null;
             var pending = loopDetector is null ? null : new Queue<long>(Maya1RepetitionDetector.FrameTokens);
             int sequenceLength = generator.GetSequence(0).Length;
+            int maxNewTokens = OptionChecks.Required(options.MaxNewTokens);
+            int newTokens = 0;
 
             while (!generator.IsDone())
             {
@@ -472,15 +481,20 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long token))
                     continue;
 
+                // The held-back tokens and this one are the repeated copy.
+                if (loopDetector?.Add(token) == true)
+                    yield break;
+
+                // Reported before the token is yielded, so a caller that stops after the last
+                // token still gets the warning.
+                if (++newTokens == maxNewTokens)
+                    GenerationLimit.Warn("Maya1", maxNewTokens);
+
                 if (loopDetector is null)
                 {
                     yield return token;
                     continue;
                 }
-
-                // The held-back tokens and this one are the repeated copy.
-                if (loopDetector.Add(token))
-                    yield break;
 
                 pending!.Enqueue(token);
                 if (pending.Count == Maya1RepetitionDetector.FrameTokens)

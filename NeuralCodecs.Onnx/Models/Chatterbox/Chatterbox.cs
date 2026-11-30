@@ -277,11 +277,19 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 
     /// <summary>
     /// Streams one result per sentence group. Chatterbox decodes whole utterances, so each group is
-    /// generated separately. The reference voice is encoded once, for the first group.
+    /// generated separately. The call checks that the reference voice file exists. The file is read
+    /// and encoded once, for the first group.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// The text is empty, or no voice is set on an instance created from sessions.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    /// <exception cref="FileNotFoundException">The reference voice file does not exist.</exception>
+    /// <exception cref="ObjectDisposedException">The instance was disposed.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, ChatterboxGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
+        _ = LocateVoice(merged);
 
         // The chunks run one after another, so the lazily set conditioning needs no lock.
         VoiceConditioning? voice = null;
@@ -368,6 +376,33 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     }
 
     /// <summary>
+    /// Returns the path of the reference voice: <see
+    /// cref="ChatterboxGenerationOptions.TargetVoicePath"/>, or default_voice.wav in the model
+    /// directory when it is not set. The file is not read.
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// No voice is set, and the instance has no model directory to take the default from.
+    /// </exception>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    private string LocateVoice(ChatterboxGenerationOptions options)
+    {
+        var targetVoicePath = options.TargetVoicePath;
+        if (string.IsNullOrEmpty(targetVoicePath))
+        {
+            if (_modelDirectory is null)
+                throw new ArgumentException(
+                    "No target voice was given, and this instance was created from sessions, so it has no default_voice.wav. " +
+                    "Set ChatterboxGenerationOptions.TargetVoicePath.", nameof(options));
+            targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
+        }
+
+        if (!File.Exists(targetVoicePath))
+            throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}", targetVoicePath);
+
+        return targetVoicePath;
+    }
+
+    /// <summary>
     /// Loads a reference voice and runs the speech encoder on it.
     /// </summary>
     /// <param name="options">
@@ -382,20 +417,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// <exception cref="CodecException">Thrown when the loaded audio is empty.</exception>
     private VoiceConditioning PrepareVoice(ChatterboxGenerationOptions options)
     {
-        var targetVoicePath = options.TargetVoicePath;
-        if (string.IsNullOrEmpty(targetVoicePath))
-        {
-            if (_modelDirectory is null)
-                throw new ArgumentException(
-                    "No target voice was given, and this instance was created from sessions, so it has no default_voice.wav. " +
-                    "Set ChatterboxGenerationOptions.TargetVoicePath.", nameof(options));
-            targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
-        }
-
-        if (!File.Exists(targetVoicePath))
-        {
-            throw new FileNotFoundException($"Target voice file not found: {targetVoicePath}", targetVoicePath);
-        }
+        var targetVoicePath = LocateVoice(options);
 
         var samples = AudioFile.Load(targetVoicePath, _config.SampleRate);
         if (samples.Length == 0)
@@ -509,6 +531,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 
             attentionLength++;
         }
+
+        // The first entry is the start token, which is not generated.
+        GenerationLimit.WarnIfReached(
+            "Chatterbox", CollectionsMarshal.AsSpan(generatedTokens)[1..], maxNewTokens, _config.StopSpeechToken);
 
         return BuildDecoderTokens(CollectionsMarshal.AsSpan(generatedTokens), voice.PromptTokens);
     }

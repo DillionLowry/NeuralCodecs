@@ -388,6 +388,10 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         // Dispose voiceClone - OrtValues inside are no longer needed after GenerateCodes
         voiceClone.Dispose();
 
+        // The end token is not part of the codes, so codes that fill the limit never reached it.
+        if (genResult.Codes[0].Frames >= maxNewTokens)
+            GenerationLimit.Warn("Qwen3-TTS", maxNewTokens);
+
         // Decode codes -> audio
         var decodeList = new List<(long[], int, int)>(genResult.Codes.Count);
         (long[] Codes, int Frames, int Groups) generatedCode = ([], 0, 0);
@@ -630,6 +634,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         var sub = OptionChecks.Required(opts.Subtalker);
 
         int chunkIdx = 0;
+        int maxNewTokens = OptionChecks.Required(opts.MaxNewTokens);
+        int generatedFrames = 0;
         int refSamples = hasRef ? refCode.Frames * _tokenizer.DecodeUpsampleRate : 0;
         int upsample = _tokenizer.DecodeUpsampleRate;
 
@@ -642,7 +648,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         foreach (var coreOutput in _talker.GenerateCodesStreaming(
             inputs.InputsEmbeds, inputs.AttentionMask,
             inputs.TrailingTextHidden, inputs.TtsPadEmbed,
-            OptionChecks.Required(opts.MaxNewTokens),
+            maxNewTokens,
             OptionChecks.Required(opts.DoSample), OptionChecks.Required(opts.TopK), OptionChecks.Required(opts.TopP), OptionChecks.Required(opts.Temperature),
             OptionChecks.Required(opts.RepetitionPenalty),
             eosId, _suppressTokens,
@@ -653,6 +659,12 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             // Take batch element 0 (single-text streaming)
             var chunk = coreOutput.Chunks[0];
             bool isLast = chunk.IsLast;
+
+            // Reported before the last chunk is yielded, so a caller that stops there still gets
+            // the warning. The end token is not counted in a chunk's frames.
+            generatedFrames += chunk.Frames;
+            if (isLast && generatedFrames >= maxNewTokens)
+                GenerationLimit.Warn("Qwen3-TTS", maxNewTokens);
 
             AudioCodes? codesOut = chunk.Frames > 0
                 ? ToAudioCodes((chunk.Codes, chunk.Frames, chunk.Groups))
@@ -934,6 +946,9 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             cancellationToken.ThrowIfCancellationRequested();
             var (codes, frames, groups) = genResult.Codes[i];
             var itemMax = OptionChecks.Required(items[i].MaxNewTokens);
+            var frameLimit = maxNewTokens ?? itemMax;
+            if (frames >= frameLimit)
+                GenerationLimit.Warn("Qwen3-TTS", frameLimit);
             if (maxNewTokens is null && frames > itemMax)
             {
                 frames = itemMax;

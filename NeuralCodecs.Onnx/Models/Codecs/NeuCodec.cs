@@ -80,8 +80,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// quantized ops). The fp32 export is faster on CUDA (RTF 0.005, against 0.024 on CPU). On CUDA
     /// the provider option <c>cudnn_conv1d_pad_to_nc1d</c> defaults to 1.
     /// </param>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="config"/> does not match the decoder (see <see cref="NeuCodecConfig.Validate"/>).
+    /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty.</exception>
+    /// <exception cref="LoadException">
+    /// The model cannot be loaded, or <paramref name="config"/> does not match the decoder (see <see
+    /// cref="NeuCodecConfig.Validate"/>).
     /// </exception>
     public NeuCodec(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
@@ -93,7 +95,14 @@ public class NeuCodec : INeuralCodec<AudioCodes>
 
         _modelPath = modelPath;
         _config = config ?? new NeuCodecConfig();
-        _config.Validate();
+        try
+        {
+            _config.Validate();
+        }
+        catch (ConfigurationException ex)
+        {
+            throw new LoadException(ex.Message, ex, "NeuCodec-Decoder", modelPath);
+        }
 
         try
         {

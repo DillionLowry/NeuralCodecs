@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -111,19 +112,23 @@ public sealed record NeuCodecConfig
     /// Checks that this configuration matches what the published NeuCodec decoders support: 24 kHz
     /// output, a 480-sample hop and a code range within 0..65535.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A setting is not supported.</exception>
+    /// <exception cref="ConfigurationException">A setting is not supported.</exception>
     public void Validate()
     {
         if (SampleRate != Models.NeuCodec.SampleRate)
-            throw new ArgumentOutOfRangeException(nameof(SampleRate), SampleRate,
-                $"The NeuCodec decoder produces {Models.NeuCodec.SampleRate} Hz audio.");
+            throw new ConfigurationException(
+                $"The NeuCodec decoder produces {Models.NeuCodec.SampleRate} Hz audio, but SampleRate is {SampleRate}.",
+                nameof(SampleRate));
         if (HopLength != Models.NeuCodec.HopLength)
-            throw new ArgumentOutOfRangeException(nameof(HopLength), HopLength,
-                $"The NeuCodec decoder uses {Models.NeuCodec.HopLength} samples per code.");
+            throw new ConfigurationException(
+                $"The NeuCodec decoder uses {Models.NeuCodec.HopLength} samples per code, but HopLength is {HopLength}.",
+                nameof(HopLength));
         if (MinCode < 0 || MinCode > MaxCode)
-            throw new ArgumentOutOfRangeException(nameof(MinCode), MinCode, $"MinCode must be between 0 and MaxCode ({MaxCode}).");
+            throw new ConfigurationException(
+                $"MinCode must be between 0 and MaxCode ({MaxCode}), but is {MinCode}.", nameof(MinCode));
         if (MaxCode > MaxSupportedCode)
-            throw new ArgumentOutOfRangeException(nameof(MaxCode), MaxCode, $"MaxCode must be at most {MaxSupportedCode}.");
+            throw new ConfigurationException(
+                $"MaxCode must be at most {MaxSupportedCode}, but is {MaxCode}.", nameof(MaxCode));
     }
 
     // FSQ levels [4,4,4,4,4,4,4,4] give 4^8 = 65536 codes.
