@@ -204,7 +204,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     internal int CountPromptTokens(string text, OrpheusGenerationOptions? options = null)
     {
         var resolved = Resolve(options);
-        using var sequences = _tokenizer.Encode(FormatPrompt(text, resolved.Voice!, resolved.UseSpecialTokens!.Value));
+        using var sequences = _tokenizer.Encode(FormatPrompt(text, OptionChecks.Required(resolved.Voice), OptionChecks.Required(resolved.UseSpecialTokens)));
         return sequences[0].Length;
     }
 
@@ -275,7 +275,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private long[][] GenerateSequences(string text, OrpheusGenerationOptions options, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string prompt = FormatPrompt(text, options.Voice!, options.UseSpecialTokens!.Value);
+        string prompt = FormatPrompt(text, OptionChecks.Required(options.Voice), OptionChecks.Required(options.UseSpecialTokens));
         var stopToken = StopToken(options);
         using var sequences = _tokenizer.Encode(prompt);
 
@@ -366,7 +366,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         OrpheusGenerationOptions options,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        string prompt = FormatPrompt(text, options.Voice!, options.UseSpecialTokens!.Value);
+        string prompt = FormatPrompt(text, OptionChecks.Required(options.Voice), OptionChecks.Required(options.UseSpecialTokens));
         var stopToken = StopToken(options);
         using var sequences = _tokenizer.Encode(prompt);
 
@@ -528,7 +528,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         string text, OrpheusGenerationOptions options, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         const int SnacTokensPerFrame = SnacFrames.CodesPerFrame;
-        int framesPerChunk = options.StreamChunkFrames!.Value;
+        int framesPerChunk = OptionChecks.Required(options.StreamChunkFrames);
         var stream = new SnacStreamDecoder(_decoder);
         var frameTokens = new long[SnacTokensPerFrame];
         var frameCodes = new long[SnacTokensPerFrame];
@@ -622,7 +622,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private static void UpdateGeneratorParamsFromOptions(GeneratorParams generatorParams, OrpheusGenerationOptions options, int promptLength)
     {
         GenAiSearchOptions.ApplyLengthAndBeams(
-            generatorParams, promptLength, options.MaxNewTokens!.Value, options.MinNewTokens!.Value, contextLimit: null,
+            generatorParams, promptLength, OptionChecks.Required(options.MaxNewTokens), OptionChecks.Required(options.MinNewTokens), contextLimit: null,
             options.Beams, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
     }

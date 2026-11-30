@@ -403,8 +403,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             throw new CodecException("Loaded audio file is empty", "Chatterbox", CodecOperation.Encoding);
         }
 
-        if (options.NormalizeLoudness!.Value)
-            Loudness.Normalize(samples, _config.SampleRate, options.TargetLoudnessLufs!.Value);
+        if (OptionChecks.Required(options.NormalizeLoudness))
+            Loudness.Normalize(samples, _config.SampleRate, OptionChecks.Required(options.TargetLoudnessLufs));
 
         var length = (int)Math.Min(samples.Length, (long)MaxReferenceSeconds * _config.SampleRate);
         var audioValues = new float[1, length];
@@ -424,23 +424,23 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         ChatterboxGenerationOptions options,
         CancellationToken cancellationToken)
     {
-        var maxNewTokens = options.MaxNewTokens!.Value;
-        var minNewTokens = options.MinNewTokens!.Value;
-        var doSample = options.DoSample!.Value;
-        var temperature = options.Temperature!.Value;
-        var topK = options.TopK!.Value;
-        var topP = options.TopP!.Value;
-        var minP = options.MinP!.Value;
+        var maxNewTokens = OptionChecks.Required(options.MaxNewTokens);
+        var minNewTokens = OptionChecks.Required(options.MinNewTokens);
+        var doSample = OptionChecks.Required(options.DoSample);
+        var temperature = OptionChecks.Required(options.Temperature);
+        var topK = OptionChecks.Required(options.TopK);
+        var topP = OptionChecks.Required(options.TopP);
+        var minP = OptionChecks.Required(options.MinP);
 
         var conditioningLength = voice.ConditioningEmbeds.GetLength(1);
         CheckContextLength(inputIds, conditioningLength, maxNewTokens);
 
-        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(options.RepetitionPenalty!.Value);
+        var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(OptionChecks.Required(options.RepetitionPenalty));
         var generatedTokens = new List<long>(maxNewTokens + 1) { _config.StartSpeechToken };
         var random = options.Seed is int seed ? new Random(seed) : _random;
         var sampling = new RowBuffers();
 
-        using var embedder = new TokenEmbedder(this, options.Exaggeration!.Value);
+        using var embedder = new TokenEmbedder(this, OptionChecks.Required(options.Exaggeration));
         using var languageModel = new LanguageModelRunner(this);
 
         // The first step runs the voice conditioning followed by the whole prompt.
@@ -559,7 +559,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         using var tokens = OrtValue.CreateTensorValueFromMemory(speechTokens, [1, speechTokens.Length]);
         using var embeddings = CreateOrtValue(voice.SpeakerEmbeddings);
         using var features = CreateOrtValue(voice.SpeakerFeatures);
-        using var timesteps = CreateOrtValue(options.CfmSteps!.Value);
+        using var timesteps = CreateOrtValue(OptionChecks.Required(options.CfmSteps));
 
         return RunSession(() => _conditionalDecoderSession, session =>
         {

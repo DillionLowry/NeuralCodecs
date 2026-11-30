@@ -339,16 +339,16 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     private IEnumerable<float[]> GenerateChunks(
         string text, SupertonicVoiceStyle voiceStyle, SupertonicGenerationOptions options, CancellationToken cancellationToken)
     {
-        var textChunks = SupertonicTextChunker.ChunkText(text, options.MaxChunkLength!.Value);
+        var textChunks = SupertonicTextChunker.ChunkText(text, OptionChecks.Required(options.MaxChunkLength));
         var random = CreateRandom(options);
-        var silenceLength = (int)(options.SilenceDuration!.Value * SampleRate);
+        var silenceLength = (int)(OptionChecks.Required(options.SilenceDuration) * SampleRate);
 
         for (var i = 0; i < textChunks.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var silence = i == 0 ? 0 : silenceLength;
             var (wav, _) = InferSingle(
-                [textChunks[i]], voiceStyle, options.TotalSteps!.Value, options.Speed!.Value, random, silence,
+                [textChunks[i]], voiceStyle, OptionChecks.Required(options.TotalSteps), OptionChecks.Required(options.Speed), random, silence,
                 trim: true, cancellationToken);
             yield return wav;
         }
@@ -392,7 +392,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
             throw new ArgumentException($"Number of texts ({texts.Count}) must match voice style batch size ({voiceStyle.TtlShape[0]})");
 
         var (wav, durations) = InferSingle(
-            [.. texts], voiceStyle, merged.TotalSteps!.Value, merged.Speed!.Value, CreateRandom(merged), leadingSilence: 0,
+            [.. texts], voiceStyle, OptionChecks.Required(merged.TotalSteps), OptionChecks.Required(merged.Speed), CreateRandom(merged), leadingSilence: 0,
             trim: false, cancellationToken);
         return [.. SplitBatch(wav, durations).Select(segment => new AudioResult(segment, SampleRate))];
     }

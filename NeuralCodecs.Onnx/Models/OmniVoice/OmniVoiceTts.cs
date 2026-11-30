@@ -129,7 +129,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// <summary>
     /// Generates one utterance. Long text is split and cross-faded internally.
     /// </summary>
-    /// <exception cref="ArgumentException">The text is empty, or the language is unknown.</exception>
+    /// <exception cref="ArgumentException">The text is empty, or the voice design instruction is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public AudioResult Generate(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -229,7 +229,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// <param name="cancellationToken">
     /// Checked between decoding steps and chunks. A cancellation during a model run stops the run.
     /// </param>
-    /// <exception cref="ArgumentException">There are no requests, a text is empty, or a language is unknown.</exception>
+    /// <exception cref="ArgumentException">There are no requests, a text is empty, or a voice design instruction is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option, duration or speed is out of range.</exception>
     public IReadOnlyList<AudioResult> GenerateBatch(
         IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -560,7 +560,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             {
                 if (!created.TryGetValue((path, request.RefText), out var prompt))
                 {
-                    prompt = CreateVoice(path, request.RefText, options.PreprocessPrompt!.Value);
+                    prompt = CreateVoice(path, request.RefText, OptionChecks.Required(options.PreprocessPrompt));
                     created[(path, request.RefText)] = prompt;
                 }
                 prompts.Add(prompt);
@@ -625,7 +625,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var batch = task.BatchSize;
         var inputs = Enumerable.Range(0, batch)
             .Select(i => PrepareInputs(task.Texts[i], task.TargetLens[i], task.RefTexts[i], task.RefAudioTokens[i],
-                task.Langs[i], task.Instructs[i], config.Denoise!.Value))
+                task.Langs[i], task.Instructs[i], OptionChecks.Required(config.Denoise)))
             .ToArray();
 
         var maxLength = inputs.Max(input => input.Length);
@@ -665,7 +665,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         {
             tokens[i] = new long[NumCodebooks * task.TargetLens[i]];
             Array.Fill(tokens[i], AudioMaskId);
-            schedules[i] = BuildSchedule(tokens[i].Length, config.NumStep!.Value, config.TShift!.Value);
+            schedules[i] = BuildSchedule(tokens[i].Length, OptionChecks.Required(config.NumStep), OptionChecks.Required(config.TShift));
             predicted[i] = new int[tokens[i].Length];
             scores[i] = new float[tokens[i].Length];
             chosen[i] = new int[tokens[i].Length];
@@ -680,7 +680,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         OrtValue[] coreOutputs = [logitsValue];
 
         var selector = new TopSelector();
-        var sampling = config.ClassTemperature!.Value > 0 ? new ClassSampling() : null;
+        var sampling = OptionChecks.Required(config.ClassTemperature) > 0 ? new ClassSampling() : null;
         using var threadBuffers = new ThreadLocal<PredictionBuffers>(() => new PredictionBuffers());
         var items = Enumerable.Range(0, batch)
             .Select(i => new PredictionItem(i, batch + i, inputs[i].Length - task.TargetLens[i], task.TargetLens[i]))
@@ -690,13 +690,13 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         _runOptions.Terminate = false;
         using var registration = cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, _runOptions);
 
-        for (var step = 0; step < config.NumStep!.Value; step++)
+        for (var step = 0; step < OptionChecks.Required(config.NumStep); step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             RunCore(coreValues, coreOutputs, cancellationToken);
 
             if (sampling is null)
-                PredictGreedy(logits, [.. items.Where(item => schedules[item.Index][step] > 0)], maxLength, config.GuidanceScale!.Value,
+                PredictGreedy(logits, [.. items.Where(item => schedules[item.Index][step] > 0)], maxLength, OptionChecks.Required(config.GuidanceScale),
                     threadBuffers, predicted, scores);
 
             for (var i = 0; i < batch; i++)
@@ -713,13 +713,13 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
                 var itemScores = scores[i];
                 for (var c = 0; c < NumCodebooks; c++)
                 {
-                    var penalty = c * config.LayerPenaltyFactor!.Value;
+                    var penalty = c * OptionChecks.Required(config.LayerPenaltyFactor);
                     for (var t = 0; t < targetLength; t++)
                     {
                         var index = c * targetLength + t;
                         var score = itemScores[index] - penalty;
-                        if (config.PositionTemperature!.Value > 0)
-                            score = score / config.PositionTemperature!.Value + GumbelNoise(random);
+                        if (OptionChecks.Required(config.PositionTemperature) > 0)
+                            score = score / OptionChecks.Required(config.PositionTemperature) + GumbelNoise(random);
                         itemScores[index] = tokens[i][index] != AudioMaskId ? float.NegativeInfinity : score;
                     }
                 }
@@ -831,9 +831,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         for (var index = 0; index < item.Positions; index++)
         {
             var best = ComputeLogProbs(logits, item.Index, item.UnconditionalRow, item.Offset, item.TargetLength, maxLength,
-                config.GuidanceScale!.Value, index, sampling.Buffers);
+                OptionChecks.Required(config.GuidanceScale), index, sampling.Buffers);
             scores[index] = sampling.Buffers.LogProbs[best];
-            predicted[index] = SampleClass(sampling.Buffers.LogProbs, config.ClassTemperature!.Value, random, sampling);
+            predicted[index] = SampleClass(sampling.Buffers.LogProbs, OptionChecks.Required(config.ClassTemperature), random, sampling);
         }
     }
 
@@ -999,7 +999,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         for (var i = 0; i < batch; i++)
         {
             var tokensPerCharacter = task.TargetLens[i] / (double)OmniVoiceText.CodePointLength(task.Texts[i]);
-            var chunkLength = (int)(config.AudioChunkDuration!.Value * HiggsAudioCodec.FrameRate / tokensPerCharacter);
+            var chunkLength = (int)(OptionChecks.Required(config.AudioChunkDuration) * HiggsAudioCodec.FrameRate / tokensPerCharacter);
             allChunks.Add(OmniVoiceText.ChunkTextPunctuation(task.Texts[i], chunkLength, minChunkLength: 3));
         }
 
@@ -1070,7 +1070,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
     private static float[] PostProcess(float[] audio, float? refRms, OmniVoiceGenerationOptions config)
     {
-        if (config.PostprocessOutput!.Value)
+        if (OptionChecks.Required(config.PostprocessOutput))
             audio = OmniVoiceAudio.RemoveSilence(audio, OutputSampleRate, midSil: 500, leadSil: 100, trailSil: 100);
 
         if (refRms is { } rms)
@@ -1091,6 +1091,6 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             }
         }
 
-        return OmniVoiceAudio.FadeAndPad(audio, config.PadDuration!.Value, config.FadeDuration!.Value, OutputSampleRate);
+        return OmniVoiceAudio.FadeAndPad(audio, OptionChecks.Required(config.PadDuration), OptionChecks.Required(config.FadeDuration), OutputSampleRate);
     }
 }

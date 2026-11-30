@@ -1,3 +1,4 @@
+using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Asr;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -29,9 +30,9 @@ internal static class ParakeetCtcDecoder
         double frameDuration,
         double duration)
     {
-        var returnConfidence = options.ReturnConfidenceScores!.Value;
-        var returnTimestamps = options.ReturnTimestamps!.Value;
-        var confidenceThreshold = options.ConfidenceThreshold!.Value;
+        var returnConfidence = OptionChecks.Required(options.ReturnConfidenceScores);
+        var returnTimestamps = OptionChecks.Required(options.ReturnTimestamps);
+        var confidenceThreshold = OptionChecks.Required(options.ConfidenceThreshold);
         if (ContainsNaN(logits))
             throw new Core.Exceptions.CodecException(
                 "The model returned NaN logits.", "ParakeetCTC", Core.Operations.CodecOperation.Decoding);
@@ -51,11 +52,11 @@ internal static class ParakeetCtcDecoder
                 break;
 
             case ParakeetDecodingStrategy.BeamSearch:
-                var hypotheses = PrefixBeamSearch(logProbs, frames, vocabSize, blankId, options.BeamWidth!.Value, options.LengthPenalty!.Value);
+                var hypotheses = PrefixBeamSearch(logProbs, frames, vocabSize, blankId, OptionChecks.Required(options.BeamWidth), OptionChecks.Required(options.LengthPenalty));
                 bestTokens = hypotheses[0].Tokens;
                 alignment = ForcedAlignment(logProbs, frames, vocabSize, blankId, bestTokens);
                 alternatives = [.. hypotheses
-                    .Take(Math.Max(1, options.MaxAlternatives!.Value))
+                    .Take(Math.Max(1, OptionChecks.Required(options.MaxAlternatives)))
                     .Select(h => new TranscriptionHypothesis(tokenizer.Decode(h.Tokens), h.Score))];
                 break;
 
@@ -83,7 +84,7 @@ internal static class ParakeetCtcDecoder
                 : null,
             Tokens = returnTimestamps ? StripConfidence(tokens, returnConfidence) : null,
             Words = returnTimestamps ? BuildWords(tokens, returnConfidence) : null,
-            Alignment = options.PreserveAlignments!.Value ? alignment : null,
+            Alignment = OptionChecks.Required(options.PreserveAlignments) ? alignment : null,
             FrameDuration = frameDuration,
             Alternatives = alternatives
         };

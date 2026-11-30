@@ -12,6 +12,7 @@ public sealed record OmniVoiceGenerationOptions
 {
     /// <summary>
     /// Language name or id, such as "English" or "en". Default: null, which lets the model infer it.
+    /// An unrecognized value logs a warning and does the same, as upstream OmniVoice does.
     /// </summary>
     public string? Language { get; init; }
 
