@@ -7,6 +7,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -295,7 +296,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                     cancellationToken.ThrowIfCancellationRequested();
                     generator.GenerateNextToken();
                 }
-                return ReadBeams(generator, options, sequences[0].Length);
+                var beamResults = ReadBeams(generator, options, sequences[0].Length);
+                foreach (var result in beamResults)
+                    GenerationLimit.WarnIfReached("Orpheus", result, OptionChecks.Required(options.MaxNewTokens), stopToken);
+                return beamResults;
             }
 
             var allTokens = new List<long>();
@@ -320,6 +324,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                     break;
             }
 
+            GenerationLimit.WarnIfReached(
+                "Orpheus", CollectionsMarshal.AsSpan(allTokens), OptionChecks.Required(options.MaxNewTokens), stopToken);
             return [[.. allTokens]];
         }
         finally
@@ -387,7 +393,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                     generator.GenerateNextToken();
                 }
 
-                foreach (var token in ReadBeams(generator, options, sequences[0].Length)[0])
+                var best = ReadBeams(generator, options, sequences[0].Length)[0];
+                GenerationLimit.WarnIfReached("Orpheus", best, OptionChecks.Required(options.MaxNewTokens), stopToken);
+                foreach (var token in best)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     yield return token;
@@ -396,6 +404,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             }
 
             int sequenceLength = generator.GetSequence(0).Length;
+            int maxNewTokens = OptionChecks.Required(options.MaxNewTokens);
+            int newTokens = 0;
 
             while (!generator.IsDone())
             {
@@ -408,6 +418,11 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
                 if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long lastToken))
                     continue;
+
+                // Reported before the token is yielded, so a caller that stops after the last
+                // token still gets the warning.
+                if (++newTokens == maxNewTokens && lastToken != stopToken)
+                    GenerationLimit.Warn("Orpheus", maxNewTokens);
 
                 yield return lastToken;
 

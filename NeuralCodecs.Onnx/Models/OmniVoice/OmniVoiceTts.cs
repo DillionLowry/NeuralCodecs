@@ -148,11 +148,16 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// <see cref="OmniVoiceGenerationOptions.Voice"/>, the first group's speech is the voice
     /// reference for the later groups, so the voice stays the same.
     /// </summary>
+    /// <exception cref="ArgumentException">The text is empty, or the voice design instruction is invalid.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
+        // Each group resolves the instruction for its own language. Whether it is valid does not
+        // depend on the language, so this call reports an invalid one.
+        _ = _voiceDesign.Resolve(merged.Instruct, OmniVoiceText.ContainsChinese(text));
         var chunks = TextChunker.ChunkText(text, StreamChunkCharacters);
         // One group keeps the exact duration. Several share the speech rate that gives it.
         var stream = new StreamVoice

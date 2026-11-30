@@ -1,4 +1,4 @@
-using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -55,14 +55,22 @@ public sealed record NeMoNanoConfig
     /// Checks the settings the codec uses. <see cref="NeMoNano"/> calls this for a config passed to
     /// its constructor.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
+    /// <exception cref="ConfigurationException">A setting is out of range.</exception>
     public void Validate()
     {
-        OptionChecks.Positive(SampleRate, nameof(SampleRate));
-        OptionChecks.Positive(SamplesPerFrame, nameof(SamplesPerFrame));
-        OptionChecks.Positive(NumCodebooks, nameof(NumCodebooks));
-        OptionChecks.Positive(CodebookSize, nameof(CodebookSize));
-        OptionChecks.Positive(FrameRate, nameof(FrameRate));
+        if (SampleRate <= 0)
+            throw new ConfigurationException($"NeMo Nano SampleRate must be positive, but is {SampleRate}.", nameof(SampleRate));
+        if (SamplesPerFrame <= 0)
+            throw new ConfigurationException(
+                $"NeMo Nano SamplesPerFrame must be positive, but is {SamplesPerFrame}.", nameof(SamplesPerFrame));
+        if (NumCodebooks <= 0)
+            throw new ConfigurationException(
+                $"NeMo Nano NumCodebooks must be positive, but is {NumCodebooks}.", nameof(NumCodebooks));
+        if (CodebookSize <= 0)
+            throw new ConfigurationException(
+                $"NeMo Nano CodebookSize must be positive, but is {CodebookSize}.", nameof(CodebookSize));
+        if (!(FrameRate > 0) || !float.IsFinite(FrameRate))
+            throw new ConfigurationException($"NeMo Nano FrameRate must be positive, but is {FrameRate}.", nameof(FrameRate));
     }
 
     /// <summary>
