@@ -206,17 +206,28 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     public PocketTtsVoice CreateVoice(string voice)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var path = LocateVoice(voice);
+        return Path.GetExtension(path).Equals(".safetensors", StringComparison.OrdinalIgnoreCase)
+            ? new PocketTtsVoice(PocketTtsState.FromSafeTensors(path, _bundle.FlowState))
+            : CreateVoice(AudioFile.ReadWavMono(path, SampleRate));
+    }
+
+    /// <summary>
+    /// Returns the file of a predefined voice name or a voice path, without reading it.
+    /// </summary>
+    /// <exception cref="ArgumentException">The voice is empty.</exception>
+    /// <exception cref="FileNotFoundException">There is no file for the voice.</exception>
+    private string LocateVoice(string voice)
+    {
         ArgumentException.ThrowIfNullOrEmpty(voice);
 
         if (_bundle.PredefinedVoices.Contains(voice))
-            return new PocketTtsVoice(PocketTtsState.FromSafeTensors(ResolvePredefinedVoice(voice), _bundle.FlowState));
+            return ResolvePredefinedVoice(voice);
 
-        if (!File.Exists(voice))
-            throw new FileNotFoundException($"Voice '{voice}' is not a predefined voice or an existing file.", voice);
-
-        return Path.GetExtension(voice).Equals(".safetensors", StringComparison.OrdinalIgnoreCase)
-            ? new PocketTtsVoice(PocketTtsState.FromSafeTensors(voice, _bundle.FlowState))
-            : CreateVoice(AudioFile.ReadWavMono(voice, SampleRate));
+        return File.Exists(voice)
+            ? voice
+            : throw new FileNotFoundException($"Voice '{voice}' is not a predefined voice or an existing file.", voice);
     }
 
     /// <summary>
@@ -393,14 +404,22 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
     /// cref="PocketTtsGenerationOptions.TargetBufferSeconds"/> of audio is ahead of playback. The
     /// voice is chosen as in <see cref="Generate"/>. With a <see
     /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, every chunk is checked against the cache
-    /// size by this call. Other voices are prepared, and then checked, when enumeration starts.
+    /// size by this call. For a voice name or path, this call checks that the voice file exists.
+    /// The file is read, and the chunks are checked, when enumeration starts, so an unreadable file
+    /// or a chunk that does not fit throws then, before any audio.
     /// </summary>
-    /// <exception cref="ArgumentException">The text is empty, or a chunk does not fit beside the prepared voice.</exception>
+    /// <exception cref="ArgumentException">The text or voice is empty, or a chunk does not fit beside the voice.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
+    /// <exception cref="FileNotFoundException">The voice is not a predefined voice or an existing file, or the file of a predefined voice is missing.</exception>
+    /// <exception cref="InvalidOperationException">No voice is given and the bundle has no predefined voices.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
-        var plans = merged.PreparedVoice is { } prepared ? PlanChunks(text, prepared, merged) : null;
+        List<ChunkPlan>? plans = null;
+        if (merged.PreparedVoice is { } prepared)
+            plans = PlanChunks(text, prepared, merged);
+        else
+            _ = LocateVoice(merged.Voice ?? DefaultVoice);
         return TtsStreaming.FromSynchronous(() => StreamWithVoice(text, plans, merged, cancellationToken), SampleRate, cancellationToken);
     }
 
