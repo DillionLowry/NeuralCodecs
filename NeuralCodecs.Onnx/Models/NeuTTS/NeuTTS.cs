@@ -453,7 +453,9 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         }
     }
 
-    private long[] GenerateSpeechCodes(string text, NeuTTSGenerationOptions options, CancellationToken cancellationToken)
+    // outcome is set when the length limit is reached and never cleared, so one instance can collect several parts.
+    private long[] GenerateSpeechCodes(
+        string text, NeuTTSGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
         var promptText = ApplyChatTemplate(options.Voice!, text);
         using var sequences = _tokenizer.Encode(promptText);
@@ -513,7 +515,11 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             }
 
             if (reachedMaxLength)
+            {
                 WarnTruncated(promptLength, maxLength);
+                if (outcome is not null)
+                    outcome.ReachedLengthLimit = true;
+            }
 
             if (tokenList.Count < 5)
                 Trace.TraceWarning($"NeuTTS generated only {tokenList.Count} tokens (prompt {promptLength} tokens), which usually means fp16 numerical problems.");
@@ -548,10 +554,12 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         return StreamSpeechCodes(text, merged, cancellationToken);
     }
 
+    // outcome is set when the length limit is reached and never cleared, so one instance can collect several parts.
     private async IAsyncEnumerable<long> StreamSpeechCodes(
         string text,
         NeuTTSGenerationOptions options,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        GenerationOutcome? outcome = null)
     {
         var promptText = ApplyChatTemplate(options.Voice!, text);
         using var sequences = _tokenizer.Encode(promptText);
@@ -622,7 +630,11 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             }
 
             if (reachedMaxLength)
+            {
                 WarnTruncated(promptLength, maxLength);
+                if (outcome is not null)
+                    outcome.ReachedLengthLimit = true;
+            }
 
             if (streamedCount == 0)
                 Trace.TraceWarning($"NeuTTS streamed no speech codes from {tokenList.Count} tokens, which usually means fp16 numerical problems.");
@@ -640,10 +652,11 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     {
         // The reference codes are decoded as lookback context. NeuTTSVoice has checked them.
         var stream = new NeuTTSStreamDecoder(_neuCodecDecoder!, options.Voice!.Codes);
+        var outcome = new GenerationOutcome();
 
         foreach (var part in SplitToFit(text, options))
         {
-            await foreach (var code in StreamSpeechCodes(part, options, cancellationToken).ConfigureAwait(false))
+            await foreach (var code in StreamSpeechCodes(part, options, cancellationToken, outcome).ConfigureAwait(false))
             {
                 stream.Add(code);
 
@@ -652,9 +665,11 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             }
         }
 
+        // The parts form one signal, so the last result carries the flag for all of them, even
+        // when no audio is left.
         var rest = stream.Flush();
-        if (rest.Length > 0)
-            yield return new AudioResult(PostProcessStreamed(rest, options), SampleRate);
+        if (rest.Length > 0 || outcome.ReachedLengthLimit)
+            yield return new AudioResult(PostProcessStreamed(rest, options), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
     }
 
     private static float[] PostProcessStreamed(float[] audio, NeuTTSGenerationOptions options)
@@ -695,9 +710,10 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         try
         {
             var speechCodeList = new List<long>();
+            var outcome = new GenerationOutcome();
             foreach (var part in SplitToFit(text, merged))
             {
-                var generatedTokens = GenerateSpeechCodes(part, merged, cancellationToken);
+                var generatedTokens = GenerateSpeechCodes(part, merged, cancellationToken, outcome);
                 speechCodeList.AddRange(ExtractSpeechCodes(generatedTokens.AsSpan()));
             }
             var speechCodes = speechCodeList.ToArray();
@@ -706,11 +722,12 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             if (speechCodes.Length == 0)
             {
                 Trace.TraceWarning("NeuTTS generated no speech codes.");
-                return new SpeechGenerationResult(new AudioResult(Array.Empty<float>(), SampleRate), codes);
+                return new SpeechGenerationResult(
+                    new AudioResult(Array.Empty<float>(), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit }, codes);
             }
 
             var audio = DecodeSpeechCodes(speechCodes, merged);
-            return new SpeechGenerationResult(new AudioResult(audio, SampleRate), codes);
+            return new SpeechGenerationResult(new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit }, codes);
         }
         catch (Exception ex) when (IsRuntimeFailure(ex))
         {

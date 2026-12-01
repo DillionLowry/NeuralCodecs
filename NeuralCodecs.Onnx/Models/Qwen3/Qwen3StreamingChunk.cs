@@ -29,6 +29,12 @@ public sealed class Qwen3StreamingChunk
 
     /// <summary>Whether this is the final chunk (end of speech or the frame limit).</summary>
     public bool IsLast { get; init; }
+
+    /// <summary>
+    /// True on the final chunk when generation stopped at <see cref="Qwen3GenerationOptions.MaxNewTokens"/>
+    /// before the end of speech, so the audio is likely cut off.
+    /// </summary>
+    public bool ReachedLengthLimit { get; init; }
 }
 
 /// <summary>

@@ -93,6 +93,14 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     /// </summary>
     public bool? PastPresentShareBuffer { get; init; }
 
+    /// <summary>
+    /// Whether to process decoded audio as the outetts package does: decode in pieces of 2048
+    /// codec frames (about 27 s), fade each piece in and out over 15 ms, then normalize the
+    /// result to -18 LUFS with a -1 dBFS peak limit. False decodes all frames at once and returns
+    /// the raw decoder output. Default: true.
+    /// </summary>
+    public bool? ApplyPostProcessing { get; init; }
+
     /// <summary>Creates options with every value unset.</summary>
     public OuteTTSGenerationOptions()
     {
@@ -110,6 +118,7 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
         MaxBatchSize = options.MaxBatchSize ?? defaults.MaxBatchSize;
         Beams = options.Beams ?? defaults.Beams;
         PastPresentShareBuffer = options.PastPresentShareBuffer ?? defaults.PastPresentShareBuffer;
+        ApplyPostProcessing = options.ApplyPostProcessing ?? defaults.ApplyPostProcessing;
     }
 
     /// <summary>The defaults of every OuteTTS model.</summary>
@@ -125,7 +134,8 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
         MinP = 0.05f,
         RepetitionPenaltyRange = 64,
         GenerationType = OuteTTSGenerationType.Regular,
-        MaxBatchSize = 4
+        MaxBatchSize = 4,
+        ApplyPostProcessing = true
     };
 
     /// <summary>Returns these options with each unset value taken from <paramref name="defaults"/>.</summary>

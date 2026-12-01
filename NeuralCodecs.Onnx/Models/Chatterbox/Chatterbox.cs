@@ -265,14 +265,19 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     public AudioResult Generate(string text, ChatterboxGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
-        var samples = Guard("speech generation", () =>
+        return Guard("speech generation", () =>
         {
             var inputIds = EncodeText(text);
             var voice = PrepareVoice(merged);
-            var speechTokens = GenerateSpeechTokens(inputIds, voice, merged, cancellationToken);
-            return DecodeToAudio(speechTokens, voice, merged);
+            return Synthesize(inputIds, voice, merged, cancellationToken);
         });
-        return new AudioResult(samples, SampleRate);
+    }
+
+    /// <summary>Generates speech tokens for one prompt and decodes them.</summary>
+    private AudioResult Synthesize(long[] inputIds, VoiceConditioning voice, ChatterboxGenerationOptions options, CancellationToken cancellationToken)
+    {
+        var speechTokens = GenerateSpeechTokens(inputIds, voice, options, cancellationToken, out bool reachedLimit);
+        return new AudioResult(DecodeToAudio(speechTokens, voice, options), SampleRate) { ReachedLengthLimit = reachedLimit };
     }
 
     /// <summary>
@@ -302,11 +307,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
                 {
                     var inputIds = EncodeText(chunk);
                     voice ??= PrepareVoice(merged);
-                    var speechTokens = GenerateSpeechTokens(inputIds, voice, merged, token);
-                    return DecodeToAudio(speechTokens, voice, merged);
+                    return Synthesize(inputIds, voice, merged, token);
                 });
             },
-            SampleRate,
             cancellationToken);
     }
 
@@ -331,7 +334,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         {
             var inputIds = EncodeText(text);
             var voice = PrepareVoice(merged);
-            return GenerateSpeechTokens(inputIds, voice, merged, cancellationToken);
+            return GenerateSpeechTokens(inputIds, voice, merged, cancellationToken, out _);
         });
     }
 
@@ -444,7 +447,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         long[] inputIds,
         VoiceConditioning voice,
         ChatterboxGenerationOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        out bool reachedLimit)
     {
         var maxNewTokens = OptionChecks.Required(options.MaxNewTokens);
         var minNewTokens = OptionChecks.Required(options.MinNewTokens);
@@ -533,7 +537,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         }
 
         // The first entry is the start token, which is not generated.
-        GenerationLimit.WarnIfReached(
+        reachedLimit = GenerationLimit.WarnIfReached(
             "Chatterbox", CollectionsMarshal.AsSpan(generatedTokens)[1..], maxNewTokens, _config.StopSpeechToken);
 
         return BuildDecoderTokens(CollectionsMarshal.AsSpan(generatedTokens), voice.PromptTokens);
