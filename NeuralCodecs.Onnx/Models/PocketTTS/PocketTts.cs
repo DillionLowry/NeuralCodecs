@@ -31,7 +31,7 @@ public enum PocketTtsPrecision
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
 /// instance per thread.
 /// </remarks>
-public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
+public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
     /// <summary>
     /// Language bundle loaded when none is given.
@@ -785,7 +785,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
         if (Directory.Exists(Path.Combine(root, language)))
             return language;
         // Bundle names end in a date written yyyy-mm. Upstream also accepts yyyy_mm.
-        return Regex.Replace(language, @"_(\d{4})_(\d{2})(?!\d)", "_$1-$2");
+        return BundleDateSuffixRegex().Replace(language, "_$1-$2");
     }
 
     private static string ResolveBundleDirectory(string root, string language)
@@ -797,4 +797,7 @@ public sealed class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
             return root;
         throw new DirectoryNotFoundException($"Could not find a PocketTTS bundle for '{language}' under '{root}'.");
     }
+
+    [GeneratedRegex(@"_(\d{4})_(\d{2})(?!\d)")]
+    private static partial Regex BundleDateSuffixRegex();
 }
