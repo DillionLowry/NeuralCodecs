@@ -27,7 +27,9 @@ internal sealed class CommunityTalker : IQwen3Talker
     private readonly string[] _outputNames;
     private readonly bool _useGpu;
 
-    public CommunityTalker(Qwen3TTSConfig.TalkerConfig config, CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
+    public CommunityTalker(
+        Qwen3TTSConfig.TalkerConfig config, string? modelType, CommunityManifest manifest,
+        OnnxRuntimeOptions runtimeOptions)
     {
         _config = config;
         try
@@ -47,10 +49,19 @@ internal sealed class CommunityTalker : IQwen3Talker
             throw;
         }
 
-        if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16)
+        if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16
+            && !IsVerifiedFp16(modelType, manifest.Device, _useGpu))
             Trace.TraceWarning(
-                "fp16 Qwen3 talkers can diverge from the original model and fail to stop. Use cuda_fp32.");
+                "This fp16 Qwen3 talker is not verified. Tested cuda_fp16 exports fail to reach the end token. " +
+                "Use cuda_fp32 on CUDA or cpu_fp32 on CPU.");
     }
+
+    /// <summary>
+    /// Whether an fp16 talker is a tested, working combination. Only the CPU export of the
+    /// VoiceDesign model, run on CPU, is.
+    /// </summary>
+    internal static bool IsVerifiedFp16(string? modelType, string? exportDevice, bool runsOnGpu) =>
+        !runsOnGpu && modelType == "voice_design" && exportDevice == "cpu";
 
     /// <inheritdoc/>
     public ITalkerEmbeddings Embeddings => _embeddings;
