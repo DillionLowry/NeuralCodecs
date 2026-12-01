@@ -53,12 +53,13 @@ internal sealed class CommunityTalker : IQwen3Talker
             && !IsVerifiedFp16(modelType, manifest.Device, _useGpu))
             Trace.TraceWarning(
                 "This fp16 Qwen3 talker is not verified. Tested cuda_fp16 exports fail to reach the end token. " +
-                "Use cuda_fp32 on CUDA or cpu_fp32 on CPU.");
+                "Use cuda_fp32 or a mixed-precision fp16 export on CUDA, or cpu_fp32 on CPU.");
     }
 
     /// <summary>
-    /// Whether an fp16 talker is a tested, working combination. Only the CPU export of the
-    /// VoiceDesign model, run on CPU, is.
+    /// Whether a talker with fp16 input is a tested, working combination. Only the CPU export of
+    /// the VoiceDesign model, run on CPU, is. Mixed-precision fp16 exports take fp32 input and are
+    /// not checked here.
     /// </summary>
     internal static bool IsVerifiedFp16(string? modelType, string? exportDevice, bool runsOnGpu) =>
         !runsOnGpu && modelType == "voice_design" && exportDevice == "cpu";

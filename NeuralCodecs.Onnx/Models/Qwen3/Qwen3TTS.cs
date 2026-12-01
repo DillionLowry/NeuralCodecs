@@ -266,8 +266,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         if (sizeName is null || typeName is null)
             return null;
 
-        // fp16 is excluded: the 0.6B Base fp16 talker diverges from the PyTorch model and never
-        // reaches EOS.
+        // fp16 is excluded: the onnx-community fp16 talkers overflow in RMSNorm and never reach
+        // EOS. Mixed-precision fp16 exports live outside this layout and are passed explicitly.
         string[] variants = preferGpu
             ? ["cuda_fp32", "cuda_int4", "cpu_fp32", "cpu_int4"]
             : ["cpu_fp32", "cpu_int4"];
