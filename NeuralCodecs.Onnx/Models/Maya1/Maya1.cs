@@ -316,7 +316,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 nameof(options));
     }
 
-    private long[][] GenerateSequences(string text, Maya1GenerationOptions options, CancellationToken cancellationToken)
+    // outcome receives whether the first sequence reached the length limit.
+    private long[][] GenerateSequences(
+        string text, Maya1GenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var promptTokens = BuildPromptTokens(text, options.Description!);
@@ -338,8 +340,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                     generator.GenerateNextToken();
                 }
                 var beamResults = ReadBeams(generator, options, promptTokens.Length);
-                foreach (var result in beamResults)
-                    GenerationLimit.WarnIfReached("Maya1", result, OptionChecks.Required(options.MaxNewTokens));
+                for (int i = 0; i < beamResults.Length; i++)
+                {
+                    bool reached = GenerationLimit.WarnIfReached("Maya1", beamResults[i], OptionChecks.Required(options.MaxNewTokens));
+                    if (i == 0 && outcome is not null)
+                        outcome.ReachedLengthLimit = reached;
+                }
                 return beamResults;
             }
 
@@ -363,12 +369,16 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 {
                     // Keep the first copy of the frame and drop the repeat.
                     tokenList.RemoveRange(tokenList.Count - Maya1RepetitionDetector.FrameTokens, Maya1RepetitionDetector.FrameTokens);
+                    WarnRepetitionStop(tokenList.Count);
                     break;
                 }
             }
 
             // Removing a repeat leaves the list below the limit, so a loop stop is not reported.
-            GenerationLimit.WarnIfReached("Maya1", CollectionsMarshal.AsSpan(tokenList), OptionChecks.Required(options.MaxNewTokens));
+            bool reachedLimit = GenerationLimit.WarnIfReached(
+                "Maya1", CollectionsMarshal.AsSpan(tokenList), OptionChecks.Required(options.MaxNewTokens));
+            if (outcome is not null)
+                outcome.ReachedLengthLimit = reachedLimit;
             return [[.. tokenList]];
         }
         finally
@@ -385,10 +395,24 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         if (options.DetectRepetitionLoops == true)
         {
             for (int i = 0; i < results.Length; i++)
-                results[i] = Maya1RepetitionDetector.CutAtRepeat(results[i]);
+            {
+                var cut = Maya1RepetitionDetector.CutAtRepeat(results[i]);
+                if (cut.Length != results[i].Length)
+                    WarnRepetitionStop(cut.Length);
+                results[i] = cut;
+            }
         }
         return results;
     }
+
+    /// <summary>
+    /// Warns that <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/> ended a sequence,
+    /// which also happens when the speech needed the repeated frame.
+    /// </summary>
+    private static void WarnRepetitionStop(int keptTokens) =>
+        Trace.TraceWarning(
+            $"Maya1 stopped after {keptTokens} tokens because a SNAC frame repeated (DetectRepetitionLoops). " +
+            "If the audio ends early, turn DetectRepetitionLoops off.");
 
     #endregion Token Generation
 
@@ -427,10 +451,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         return GenerateTokensCoreAsync(text, resolved, cancellationToken);
     }
 
+    // outcome receives whether generation reached the length limit.
     private async IAsyncEnumerable<long> GenerateTokensCoreAsync(
         string text,
         Maya1GenerationOptions options,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        GenerationOutcome? outcome = null)
     {
         var promptTokens = BuildPromptTokens(text, options.Description!);
 
@@ -452,7 +478,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 }
 
                 var best = ReadBeams(generator, options, promptTokens.Length)[0];
-                GenerationLimit.WarnIfReached("Maya1", best, OptionChecks.Required(options.MaxNewTokens));
+                bool reached = GenerationLimit.WarnIfReached("Maya1", best, OptionChecks.Required(options.MaxNewTokens));
+                if (outcome is not null)
+                    outcome.ReachedLengthLimit = reached;
                 foreach (var token in best)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -483,12 +511,19 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
                 // The held-back tokens and this one are the repeated copy.
                 if (loopDetector?.Add(token) == true)
+                {
+                    WarnRepetitionStop(newTokens + 1 - Maya1RepetitionDetector.FrameTokens);
                     yield break;
+                }
 
                 // Reported before the token is yielded, so a caller that stops after the last
                 // token still gets the warning.
                 if (++newTokens == maxNewTokens)
+                {
                     GenerationLimit.Warn("Maya1", maxNewTokens);
+                    if (outcome is not null)
+                        outcome.ReachedLengthLimit = true;
+                }
 
                 if (loopDetector is null)
                 {
@@ -586,7 +621,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         var resolved = CheckRequest(text, options);
         try
         {
-            return new(DecodeAudioTokens(GenerateSequences(text, resolved, cancellationToken)[0]), SampleRate);
+            var outcome = new GenerationOutcome();
+            var tokens = GenerateSequences(text, resolved, cancellationToken, outcome)[0];
+            return new(DecodeAudioTokens(tokens), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -622,8 +659,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         var frameCodes = new long[SnacTokensPerFrame];
         int filled = 0;
         int warmupRemaining = WarmupSamples;
+        var outcome = new GenerationOutcome();
 
-        await foreach (var token in GenerateTokensCoreAsync(text, options, cancellationToken).ConfigureAwait(false))
+        await foreach (var token in GenerateTokensCoreAsync(text, options, cancellationToken, outcome).ConfigureAwait(false))
         {
             if (token == Maya1SpecialTokens.CodeEnd)
                 break;
@@ -646,10 +684,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
             }
         }
 
-        // Generate decodes no audio when no frame is complete, so neither does the stream.
+        // Generate decodes no audio when no frame is complete, so neither does the stream. The
+        // last result carries the length limit flag, even when no audio is left.
         var rest = TrimWarmup(stream.Flush(), ref warmupRemaining);
-        if (rest.Length > 0)
-            yield return new AudioResult(rest, SampleRate);
+        if (rest.Length > 0 || outcome.ReachedLengthLimit)
+            yield return new AudioResult(rest, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
     }
 
     /// <summary>

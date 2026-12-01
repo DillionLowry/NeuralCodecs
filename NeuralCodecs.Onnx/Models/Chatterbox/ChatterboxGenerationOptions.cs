@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <see cref="Chatterbox.DefaultOptions"/>. Standard decodes greedily, as the reference ONNX
 /// script does, with temperature 0.8, top-k 50, top-p 0.9 and repetition penalty 1.2 for
 /// sampling. Turbo samples with temperature 0.8, top-k 1000, top-p 0.95, repetition penalty 1.2
-/// and 2 decoder steps.
+/// and 2 decoder steps, and normalizes the reference voice to -27 LUFS.
 /// </summary>
 public sealed record ChatterboxGenerationOptions : SamplingOptions
 {
@@ -46,8 +46,8 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
 
     /// <summary>
     /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding it,
-    /// as the Python Chatterbox Turbo pipeline does with pyloudnorm. Default: false, which feeds
-    /// the reference audio unchanged.
+    /// as the Python Chatterbox Turbo pipeline does with pyloudnorm. Default: true for Turbo, to
+    /// match that pipeline, and false for Standard, which feeds the reference audio unchanged.
     /// </summary>
     public bool? NormalizeLoudness { get; init; }
 
@@ -104,6 +104,7 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
         TopK = 1000,
         TopP = 0.95f,
         DoSample = true,
+        NormalizeLoudness = true,
         CfmSteps = 2
     };
 

@@ -273,7 +273,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private static int? StopToken(OrpheusGenerationOptions options) =>
         options.StopTokenId is > 0 and var id ? id : null;
 
-    private long[][] GenerateSequences(string text, OrpheusGenerationOptions options, CancellationToken cancellationToken)
+    // outcome receives whether the first sequence reached the length limit.
+    private long[][] GenerateSequences(
+        string text, OrpheusGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string prompt = FormatPrompt(text, OptionChecks.Required(options.Voice), OptionChecks.Required(options.UseSpecialTokens));
@@ -297,8 +299,13 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                     generator.GenerateNextToken();
                 }
                 var beamResults = ReadBeams(generator, options, sequences[0].Length);
-                foreach (var result in beamResults)
-                    GenerationLimit.WarnIfReached("Orpheus", result, OptionChecks.Required(options.MaxNewTokens), stopToken);
+                for (int i = 0; i < beamResults.Length; i++)
+                {
+                    bool reached = GenerationLimit.WarnIfReached(
+                        "Orpheus", beamResults[i], OptionChecks.Required(options.MaxNewTokens), stopToken);
+                    if (i == 0 && outcome is not null)
+                        outcome.ReachedLengthLimit = reached;
+                }
                 return beamResults;
             }
 
@@ -324,8 +331,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                     break;
             }
 
-            GenerationLimit.WarnIfReached(
+            bool reachedLimit = GenerationLimit.WarnIfReached(
                 "Orpheus", CollectionsMarshal.AsSpan(allTokens), OptionChecks.Required(options.MaxNewTokens), stopToken);
+            if (outcome is not null)
+                outcome.ReachedLengthLimit = reachedLimit;
             return [[.. allTokens]];
         }
         finally
@@ -367,10 +376,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         return GenerateTokensCoreAsync(text, resolved, cancellationToken);
     }
 
+    // outcome receives whether generation reached the length limit.
     private async IAsyncEnumerable<long> GenerateTokensCoreAsync(
         string text,
         OrpheusGenerationOptions options,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken,
+        GenerationOutcome? outcome = null)
     {
         string prompt = FormatPrompt(text, OptionChecks.Required(options.Voice), OptionChecks.Required(options.UseSpecialTokens));
         var stopToken = StopToken(options);
@@ -394,7 +405,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                 }
 
                 var best = ReadBeams(generator, options, sequences[0].Length)[0];
-                GenerationLimit.WarnIfReached("Orpheus", best, OptionChecks.Required(options.MaxNewTokens), stopToken);
+                bool reached = GenerationLimit.WarnIfReached("Orpheus", best, OptionChecks.Required(options.MaxNewTokens), stopToken);
+                if (outcome is not null)
+                    outcome.ReachedLengthLimit = reached;
                 foreach (var token in best)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -422,7 +435,11 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                 // Reported before the token is yielded, so a caller that stops after the last
                 // token still gets the warning.
                 if (++newTokens == maxNewTokens && lastToken != stopToken)
+                {
                     GenerationLimit.Warn("Orpheus", maxNewTokens);
+                    if (outcome is not null)
+                        outcome.ReachedLengthLimit = true;
+                }
 
                 yield return lastToken;
 
@@ -511,7 +528,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         var resolved = CheckRequest(text, options);
         try
         {
-            return new(DecodeAudioTokens(GenerateSequences(text, resolved, cancellationToken)[0]), SampleRate);
+            var outcome = new GenerationOutcome();
+            var tokens = GenerateSequences(text, resolved, cancellationToken, outcome)[0];
+            return new(DecodeAudioTokens(tokens), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -549,8 +568,9 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         var frameCodes = new long[SnacTokensPerFrame];
         int filled = 0;
         int skippedFrames = 0;
+        var outcome = new GenerationOutcome();
 
-        await foreach (var token in GenerateTokensCoreAsync(text, options, cancellationToken).ConfigureAwait(false))
+        await foreach (var token in GenerateTokensCoreAsync(text, options, cancellationToken, outcome).ConfigureAwait(false))
         {
             if (token < OrpheusTokenConverter.CODE_TOKEN_OFFSET)
                 continue;
@@ -576,9 +596,10 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         if (skippedFrames > 0)
             Trace.TraceWarning($"Orpheus: skipped {skippedFrames} frames that contain a token for the wrong slot.");
 
+        // The last result carries the length limit flag, even when no audio is left.
         var rest = stream.Flush();
-        if (rest.Length > 0)
-            yield return new AudioResult(rest, SampleRate);
+        if (rest.Length > 0 || outcome.ReachedLengthLimit)
+            yield return new AudioResult(rest, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
     }
 
     /// <summary>

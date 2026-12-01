@@ -11,10 +11,16 @@ public sealed record KokoroGenerationOptions
     /// </summary>
     public string? Voice { get; init; }
 
-    /// <summary>Speech rate, from 0.5 to 2.0. Default: 1.0.</summary>
+    /// <summary>
+    /// Speech rate, from 0.5 to 2.0. Some exports take only a whole number, and a fractional
+    /// value is then rejected by the generation call. Default: 1.0.
+    /// </summary>
     public float? Speed { get; init; }
 
-    /// <summary>espeak-ng language used to phonemize the text. Default: en-us.</summary>
+    /// <summary>
+    /// espeak-ng language used to phonemize the text. Default: the language of <see cref="Voice"/>,
+    /// read from the first letter of its name (see <see cref="KokoroLanguages.FromVoice"/>).
+    /// </summary>
     public string? Language { get; init; }
 
     /// <summary>Treats the input as phonemes and skips phonemization. Default: false.</summary>

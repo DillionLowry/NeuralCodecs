@@ -206,8 +206,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return GenerateSequences(text, Resolve(options), cancellationToken);
     }
 
+    // outcome is set when the first sequence reaches the length limit and never cleared, so one
+    // instance can collect several chunks.
     private ReadOnlyMemory<long>[] GenerateSequences(
-        string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken)
+        string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string prompt = FormatPrompt(text, ActiveSpeaker(options));
@@ -229,10 +231,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         else
             results = [GenerateTokensOptimized(generator, cancellationToken)];
 
-        foreach (var result in results)
+        for (int i = 0; i < results.Length; i++)
         {
-            GenerationLimit.WarnIfReached(
-                "OuteTTS", result.Span, maxLength - promptLength, OuteTTSSpecialTokens.AudioEndTokenId);
+            bool reached = GenerationLimit.WarnIfReached(
+                "OuteTTS", results[i].Span, maxLength - promptLength, OuteTTSSpecialTokens.AudioEndTokenId);
+            if (reached && i == 0 && outcome is not null)
+                outcome.ReachedLengthLimit = true;
         }
         return results;
     }
@@ -422,18 +426,36 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         switch (OptionChecks.Required(resolved.GenerationType))
         {
             case OuteTTSGenerationType.Batch:
-                var batched = Task.Run(() => GenerateBatchedCoreAsync(text, resolved, cancellationToken), cancellationToken)
+                return Task.Run(() => GenerateBatchedCoreAsync(text, resolved, cancellationToken), cancellationToken)
                     .GetAwaiter().GetResult();
-                return new AudioResult(batched, SampleRate);
 
             case OuteTTSGenerationType.Chunked:
-                var parts = TextChunker.ChunkText(text)
-                    .Select(chunk => GenerateChunk(chunk, resolved, cancellationToken))
-                    .ToArray();
-                return new AudioResult(ConcatenateAudio(parts), SampleRate);
+                return GenerateChunked(text, resolved, cancellationToken);
 
             default:
-                return new AudioResult(GenerateChunk(text, resolved, cancellationToken), SampleRate);
+                return GenerateChunk(text, resolved, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Generates the sentence groups one after another and decodes their codes together, as the
+    /// chunked generation of outetts does.
+    /// </summary>
+    private AudioResult GenerateChunked(string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var outcome = new GenerationOutcome();
+            var chunkCodes = TextChunker.ChunkText(text)
+                .Select(chunk => OuteTTSTokenConverter.PairCodes(GenerateSequences(chunk, options, cancellationToken, outcome)[0].Span))
+                .ToArray();
+            var (allC1, allC2) = JoinBatchCodes(chunkCodes);
+            var audio = DecodeCodes(CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2), options);
+            return new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
+        }
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
+        {
+            throw new CodecException($"Error generating speech: {ex.Message}", "OuteTTS", CodecOperation.Encoding, innerException: ex);
         }
     }
 
@@ -449,7 +471,6 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return TtsStreaming.PerChunk(
             TextChunker.ChunkText(text, StreamChunkCharacters),
             (chunk, token) => GenerateChunk(chunk, resolved, token),
-            SampleRate,
             cancellationToken);
     }
 
@@ -463,18 +484,22 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var resolved = CheckRequest(text, options);
-        var audio = await GenerateBatchedCoreAsync(text, resolved, cancellationToken).ConfigureAwait(false);
-        return new AudioResult(audio, SampleRate);
+        return await GenerateBatchedCoreAsync(text, resolved, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Decodes the audio tokens of a generated sequence to audio.
     /// </summary>
+    /// <param name="tokens">Tokens from <see cref="GenerateTokens"/> or <see cref="GenerateTokenSequences"/>.</param>
+    /// <param name="applyPostProcessing">
+    /// Whether to fade and normalize the audio as <see cref="Generate"/> does by default. See
+    /// <see cref="OuteTTSGenerationOptions.ApplyPostProcessing"/>.
+    /// </param>
     /// <exception cref="CodecException">The tokens hold no audio frame, or decoding failed.</exception>
-    public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
+    public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens, bool applyPostProcessing = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return DecodeTokensToAudio(tokens);
+        return DecodeTokensToAudio(tokens, applyPostProcessing);
     }
 
     /// <summary>
@@ -493,12 +518,14 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     // This limit keeps the first chunk short enough to reduce initial latency.
     private const int StreamChunkCharacters = 300;
 
-    private float[] GenerateChunk(string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken)
+    private AudioResult GenerateChunk(string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken)
     {
         try
         {
-            var tokens = GenerateSequences(text, options, cancellationToken)[0];
-            return DecodeTokensToAudio(tokens.Span);
+            var outcome = new GenerationOutcome();
+            var tokens = GenerateSequences(text, options, cancellationToken, outcome)[0];
+            var audio = DecodeTokensToAudio(tokens.Span, OptionChecks.Required(options.ApplyPostProcessing));
+            return new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -506,9 +533,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         }
     }
 
-    private float[] DecodeTokensToAudio(ReadOnlySpan<long> allTokens)
+    private float[] DecodeTokensToAudio(ReadOnlySpan<long> allTokens, bool applyPostProcessing)
     {
-        if (OuteTTSTokenConverter.PairCodes(allTokens).C1.Length == 0)
+        var (c1, c2) = OuteTTSTokenConverter.PairCodes(allTokens);
+        if (c1.Length == 0)
         {
             throw new CodecException(
                 "No audio tokens were generated",
@@ -516,8 +544,36 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
                 CodecOperation.Encoding);
         }
 
-        var dacCodes = OuteTTSTokenConverter.ConvertTokensToDacCodes(allTokens);
+        return DecodeCodes(c1, c2, applyPostProcessing);
+    }
 
+    private float[] DecodeCodes(ReadOnlySpan<int> c1, ReadOnlySpan<int> c2, OuteTTSGenerationOptions options) =>
+        DecodeCodes(c1, c2, OptionChecks.Required(options.ApplyPostProcessing));
+
+    /// <summary>
+    /// Decodes DAC frames. With post-processing, the frames are decoded in pieces of <see
+    /// cref="OuteTTSAudio.DecodingChunkFrames"/>, each piece is faded, and the joined audio is
+    /// normalized, as <c>DacInterface.decode</c> does.
+    /// </summary>
+    private float[] DecodeCodes(ReadOnlySpan<int> c1, ReadOnlySpan<int> c2, bool applyPostProcessing)
+    {
+        if (!applyPostProcessing)
+            return DecodeFrames(c1, c2);
+
+        var pieces = new List<float[]>((c1.Length + OuteTTSAudio.DecodingChunkFrames - 1) / OuteTTSAudio.DecodingChunkFrames);
+        for (int start = 0; start < c1.Length; start += OuteTTSAudio.DecodingChunkFrames)
+        {
+            int count = Math.Min(OuteTTSAudio.DecodingChunkFrames, c1.Length - start);
+            var piece = DecodeFrames(c1.Slice(start, count), c2.Slice(start, count));
+            OuteTTSAudio.ApplyFade(piece);
+            pieces.Add(piece);
+        }
+        return OuteTTSAudio.Normalize(ConcatenateAudio([.. pieces]));
+    }
+
+    private float[] DecodeFrames(ReadOnlySpan<int> c1, ReadOnlySpan<int> c2)
+    {
+        var dacCodes = OuteTTSTokenConverter.ConvertSeparatedCodebooksToDacCodes(c1, c2);
         try
         {
             return _dac.DecodeOrt(dacCodes);
@@ -603,7 +659,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
     #region Batch Generation (Async)
 
-    private async Task<float[]> GenerateBatchedCoreAsync(
+    private async Task<AudioResult> GenerateBatchedCoreAsync(
         string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken)
     {
         try
@@ -613,28 +669,17 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
             if (textChunks.Length == 0)
                 throw new ArgumentException("Text produced no valid chunks", nameof(text));
 
-            using var batchGenerator = new OuteTTSBatchGenerator(this, options);
+            // Chunks run concurrently and only ever set the flag, which GenerationOutcome keeps
+            // in a volatile field.
+            var outcome = new GenerationOutcome();
+            using var batchGenerator = new OuteTTSBatchGenerator(this, options, outcome);
 
             var results = await batchGenerator.GenerateBatchAsync(textChunks, cancellationToken).ConfigureAwait(false);
 
             var (allC1, allC2) = JoinBatchCodes([.. results.OrderBy(r => r.Id).Select(r => r.Output)]);
 
-            var ortCodes = OuteTTSTokenConverter.ConvertSeparatedCodebooksToDacCodes(
-                CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2));
-            float[] audioSamples;
-            try
-            {
-                audioSamples = _dac.DecodeOrt(ortCodes);
-            }
-            finally
-            {
-                foreach (var ortValue in ortCodes)
-                {
-                    ortValue.Dispose();
-                }
-            }
-
-            return audioSamples;
+            var audio = DecodeCodes(CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2), options);
+            return new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
         catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
         {
@@ -679,19 +724,21 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     {
         private readonly OuteTTS _parent;
         private readonly OuteTTSGenerationOptions _options;
+        private readonly GenerationOutcome _outcome;
 
-        public OuteTTSBatchGenerator(OuteTTS parent, OuteTTSGenerationOptions options)
+        public OuteTTSBatchGenerator(OuteTTS parent, OuteTTSGenerationOptions options, GenerationOutcome outcome)
             : base(OptionChecks.Required(options.MaxBatchSize))
         {
             _parent = parent;
             _options = options;
+            _outcome = outcome;
         }
 
         protected override async Task<(int[] c1, int[] c2)> GenerateSingleAsync(string textChunk, int id, CancellationToken cancellationToken)
         {
             return await Task.Run(() =>
             {
-                var tokens = _parent.GenerateSequences(textChunk, _options, cancellationToken)[0];
+                var tokens = _parent.GenerateSequences(textChunk, _options, cancellationToken, _outcome)[0];
                 var (c1, c2) = OuteTTSTokenConverter.PairCodes(tokens.Span);
                 return (c1, c2);
             }, cancellationToken).ConfigureAwait(false);

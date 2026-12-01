@@ -24,6 +24,36 @@ public static class OnnxSessionFactory
     /// <summary>Gets whether the loaded ONNX Runtime includes the CUDA provider.</summary>
     public static bool IsCudaAvailable => OrtEnv.Instance().GetAvailableProviders().Contains(CudaProvider);
 
+    /// <summary>
+    /// Raised when a session that was asked to run on CUDA runs on CPU instead, either when it is
+    /// created or, for the Qwen3 codec decoders, after the GPU runs out of memory. The sender is
+    /// null. Handlers run on the thread that creates or runs the session.
+    /// </summary>
+    /// <remarks>
+    /// A trace warning is written as well. An exception thrown by a handler is traced and swallowed. Sessions created by ONNX Runtime GenAI do not raise it.
+    /// </remarks>
+    public static event EventHandler<CpuFallbackEventArgs>? CpuFallback;
+
+    internal static void RaiseCpuFallback(string modelPath, DeviceConfiguration requestedDevice, CpuFallbackReason reason, string message)
+    {
+        Trace.TraceWarning(message);
+        var handlers = CpuFallback;
+        if (handlers is null) return;
+
+        var args = new CpuFallbackEventArgs(modelPath, requestedDevice, reason, message);
+        foreach (var handler in handlers.GetInvocationList().Cast<EventHandler<CpuFallbackEventArgs>>())
+        {
+            try
+            {
+                handler(null, args);
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceWarning($"A CpuFallback handler threw {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+    }
+
     /// <summary>Creates a session using fully resolved options.</summary>
     /// <param name="modelPath">Path to the ONNX model.</param>
     /// <param name="options">Resolved runtime options.</param>
@@ -64,12 +94,14 @@ public static class OnnxSessionFactory
                 }
                 catch (OnnxRuntimeException ex)
                 {
-                    Trace.TraceWarning($"CUDA session failed for '{modelPath}', falling back to CPU: {ex.Message}");
+                    RaiseCpuFallback(modelPath, options.Device, CpuFallbackReason.CudaSessionFailed,
+                        $"CUDA session failed for '{modelPath}', falling back to CPU: {ex.Message}");
                 }
             }
             else
             {
-                Trace.TraceWarning($"{CudaProvider} is unavailable, running '{modelPath}' on CPU.");
+                RaiseCpuFallback(modelPath, options.Device, CpuFallbackReason.CudaUnavailable,
+                    $"{CudaProvider} is unavailable, running '{modelPath}' on CPU.");
             }
         }
 

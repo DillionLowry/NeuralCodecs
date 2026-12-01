@@ -389,7 +389,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         voiceClone.Dispose();
 
         // The end token is not part of the codes, so codes that fill the limit never reached it.
-        if (genResult.Codes[0].Frames >= maxNewTokens)
+        bool reachedLimit = genResult.Codes[0].Frames >= maxNewTokens;
+        if (reachedLimit)
             GenerationLimit.Warn("Qwen3-TTS", maxNewTokens);
 
         // Decode codes -> audio
@@ -413,22 +414,31 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
                 : outputWav.AsSpan(refSamples).ToArray();
         }
 
-        return new SpeechGenerationResult(new AudioResult(outputWav, srOut), ToAudioCodes(generatedCode));
+        return new SpeechGenerationResult(
+            new AudioResult(outputWav, srOut) { ReachedLengthLimit = reachedLimit }, ToAudioCodes(generatedCode));
     }
 
     /// <summary>
     /// Streams decoded audio chunks. <see cref="Qwen3GenerationOptions.Streaming"/> sets the chunk
     /// size and overlap. The voice is chosen as in <see cref="Generate"/>.
     /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <see cref="Qwen3StreamingSettings.DecodeChunks"/> is false. This method returns audio, so
+    /// use <see cref="GenerateStreaming"/> to stream only codes.
+    /// </exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
-        merged = merged with { Streaming = OptionChecks.Required(merged.Streaming) with { DecodeChunks = true } };
+        if (OptionChecks.Required(merged.Streaming).DecodeChunks == false)
+            throw new ArgumentOutOfRangeException(
+                nameof(options), false,
+                $"{nameof(Qwen3StreamingSettings.DecodeChunks)} is false, but {nameof(GenerateStreamAsync)} returns audio. " +
+                $"Use {nameof(GenerateStreaming)} to stream only codes.");
         return TtsStreaming.FromSynchronous(
-            () => StreamCodes(text, merged, cancellationToken).Select(chunk => chunk.Audio ?? []),
-            SampleRate,
+            () => StreamCodes(text, merged, cancellationToken).Select(chunk =>
+                new AudioResult(chunk.Audio ?? [], SampleRate) { ReachedLengthLimit = chunk.ReachedLengthLimit }),
             cancellationToken);
     }
 
@@ -663,7 +673,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             // Reported before the last chunk is yielded, so a caller that stops there still gets
             // the warning. The end token is not counted in a chunk's frames.
             generatedFrames += chunk.Frames;
-            if (isLast && generatedFrames >= maxNewTokens)
+            bool reachedLimit = isLast && generatedFrames >= maxNewTokens;
+            if (reachedLimit)
                 GenerationLimit.Warn("Qwen3-TTS", maxNewTokens);
 
             AudioCodes? codesOut = chunk.Frames > 0
@@ -779,7 +790,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
                 SampleRate = sampleRate,
                 ChunkIndex = chunkIdx++,
                 TotalFramesSoFar = chunk.TotalFramesSoFar,
-                IsLast = isLast
+                IsLast = isLast,
+                ReachedLengthLimit = reachedLimit
             };
 
             // Stop before touching the sessions again if the model was disposed between chunks.
@@ -947,7 +959,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             var (codes, frames, groups) = genResult.Codes[i];
             var itemMax = OptionChecks.Required(items[i].MaxNewTokens);
             var frameLimit = maxNewTokens ?? itemMax;
-            if (frames >= frameLimit)
+            bool reachedLimit = frames >= frameLimit;
+            if (reachedLimit)
                 GenerationLimit.Warn("Qwen3-TTS", frameLimit);
             if (maxNewTokens is null && frames > itemMax)
             {
@@ -970,7 +983,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
                     : outputWav.AsSpan(refSamples).ToArray();
             }
 
-            results.Add(new SpeechGenerationResult(new AudioResult(outputWav, srOut), ToAudioCodes((codes, frames, groups))));
+            results.Add(new SpeechGenerationResult(
+                new AudioResult(outputWav, srOut) { ReachedLengthLimit = reachedLimit }, ToAudioCodes((codes, frames, groups))));
         }
 
         return results;

@@ -13,7 +13,7 @@ internal static class SpeakerProfileBuilder
     /// <summary>
     /// Sample rate of the DAC speech codec.
     /// </summary>
-    public const int SampleRate = 24000;
+    public const int SampleRate = OuteTTSAudio.SampleRate;
 
     private const int FramesPerSecond = 75;
 
@@ -25,8 +25,6 @@ internal static class SpeakerProfileBuilder
 
     private const double MaxSeconds = 20;
     private const double RecommendedSeconds = 15;
-    private const double TargetLufs = -18.0;
-    private const double PeakLimitDb = -1.0;
 
     /// <param name="audio">Mono audio at <see cref="SampleRate"/>.</param>
     /// <param name="words">Words in the order they are spoken.</param>
@@ -45,7 +43,7 @@ internal static class SpeakerProfileBuilder
         if (transcript.Length == 0)
             throw new ArgumentException("The transcript is empty.", nameof(transcript));
 
-        var prepared = PrepareForEncoding(audio.Span);
+        var prepared = OuteTTSAudio.Normalize(audio.Span);
         var c1 = new List<int>();
         var c2 = new List<int>();
         for (int start = 0; start < prepared.Length; start += EncodeWindow)
@@ -134,29 +132,5 @@ internal static class SpeakerProfileBuilder
                 throw new ArgumentException($"Word {i} starts at {word.Start} s, after the {seconds:F2} s of audio.", nameof(words));
             previousStart = word.Start;
         }
-    }
-
-    /// <summary>
-    /// Copies the audio normalized to -18 LUFS, then scales it to a -1 dBFS peak if it exceeds that.
-    /// </summary>
-    internal static float[] PrepareForEncoding(ReadOnlySpan<float> audio)
-    {
-        // Loudness needs one 400 ms block, so shorter audio is measured with zeros appended.
-        var buffer = new float[Math.Max(audio.Length, (int)(0.4 * SampleRate))];
-        audio.CopyTo(buffer);
-        Loudness.Normalize(buffer, SampleRate, TargetLufs);
-
-        var peak = 0f;
-        foreach (var sample in buffer)
-            peak = Math.Max(peak, Math.Abs(sample));
-
-        var limit = (float)Math.Pow(10.0, PeakLimitDb / 20.0);
-        if (peak > limit)
-        {
-            var gain = limit / peak;
-            for (int i = 0; i < buffer.Length; i++)
-                buffer[i] *= gain;
-        }
-        return buffer.Length == audio.Length ? buffer : buffer[..audio.Length];
     }
 }

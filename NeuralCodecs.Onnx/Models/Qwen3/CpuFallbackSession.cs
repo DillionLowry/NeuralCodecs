@@ -48,7 +48,9 @@ internal sealed class CpuFallbackSession : IDisposable
         }
         catch (OnnxRuntimeException ex) when (_onGpu && IsOutOfMemory(ex))
         {
-            Trace.TraceWarning($"{_description} ran out of GPU memory. Decoding on CPU for this model instance.");
+            OnnxSessionFactory.RaiseCpuFallback(
+                _path, _runtimeOptions.Device!, CpuFallbackReason.GpuOutOfMemory,
+                $"{_description} ran out of GPU memory. Decoding on CPU for this model instance.");
             _cpuSession = new OrtSession(_path, Qwen3Runtime.ForCpu(_runtimeOptions));
             return _cpuSession.Run(runOptions, feeds);
         }

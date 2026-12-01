@@ -143,14 +143,22 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
             "Pass vocabConfigPath.");
     }
 
+    /// <summary>Rejects a speed that the export's speed input cannot hold.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The export takes an integer speed and <paramref name="speed"/> is fractional.</exception>
+    private static void CheckSpeed(InferenceSession session, float speed)
+    {
+        if (session.InputMetadata["speed"].ElementType != typeof(float) && speed != MathF.Round(speed))
+            throw new ArgumentOutOfRangeException(
+                nameof(KokoroGenerationOptions.Speed), speed, $"This export takes an integer speed, so {speed} is not supported.");
+    }
+
     private static OrtValue CreateSpeedValue(InferenceSession session, float speed)
     {
         var type = session.InputMetadata["speed"].ElementType;
         if (type == typeof(float))
             return OrtValue.CreateTensorValueFromMemory([speed], [1]);
 
-        if (speed != MathF.Round(speed))
-            throw new ArgumentException($"This export takes an integer speed, so {speed} is not supported.", nameof(speed));
+        CheckSpeed(session, speed);
 
         if (type == typeof(int))
             return OrtValue.CreateTensorValueFromMemory([(int)speed], [1]);
@@ -239,15 +247,15 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     private const string PreferredDefaultVoice = "af_heart";
 
     /// <summary>
-    /// Default generation settings of this model: <see cref="DefaultVoice"/>, speed 1.0, en-us,
-    /// text input and trimmed silence. Unset values in the options passed to a generation method
-    /// are taken from here.
+    /// Default generation settings of this model: <see cref="DefaultVoice"/>, speed 1.0, text
+    /// input and trimmed silence. <see cref="KokoroGenerationOptions.Language"/> is left unset, so
+    /// it follows the voice (see <see cref="KokoroLanguages.FromVoice"/>). Unset values in the
+    /// options passed to a generation method are taken from here.
     /// </summary>
     public KokoroGenerationOptions DefaultOptions => _defaultOptions ??= new KokoroGenerationOptions
     {
         Voice = DefaultVoice,
         Speed = 1.0f,
-        Language = "en-us",
         IsPhonemes = false,
         Trim = true
     };
@@ -287,7 +295,10 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate();
-        return GenerateBatches(text, merged, _voices.GetStyleBank(OptionChecks.Required(merged.Voice)), cancellationToken);
+        var voice = OptionChecks.Required(merged.Voice);
+        CheckSpeed(_session, OptionChecks.Required(merged.Speed));
+        merged = merged with { Language = merged.Language ?? KokoroLanguages.FromVoice(voice) };
+        return GenerateBatches(text, merged, _voices.GetStyleBank(voice), cancellationToken);
     }
 
     private IEnumerable<float[]> GenerateBatches(string text, KokoroGenerationOptions options, StyleBank styleBank, CancellationToken cancellationToken)

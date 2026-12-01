@@ -163,7 +163,8 @@ public sealed record Qwen3StreamingSettings
 
     /// <summary>
     /// Whether <see cref="Qwen3TTS.GenerateStreaming"/> decodes each chunk to audio. False yields
-    /// only the codes. <see cref="Qwen3TTS.GenerateStreamAsync"/> always decodes. Default: true.
+    /// only the codes. <see cref="Qwen3TTS.GenerateStreamAsync"/> always decodes and rejects false.
+    /// Default: true.
     /// </summary>
     public bool? DecodeChunks { get; init; }
 
