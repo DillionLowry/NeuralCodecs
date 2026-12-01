@@ -24,6 +24,12 @@ internal sealed class CommunityManifest
     public string Directory { get; }
 
     /// <summary>
+    /// Gets the device the export was built for, such as cpu or cuda, or null when the manifest
+    /// does not say.
+    /// </summary>
+    public string? Device { get; private set; }
+
+    /// <summary>
     /// Returns whether <paramref name="directory"/> contains an onnx-community manifest.
     /// </summary>
     public static bool Exists(string directory) => File.Exists(Path.Combine(directory, FileName));
@@ -35,6 +41,8 @@ internal sealed class CommunityManifest
     {
         using var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, FileName)));
         var manifest = new CommunityManifest(directory);
+        if (json.RootElement.TryGetProperty("device", out var device))
+            manifest.Device = device.GetString();
         foreach (var entry in json.RootElement.GetProperty("sub_models").EnumerateObject())
             manifest._paths[entry.Name] = Path.Combine(directory, entry.Value.GetProperty("filename").GetString()!);
         return manifest;

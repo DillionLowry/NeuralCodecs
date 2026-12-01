@@ -35,7 +35,7 @@ public sealed record Qwen3GenerationOptions : SamplingOptions
     /// </summary>
     public string? Instruct { get; init; }
 
-    /// <summary>Most codec frames to generate, about 83 ms each. Default: 1024.</summary>
+    /// <summary>Most codec frames to generate, 80 ms each. Default: 1024.</summary>
     public int? MaxNewTokens { get; init; }
 
     /// <summary>
@@ -149,8 +149,8 @@ public sealed record Qwen3SubtalkerOptions
 public sealed record Qwen3StreamingSettings
 {
     /// <summary>
-    /// Codec frames per chunk. Lower values reduce latency but add overhead. At 12 Hz each frame is
-    /// about 83 ms. Default: 10.
+    /// Codec frames per chunk. Lower values reduce latency but add overhead. Each frame is
+    /// 80 ms. Default: 10.
     /// </summary>
     public int? ChunkSizeFrames { get; init; }
 

@@ -2,6 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
+using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -54,6 +55,12 @@ internal sealed class CommunityCodec : IQwen3Codec
 
             _variableEncoder = _encoder.InputMetadata["audio"].Dimensions[2] <= 0;
             _variableDecoder = _decoder.InputMetadata["audio_codes"].Dimensions[1] <= 0;
+
+            // A caller who passed a codec directory or StockCodec chose the codec.
+            if (codecDirectory is null && !_variableDecoder)
+                Trace.TraceWarning(
+                    $"No {VariableCodecFolder} folder was found for {manifest.Directory}. Qwen3 audio is stitched " +
+                    $"from fixed decoder windows. Pass {nameof(Qwen3TTS)}.{nameof(Qwen3TTS.StockCodec)} to choose this codec without a warning.");
         }
         catch
         {

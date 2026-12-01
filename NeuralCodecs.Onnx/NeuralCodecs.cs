@@ -180,12 +180,18 @@ public static partial class NeuralCodecs
     /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, a CUDA onnx-community
     /// export is preferred when <paramref name="onnxDirectory"/> is null.
     /// </param>
+    /// <param name="codecDirectory">
+    /// Variable-length codec directory for onnx-community exports,
+    /// <see cref="Models.Qwen3TTS.StockCodec"/> to use the export's own codec, or null to search for a
+    /// "codec-variable" folder.
+    /// </param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded model.</returns>
     public static Task<Models.Qwen3TTS> CreateQwen3TTSAsync(
         string path,
         string? onnxDirectory = null,
         OnnxRuntimeOptions? runtimeOptions = null,
+        string? codecDirectory = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -194,7 +200,7 @@ public static partial class NeuralCodecs
         return Task.Run(() =>
         {
             var onnxPath = onnxDirectory ?? Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu);
-            return new Models.Qwen3TTS(path, onnxPath, runtimeOptions);
+            return new Models.Qwen3TTS(path, onnxPath, runtimeOptions, codecDirectory);
         }, cancellationToken);
     }
 

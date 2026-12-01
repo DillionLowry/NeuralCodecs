@@ -6,6 +6,7 @@ using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -92,6 +93,13 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     /// </summary>
     public int SampleRate => _tokenizer.OutputSampleRate;
 
+    /// <summary>
+    /// Gets whether the codec decodes a whole sequence in one run with the variable-length decoder
+    /// of an onnx-community export. False means long audio is stitched from decoder windows, as
+    /// with the stock onnx-community codec and the original export.
+    /// </summary>
+    public bool UsesVariableLengthDecoder => _tokenizer is CommunityCodec { UsesVariableLengthDecoder: true };
+
     #region Construction
 
     /// <summary>
@@ -109,7 +117,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="codecDir">
     /// Optional variable-length codec directory for onnx-community exports. By default, a
     /// "codec-variable" folder is searched for in the export and its two parents. If none exists,
-    /// the stock fixed-size codec is stitched from overlapping windows.
+    /// the stock fixed-size codec is stitched from overlapping windows and a trace warning is
+    /// logged. <see cref="UsesVariableLengthDecoder"/> reports which one is in use.
     /// </param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
     public Qwen3TTS(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
@@ -157,7 +166,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             if (_usesCommunityExport)
             {
                 var manifest = CommunityManifest.Load(onnxDir);
-                _talker = new CommunityTalker(cfg.Talker, manifest, sessionOptions);
+                _talker = new CommunityTalker(cfg.Talker, cfg.TtsModelType, manifest, sessionOptions);
                 _tokenizer = new CommunityCodec(manifest, codecDir, sessionOptions);
                 _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", sessionOptions) : null;
             }
@@ -190,6 +199,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="preferGpu">Whether to prefer a CUDA onnx-community variant over a CPU variant.</param>
     /// <returns>
     /// The ONNX directory. A downloaded onnx-community export takes precedence over the original export.
+    /// Selecting an int4 export, which is untested, logs a trace warning.
     /// </returns>
     /// <exception cref="LoadException">No matching directory exists.</exception>
     public static string ResolveOnnxDirectory(
@@ -269,7 +279,13 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             {
                 var candidate = Path.Combine(current.FullName, "onnx-community", folder, variant);
                 if (CommunityManifest.Exists(candidate) && CommunityManifest.Load(candidate).Has("talker_cache"))
+                {
+                    if (variant.EndsWith("_int4", StringComparison.Ordinal))
+                        Trace.TraceWarning(
+                            $"Qwen3 discovery selected the {variant} export, which has not been tested: {candidate}. " +
+                            "Download an fp32 export or pass the ONNX directory explicitly.");
                     return candidate;
+                }
             }
         }
         return null;
