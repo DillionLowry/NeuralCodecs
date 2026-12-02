@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
@@ -18,13 +19,17 @@ internal sealed class CommunityTalker : IQwen3Talker
     private const string CodesInput = "codec_ids";
 
     private readonly Qwen3TTSConfig.TalkerConfig _config;
-    private readonly OrtSession _talker;
-    private readonly OrtSession _predictor;
+    // Exactly one talker is loaded. talker_static replaces talker_cache on CUDA where an export has it.
+    private readonly OrtSession? _talker;
+    private readonly CommunityStaticTalker? _static;
+    // Exactly one of these is loaded. code_frame replaces code_predictor where an export has it.
+    private readonly OrtSession? _predictor;
+    private readonly CommunityCodeFrame? _frame;
     private readonly CommunityEmbeddings _embeddings;
     private readonly RunOptions _runOptions = new();
     private readonly Random _random = new();
-    private readonly string[] _pastNames;
-    private readonly string[] _outputNames;
+    private readonly string[] _pastNames = [];
+    private readonly string[] _outputNames = [];
     private readonly bool _useGpu;
 
     public CommunityTalker(
@@ -34,13 +39,23 @@ internal sealed class CommunityTalker : IQwen3Talker
         _config = config;
         try
         {
-            _talker = manifest.Open("talker_cache", runtimeOptions);
-            _predictor = manifest.Open("code_predictor", runtimeOptions);
+            _static = CommunityStaticTalker.TryOpen(manifest, runtimeOptions, config.HiddenSize, config.VocabSize);
+            if (_static is null)
+            {
+                _talker = manifest.Open("talker_cache", runtimeOptions);
+                _pastNames = [.. _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput))];
+                _outputNames = _talker.OutputNames;
+            }
             _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
-            _pastNames = [.. _talker.InputNames.Where(n => n is not (EmbedsInput or PositionInput or MaskInput))];
-            _outputNames = _talker.OutputNames;
             // The session may have fallen back to CPU, so this checks where it actually runs.
-            _useGpu = OnnxSessionFactory.RunsOnCuda(_talker.Session);
+            _useGpu = _static is not null || OnnxSessionFactory.RunsOnCuda(_talker!.Session);
+            _frame = CommunityCodeFrame.TryOpen(manifest, runtimeOptions, _useGpu, config.HiddenSize, config.NumCodeGroups);
+            if (_frame is null)
+                _predictor = manifest.Open("code_predictor", runtimeOptions);
+            else if (_talker?.InputMetadata[EmbedsInput].ElementDataType is { } type
+                     && type != Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float)
+                throw new LoadException(
+                    "code_frame needs a talker with fp32 input, as in the mixed-precision export.", "Qwen3TTS", manifest.Directory);
         }
         catch
         {
@@ -49,7 +64,8 @@ internal sealed class CommunityTalker : IQwen3Talker
             throw;
         }
 
-        if (_talker.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16
+        // talker_static takes fp32 input.
+        if (_talker?.InputMetadata[EmbedsInput].ElementDataType == Microsoft.ML.OnnxRuntime.Tensors.TensorElementType.Float16
             && !IsVerifiedFp16(modelType, manifest.Device, _useGpu))
             Trace.TraceWarning(
                 "This fp16 Qwen3 talker is not verified. Tested cuda_fp16 exports fail to reach the end token. " +
@@ -63,6 +79,15 @@ internal sealed class CommunityTalker : IQwen3Talker
     /// </summary>
     internal static bool IsVerifiedFp16(string? modelType, string? exportDevice, bool runsOnGpu) =>
         !runsOnGpu && modelType == "voice_design" && exportDevice == "cpu";
+
+    /// <summary>
+    /// Gets whether residual codes come from <c>code_frame</c> instead of 15 code predictor calls,
+    /// and whether that graph replays a captured CUDA graph.
+    /// </summary>
+    internal (bool UsesCodeFrame, bool UsesCudaGraph) CodeFrameMode => (_frame is not null, _frame?.UsesCudaGraph == true);
+
+    /// <summary>Gets whether the talker is <c>talker_static</c> with CUDA graphs instead of <c>talker_cache</c>.</summary>
+    internal bool UsesStaticTalker => _static is not null;
 
     /// <inheritdoc/>
     public ITalkerEmbeddings Embeddings => _embeddings;
@@ -145,22 +170,27 @@ internal sealed class CommunityTalker : IQwen3Talker
         var chunkStart = 0;
 
         using var mainScratch = new SamplingScratch(vocabulary, 1);
-        var subVocabulary = _predictor.OutputMetadata[_predictor.OutputNames[0]].Dimensions[2];
-        using var subScratch = new SamplingScratch(subVocabulary, 1);
         using var mainLogits = OrtTensor.AllocFloat([1, 1, vocabulary]);
-        using var subLogits = OrtTensor.AllocFloat([1, 1, subVocabulary]);
         using var history = OrtTensor.AllocLong([1, Math.Max(maxNewTokens, 1)]);
-        using var predictorHidden = CommunityTensors.AllocFor(_predictor, PredictorHiddenInput, [1, hiddenSize]);
         using var predictorCodes = OrtTensor.AllocLong([1, groups]);
-        using var residualCodes = OrtTensor.AllocLong([1, groups]);
-        using var stepEmbedding = CommunityTensors.AllocFor(_talker, EmbedsInput, [1, 1, hiddenSize]);
         using var stepPosition = OrtTensor.AllocLong([3, 1, 1]);
-        var predictorFeeds = new Dictionary<string, OrtValue>(2)
+
+        // The 15-call code predictor path. code_frame needs none of these.
+        var subVocabulary = _predictor is null ? 0 : _predictor.OutputMetadata[_predictor.OutputNames[0]].Dimensions[2];
+        using var subScratch = _predictor is null ? null : new SamplingScratch(subVocabulary, 1);
+        using var subLogits = _predictor is null ? null : OrtTensor.AllocFloat([1, 1, subVocabulary]);
+        using var predictorHidden = _predictor is null ? null : CommunityTensors.AllocFor(_predictor, PredictorHiddenInput, [1, hiddenSize]);
+        using var residualCodes = _predictor is null ? null : OrtTensor.AllocLong([1, groups]);
+        using var stepEmbedding = _predictor is null ? null
+            : _talker is null ? OrtTensor.AllocFloat([1, 1, hiddenSize])
+            : CommunityTensors.AllocFor(_talker, EmbedsInput, [1, 1, hiddenSize]);
+        var predictorFeeds = _predictor is null ? null : new Dictionary<string, OrtValue>(2)
         {
-            [PredictorHiddenInput] = predictorHidden,
+            [PredictorHiddenInput] = predictorHidden!,
             [CodesInput] = predictorCodes
         };
-        var residualFeeds = new Dictionary<string, OrtValue>(1) { [CodesInput] = residualCodes };
+        var residualFeeds = _predictor is null ? null : new Dictionary<string, OrtValue>(1) { [CodesInput] = residualCodes! };
+        _frame?.Configure(subDoSample, subTopK, subTopP, subTemperature);
 
         OrtIoBinding? binding = null;
         OrtMemoryInfo? cpuMemory = null;
@@ -168,15 +198,23 @@ internal sealed class CommunityTalker : IQwen3Talker
         IDisposableReadOnlyCollection<OrtValue>? current = null;
         try
         {
-            current = RunPrefill(inputsEmbeds, prefillLength, hiddenSize);
-            if (_useGpu)
-                (binding, cpuMemory, gpuMemory) = CreateBinding();
+            // Both talkers leave the last position's logits and hidden state in logitRow and hiddenFrame.
+            if (_static is not null)
+            {
+                _static.Reserve(prefillLength + maxNewTokens);
+                _static.Prefill(inputsEmbeds, prefillLength, logitRow, hiddenFrame);
+            }
+            else
+            {
+                current = RunPrefill(inputsEmbeds, prefillLength, hiddenSize);
+                ReadLast(current, logitRow, hiddenFrame);
+                if (_useGpu)
+                    (binding, cpuMemory, gpuMemory) = CreateBinding();
+            }
 
             for (var step = 0; step < maxNewTokens; step++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var sequence = (int)current[0].GetTensorTypeAndShape().Shape[1];
-                CommunityTensors.Read(current[0], (sequence - 1) * vocabulary, logitRow);
                 CommunityTensors.Write(mainLogits, logitRow);
                 var first = SamplingUtils.SampleNextToken(
                     mainLogits, 1, 1, vocabulary,
@@ -187,21 +225,30 @@ internal sealed class CommunityTalker : IQwen3Talker
                     break;
 
                 history.GetTensorMutableDataAsSpan<long>()[frames] = first;
-                CommunityTensors.Read(current[1], (sequence - 1) * hiddenSize, hiddenFrame);
-                CommunityTensors.Write(predictorHidden, hiddenFrame);
                 hiddenFrame.CopyTo(allHidden, frames * hiddenSize);
 
+                // The text part of the next talker input: trailing text, then the pad embedding.
+                // Spans cannot cross the yield below, so this keeps the array and offset.
+                var (contextSource, contextStart) = step < trailingLength ? (trailing, step * hiddenSize) : (padding, 0);
                 var codeSpan = predictorCodes.GetTensorMutableDataAsSpan<long>();
-                codeSpan.Clear();
-                codeSpan[0] = first;
-                for (var group = 1; group < groups; group++)
+                if (_frame is not null)
                 {
-                    using var predicted = _predictor.Run(_runOptions, predictorFeeds);
-                    var row = subLogits.GetTensorMutableDataAsSpan<float>();
-                    CommunityTensors.Read(predicted[0], (group - 1) * row.Length, row);
-                    codeSpan[group] = SamplingUtils.SampleNextToken(
-                        subLogits, 1, 1, row.Length, null, 0, 1f, null,
-                        subDoSample, subTopK, subTopP, subTemperature, subScratch, random)[0];
+                    _frame.Run(hiddenFrame, first, contextSource.AsSpan(contextStart, hiddenSize), random, codeSpan);
+                }
+                else
+                {
+                    CommunityTensors.Write(predictorHidden!, hiddenFrame);
+                    codeSpan.Clear();
+                    codeSpan[0] = first;
+                    for (var group = 1; group < groups; group++)
+                    {
+                        using var predicted = _predictor!.Run(_runOptions, predictorFeeds!);
+                        var row = subLogits!.GetTensorMutableDataAsSpan<float>();
+                        CommunityTensors.Read(predicted[0], (group - 1) * row.Length, row);
+                        codeSpan[group] = SamplingUtils.SampleNextToken(
+                            subLogits, 1, 1, row.Length, null, 0, 1f, null,
+                            subDoSample, subTopK, subTopP, subTemperature, subScratch!, random)[0];
+                    }
                 }
 
                 codeSpan.CopyTo(allCodes.AsSpan(frames * groups, groups));
@@ -219,28 +266,39 @@ internal sealed class CommunityTalker : IQwen3Talker
                 if (step == maxNewTokens - 1)
                     break;
 
-                allCodes.AsSpan((frames - 1) * groups, groups).CopyTo(residualCodes.GetTensorMutableDataAsSpan<long>());
-                using (var residual = _embeddings.Residual.Run(_runOptions, residualFeeds))
-                    CommunityTensors.Read(residual[0], 0, residualFrame);
-
-                var useTrailing = step < trailingLength;
-                ReadOnlySpan<float> context = useTrailing
-                    ? trailing.AsSpan(step * hiddenSize, hiddenSize)
-                    : padding.AsSpan(0, hiddenSize);
-                for (var i = 0; i < hiddenSize; i++)
-                    nextEmbedding[i] = residualFrame[i] + context[i];
-                CommunityTensors.Write(stepEmbedding, nextEmbedding);
+                OrtValue embedding;
+                if (_frame is not null)
+                {
+                    embedding = _frame.NextEmbeds;
+                }
+                else
+                {
+                    allCodes.AsSpan((frames - 1) * groups, groups).CopyTo(residualCodes!.GetTensorMutableDataAsSpan<long>());
+                    using (var residual = _embeddings.Residual.Run(_runOptions, residualFeeds!))
+                        CommunityTensors.Read(residual[0], 0, residualFrame);
+                    for (var i = 0; i < hiddenSize; i++)
+                        nextEmbedding[i] = residualFrame[i] + contextSource[contextStart + i];
+                    CommunityTensors.Write(stepEmbedding!, nextEmbedding);
+                    embedding = stepEmbedding!;
+                }
 
                 var total = prefillLength + frames;
+                if (_static is not null)
+                {
+                    _static.Step(embedding, total - 1, logitRow, hiddenFrame);
+                    continue;
+                }
+
                 stepPosition.GetTensorMutableDataAsSpan<long>().Fill(total - 1);
                 using var mask = OrtTensor.AllocLong([1, total]);
                 mask.GetTensorMutableDataAsSpan<long>().Fill(1);
 
                 var next = binding is null
-                    ? RunStep(stepEmbedding, stepPosition, mask, current)
-                    : RunBoundStep(binding, cpuMemory!, gpuMemory!, stepEmbedding, stepPosition, mask, current);
-                current.Dispose();
+                    ? RunStep(embedding, stepPosition, mask, current!)
+                    : RunBoundStep(binding, cpuMemory!, gpuMemory!, embedding, stepPosition, mask, current!);
+                current!.Dispose();
                 current = next;
+                ReadLast(current, logitRow, hiddenFrame);
             }
 
             yield return new StreamingCoreOutput
@@ -258,11 +316,20 @@ internal sealed class CommunityTalker : IQwen3Talker
         }
     }
 
+    /// <summary>Copies the last position's logits and hidden state from talker_cache outputs.</summary>
+    private static void ReadLast(IDisposableReadOnlyCollection<OrtValue> outputs, float[] logits, float[] hidden)
+    {
+        var sequence = (int)outputs[0].GetTensorTypeAndShape().Shape[1];
+        CommunityTensors.Read(outputs[0], (sequence - 1) * logits.Length, logits);
+        CommunityTensors.Read(outputs[1], (sequence - 1) * hidden.Length, hidden);
+    }
+
     private IDisposableReadOnlyCollection<OrtValue> RunPrefill(OrtValue embeddings, int length, int hiddenSize)
     {
+        var talker = _talker!;
         var data = new float[length * hiddenSize];
         embeddings.GetTensorDataAsSpan<float>().CopyTo(data);
-        using var typedEmbeddings = CommunityTensors.AllocFor(_talker, EmbedsInput, [1, length, hiddenSize]);
+        using var typedEmbeddings = CommunityTensors.AllocFor(talker, EmbedsInput, [1, length, hiddenSize]);
         CommunityTensors.Write(typedEmbeddings, data);
 
         using var positions = OrtTensor.AllocLong([3, 1, length]);
@@ -286,10 +353,10 @@ internal sealed class CommunityTalker : IQwen3Talker
             for (var i = 0; i < empty.Length; i++)
             {
                 empty[i] = CommunityTensors.AllocFor(
-                    _talker, _pastNames[i], [1, _config.NumKeyValueHeads, 0, _config.HeadDim]);
+                    talker, _pastNames[i], [1, _config.NumKeyValueHeads, 0, _config.HeadDim]);
                 feeds[_pastNames[i]] = empty[i];
             }
-            return _talker.Run(_runOptions, feeds);
+            return talker.Run(_runOptions, feeds);
         }
         finally
         {
@@ -309,13 +376,13 @@ internal sealed class CommunityTalker : IQwen3Talker
         };
         for (var i = 0; i < _pastNames.Length; i++)
             feeds[_pastNames[i]] = past[i + 2];
-        return _talker.Run(_runOptions, feeds);
+        return _talker!.Run(_runOptions, feeds);
     }
 
     private (OrtIoBinding, OrtMemoryInfo, OrtMemoryInfo) CreateBinding() => (
-        _talker.CreateIoBinding(),
+        _talker!.CreateIoBinding(),
         new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default),
-        OnnxSessionFactory.CreateDeviceMemoryInfo(_talker.Session));
+        OnnxSessionFactory.CreateDeviceMemoryInfo(_talker!.Session));
 
     /// <summary>
     /// Keeps the growing KV cache on the GPU and returns only logits and hidden states to the CPU.
@@ -338,7 +405,7 @@ internal sealed class CommunityTalker : IQwen3Talker
             binding.BindOutputToDevice(_outputNames[i], gpuMemory);
 
         binding.SynchronizeBoundInputs();
-        var results = _talker.RunWithBoundResults(_runOptions, binding);
+        var results = _talker!.RunWithBoundResults(_runOptions, binding);
         binding.SynchronizeBoundOutputs();
         return results;
     }
@@ -367,7 +434,9 @@ internal sealed class CommunityTalker : IQwen3Talker
     public void Dispose()
     {
         _talker?.Dispose();
+        _static?.Dispose();
         _predictor?.Dispose();
+        _frame?.Dispose();
         _embeddings?.Dispose();
         _runOptions.Dispose();
     }

@@ -30,6 +30,12 @@ internal sealed class CommunityManifest
     public string? Device { get; private set; }
 
     /// <summary>
+    /// Gets the largest KV capacity the rotary tables of <c>talker_static</c> cover, or 0 when the
+    /// manifest does not say.
+    /// </summary>
+    public int StaticTalkerPositions { get; private set; }
+
+    /// <summary>
     /// Returns whether <paramref name="directory"/> contains an onnx-community manifest.
     /// </summary>
     public static bool Exists(string directory) => File.Exists(Path.Combine(directory, FileName));
@@ -43,6 +49,9 @@ internal sealed class CommunityManifest
         var manifest = new CommunityManifest(directory);
         if (json.RootElement.TryGetProperty("device", out var device))
             manifest.Device = device.GetString();
+        if (json.RootElement.TryGetProperty("mixed_precision", out var mixed)
+            && mixed.TryGetProperty("talker_static_positions", out var positions))
+            manifest.StaticTalkerPositions = positions.GetInt32();
         foreach (var entry in json.RootElement.GetProperty("sub_models").EnumerateObject())
             manifest._paths[entry.Name] = Path.Combine(directory, entry.Value.GetProperty("filename").GetString()!);
         return manifest;
