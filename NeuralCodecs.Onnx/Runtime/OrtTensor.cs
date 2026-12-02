@@ -78,6 +78,15 @@ namespace NeuralCodecs.Onnx.Runtime
             => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int64, shape);
 
         /// <summary>
+        /// Allocates an int tensor via ORT allocator.
+        /// </summary>
+        /// <param name="shape">Tensor shape.</param>
+        /// <returns>OrtValue with uninitialized int data.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static OrtValue AllocInt(long[] shape)
+            => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int32, shape);
+
+        /// <summary>
         /// Gets tensor shape, disposing the type-info wrapper immediately.
         /// Prefer calling this once and caching rather than repeatedly.
         /// </summary>
