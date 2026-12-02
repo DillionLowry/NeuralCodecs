@@ -14,7 +14,7 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
 
-    public CommunityEmbeddings(CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions)
+    public CommunityEmbeddings(Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
         try
         {

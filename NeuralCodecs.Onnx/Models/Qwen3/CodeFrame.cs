@@ -7,8 +7,9 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Runs <c>code_frame.onnx</c>, which predicts and samples the residual codes of one frame in a
-/// single call and returns the next talker input embedding.
+/// Runs the frame predictor (<c>code_predictor.onnx</c> of a NeuralCodecs export or
+/// <c>code_frame.onnx</c> of a mixed-precision folder), which predicts and samples the residual
+/// codes of one frame in a single call and returns the next talker input embedding.
 /// </summary>
 /// <remarks>
 /// The graph samples the same way as <see cref="Sampling.SamplingUtils.SampleNextToken"/> without
@@ -17,7 +18,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// which needs every input and output in fixed GPU buffers. Inputs are copied into them with
 /// <see cref="OrtDeviceCopy"/>. Without it, or on CPU, the graph runs with host tensors.
 /// </remarks>
-internal sealed class CommunityCodeFrame : IDisposable
+internal sealed class CodeFrame : IDisposable
 {
     public const string SubModel = "code_frame";
     private static readonly string[] InputNames =
@@ -36,7 +37,7 @@ internal sealed class CommunityCodeFrame : IDisposable
     private readonly OrtMemoryInfo? _deviceMemory;
     private readonly int _groups;
 
-    private CommunityCodeFrame(OrtSession session, bool useCudaGraph, int hiddenSize, int groups)
+    private CodeFrame(OrtSession session, bool useCudaGraph, int hiddenSize, int groups)
     {
         _session = session;
         _groups = groups;
@@ -86,11 +87,12 @@ internal sealed class CommunityCodeFrame : IDisposable
     public bool UsesCudaGraph { get; }
 
     /// <summary>
-    /// Opens the code frame graph of a mixed-precision export, or returns null when the export
-    /// does not list it.
+    /// Opens the frame predictor (<c>code_predictor.onnx</c> of a NeuralCodecs export or
+    /// <c>code_frame.onnx</c> of a mixed-precision folder), or returns null when the export does
+    /// not list it.
     /// </summary>
-    public static CommunityCodeFrame? TryOpen(
-        CommunityManifest manifest, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
+    public static CodeFrame? TryOpen(
+        Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
     {
         if (!manifest.Has(SubModel))
             return null;
@@ -109,7 +111,7 @@ internal sealed class CommunityCodeFrame : IDisposable
             {
                 session = manifest.Open(SubModel, graphOptions);
                 if (OnnxSessionFactory.RunsOnCuda(session.Session))
-                    return new CommunityCodeFrame(session, useCudaGraph: true, hiddenSize, groups);
+                    return new CodeFrame(session, useCudaGraph: true, hiddenSize, groups);
             }
             catch (OnnxRuntimeException ex)
             {
@@ -121,7 +123,7 @@ internal sealed class CommunityCodeFrame : IDisposable
         var plain = manifest.Open(SubModel, runtimeOptions);
         try
         {
-            return new CommunityCodeFrame(plain, useCudaGraph: false, hiddenSize, groups);
+            return new CodeFrame(plain, useCudaGraph: false, hiddenSize, groups);
         }
         catch
         {
