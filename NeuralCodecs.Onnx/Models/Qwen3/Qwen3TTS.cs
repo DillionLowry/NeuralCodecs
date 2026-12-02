@@ -36,6 +36,8 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     private readonly IQwen3Codec _tokenizer;
     private readonly OrtSession? _speakerSession;
     private readonly bool _usesCommunityExport;
+    // True for onnx-community exports, whose speaker encoder computes the mel spectrogram itself.
+    private readonly bool _speakerTakesAudio;
     private readonly BpeTokenizer _bpeTokenizer;
     private readonly RunOptions _runOpts = new RunOptions();
     private bool _disposed;
@@ -135,7 +137,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         cfg.OnnxDir = onnxDir;
 
         _config = cfg;
-        _usesCommunityExport = CommunityManifest.Exists(onnxDir);
+        _usesCommunityExport = Qwen3ExportManifest.Exists(onnxDir);
         var sessionOptions = _usesCommunityExport
             ? Qwen3Runtime.ResolveCommunity(runtimeOptions)
             : Qwen3Runtime.Resolve(runtimeOptions);
@@ -165,10 +167,19 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         {
             if (_usesCommunityExport)
             {
-                var manifest = CommunityManifest.Load(onnxDir);
+                var manifest = Qwen3ExportManifest.Load(onnxDir);
                 _talker = new CommunityTalker(cfg.Talker, cfg.TtsModelType, manifest, sessionOptions);
                 _tokenizer = new CommunityCodec(manifest, codecDir, sessionOptions);
                 _speakerSession = manifest.Has("speaker_encoder") ? manifest.Open("speaker_encoder", sessionOptions) : null;
+                // The onnx-community speaker encoder takes audio. A NeuralCodecs export's takes a
+                // mel spectrogram, like the original export's.
+                _speakerTakesAudio = !manifest.IsNative;
+                if (_speakerSession is not null && manifest.IsNative)
+                {
+                    _speakerInputNames = _speakerSession.InputNames;
+                    _speakerOutputNames = _speakerSession.OutputNames;
+                    InitSpeakerHotPath(_speakerSession);
+                }
             }
             else
             {
@@ -196,10 +207,11 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="config">
     /// Optional config that selects the model size. Otherwise config.json is read.
     /// </param>
-    /// <param name="preferGpu">Whether to prefer a CUDA onnx-community variant over a CPU variant.</param>
+    /// <param name="preferGpu">Whether to prefer a CUDA variant over a CPU variant.</param>
     /// <returns>
-    /// The ONNX directory. A downloaded onnx-community export takes precedence over the original export.
-    /// Selecting an int4 export, which is untested, logs a trace warning.
+    /// The ONNX directory. A NeuralCodecs export takes precedence over an onnx-community export,
+    /// which takes precedence over the original export. Selecting an onnx-community int4 export,
+    /// which is untested, logs a trace warning.
     /// </returns>
     /// <exception cref="LoadException">No matching directory exists.</exception>
     public static string ResolveOnnxDirectory(
@@ -207,9 +219,9 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         Qwen3TTSConfig? config = null,
         bool preferGpu = true)
     {
-        var community = FindCommunityExport(modelDirectory, preferGpu);
-        if (community is not null)
-            return community;
+        var found = FindNativeExport(modelDirectory, preferGpu) ?? FindCommunityExport(modelDirectory, preferGpu);
+        if (found is not null)
+            return found;
 
         if (config is null)
         {
@@ -242,10 +254,10 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>
-    /// Finds the onnx-community export matching config.json's model size and type. Only variants
-    /// whose talker has been downloaded are considered.
+    /// Returns the export folder name for config.json's model size and type, such as
+    /// Qwen3-TTS-12Hz-0.6B-Base, or null when config.json is missing or names neither.
     /// </summary>
-    private static string? FindCommunityExport(string modelDirectory, bool preferGpu)
+    private static string? ExportFolderName(string modelDirectory)
     {
         var configPath = Path.Combine(modelDirectory, "config.json");
         if (!File.Exists(configPath))
@@ -263,7 +275,51 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             "voice_design" => "VoiceDesign",
             _ => null
         };
-        if (sizeName is null || typeName is null)
+        return sizeName is null || typeName is null ? null : $"Qwen3-TTS-12Hz-{sizeName}-{typeName}";
+    }
+
+    /// <summary>
+    /// Variant folders of a NeuralCodecs export, in search order with and without a CUDA device.
+    /// </summary>
+    internal static readonly string[] NativeGpuVariants = ["cuda_fp16", "cpu_int8", "cpu_fp32"];
+
+    /// <inheritdoc cref="NativeGpuVariants"/>
+    internal static readonly string[] NativeCpuVariants = ["cpu_int8", "cpu_fp32"];
+
+    /// <summary>
+    /// Finds the NeuralCodecs export matching config.json's model size and type:
+    /// {folder}-ONNX/{variant} or neuralcodecs/{folder}-ONNX/{variant} in the model directory or
+    /// its two parents.
+    /// </summary>
+    private static string? FindNativeExport(string modelDirectory, bool preferGpu)
+    {
+        if (ExportFolderName(modelDirectory) is not { } folder)
+            return null;
+
+        var variants = preferGpu ? NativeGpuVariants : NativeCpuVariants;
+        var current = new DirectoryInfo(modelDirectory);
+        for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
+        {
+            foreach (var variant in variants)
+            {
+                foreach (var root in new[] { current.FullName, Path.Combine(current.FullName, "neuralcodecs") })
+                {
+                    var candidate = Path.Combine(root, folder + "-ONNX", variant);
+                    if (File.Exists(Path.Combine(candidate, Qwen3ExportManifest.NativeFileName)))
+                        return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Finds the onnx-community export matching config.json's model size and type. Only variants
+    /// whose talker has been downloaded are considered.
+    /// </summary>
+    private static string? FindCommunityExport(string modelDirectory, bool preferGpu)
+    {
+        if (ExportFolderName(modelDirectory) is not { } folder)
             return null;
 
         // fp16 is excluded: the onnx-community fp16 talkers overflow in RMSNorm and never reach
@@ -271,14 +327,13 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         string[] variants = preferGpu
             ? ["cuda_fp32", "cuda_int4", "cpu_fp32", "cpu_int4"]
             : ["cpu_fp32", "cpu_int4"];
-        var folder = $"Qwen3-TTS-12Hz-{sizeName}-{typeName}";
         var current = new DirectoryInfo(modelDirectory);
         for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
         {
             foreach (var variant in variants)
             {
                 var candidate = Path.Combine(current.FullName, "onnx-community", folder, variant);
-                if (CommunityManifest.Exists(candidate) && CommunityManifest.Load(candidate).Has("talker_cache"))
+                if (Qwen3ExportManifest.Exists(candidate) && Qwen3ExportManifest.Load(candidate).Has("talker_cache"))
                 {
                     if (variant.EndsWith("_int4", StringComparison.Ordinal))
                         Trace.TraceWarning(
@@ -524,7 +579,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         if (sampleRate != spkCfg.SampleRate)
             wav = AudioResampler.Resample(wav, sampleRate, spkCfg.SampleRate);
 
-        if (_usesCommunityExport)
+        if (_speakerTakesAudio)
         {
             using var embedding = ComputeCommunitySpeakerEmbedding(wav);
             return OrtTensor.CopyFloatData(embedding);
@@ -543,7 +598,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     internal OrtValue ComputeSpeakerEmbedding(float[] wav)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_usesCommunityExport)
+        if (_speakerTakesAudio)
             return ComputeCommunitySpeakerEmbedding(wav);
 
         using var melOrt = ComputeMelOrt(wav);
@@ -1032,7 +1087,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
 
         // Ownership transfers to the caller (stored in Qwen3VoiceClonePrompt, disposed after GenerateCodes).
         OrtValue spkEmb;
-        if (_usesCommunityExport)
+        if (_speakerTakesAudio)
         {
             spkEmb = ComputeCommunitySpeakerEmbedding(spkWav);
         }

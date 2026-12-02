@@ -8,7 +8,9 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Generates code frames with the onnx-community KV-cache talker, code predictor, and residual embedding.
+/// Generates code frames with the graphs listed in a <see cref="Qwen3ExportManifest"/>: the static
+/// talker and frame predictor of a NeuralCodecs export, or the onnx-community KV-cache talker,
+/// code predictor and residual embedding, with the mixed-precision replacements where present.
 /// </summary>
 internal sealed class CommunityTalker : IQwen3Talker
 {
@@ -19,12 +21,13 @@ internal sealed class CommunityTalker : IQwen3Talker
     private const string CodesInput = "codec_ids";
 
     private readonly Qwen3TTSConfig.TalkerConfig _config;
-    // Exactly one talker is loaded. talker_static replaces talker_cache on CUDA where an export has it.
+    // Exactly one talker is loaded. A NeuralCodecs export always uses the static talker. In an
+    // onnx-community folder, talker_static replaces talker_cache on CUDA where it is present.
     private readonly OrtSession? _talker;
-    private readonly CommunityStaticTalker? _static;
+    private readonly StaticTalker? _static;
     // Exactly one of these is loaded. code_frame replaces code_predictor where an export has it.
     private readonly OrtSession? _predictor;
-    private readonly CommunityCodeFrame? _frame;
+    private readonly CodeFrame? _frame;
     private readonly CommunityEmbeddings _embeddings;
     private readonly RunOptions _runOptions = new();
     private readonly Random _random = new();
@@ -33,13 +36,15 @@ internal sealed class CommunityTalker : IQwen3Talker
     private readonly bool _useGpu;
 
     public CommunityTalker(
-        Qwen3TTSConfig.TalkerConfig config, string? modelType, CommunityManifest manifest,
+        Qwen3TTSConfig.TalkerConfig config, string? modelType, Qwen3ExportManifest manifest,
         OnnxRuntimeOptions runtimeOptions)
     {
         _config = config;
         try
         {
-            _static = CommunityStaticTalker.TryOpen(manifest, runtimeOptions, config.HiddenSize, config.VocabSize);
+            _static = StaticTalker.TryOpen(manifest, runtimeOptions, config.HiddenSize, config.VocabSize);
+            if (_static is null && manifest.IsNative)
+                throw new LoadException($"The export in {manifest.Directory} has no talker graph.", "Qwen3TTS", manifest.Directory);
             if (_static is null)
             {
                 _talker = manifest.Open("talker_cache", runtimeOptions);
@@ -48,8 +53,10 @@ internal sealed class CommunityTalker : IQwen3Talker
             }
             _embeddings = new CommunityEmbeddings(manifest, runtimeOptions);
             // The session may have fallen back to CPU, so this checks where it actually runs.
-            _useGpu = _static is not null || OnnxSessionFactory.RunsOnCuda(_talker!.Session);
-            _frame = CommunityCodeFrame.TryOpen(manifest, runtimeOptions, _useGpu, config.HiddenSize, config.NumCodeGroups);
+            _useGpu = _static?.RunsOnCuda ?? OnnxSessionFactory.RunsOnCuda(_talker!.Session);
+            _frame = CodeFrame.TryOpen(manifest, runtimeOptions, _useGpu, config.HiddenSize, config.NumCodeGroups);
+            if (_frame is null && manifest.IsNative)
+                throw new LoadException($"The export in {manifest.Directory} has no code predictor graph.", "Qwen3TTS", manifest.Directory);
             if (_frame is null)
                 _predictor = manifest.Open("code_predictor", runtimeOptions);
             else if (_talker?.InputMetadata[EmbedsInput].ElementDataType is { } type
@@ -86,7 +93,13 @@ internal sealed class CommunityTalker : IQwen3Talker
     /// </summary>
     internal (bool UsesCodeFrame, bool UsesCudaGraph) CodeFrameMode => (_frame is not null, _frame?.UsesCudaGraph == true);
 
-    /// <summary>Gets whether the talker is <c>talker_static</c> with CUDA graphs instead of <c>talker_cache</c>.</summary>
+    /// <summary>
+    /// Gets whether the talker has a static cache instead of being <c>talker_cache</c>, and whether
+    /// its decode steps replay a captured CUDA graph.
+    /// </summary>
+    internal (bool UsesStaticTalker, bool UsesCudaGraph) StaticTalkerMode => (_static is not null, _static?.UsesCudaGraph == true);
+
+    /// <summary>Gets whether the talker has a static cache instead of being <c>talker_cache</c>.</summary>
     internal bool UsesStaticTalker => _static is not null;
 
     /// <inheritdoc/>

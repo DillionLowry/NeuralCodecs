@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -13,9 +14,22 @@ namespace NeuralCodecs.Onnx.Models;
 internal sealed class CommunityCodec : IQwen3Codec
 {
     /// <summary>
-    /// Folder name of the variable-length codec export.
+    /// Folder name of the variable-length codec next to onnx-community exports, with
+    /// tok_encoder.onnx and tok_decoder.onnx.
     /// </summary>
     public const string VariableCodecFolder = "codec-variable";
+
+    /// <summary>
+    /// Folder name of the variable-length codec next to NeuralCodecs exports, with
+    /// codec_encoder.onnx and vocoder.onnx.
+    /// </summary>
+    public const string NativeCodecFolder = "codec";
+
+    private static readonly (string Folder, string Encoder, string Decoder)[] Layouts =
+    [
+        (NativeCodecFolder, "codec_encoder.onnx", "vocoder.onnx"),
+        (VariableCodecFolder, "tok_encoder.onnx", "tok_decoder.onnx")
+    ];
 
     private const int SampleRate = 24000;
 
@@ -37,15 +51,20 @@ internal sealed class CommunityCodec : IQwen3Codec
     private readonly bool _variableDecoder;
     private readonly RunOptions _runOptions = new();
 
-    public CommunityCodec(CommunityManifest manifest, string? codecDirectory, OnnxRuntimeOptions runtimeOptions)
+    public CommunityCodec(Qwen3ExportManifest manifest, string? codecDirectory, OnnxRuntimeOptions runtimeOptions)
     {
         var variable = FindVariableCodec(manifest.Directory, codecDirectory);
+        if (variable is null && manifest.IsNative)
+            throw new LoadException(
+                $"No variable-length codec was found for {manifest.Directory}. Put a {NativeCodecFolder} folder with " +
+                "codec_encoder.onnx and vocoder.onnx in the export or one of its two parents, or pass its directory.",
+                "Qwen3TTS", manifest.Directory);
         try
         {
-            if (variable is not null)
+            if (variable is { } files)
             {
-                _encoder = CommunityManifest.OpenFile(Path.Combine(variable, "tok_encoder.onnx"), runtimeOptions);
-                _decoder = new CpuFallbackSession(Path.Combine(variable, "tok_decoder.onnx"), runtimeOptions, "Qwen3 decoder");
+                _encoder = Qwen3ExportManifest.OpenFile(files.Encoder, runtimeOptions);
+                _decoder = new CpuFallbackSession(files.Decoder, runtimeOptions, "Qwen3 decoder");
             }
             else
             {
@@ -59,7 +78,7 @@ internal sealed class CommunityCodec : IQwen3Codec
             // A caller who passed a codec directory or StockCodec chose the codec.
             if (codecDirectory is null && !_variableDecoder)
                 Trace.TraceWarning(
-                    $"No {VariableCodecFolder} folder was found for {manifest.Directory}. Qwen3 audio is stitched " +
+                    $"No {NativeCodecFolder} or {VariableCodecFolder} folder was found for {manifest.Directory}. Qwen3 audio is stitched " +
                     $"from fixed decoder windows. Pass {nameof(Qwen3TTS)}.{nameof(Qwen3TTS.StockCodec)} to choose this codec without a warning.");
         }
         catch
@@ -79,34 +98,45 @@ internal sealed class CommunityCodec : IQwen3Codec
     public int DecodeUpsampleRate => FrameSamples;
 
     /// <summary>
-    /// Finds a variable-length codec in the given folder, the export, or its two parents.
+    /// Finds the encoder and decoder of a variable-length codec in the given folder, or in a
+    /// <see cref="NativeCodecFolder"/> or <see cref="VariableCodecFolder"/> folder in the export
+    /// or its two parents.
     /// </summary>
-    internal static string? FindVariableCodec(string exportDirectory, string? codecDirectory)
+    internal static (string Encoder, string Decoder)? FindVariableCodec(string exportDirectory, string? codecDirectory)
     {
         if (codecDirectory == Qwen3TTS.StockCodec)
             return null;
 
         if (codecDirectory is not null)
         {
-            if (!HasCodec(codecDirectory))
-                throw new DirectoryNotFoundException(
-                    $"{codecDirectory} must contain tok_encoder.onnx and tok_decoder.onnx.");
-            return codecDirectory;
+            return CodecFiles(codecDirectory) ?? throw new DirectoryNotFoundException(
+                $"{codecDirectory} must contain codec_encoder.onnx and vocoder.onnx, or tok_encoder.onnx and tok_decoder.onnx.");
         }
 
         var current = new DirectoryInfo(exportDirectory);
         for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
         {
-            var candidate = Path.Combine(current.FullName, VariableCodecFolder);
-            if (HasCodec(candidate))
-                return candidate;
+            foreach (var layout in Layouts)
+            {
+                if (CodecFiles(Path.Combine(current.FullName, layout.Folder)) is { } files)
+                    return files;
+            }
         }
         return null;
     }
 
-    private static bool HasCodec(string directory) =>
-        File.Exists(Path.Combine(directory, "tok_encoder.onnx")) &&
-        File.Exists(Path.Combine(directory, "tok_decoder.onnx"));
+    /// <summary>Returns the codec files in <paramref name="directory"/> under either naming.</summary>
+    private static (string Encoder, string Decoder)? CodecFiles(string directory)
+    {
+        foreach (var layout in Layouts)
+        {
+            var encoder = Path.Combine(directory, layout.Encoder);
+            var decoder = Path.Combine(directory, layout.Decoder);
+            if (File.Exists(encoder) && File.Exists(decoder))
+                return (encoder, decoder);
+        }
+        return null;
+    }
 
     /// <inheritdoc/>
     public List<(long[] Codes, int Frames, int Groups)> Encode(List<float[]> wavs, List<int> sampleRates)
