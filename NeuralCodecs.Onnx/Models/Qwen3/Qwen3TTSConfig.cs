@@ -28,12 +28,6 @@ public class Qwen3TTSConfig
     #region config.json
 
     /// <summary>
-    /// ONNX directory the model was loaded from. Set by <see cref="Models.Qwen3TTS"/>.
-    /// </summary>
-    [JsonIgnore]
-    public string? OnnxDir { get; set; }
-
-    /// <summary>
     /// Model class names from config.json. Informational.
     /// </summary>
     [JsonPropertyName("architectures")]

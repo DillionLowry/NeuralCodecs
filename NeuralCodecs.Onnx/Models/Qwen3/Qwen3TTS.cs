@@ -23,11 +23,12 @@ namespace NeuralCodecs.Onnx.Models;
 /// <see cref="EncodeAudio"/> and <see cref="ComputeSpeakerEmbedding(float[], int)"/> may be called
 /// between chunks.
 /// </remarks>
-public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
+public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 {
     private readonly Qwen3TTSConfig _config;
-    private readonly IQwen3Talker _talker;
-    private readonly IQwen3Codec _codec;
+    private readonly Qwen3ExportConfig _exportConfig;
+    private readonly Qwen3Talker _talker;
+    private readonly Qwen3Codec _codec;
     private readonly OrtSession? _speakerSession;
     private readonly BpeTokenizer _bpeTokenizer;
     private readonly RunOptions _runOpts = new RunOptions();
@@ -52,14 +53,22 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     /// <summary>
     /// Gets the code generator.
     /// </summary>
-    internal IQwen3Talker TalkerBackend => _talker;
+    internal Qwen3Talker Talker => _talker;
 
     /// <summary>
     /// Gets the audio codec.
     /// </summary>
-    internal IQwen3Codec Codec => _codec;
+    internal Qwen3Codec Codec => _codec;
 
+    /// <summary>
+    /// Gets the model settings read from config.json.
+    /// </summary>
     public Qwen3TTSConfig Config => _config;
+
+    /// <summary>
+    /// Gets the export settings read from qwen3_tts_config.json.
+    /// </summary>
+    public Qwen3ExportConfig ExportConfig => _exportConfig;
 
     /// <summary>
     /// Sample rate of the generated audio.
@@ -102,40 +111,46 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
     #region Construction
 
     /// <summary>
-    /// Initializes a new Qwen3TTS instance with the specified model and ONNX directories. Loads
-    /// configuration, initializes all sub-models, and prepares cached resources for efficient generation.
+    /// Loads a NeuralCodecs export variant that holds its own model config and tokenizer files.
     /// </summary>
-    /// <param name="modelDir">
-    /// Path to the model configuration directory (containing config.json, vocab.json, merges.txt).
-    /// </param>
-    /// <param name="onnxDir">
-    /// Path to a NeuralCodecs export variant: a folder with qwen3_tts_onnx.json, written by
-    /// python_tools/Qwen3/export_qwen3.py.
+    /// <param name="exportDir">
+    /// Export variant folder with qwen3_tts_config.json, the graphs, config.json, vocab.json,
+    /// merges.txt and tokenizer_config.json, written by python_tools/Qwen3/export_qwen3.py.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="codecDir">
     /// Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec"
     /// folder is searched for in the export and its two parents.
     /// </param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded.</exception>
+    public Qwen3TTS(string exportDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
+        : this(exportDir, exportDir, runtimeOptions, codecDir)
+    {
+    }
+
+    /// <summary>
+    /// Loads a NeuralCodecs export variant with the model config and tokenizer files of another folder.
+    /// </summary>
+    /// <param name="modelDir">
+    /// Folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the
+    /// PyTorch checkpoint folder. Its model type and size must match the export.
+    /// </param>
+    /// <param name="onnxDir">
+    /// Export variant folder with qwen3_tts_config.json, written by python_tools/Qwen3/export_qwen3.py.
+    /// </param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
+    /// <param name="codecDir">
+    /// Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec"
+    /// folder is searched for in the export and its two parents.
+    /// </param>
+    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded.</exception>
     public Qwen3TTS(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
     {
+        // Managed state first: the config and the text tokenizer need no cleanup if they throw.
         Qwen3TTSConfig cfg;
         try
         {
             cfg = Qwen3TTSConfig.Load(modelDir);
-        }
-        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
-        {
-            throw ModelLoad.Wrap("Qwen3TTS", modelDir, ex);
-        }
-        cfg.OnnxDir = onnxDir;
-
-        _config = cfg;
-        var sessionOptions = Qwen3Runtime.Resolve(runtimeOptions);
-        // Managed state first: the text tokenizer and cached tables need no cleanup if they throw.
-        try
-        {
             _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
             {
                 VocabPath = Path.Combine(modelDir, "vocab.json"),
@@ -148,18 +163,22 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             throw ModelLoad.Wrap("Qwen3TTS", modelDir, ex);
         }
 
+        _config = cfg;
+        var sessionOptions = Qwen3Runtime.Resolve(runtimeOptions);
         _speakerEmbedDim = cfg.SpeakerEncoder?.EncoderDimension ?? 0;
         _speakerGpuAvailable = Qwen3Runtime.UsesCuda(sessionOptions);
 
         try
         {
-            var manifest = Qwen3ExportManifest.Load(onnxDir);
-            _talker = new Qwen3Talker(cfg.Talker, manifest, sessionOptions);
+            var export = Qwen3Export.Load(onnxDir);
+            CheckExportMatches(cfg, export.Config, modelDir, onnxDir);
+            _exportConfig = export.Config;
+            _talker = new Qwen3Talker(cfg.Talker, export, sessionOptions);
             _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
-            if (manifest.Has(Qwen3ExportManifest.SpeakerEncoder))
+            if (export.Has(Qwen3ExportConfig.SpeakerEncoder))
             {
-                _speakerSession = manifest.Open(Qwen3ExportManifest.SpeakerEncoder, sessionOptions);
+                _speakerSession = export.Open(Qwen3ExportConfig.SpeakerEncoder, sessionOptions);
                 _speakerInputNames = _speakerSession.InputNames;
                 _speakerOutputNames = _speakerSession.OutputNames;
                 InitSpeakerHotPath(_speakerSession);
@@ -171,6 +190,24 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             if (ModelLoad.IsLoadFailure(ex))
                 throw ModelLoad.Wrap("Qwen3TTS", onnxDir, ex);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Rejects an export made from another model type or size than config.json describes.
+    /// </summary>
+    /// <exception cref="LoadException">The export's source does not match config.json.</exception>
+    private static void CheckExportMatches(Qwen3TTSConfig config, Qwen3ExportConfig export, string modelDir, string onnxDir)
+    {
+        if (export.Source is not { } source)
+            return;
+        if ((source.TtsModelType is { } type && type != config.TtsModelType)
+            || (source.TtsModelSize is { } size && size != config.TtsModelSize))
+        {
+            throw new LoadException(
+                $"The export in {onnxDir} was made from a {source.TtsModelSize} {source.TtsModelType} model, " +
+                $"but {Path.Combine(modelDir, "config.json")} describes a {config.TtsModelSize} {config.TtsModelType} model.",
+                "Qwen3TTS", onnxDir);
         }
     }
 
@@ -223,7 +260,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
                 foreach (var root in roots)
                 {
                     var candidate = Path.Combine(root, folder + "-ONNX", variant);
-                    if (Qwen3ExportManifest.Exists(candidate))
+                    if (Qwen3Export.Exists(candidate))
                         return candidate;
                     searched.Add(candidate);
                 }
@@ -800,26 +837,21 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             reference = ProcessReferenceAudio(voice.Audio, voice.SampleRate, xVectorOnly);
         var (spkEmb, refCode, hasRef) = reference;
 
-        // The inputs copy the speaker embedding, so the clone prompt is released after building them.
-        using var voiceClone = new Qwen3VoiceClonePrompt
-        {
-            RefCode = [hasRef ? refCode : default],
-            RefSpkEmbedding = [spkEmb],
-            XVectorOnlyMode = [xVectorOnly],
-            IclMode = [!xVectorOnly && hasRef]
-        };
+        // The inputs copy the speaker embedding, so it is released after building them.
+        using var speakerEmbedding = spkEmb;
+        VoiceReference? voiceReference = spkEmb is null ? null : new VoiceReference(spkEmb, hasRef ? refCode : null);
 
-        var inputIds = new List<long[]>(1) { _bpeTokenizer.Encode(PromptBuilder.BuildAssistantText(text)) };
-        List<long[]?>? refIds = null;
+        var inputIds = _bpeTokenizer.Encode(PromptBuilder.BuildAssistantText(text));
+        long[]? refIds = null;
         if (!xVectorOnly && !string.IsNullOrEmpty(voice?.Text))
-            refIds = [_bpeTokenizer.Encode(PromptBuilder.BuildRefText(voice.Text))];
+            refIds = _bpeTokenizer.Encode(PromptBuilder.BuildRefText(voice.Text));
 
-        var inputs = InputBuilder.BuildTalkerInputsNp(
+        var inputs = InputBuilder.BuildTalkerInputs(
             _config, _talker.Embeddings,
             inputIds, BuildInstructIds(opts), refIds,
-            voiceClone,
-            [OptionChecks.Required(opts.Language)],
-            [opts.Speaker],
+            voiceReference,
+            OptionChecks.Required(opts.Language),
+            opts.Speaker,
             nonStreamingMode: !streamingOutput && !hasRef);
 
         var prompt = new TalkerPrompt(inputs.InputsEmbeds, inputs.TrailingTextHidden, inputs.TtsPadEmbed, maxNewTokens, sampling);
@@ -865,7 +897,7 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
             ? AudioResampler.Resample(wav, sampleRate, spkCfg.SampleRate)
             : wav;
 
-        // Ownership transfers to the caller (stored in Qwen3VoiceClonePrompt).
+        // Ownership transfers to the caller.
         var spkEmb = ComputeSpeakerEmbedding(spkWav);
         if (xVectorOnly)
             return (spkEmb, default, false);
@@ -917,10 +949,10 @@ public partial class Qwen3TTS : IQwenTTS, ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    private List<long[]>? BuildInstructIds(Qwen3GenerationOptions opts) =>
+    private long[]? BuildInstructIds(Qwen3GenerationOptions opts) =>
         string.IsNullOrEmpty(opts.Instruct)
             ? null
-            : [_bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct))];
+            : _bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct));
 
     private OrtValue ComputeMelOrt(float[] wav)
     {

@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Qwen3 12 Hz codec: codec_encoder.onnx and vocoder.onnx from python_tools/Qwen3
 /// (export_encoder.py and export_decoder.py), which process a whole sequence in one run.
 /// </summary>
-internal sealed class Qwen3Codec : IQwen3Codec
+internal sealed class Qwen3Codec : IDisposable
 {
     /// <summary>Folder name of the codec, shared by all exports.</summary>
     public const string FolderName = "codec";
@@ -50,10 +50,10 @@ internal sealed class Qwen3Codec : IQwen3Codec
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>Gets the sample rate of decoded audio.</summary>
     public int OutputSampleRate => SampleRate;
 
-    /// <inheritdoc/>
+    /// <summary>Gets the number of output samples per code frame.</summary>
     public int DecodeUpsampleRate => FrameSamples;
 
     /// <summary>
@@ -84,7 +84,7 @@ internal sealed class Qwen3Codec : IQwen3Codec
         return File.Exists(encoder) && File.Exists(decoder) ? (encoder, decoder) : null;
     }
 
-    /// <inheritdoc/>
+    /// <summary>Encodes waveforms to code frames.</summary>
     public List<(long[] Codes, int Frames, int Groups)> Encode(List<float[]> wavs, List<int> sampleRates)
     {
         var encoded = new List<(long[], int, int)>(wavs.Count);
@@ -104,7 +104,7 @@ internal sealed class Qwen3Codec : IQwen3Codec
         return encoded;
     }
 
-    /// <inheritdoc/>
+    /// <summary>Decodes code frames to waveforms.</summary>
     public (List<float[]> Wavs, int SampleRate) Decode(List<(long[] Codes, int Frames, int Groups)> audioCodesList)
     {
         var wavs = new List<float[]>(audioCodesList.Count);

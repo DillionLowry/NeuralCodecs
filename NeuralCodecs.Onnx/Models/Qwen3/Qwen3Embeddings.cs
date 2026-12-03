@@ -7,20 +7,20 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// Embedding lookups backed by the text_embed, codec_embed and residual_embed graphs of an export.
 /// </summary>
-internal sealed class Qwen3Embeddings : ITalkerEmbeddings
+internal sealed class Qwen3Embeddings : IDisposable
 {
     private readonly OrtSession _text;
     private readonly OrtSession _codec;
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
 
-    public Qwen3Embeddings(Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions)
+    public Qwen3Embeddings(Qwen3Export export, OnnxRuntimeOptions runtimeOptions)
     {
         try
         {
-            _text = manifest.Open(Qwen3ExportManifest.TextEmbed, runtimeOptions);
-            _codec = manifest.Open(Qwen3ExportManifest.CodecEmbed, runtimeOptions);
-            _residual = manifest.Open(Qwen3ExportManifest.ResidualEmbed, runtimeOptions);
+            _text = export.Open(Qwen3ExportConfig.TextEmbed, runtimeOptions);
+            _codec = export.Open(Qwen3ExportConfig.CodecEmbed, runtimeOptions);
+            _residual = export.Open(Qwen3ExportConfig.ResidualEmbed, runtimeOptions);
         }
         catch
         {
@@ -30,13 +30,13 @@ internal sealed class Qwen3Embeddings : ITalkerEmbeddings
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>Projects text token IDs [B,S] to embeddings [B,S,D].</summary>
     public OrtValue TextProject(OrtValue inputIds) => Embed(_text, "text_ids", inputIds);
 
-    /// <inheritdoc/>
+    /// <summary>Embeds first-codebook or control IDs [B,S] to embeddings [B,S,D].</summary>
     public OrtValue CodecEmbed(OrtValue inputIds) => Embed(_codec, "codec_ids", inputIds);
 
-    /// <inheritdoc/>
+    /// <summary>Sums all code-group embeddings of each frame, returning [1,Frames,D].</summary>
     public OrtValue SumCodeEmbeddings((long[] Data, int Frames, int Groups) codes, int hiddenSize)
     {
         using var ids = OrtTensor.FromLong(codes.Data, [codes.Frames, codes.Groups]);
