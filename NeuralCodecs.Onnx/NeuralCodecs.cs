@@ -171,13 +171,16 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>
-    /// Asynchronously creates the verified managed Qwen3-TTS implementation.
+    /// Asynchronously loads a Qwen3-TTS NeuralCodecs export.
     /// </summary>
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
-    /// <param name="path">Directory containing config.json, vocab.json, merges.txt, and tokenizer_config.json.</param>
+    /// <param name="path">
+    /// An export variant directory, which holds its own config.json and tokenizer files, or a
+    /// directory containing config.json, vocab.json, merges.txt and tokenizer_config.json.
+    /// </param>
     /// <param name="onnxDirectory">
-    /// NeuralCodecs export variant directory, or null to find it from the model size and type with
-    /// <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
+    /// NeuralCodecs export variant directory, or null to use <paramref name="path"/> when it is an
+    /// export, or else find one from the model size and type with <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, the cuda_fp16 variant is
@@ -201,7 +204,8 @@ public static partial class NeuralCodecs
         var preferGpu = runtimeOptions?.Device?.Type == DeviceType.CUDA;
         return Task.Run(() =>
         {
-            var onnxPath = onnxDirectory ?? Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu);
+            var onnxPath = onnxDirectory
+                ?? (Models.Qwen3Export.Exists(path) ? path : Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu));
             return new Models.Qwen3TTS(path, onnxPath, runtimeOptions, codecDirectory);
         }, cancellationToken);
     }

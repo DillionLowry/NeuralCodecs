@@ -17,7 +17,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// frames, and its rows keep running until every sequence is done. Prompts whose KV cache would
 /// exceed one buffer (see <see cref="StaticTalker.RowsThatFit"/>) run in consecutive groups.
 /// </remarks>
-internal sealed class Qwen3Talker : IQwen3Talker
+internal sealed class Qwen3Talker : IDisposable
 {
     private readonly Qwen3TTSConfig.TalkerConfig _config;
     private readonly StaticTalker _talker;
@@ -26,16 +26,16 @@ internal sealed class Qwen3Talker : IQwen3Talker
     private readonly Random _random = new();
     private readonly int[] _suppressTokens;
 
-    public Qwen3Talker(Qwen3TTSConfig.TalkerConfig config, Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions)
+    public Qwen3Talker(Qwen3TTSConfig.TalkerConfig config, Qwen3Export export, OnnxRuntimeOptions runtimeOptions)
     {
         _config = config;
         _suppressTokens = BuildSuppressTokens(config.VocabSize, config.CodecEosTokenId);
         try
         {
-            _talker = StaticTalker.Open(manifest, runtimeOptions, config.HiddenSize, config.VocabSize);
-            _embeddings = new Qwen3Embeddings(manifest, runtimeOptions);
+            _talker = StaticTalker.Open(export, runtimeOptions, config.HiddenSize, config.VocabSize);
+            _embeddings = new Qwen3Embeddings(export, runtimeOptions);
             // The talker session may have fallen back to CPU, so this checks where it actually runs.
-            _frame = CodeFrame.Open(manifest, runtimeOptions, _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
+            _frame = CodeFrame.Open(export, runtimeOptions, _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
         }
         catch
         {
@@ -49,13 +49,17 @@ internal sealed class Qwen3Talker : IQwen3Talker
     /// <summary>Gets whether the talker's decode steps and the code predictor replay captured CUDA graphs.</summary>
     internal (bool Talker, bool CodePredictor) UsesCudaGraphs => (_talker.UsesCudaGraph, _frame.UsesCudaGraph);
 
-    /// <inheritdoc/>
-    public ITalkerEmbeddings Embeddings => _embeddings;
+    /// <summary>Gets the embedding lookups of the export.</summary>
+    public Qwen3Embeddings Embeddings => _embeddings;
 
-    /// <inheritdoc/>
+    /// <summary>Gets the largest number of prompts one <see cref="GenerateCodes"/> call accepts.</summary>
     public int MaxBatch { get; }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Generates the codes of every prompt together, in one loop unless the KV cache of all
+    /// prompts needs more than one buffer can hold. Each prompt keeps its own frame limit, sampling
+    /// settings and seed, and the result holds one entry per prompt, in order.
+    /// </summary>
     public GenerationResult GenerateCodes(IReadOnlyList<TalkerPrompt> prompts, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(prompts);
@@ -93,7 +97,9 @@ internal sealed class Qwen3Talker : IQwen3Talker
     private static int Positions(TalkerPrompt prompt) =>
         (int)prompt.InputsEmbeds.GetTensorTypeAndShape().Shape[1] + prompt.MaxNewTokens;
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Generates the codes of one prompt and yields them in chunks of <paramref name="chunkSizeFrames"/>.
+    /// </summary>
     public IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
         TalkerPrompt prompt, int chunkSizeFrames, CancellationToken cancellationToken = default)
     {

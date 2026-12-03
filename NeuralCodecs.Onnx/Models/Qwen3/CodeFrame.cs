@@ -83,17 +83,17 @@ internal sealed class CodeFrame : IDisposable
     /// </summary>
     /// <exception cref="LoadException">The export lists no code predictor.</exception>
     public static CodeFrame Open(
-        Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
+        Qwen3Export export, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
     {
-        if (!manifest.Has(Qwen3ExportManifest.CodePredictor))
-            throw new LoadException($"The export in {manifest.Directory} has no code predictor graph.", "Qwen3TTS", manifest.Directory);
+        if (!export.Has(Qwen3ExportConfig.CodePredictor))
+            throw new LoadException($"The export in {export.Directory} has no code predictor graph.", "Qwen3TTS", export.Directory);
 
         if (talkerOnGpu && OrtDeviceCopy.IsAvailable)
         {
             OrtSession? session = null;
             try
             {
-                session = manifest.Open(Qwen3ExportManifest.CodePredictor, StaticTalker.WithCudaGraph(runtimeOptions));
+                session = export.Open(Qwen3ExportConfig.CodePredictor, StaticTalker.WithCudaGraph(runtimeOptions));
                 if (OnnxSessionFactory.RunsOnCuda(session.Session))
                     return new CodeFrame(session, useCudaGraph: true, hiddenSize, groups);
             }
@@ -104,7 +104,7 @@ internal sealed class CodeFrame : IDisposable
             session?.Dispose();
         }
 
-        var plain = manifest.Open(Qwen3ExportManifest.CodePredictor, runtimeOptions);
+        var plain = export.Open(Qwen3ExportConfig.CodePredictor, runtimeOptions);
         try
         {
             return new CodeFrame(plain, useCudaGraph: false, hiddenSize, groups);

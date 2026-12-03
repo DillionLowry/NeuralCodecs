@@ -140,19 +140,19 @@ internal sealed class StaticTalker : IDisposable
     /// </remarks>
     /// <exception cref="LoadException">The export lists no talker.</exception>
     public static StaticTalker Open(
-        Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions, int hiddenSize, int vocabulary)
+        Qwen3Export export, OnnxRuntimeOptions runtimeOptions, int hiddenSize, int vocabulary)
     {
-        if (!manifest.Has(Qwen3ExportManifest.Talker) || manifest.MaxPositions <= 0)
-            throw new LoadException($"The export in {manifest.Directory} has no talker graph.", "Qwen3TTS", manifest.Directory);
+        if (!export.Has(Qwen3ExportConfig.Talker) || export.MaxPositions <= 0)
+            throw new LoadException($"The export in {export.Directory} has no talker graph.", "Qwen3TTS", export.Directory);
 
         if (runtimeOptions.Device?.Type == DeviceType.CUDA && OrtDeviceCopy.IsAvailable)
         {
             OrtSession? session = null;
             try
             {
-                session = manifest.Open(Qwen3ExportManifest.Talker, WithCudaGraph(runtimeOptions));
+                session = export.Open(Qwen3ExportConfig.Talker, WithCudaGraph(runtimeOptions));
                 if (OnnxSessionFactory.RunsOnCuda(session.Session))
-                    return new StaticTalker(session, useCudaGraph: true, hiddenSize, vocabulary, manifest.MaxPositions, manifest.MaxBatch);
+                    return new StaticTalker(session, useCudaGraph: true, hiddenSize, vocabulary, export.MaxPositions, export.MaxBatch);
                 Trace.TraceWarning("The Qwen3 talker did not start on CUDA, so it runs without CUDA graphs.");
             }
             catch (OnnxRuntimeException ex)
@@ -162,8 +162,8 @@ internal sealed class StaticTalker : IDisposable
             session?.Dispose();
         }
 
-        var plain = manifest.Open(Qwen3ExportManifest.Talker, runtimeOptions);
-        return new StaticTalker(plain, useCudaGraph: false, hiddenSize, vocabulary, manifest.MaxPositions, manifest.MaxBatch);
+        var plain = export.Open(Qwen3ExportConfig.Talker, runtimeOptions);
+        return new StaticTalker(plain, useCudaGraph: false, hiddenSize, vocabulary, export.MaxPositions, export.MaxBatch);
     }
 
     /// <summary>Returns <paramref name="runtimeOptions"/> with CUDA graph capture enabled.</summary>
