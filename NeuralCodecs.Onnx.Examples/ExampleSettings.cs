@@ -262,18 +262,27 @@ public sealed class Qwen3Settings
     public string ReferenceAudioPath { get; set; } = "";
     public string ReferenceTextPath { get; set; } = "";
 
-    /// <summary>Config directory of the export the seeded Qwen3 baseline hashes were recorded with.</summary>
-    public string BaselineModelDirectory { get; set; } = "";
+    /// <summary>Folder holding one config folder per model, named Qwen3-TTS-{size}-{type}.</summary>
+    public string ModelsRoot { get; set; } = "";
 
-    /// <summary>ONNX directory of the export the seeded Qwen3 baseline hashes were recorded with.</summary>
-    public string BaselineOnnxDirectory { get; set; } = "";
+    /// <summary>
+    /// Folder holding the NeuralCodecs exports as Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}, next
+    /// to the shared codec folder. Empty means the neuralcodecs folder in <see cref="ModelsRoot"/>.
+    /// </summary>
+    public string ExportRoot { get; set; } = "";
 
-    /// <summary>Root holding the Qwen3-TTS config folders and the onnx-community exports.</summary>
-    public string CommunityRoot { get; set; } = "";
+    /// <summary>Returns the config folder of a model such as "0.6B-Base".</summary>
+    public string ConfigDirectory(string model) => Path.Combine(ModelsRoot, $"Qwen3-TTS-{model}");
 
-    /// <summary>Returns the configured ONNX directory, or the best downloaded export for the device.</summary>
+    /// <summary>Returns the folder of one export variant, such as "cpu_fp32", of a model such as "0.6B-Base".</summary>
+    public string ExportDirectory(string model, string variant) => Path.Combine(
+        string.IsNullOrWhiteSpace(ExportRoot) ? Path.Combine(ModelsRoot, "neuralcodecs") : ExportRoot,
+        $"Qwen3-TTS-12Hz-{model}-ONNX", variant);
+
+    /// <summary>Returns the configured ONNX directory, or the best export for the device.</summary>
     public string ResolveOnnxDirectory(bool gpu) => string.IsNullOrWhiteSpace(OnnxDirectory)
-        ? global::NeuralCodecs.Onnx.Models.Qwen3TTS.ResolveOnnxDirectory(ModelDirectory, preferGpu: gpu)
+        ? global::NeuralCodecs.Onnx.Models.Qwen3TTS.ResolveOnnxDirectory(
+            ModelDirectory, preferGpu: gpu, exportRoot: string.IsNullOrWhiteSpace(ExportRoot) ? null : ExportRoot)
         : OnnxDirectory;
 }
 

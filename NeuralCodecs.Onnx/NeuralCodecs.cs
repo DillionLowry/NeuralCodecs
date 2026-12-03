@@ -175,15 +175,17 @@ public static partial class NeuralCodecs
     /// </summary>
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">Directory containing config.json, vocab.json, merges.txt, and tokenizer_config.json.</param>
-    /// <param name="onnxDirectory">ONNX model directory, or null to find it from the model size.</param>
+    /// <param name="onnxDirectory">
+    /// NeuralCodecs export variant directory, or null to find it from the model size and type with
+    /// <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
+    /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, a CUDA onnx-community
-    /// export is preferred when <paramref name="onnxDirectory"/> is null.
+    /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, the cuda_fp16 variant is
+    /// preferred when <paramref name="onnxDirectory"/> is null.
     /// </param>
     /// <param name="codecDirectory">
-    /// Variable-length codec directory for onnx-community exports,
-    /// <see cref="Models.Qwen3TTS.StockCodec"/> to use the export's own codec, or null to search for a
-    /// "codec-variable" folder.
+    /// Codec directory with codec_encoder.onnx and vocoder.onnx, or null to search for a "codec"
+    /// folder in the export and its two parents.
     /// </param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded model.</returns>
