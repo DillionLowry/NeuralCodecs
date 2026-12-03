@@ -1,6 +1,7 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
@@ -9,26 +10,30 @@ using System.Globalization;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Runs a talker with a fixed-capacity KV cache: <c>talker.onnx</c> of a NeuralCodecs export or
-/// <c>talker_static.onnx</c> of a mixed-precision onnx-community folder.
+/// Runs <c>talker.onnx</c> of a NeuralCodecs export, a talker with a fixed-capacity KV cache, for
+/// one or more sequences.
 /// </summary>
 /// <remarks>
-/// Each layer's key and value buffer [1, KV, capacity, D] is bound as both past input and present
-/// output, and the GroupQueryAttention operator writes each new position in place. Positions are
-/// cache indices, as in <see cref="CommunityTalker"/>.
+/// Each layer's key and value buffer [rows, KV, capacity, D] is bound as both past input and
+/// present output, and the GroupQueryAttention operator writes each new position in place.
+/// Positions are cache indices. <see cref="Prefill"/> runs one row's prompt through tensors over
+/// that row, so rows can have prompts of different lengths. <see cref="Step"/> runs the first n
+/// rows together, each at its own position.
+/// <para>
 /// On CUDA with <see cref="OrtDeviceCopy"/>, decode steps read and write fixed GPU buffers and
-/// replay a captured CUDA graph, which stays valid until the buffers are reallocated for a larger
-/// capacity. Otherwise, on CPU or when CUDA graphs are unavailable, every call runs normally with
-/// the cache in the session's device memory.
+/// replay a captured CUDA graph, one per batch size. The buffers only grow, so the graphs stay
+/// valid until a request needs more rows or positions than any before. Otherwise, on CPU or when
+/// CUDA graphs are unavailable, every call runs normally with the cache in the session's memory.
+/// </para>
 /// </remarks>
 internal sealed class StaticTalker : IDisposable
 {
-    public const string SubModel = "talker_static";
     private const string EmbedsInput = "inputs_embeds";
     private const string LengthInput = "seqlens_k";
     private const string CapacityInput = "total_sequence_length";
     private const string LogitsOutput = "logits";
     private const string HiddenOutput = "hidden_states";
+    private const string PastPrefix = "past_key_values.";
     private const int CapacityStep = 1024;
 
     private readonly OrtSession _session;
@@ -36,6 +41,7 @@ internal sealed class StaticTalker : IDisposable
     private readonly OrtAllocator? _deviceAllocator;
     private readonly RunOptions _plainOptions = new();
     private readonly string[] _pastNames;
+    private readonly string[] _presentNames;
     private readonly TensorElementType _kvType;
     private readonly int _kvHeads;
     private readonly int _headDim;
@@ -43,23 +49,19 @@ internal sealed class StaticTalker : IDisposable
     private readonly int _vocabulary;
     private readonly int _maxCapacity;
 
-    // Step buffers. With CUDA graphs, host values are staged through OrtDeviceCopy into fixed
+    // Sized by Reserve. With CUDA graphs, host values are staged through OrtDeviceCopy into fixed
     // device buffers. Without, the host buffers are bound directly.
-    private readonly OrtValue _stepLengthHost = OrtTensor.AllocInt([1]);
-    private readonly OrtValue _logitsHost;
-    private readonly OrtValue _hiddenHost;
-    private readonly OrtValue? _stepEmbeds;
-    private readonly OrtValue? _stepLength;
-    private readonly OrtValue? _stepLogits;
-    private readonly OrtValue? _stepHidden;
-
-    private OrtValue[] _cache = [];
+    private RowBuffer[] _cache = [];
+    private RowBuffer? _lengthsHost, _logitsHost, _hiddenHost;
+    private RowBuffer? _embedsDevice, _lengthsDevice, _logitsDevice, _hiddenDevice;
+    private OrtValue? _lengthsHostAll, _logitsHostAll, _hiddenHostAll;
     private OrtValue? _capacityHost;
-    private OrtIoBinding? _stepBinding;
-    private RunOptions? _graphOptions;
+    private int _rows;
+    private int _capacity;
+    private readonly Dictionary<int, StepBinding> _steps = [];
     private int _graphId;
 
-    private StaticTalker(OrtSession session, bool useCudaGraph, int hiddenSize, int vocabulary, int maxCapacity)
+    private StaticTalker(OrtSession session, bool useCudaGraph, int hiddenSize, int vocabulary, int maxCapacity, int maxBatch)
     {
         _session = session;
         UsesCudaGraph = useCudaGraph;
@@ -67,29 +69,23 @@ internal sealed class StaticTalker : IDisposable
         _hiddenSize = hiddenSize;
         _vocabulary = vocabulary;
         _maxCapacity = maxCapacity;
-        _pastNames = [.. session.InputNames.Where(n => n.StartsWith("past_key_values.", StringComparison.Ordinal))];
+        _pastNames = [.. session.InputNames.Where(n => n.StartsWith(PastPrefix, StringComparison.Ordinal))];
+        _presentNames = [.. _pastNames.Select(n => "present." + n[PastPrefix.Length..])];
         var past = session.InputMetadata[_pastNames[0]];
         _kvType = past.ElementDataType;
         _kvHeads = past.Dimensions[1];
         _headDim = past.Dimensions[3];
+        // A format version 1 export has a fixed batch of 1.
+        MaxBatch = session.InputMetadata[EmbedsInput].Dimensions[0] < 0 ? maxBatch : 1;
         if (useCudaGraph)
             _plainOptions.AddRunConfigEntry("gpu_graph_id", "-1");
 
         try
         {
-            _logitsHost = OrtTensor.AllocFloat([1, 1, vocabulary]);
-            _hiddenHost = OrtTensor.AllocFloat([1, 1, hiddenSize]);
             if (RunsOnCuda)
             {
                 _deviceMemory = OnnxSessionFactory.CreateDeviceMemoryInfo(session.Session);
                 _deviceAllocator = new OrtAllocator(session.Session, _deviceMemory);
-            }
-            if (useCudaGraph)
-            {
-                _stepEmbeds = OrtValue.CreateAllocatedTensorValue(_deviceAllocator!, TensorElementType.Float, [1, 1, hiddenSize]);
-                _stepLength = OrtValue.CreateAllocatedTensorValue(_deviceAllocator!, TensorElementType.Int32, [1]);
-                _stepLogits = OrtValue.CreateAllocatedTensorValue(_deviceAllocator!, TensorElementType.Float, [1, 1, vocabulary]);
-                _stepHidden = OrtValue.CreateAllocatedTensorValue(_deviceAllocator!, TensorElementType.Float, [1, 1, hiddenSize]);
             }
         }
         catch
@@ -106,174 +102,316 @@ internal sealed class StaticTalker : IDisposable
     /// <summary>Gets whether the session runs on CUDA.</summary>
     public bool RunsOnCuda { get; }
 
+    /// <summary>Gets the largest number of rows the graph accepts.</summary>
+    public int MaxBatch { get; }
+
     /// <summary>
-    /// Opens the static talker, or returns null when the export does not list it.
+    /// Returns how many rows of <paramref name="positions"/> positions fit in the KV buffers, at
+    /// most <see cref="MaxBatch"/>. Each layer's buffer is one allocation of at most
+    /// <see cref="RowBuffer.MaxBytes"/>, which limits fp32 caches with many rows and positions.
+    /// </summary>
+    public int RowsThatFit(int positions) =>
+        (int)Math.Min(MaxBatch, RowBuffer.MaxBytes / CacheRowBytes(RoundCapacity(positions)));
+
+    private long CacheRowBytes(int capacity) => RowBuffer.RowBytes(_kvType, _kvHeads, capacity, _headDim);
+
+    /// <summary>Rounds a number of positions up to the capacity step, at most the export's limit.</summary>
+    private int RoundCapacity(int positions) =>
+        Math.Min(_maxCapacity, (positions + CapacityStep - 1) / CapacityStep * CapacityStep);
+
+    /// <summary>
+    /// Gets the positions of the rows for the next <see cref="Step"/>, one per row. A position is
+    /// the cache index the step writes, which is the row's length before the step.
+    /// </summary>
+    public Span<int> Positions => _lengthsHostAll!.GetTensorMutableDataAsSpan<int>();
+
+    /// <summary>Gets the logits [V] of a row from the last <see cref="Prefill"/> or <see cref="Step"/>.</summary>
+    public ReadOnlySpan<float> Logits(int row) => _logitsHostAll!.GetTensorDataAsSpan<float>().Slice(row * _vocabulary, _vocabulary);
+
+    /// <summary>Gets the hidden state [H] of a row from the last <see cref="Prefill"/> or <see cref="Step"/>.</summary>
+    public ReadOnlySpan<float> Hidden(int row) => _hiddenHostAll!.GetTensorDataAsSpan<float>().Slice(row * _hiddenSize, _hiddenSize);
+
+    /// <summary>
+    /// Opens the talker of an export.
     /// </summary>
     /// <remarks>
-    /// On CUDA with <see cref="OrtDeviceCopy"/> the session captures CUDA graphs. Without them, a
-    /// NeuralCodecs export runs the talker without CUDA graphs, while a mixed-precision
-    /// onnx-community folder returns null so the caller uses <c>talker_cache</c>.
+    /// On CUDA with <see cref="OrtDeviceCopy"/> the session captures CUDA graphs. If that session
+    /// cannot be created on CUDA, the talker runs without CUDA graphs.
     /// </remarks>
-    public static StaticTalker? TryOpen(
+    /// <exception cref="LoadException">The export lists no talker.</exception>
+    public static StaticTalker Open(
         Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions, int hiddenSize, int vocabulary)
     {
-        if (!manifest.Has(SubModel) || manifest.StaticTalkerPositions <= 0)
-            return null;
+        if (!manifest.Has(Qwen3ExportManifest.Talker) || manifest.MaxPositions <= 0)
+            throw new LoadException($"The export in {manifest.Directory} has no talker graph.", "Qwen3TTS", manifest.Directory);
 
-        var fallback = manifest.IsNative ? "runs without CUDA graphs" : "is skipped for talker_cache";
         if (runtimeOptions.Device?.Type == DeviceType.CUDA && OrtDeviceCopy.IsAvailable)
         {
-            var graphOptions = runtimeOptions with
-            {
-                ProviderOptions = new Dictionary<string, string>(runtimeOptions.ProviderOptions ?? new Dictionary<string, string>())
-                {
-                    ["enable_cuda_graph"] = "1"
-                }
-            };
             OrtSession? session = null;
             try
             {
-                session = manifest.Open(SubModel, graphOptions);
+                session = manifest.Open(Qwen3ExportManifest.Talker, WithCudaGraph(runtimeOptions));
                 if (OnnxSessionFactory.RunsOnCuda(session.Session))
-                    return new StaticTalker(session, useCudaGraph: true, hiddenSize, vocabulary, manifest.StaticTalkerPositions);
-                Trace.TraceWarning($"The Qwen3 static talker did not start on CUDA, so it {fallback}.");
+                    return new StaticTalker(session, useCudaGraph: true, hiddenSize, vocabulary, manifest.MaxPositions, manifest.MaxBatch);
+                Trace.TraceWarning("The Qwen3 talker did not start on CUDA, so it runs without CUDA graphs.");
             }
             catch (OnnxRuntimeException ex)
             {
-                Trace.TraceWarning($"The Qwen3 static talker cannot use CUDA graphs, so it {fallback}: {ex.Message}");
+                Trace.TraceWarning($"The Qwen3 talker cannot use CUDA graphs and runs without them: {ex.Message}");
             }
             session?.Dispose();
         }
 
-        if (!manifest.IsNative)
-            return null;
-
-        var plain = manifest.Open(SubModel, runtimeOptions);
-        return new StaticTalker(plain, useCudaGraph: false, hiddenSize, vocabulary, manifest.StaticTalkerPositions);
+        var plain = manifest.Open(Qwen3ExportManifest.Talker, runtimeOptions);
+        return new StaticTalker(plain, useCudaGraph: false, hiddenSize, vocabulary, manifest.MaxPositions, manifest.MaxBatch);
     }
 
-    /// <summary>
-    /// Makes room for <paramref name="positions"/> cache positions. Growing reallocates the KV
-    /// buffers, and with CUDA graphs moves decode steps to a new graph.
-    /// </summary>
-    /// <exception cref="NotSupportedException">The rotary tables of the export are shorter.</exception>
-    public void Reserve(int positions)
+    /// <summary>Returns <paramref name="runtimeOptions"/> with CUDA graph capture enabled.</summary>
+    internal static OnnxRuntimeOptions WithCudaGraph(OnnxRuntimeOptions runtimeOptions) => runtimeOptions with
     {
+        ProviderOptions = new Dictionary<string, string>(runtimeOptions.ProviderOptions ?? new Dictionary<string, string>())
+        {
+            ["enable_cuda_graph"] = "1"
+        }
+    };
+
+    /// <summary>
+    /// Makes room for <paramref name="rows"/> rows of <paramref name="positions"/> cache positions.
+    /// Growing reallocates the buffers, and with CUDA graphs moves decode steps to new graphs. The
+    /// buffers keep the larger of the old and new rows and positions, unless that does not fit.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="rows"/> exceeds <see cref="MaxBatch"/> or <see cref="RowsThatFit"/>.
+    /// </exception>
+    /// <exception cref="NotSupportedException">The rotary tables of the export are shorter than <paramref name="positions"/>.</exception>
+    public void Reserve(int rows, int positions)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxBatch);
         if (positions > _maxCapacity)
         {
             throw new NotSupportedException(
                 $"The prompt and frame limit need {positions} positions, but this talker supports {_maxCapacity}.");
         }
-        if (_cache.Length > 0 && _cache[0].GetTensorTypeAndShape().Shape[2] >= positions)
+        if (_cache.Length > 0 && rows <= _rows && positions <= _capacity)
             return;
 
-        var capacity = Math.Min(_maxCapacity, (positions + CapacityStep - 1) / CapacityStep * CapacityStep);
-        ReleaseCache();
-        _cache = new OrtValue[_pastNames.Length];
-        var allocator = _deviceAllocator ?? OrtAllocator.DefaultInstance;
-        for (var i = 0; i < _cache.Length; i++)
-            _cache[i] = OrtValue.CreateAllocatedTensorValue(allocator, _kvType, [1, _kvHeads, capacity, _headDim]);
-        _capacityHost = OrtTensor.AllocInt([]);
-        _capacityHost.GetTensorMutableDataAsSpan<int>()[0] = capacity;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, RowsThatFit(positions));
 
-        _stepBinding = _session.CreateIoBinding();
-        BindCache(_stepBinding);
-        if (UsesCudaGraph)
+        var newRows = Math.Max(rows, _rows);
+        var capacity = RoundCapacity(Math.Max(positions, _capacity));
+        if (newRows * CacheRowBytes(capacity) > RowBuffer.MaxBytes)
         {
-            _graphId++;
-            _graphOptions = new RunOptions();
-            _graphOptions.AddRunConfigEntry("gpu_graph_id", _graphId.ToString(CultureInfo.InvariantCulture));
-            _stepBinding.BindInput(EmbedsInput, _stepEmbeds!);
-            _stepBinding.BindInput(LengthInput, _stepLength!);
-            _stepBinding.BindOutput(LogitsOutput, _stepLogits!);
-            _stepBinding.BindOutput(HiddenOutput, _stepHidden!);
+            newRows = rows;
+            capacity = RoundCapacity(positions);
         }
-        else
+        ReleaseBuffers();
+        try
         {
-            _stepBinding.BindInput(LengthInput, _stepLengthHost);
-            _stepBinding.BindOutput(LogitsOutput, _logitsHost);
-            _stepBinding.BindOutput(HiddenOutput, _hiddenHost);
+            var deviceAllocator = _deviceAllocator ?? OrtAllocator.DefaultInstance;
+            var host = OrtAllocator.DefaultInstance;
+            _cache = new RowBuffer[_pastNames.Length];
+            for (var i = 0; i < _cache.Length; i++)
+                _cache[i] = new RowBuffer(deviceAllocator, _kvType, newRows, _kvHeads, capacity, _headDim);
+            _lengthsHost = new RowBuffer(host, TensorElementType.Int32, newRows);
+            _logitsHost = new RowBuffer(host, TensorElementType.Float, newRows, 1, _vocabulary);
+            _hiddenHost = new RowBuffer(host, TensorElementType.Float, newRows, 1, _hiddenSize);
+            _lengthsHostAll = _lengthsHost.First(newRows);
+            _logitsHostAll = _logitsHost.First(newRows);
+            _hiddenHostAll = _hiddenHost.First(newRows);
+            if (UsesCudaGraph)
+            {
+                _embedsDevice = new RowBuffer(_deviceAllocator!, TensorElementType.Float, newRows, 1, _hiddenSize);
+                _lengthsDevice = new RowBuffer(_deviceAllocator!, TensorElementType.Int32, newRows);
+                _logitsDevice = new RowBuffer(_deviceAllocator!, TensorElementType.Float, newRows, 1, _vocabulary);
+                _hiddenDevice = new RowBuffer(_deviceAllocator!, TensorElementType.Float, newRows, 1, _hiddenSize);
+            }
+            _capacityHost = OrtTensor.AllocInt([]);
+            _capacityHost.GetTensorMutableDataAsSpan<int>()[0] = capacity;
+            _rows = newRows;
+            _capacity = capacity;
+        }
+        catch
+        {
+            ReleaseBuffers();
+            throw;
         }
     }
 
     /// <summary>
-    /// Runs the prompt [1, length, H] and writes the logits and hidden state of its last position.
-    /// <see cref="Reserve"/> must have made room for the prompt.
+    /// Runs the prompt [1, length, H] of row <paramref name="row"/> from position 0, and keeps the
+    /// logits and hidden state of its last position for <see cref="Logits"/> and <see cref="Hidden"/>.
+    /// <see cref="Reserve"/> must have made room for the row and the prompt.
     /// </summary>
-    public void Prefill(OrtValue inputsEmbeds, int length, Span<float> logits, Span<float> hidden)
+    public void Prefill(int row, OrtValue inputsEmbeds, int length)
     {
-        using var lengthHost = OrtTensor.AllocInt([1]);
-        lengthHost.GetTensorMutableDataAsSpan<int>()[0] = length - 1;
-        using var cpuMemory = new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
-        using var binding = _session.CreateIoBinding();
-        binding.BindInput(EmbedsInput, inputsEmbeds);
-        binding.BindInput(LengthInput, lengthHost);
-        binding.BindOutputToDevice(LogitsOutput, cpuMemory);
-        binding.BindOutputToDevice(HiddenOutput, cpuMemory);
-        BindCache(binding);
-        binding.SynchronizeBoundInputs();
-        using var outputs = _session.RunWithBoundResults(_plainOptions, binding);
-        binding.SynchronizeBoundOutputs();
-        outputs[0].GetTensorDataAsSpan<float>().Slice((length - 1) * _vocabulary, _vocabulary).CopyTo(logits);
-        outputs[1].GetTensorDataAsSpan<float>().Slice((length - 1) * _hiddenSize, _hiddenSize).CopyTo(hidden);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, _rows);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, _capacity);
+        var views = new List<OrtValue>(_cache.Length);
+        try
+        {
+            using var lengthHost = OrtTensor.AllocInt([1]);
+            lengthHost.GetTensorMutableDataAsSpan<int>()[0] = length - 1;
+            using var cpuMemory = new OrtMemoryInfo("Cpu", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
+            using var binding = _session.CreateIoBinding();
+            binding.BindInput(EmbedsInput, inputsEmbeds);
+            binding.BindInput(LengthInput, lengthHost);
+            binding.BindInput(CapacityInput, _capacityHost!);
+            binding.BindOutputToDevice(LogitsOutput, cpuMemory);
+            binding.BindOutputToDevice(HiddenOutput, cpuMemory);
+            for (var i = 0; i < _cache.Length; i++)
+            {
+                var view = _cache[i].Row(row);
+                views.Add(view);
+                binding.BindInput(_pastNames[i], view);
+                binding.BindOutput(_presentNames[i], view);
+            }
+            binding.SynchronizeBoundInputs();
+            using var outputs = _session.RunWithBoundResults(_plainOptions, binding);
+            binding.SynchronizeBoundOutputs();
+            outputs[0].GetTensorDataAsSpan<float>().Slice((length - 1) * _vocabulary, _vocabulary)
+                .CopyTo(_logitsHostAll!.GetTensorMutableDataAsSpan<float>().Slice(row * _vocabulary, _vocabulary));
+            outputs[1].GetTensorDataAsSpan<float>().Slice((length - 1) * _hiddenSize, _hiddenSize)
+                .CopyTo(_hiddenHostAll!.GetTensorMutableDataAsSpan<float>().Slice(row * _hiddenSize, _hiddenSize));
+        }
+        finally
+        {
+            foreach (var view in views)
+                view.Dispose();
+        }
     }
 
     /// <summary>
-    /// Runs one decode step with the embedding [1,1,H], in host or GPU memory, as position
-    /// <paramref name="position"/>, and writes its logits and hidden state.
+    /// Runs one decode step for the first <paramref name="rows"/> rows, with the embeddings
+    /// [rows, 1, H] in host or GPU memory, at the positions in <see cref="Positions"/>. Afterwards
+    /// <see cref="Logits"/> and <see cref="Hidden"/> return each row's output.
     /// </summary>
-    public void Step(OrtValue embedding, int position, Span<float> logits, Span<float> hidden)
+    public void Step(int rows, OrtValue embeddings)
     {
-        _stepLengthHost.GetTensorMutableDataAsSpan<int>()[0] = position;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);
+        var step = GetStep(rows);
         if (UsesCudaGraph)
         {
-            // One copy call needs all sources in one memory location, and the embedding may be on the GPU.
-            OrtDeviceCopy.Copy([embedding], [_stepEmbeds!]);
-            OrtDeviceCopy.Copy([_stepLengthHost], [_stepLength!]);
-            _session.RunWithBinding(_graphOptions!, _stepBinding!);
-            OrtDeviceCopy.Copy([_stepLogits!, _stepHidden!], [_logitsHost, _hiddenHost]);
+            // One copy call needs all sources in one memory location, and the embeddings may be on the GPU.
+            OrtDeviceCopy.Copy([embeddings], [step.DeviceEmbeds!]);
+            OrtDeviceCopy.Copy([step.HostLengths], [step.DeviceLengths!]);
+            _session.RunWithBinding(step.Options, step.Binding);
+            OrtDeviceCopy.Copy([step.DeviceLogits!, step.DeviceHidden!], [step.HostLogits, step.HostHidden]);
         }
         else
         {
-            _stepBinding!.BindInput(EmbedsInput, embedding);
-            _stepBinding.SynchronizeBoundInputs();
-            _session.RunWithBinding(_plainOptions, _stepBinding);
-            _stepBinding.SynchronizeBoundOutputs();
+            step.Binding.BindInput(EmbedsInput, embeddings);
+            step.Binding.SynchronizeBoundInputs();
+            _session.RunWithBinding(step.Options, step.Binding);
+            step.Binding.SynchronizeBoundOutputs();
         }
-        _logitsHost.GetTensorDataAsSpan<float>().CopyTo(logits);
-        _hiddenHost.GetTensorDataAsSpan<float>().CopyTo(hidden);
     }
 
-    private void BindCache(OrtIoBinding binding)
+    /// <summary>Returns the binding for steps of <paramref name="rows"/> rows, creating it on first use.</summary>
+    private StepBinding GetStep(int rows)
     {
-        binding.BindInput(CapacityInput, _capacityHost!);
-        for (var i = 0; i < _pastNames.Length; i++)
+        if (_steps.TryGetValue(rows, out var existing))
+            return existing;
+
+        var step = new StepBinding(_session.CreateIoBinding());
+        try
         {
-            binding.BindInput(_pastNames[i], _cache[i]);
-            binding.BindOutput(_pastNames[i].Replace("past_key_values.", "present.", StringComparison.Ordinal), _cache[i]);
+            var binding = step.Binding;
+            binding.BindInput(CapacityInput, _capacityHost!);
+            for (var i = 0; i < _cache.Length; i++)
+            {
+                var view = step.Own(_cache[i].First(rows));
+                binding.BindInput(_pastNames[i], view);
+                binding.BindOutput(_presentNames[i], view);
+            }
+            step.HostLengths = step.Own(_lengthsHost!.First(rows));
+            step.HostLogits = step.Own(_logitsHost!.First(rows));
+            step.HostHidden = step.Own(_hiddenHost!.First(rows));
+            if (UsesCudaGraph)
+            {
+                // A captured graph keeps the addresses it was captured with, so every set of
+                // buffers needs its own graph ID.
+                step.Options = new RunOptions();
+                step.Options.AddRunConfigEntry("gpu_graph_id", (++_graphId).ToString(CultureInfo.InvariantCulture));
+                step.DeviceEmbeds = step.Own(_embedsDevice!.First(rows));
+                step.DeviceLengths = step.Own(_lengthsDevice!.First(rows));
+                step.DeviceLogits = step.Own(_logitsDevice!.First(rows));
+                step.DeviceHidden = step.Own(_hiddenDevice!.First(rows));
+                binding.BindInput(EmbedsInput, step.DeviceEmbeds);
+                binding.BindInput(LengthInput, step.DeviceLengths);
+                binding.BindOutput(LogitsOutput, step.DeviceLogits);
+                binding.BindOutput(HiddenOutput, step.DeviceHidden);
+            }
+            else
+            {
+                step.Options = _plainOptions;
+                binding.BindInput(LengthInput, step.HostLengths);
+                binding.BindOutput(LogitsOutput, step.HostLogits);
+                binding.BindOutput(HiddenOutput, step.HostHidden);
+            }
         }
+        catch
+        {
+            step.Dispose(_plainOptions);
+            throw;
+        }
+        _steps[rows] = step;
+        return step;
     }
 
-    private void ReleaseCache()
+    private void ReleaseBuffers()
     {
-        _stepBinding?.Dispose();
-        _graphOptions?.Dispose();
-        foreach (var value in _cache)
-            value.Dispose();
-        _capacityHost?.Dispose();
+        foreach (var step in _steps.Values)
+            step.Dispose(_plainOptions);
+        _steps.Clear();
+        foreach (var value in new[] { _lengthsHostAll, _logitsHostAll, _hiddenHostAll, _capacityHost })
+            value?.Dispose();
+        foreach (var buffer in _cache.Concat([_lengthsHost, _logitsHost, _hiddenHost, _embedsDevice, _lengthsDevice, _logitsDevice, _hiddenDevice]))
+            buffer?.Dispose();
         _cache = [];
-        _stepBinding = null;
-        _graphOptions = null;
+        _lengthsHostAll = _logitsHostAll = _hiddenHostAll = _capacityHost = null;
+        _lengthsHost = _logitsHost = _hiddenHost = _embedsDevice = _lengthsDevice = _logitsDevice = _hiddenDevice = null;
+        _rows = _capacity = 0;
     }
 
     public void Dispose()
     {
-        ReleaseCache();
-        foreach (var value in new[] { _stepEmbeds, _stepLength, _stepLengthHost, _stepLogits, _stepHidden, _logitsHost, _hiddenHost })
-            value?.Dispose();
+        ReleaseBuffers();
         _deviceAllocator?.Dispose();
         _deviceMemory?.Dispose();
         _plainOptions.Dispose();
         _session?.Dispose();
+    }
+
+    /// <summary>The binding and tensors of decode steps for one batch size.</summary>
+    private sealed class StepBinding(OrtIoBinding binding)
+    {
+        private readonly List<OrtValue> _owned = [];
+
+        public OrtIoBinding Binding { get; } = binding;
+        public RunOptions Options { get; set; } = null!;
+        public OrtValue HostLengths { get; set; } = null!;
+        public OrtValue HostLogits { get; set; } = null!;
+        public OrtValue HostHidden { get; set; } = null!;
+        public OrtValue? DeviceEmbeds { get; set; }
+        public OrtValue? DeviceLengths { get; set; }
+        public OrtValue? DeviceLogits { get; set; }
+        public OrtValue? DeviceHidden { get; set; }
+
+        public OrtValue Own(OrtValue value)
+        {
+            _owned.Add(value);
+            return value;
+        }
+
+        /// <summary>Releases the binding, the tensors and the run options unless they are <paramref name="shared"/>.</summary>
+        public void Dispose(RunOptions shared)
+        {
+            Binding.Dispose();
+            foreach (var value in _owned)
+                value.Dispose();
+            if (Options is not null && !ReferenceEquals(Options, shared))
+                Options.Dispose();
+        }
     }
 }

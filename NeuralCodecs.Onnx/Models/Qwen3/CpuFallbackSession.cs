@@ -7,8 +7,8 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// A session that reopens its model on CPU, for the rest of its lifetime, the first time a run on
-/// the GPU fails because the GPU is out of memory. The Qwen3 codec decoders use it because their
-/// exports synthesize a fixed-length buffer whose memory use does not shrink with short audio.
+/// the GPU fails because the GPU is out of memory. The Qwen3 codec decoder uses it because its
+/// memory use grows with the length of the audio.
 /// </summary>
 internal sealed class CpuFallbackSession : IDisposable
 {

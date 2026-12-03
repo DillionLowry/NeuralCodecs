@@ -150,12 +150,6 @@ public class Qwen3TTSConfig
     [JsonIgnore]
     public bool Is06BModel => TtsModelSize == "0b6";
 
-    /// <summary>
-    /// Gets the directory name of the original ONNX export for this model size.
-    /// </summary>
-    [JsonIgnore]
-    public string OnnxDirSuffix => Is06BModel ? "onnx_kv_06b" : "onnx_kv";
-
     #endregion Computed Properties
 
     /// <summary>

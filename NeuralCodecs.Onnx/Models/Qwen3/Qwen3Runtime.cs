@@ -16,7 +16,7 @@ internal static class Qwen3Runtime
         ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
         EnableMemoryPattern = true,
         EnableCpuMemArena = true,
-        LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_WARNING
+        LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
     };
 
     /// <summary>
@@ -29,15 +29,6 @@ internal static class Qwen3Runtime
             ? ForCpu(resolved)
             : resolved;
     }
-
-    /// <summary>
-    /// Applies defaults for onnx-community exports, which log only errors.
-    /// </summary>
-    public static OnnxRuntimeOptions ResolveCommunity(OnnxRuntimeOptions? options) =>
-        Resolve((options ?? new OnnxRuntimeOptions()).WithDefaults(new OnnxRuntimeOptions
-        {
-            LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
-        }));
 
     public static bool UsesCuda(OnnxRuntimeOptions options) => options.Device?.Type == DeviceType.CUDA;
 

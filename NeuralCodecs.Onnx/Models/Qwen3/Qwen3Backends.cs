@@ -24,11 +24,42 @@ internal interface ITalkerEmbeddings : IDisposable
 }
 
 /// <summary>
-/// The sampling settings and seed of one row of a batch.
+/// The sampling settings and seed of one sequence. The Sub values apply to the residual codes.
 /// </summary>
 internal readonly record struct TalkerSampling(
     bool DoSample, int TopK, float TopP, float Temperature, float RepetitionPenalty,
     bool SubDoSample, int SubTopK, float SubTopP, float SubTemperature, int? Seed);
+
+/// <summary>
+/// One sequence to generate. The caller owns the tensors.
+/// </summary>
+/// <param name="InputsEmbeds">Prompt embeddings [1,S,D].</param>
+/// <param name="TrailingTextHidden">Text embeddings [1,T,D] added to the first T generated frames.</param>
+/// <param name="TtsPadEmbed">Embedding [1,1,D] added to every later frame.</param>
+/// <param name="MaxNewTokens">Frame limit.</param>
+/// <param name="Sampling">Sampling settings and seed.</param>
+internal sealed record TalkerPrompt(
+    OrtValue InputsEmbeds, OrtValue TrailingTextHidden, OrtValue TtsPadEmbed, int MaxNewTokens, TalkerSampling Sampling);
+
+/// <summary>
+/// Codes of each generated sequence: frame-major codes, frame count and codes per frame.
+/// </summary>
+internal sealed class GenerationResult
+{
+    public List<(long[] Codes, int Frames, int Groups)> Codes { get; init; } = [];
+}
+
+/// <summary>
+/// One streaming chunk, and on the final yield the complete result.
+/// </summary>
+internal sealed class StreamingCoreOutput
+{
+    /// <summary>Codes generated since the previous yield.</summary>
+    public CodeChunk Chunk { get; init; }
+
+    /// <summary>The complete result, set on the final yield.</summary>
+    public GenerationResult? Result { get; init; }
+}
 
 /// <summary>
 /// Autoregressive code generator.
@@ -41,38 +72,22 @@ internal interface IQwen3Talker : IDisposable
     ITalkerEmbeddings Embeddings { get; }
 
     /// <summary>
-    /// Gets whether one generation loop can process more than one prompt.
+    /// Gets the largest number of prompts one <see cref="GenerateCodes"/> call accepts.
     /// </summary>
-    bool SupportsBatch { get; }
+    int MaxBatch { get; }
 
     /// <summary>
-    /// Generates all codes and returns the complete result. <paramref name="rowSampling"/>, when
-    /// given, holds one entry per batch row and replaces the shared sampling settings and seed.
+    /// Generates the codes of every prompt together, in one loop unless the KV cache of all
+    /// prompts needs more than one buffer can hold. Each prompt keeps its own frame limit, sampling
+    /// settings and seed, and the result holds one entry per prompt, in order.
     /// </summary>
-    GenerationResult GenerateCodes(
-        OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
-        int maxNewTokens,
-        bool doSample, int topK, float topP, float temperature,
-        float repetitionPenalty,
-        int eosTokenId, int[] suppressTokens,
-        bool subDoSample, int subTopK, float subTopP, float subTemperature,
-        int? seed = null,
-        CancellationToken cancellationToken = default,
-        IReadOnlyList<TalkerSampling>? rowSampling = null);
+    GenerationResult GenerateCodes(IReadOnlyList<TalkerPrompt> prompts, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Generates codes and yields them in chunks of <paramref name="chunkSizeFrames"/>.
+    /// Generates the codes of one prompt and yields them in chunks of <paramref name="chunkSizeFrames"/>.
     /// </summary>
     IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
-        OrtValue inputsEmbeds, OrtValue attentionMask, OrtValue trailingTextHidden, OrtValue ttsPadEmbed,
-        int maxNewTokens,
-        bool doSample, int topK, float topP, float temperature,
-        float repetitionPenalty,
-        int eosTokenId, int[] suppressTokens,
-        bool subDoSample, int subTopK, float subTopP, float subTemperature,
-        int chunkSizeFrames,
-        int? seed = null,
-        CancellationToken cancellationToken = default);
+        TalkerPrompt prompt, int chunkSizeFrames, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

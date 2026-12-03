@@ -5,22 +5,22 @@ using NeuralCodecs.Onnx.Runtime;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Embedding lookups backed by the onnx-community text, codec, and residual models.
+/// Embedding lookups backed by the text_embed, codec_embed and residual_embed graphs of an export.
 /// </summary>
-internal sealed class CommunityEmbeddings : ITalkerEmbeddings
+internal sealed class Qwen3Embeddings : ITalkerEmbeddings
 {
     private readonly OrtSession _text;
     private readonly OrtSession _codec;
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
 
-    public CommunityEmbeddings(Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions)
+    public Qwen3Embeddings(Qwen3ExportManifest manifest, OnnxRuntimeOptions runtimeOptions)
     {
         try
         {
-            _text = manifest.Open("text_embed", runtimeOptions);
-            _codec = manifest.Open("codec_embed", runtimeOptions);
-            _residual = manifest.Open("residual_embed", runtimeOptions);
+            _text = manifest.Open(Qwen3ExportManifest.TextEmbed, runtimeOptions);
+            _codec = manifest.Open(Qwen3ExportManifest.CodecEmbed, runtimeOptions);
+            _residual = manifest.Open(Qwen3ExportManifest.ResidualEmbed, runtimeOptions);
         }
         catch
         {
@@ -29,11 +29,6 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
             throw;
         }
     }
-
-    /// <summary>
-    /// Gets the session that embeds one 16-code frame for the talker.
-    /// </summary>
-    public OrtSession Residual => _residual;
 
     /// <inheritdoc/>
     public OrtValue TextProject(OrtValue inputIds) => Embed(_text, "text_ids", inputIds);
@@ -47,14 +42,14 @@ internal sealed class CommunityEmbeddings : ITalkerEmbeddings
         using var ids = OrtTensor.FromLong(codes.Data, [codes.Frames, codes.Groups]);
         var feeds = new Dictionary<string, OrtValue>(1) { ["codec_ids"] = ids };
         using var results = _residual.Run(_runOptions, feeds);
-        return CommunityTensors.ToFloat(results[0], [1, codes.Frames, hiddenSize]);
+        return OrtTensor.CloneFloat(results[0], [1, codes.Frames, hiddenSize]);
     }
 
     private OrtValue Embed(OrtSession session, string inputName, OrtValue ids)
     {
         var feeds = new Dictionary<string, OrtValue>(1) { [inputName] = ids };
         using var results = session.Run(_runOptions, feeds);
-        return CommunityTensors.ToFloat(results[0], results[0].GetTensorTypeAndShape().Shape);
+        return OrtTensor.CloneFloat(results[0]);
     }
 
     public void Dispose()
