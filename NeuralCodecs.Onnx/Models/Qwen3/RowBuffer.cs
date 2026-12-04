@@ -41,8 +41,9 @@ internal sealed class RowBuffer : IDisposable
     }
 
     /// <summary>
-    /// Returns the address of a tensor's data. The span only wraps the native pointer and is
-    /// never read, so this is valid for device memory too.
+    /// Returns the address of a tensor's data. ORT-allocated tensors use native (unmanaged) memory
+    /// that the GC never moves, so this pointer stays valid for the lifetime of the OrtValue.
+    /// The <c>fixed</c> block satisfies the compiler. For native-backed spans it is a no-op.
     /// </summary>
     private static unsafe nint DataAddress(OrtValue value)
     {

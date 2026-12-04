@@ -33,7 +33,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     private readonly OrtSession? _speakerSession;
     private readonly BpeTokenizer _bpeTokenizer;
     private readonly RunOptions _runOpts = new RunOptions();
-    private bool _disposed;
+    // Protected so subclasses can guard their own Dispose(bool) calls.
+    protected bool _disposed;
     // Set while a stream is being enumerated. Its talker state must not be overwritten.
     private bool _streamActive;
 

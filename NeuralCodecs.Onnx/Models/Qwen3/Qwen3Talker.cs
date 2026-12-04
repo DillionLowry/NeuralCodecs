@@ -96,6 +96,7 @@ internal sealed class Qwen3Talker : IDisposable
                 end++;
             }
 
+            // Generate with chunkSizeFrames:0 always yields exactly one item whose Result is set.
             GenerationResult? result = null;
             foreach (var output in Generate([.. prompts.Skip(start).Take(end - start)], chunkSizeFrames: 0, cancellationToken))
                 result = output.Result ?? result;
