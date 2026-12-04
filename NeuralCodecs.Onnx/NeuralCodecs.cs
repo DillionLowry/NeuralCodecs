@@ -171,16 +171,17 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>
-    /// Asynchronously loads a Qwen3-TTS NeuralCodecs export.
+    /// Asynchronously loads Qwen3-TTS from the ONNX graphs of python_tools/Qwen3/export_qwen3.py.
     /// </summary>
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">
-    /// An export variant directory, which holds its own config.json and tokenizer files, or a
-    /// directory containing config.json, vocab.json, merges.txt and tokenizer_config.json.
+    /// A folder with the ONNX graphs and qwen3_tts_config.json, which holds its own config.json and
+    /// tokenizer files, or a folder containing config.json, vocab.json, merges.txt and tokenizer_config.json.
     /// </param>
     /// <param name="onnxDirectory">
-    /// NeuralCodecs export variant directory, or null to use <paramref name="path"/> when it is an
-    /// export, or else find one from the model size and type with <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
+    /// Folder with the ONNX graphs and qwen3_tts_config.json, or null to use <paramref name="path"/>
+    /// when it has them, or else find one from the model size and type with
+    /// <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, the cuda_fp16 variant is
@@ -188,7 +189,7 @@ public static partial class NeuralCodecs
     /// </param>
     /// <param name="codecDirectory">
     /// Codec directory with codec_encoder.onnx and vocoder.onnx, or null to search for a "codec"
-    /// folder in the export and its two parents.
+    /// folder in the graph folder and its two parents.
     /// </param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created.</param>
     /// <returns>The loaded model.</returns>
@@ -205,7 +206,7 @@ public static partial class NeuralCodecs
         return Task.Run(() =>
         {
             var onnxPath = onnxDirectory
-                ?? (Models.Qwen3Export.Exists(path) ? path : Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu));
+                ?? (Models.Qwen3TTSConfig.HasOnnxConfig(path) ? path : Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu));
             return new Models.Qwen3TTS(path, onnxPath, runtimeOptions, codecDirectory);
         }, cancellationToken);
     }

@@ -1,6 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
@@ -9,7 +8,7 @@ using System.Globalization;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Runs <c>code_predictor.onnx</c> of a NeuralCodecs export, which predicts and samples the
+/// Runs the Qwen3 code predictor graph, <c>code_predictor.onnx</c>, which predicts and samples the
 /// residual codes of one frame per row in a single call and returns the next talker input
 /// embedding of each row.
 /// </summary>
@@ -20,9 +19,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// On CUDA the session replays a captured CUDA graph per batch size, which needs every input and
 /// output in fixed GPU buffers. Inputs are copied into them with <see cref="OrtDeviceCopy"/>.
 /// Without it, or on CPU, the graph runs with host tensors. Buffers only grow, like those of
-/// <see cref="StaticTalker"/>.
+/// <see cref="Qwen3StaticTalker"/>.
 /// </remarks>
-internal sealed class CodeFrame : IDisposable
+internal sealed class Qwen3CodePredictor : IDisposable
 {
     private const int Hidden = 0, FirstCode = 1, Text = 2, DoSample = 3, Temperature = 4, TopK = 5, TopP = 6, Uniforms = 7;
     private static readonly string[] InputNames =
@@ -35,7 +34,7 @@ internal sealed class CodeFrame : IDisposable
     private readonly OrtMemoryInfo? _deviceMemory;
     private readonly int _hiddenSize;
     private readonly int _groups;
-    // Input shapes with -1 for the batch dimension. A format version 1 export has none.
+    // Input shapes with -1 for the batch dimension. Format version 1 graphs have none.
     private readonly long[][] _inputShapes;
 
     private RowBuffer[] _hostInputs = [];
@@ -47,7 +46,7 @@ internal sealed class CodeFrame : IDisposable
     private readonly Dictionary<int, FrameBinding> _frames = [];
     private int _graphId;
 
-    private CodeFrame(OrtSession session, bool useCudaGraph, int hiddenSize, int groups)
+    private Qwen3CodePredictor(OrtSession session, bool useCudaGraph, int hiddenSize, int groups)
     {
         _session = session;
         _hiddenSize = hiddenSize;
@@ -78,24 +77,25 @@ internal sealed class CodeFrame : IDisposable
     public int MaxBatch { get; }
 
     /// <summary>
-    /// Opens the frame predictor of an export. On CUDA with <see cref="OrtDeviceCopy"/> it
-    /// captures CUDA graphs when <paramref name="talkerOnGpu"/> is true.
+    /// Opens the code predictor graph. On CUDA with <see cref="OrtDeviceCopy"/> it captures CUDA
+    /// graphs when <paramref name="talkerOnGpu"/> is true.
     /// </summary>
-    /// <exception cref="LoadException">The export lists no code predictor.</exception>
-    public static CodeFrame Open(
-        Qwen3Export export, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
+    /// <param name="path">The code predictor graph file.</param>
+    /// <param name="runtimeOptions">Resolved runtime options.</param>
+    /// <param name="talkerOnGpu">Whether the talker session runs on CUDA.</param>
+    /// <param name="hiddenSize">Hidden size of the talker.</param>
+    /// <param name="groups">Codes per frame.</param>
+    public static Qwen3CodePredictor Open(
+        string path, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
     {
-        if (!export.Has(Qwen3ExportConfig.CodePredictor))
-            throw new LoadException($"The export in {export.Directory} has no code predictor graph.", "Qwen3TTS", export.Directory);
-
         if (talkerOnGpu && OrtDeviceCopy.IsAvailable)
         {
             OrtSession? session = null;
             try
             {
-                session = export.Open(Qwen3ExportConfig.CodePredictor, StaticTalker.WithCudaGraph(runtimeOptions));
+                session = new OrtSession(path, Qwen3StaticTalker.WithCudaGraph(runtimeOptions));
                 if (OnnxSessionFactory.RunsOnCuda(session.Session))
-                    return new CodeFrame(session, useCudaGraph: true, hiddenSize, groups);
+                    return new Qwen3CodePredictor(session, useCudaGraph: true, hiddenSize, groups);
             }
             catch (OnnxRuntimeException ex)
             {
@@ -104,10 +104,10 @@ internal sealed class CodeFrame : IDisposable
             session?.Dispose();
         }
 
-        var plain = export.Open(Qwen3ExportConfig.CodePredictor, runtimeOptions);
+        var plain = new OrtSession(path, runtimeOptions);
         try
         {
-            return new CodeFrame(plain, useCudaGraph: false, hiddenSize, groups);
+            return new Qwen3CodePredictor(plain, useCudaGraph: false, hiddenSize, groups);
         }
         catch
         {

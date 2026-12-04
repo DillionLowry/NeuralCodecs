@@ -12,7 +12,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 internal sealed class Qwen3Codec : IDisposable
 {
-    /// <summary>Folder name of the codec, shared by all exports.</summary>
+    /// <summary>Folder name of the codec, which every model size and type shares.</summary>
     public const string FolderName = "codec";
 
     private const string EncoderFile = "codec_encoder.onnx";
@@ -24,19 +24,19 @@ internal sealed class Qwen3Codec : IDisposable
     private readonly CpuFallbackSession _decoder;
     private readonly RunOptions _runOptions = new();
 
-    /// <param name="exportDirectory">Export variant folder, used to search for the codec.</param>
+    /// <param name="onnxDirectory">Folder of the talker graphs, used to search for the codec.</param>
     /// <param name="codecDirectory">
-    /// Codec folder, or null to search for a <see cref="FolderName"/> folder in the export and its two parents.
+    /// Codec folder, or null to search for a <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> and its two parents.
     /// </param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
     /// <exception cref="LoadException">No codec was found.</exception>
     /// <exception cref="DirectoryNotFoundException"><paramref name="codecDirectory"/> lacks the codec files.</exception>
-    public Qwen3Codec(string exportDirectory, string? codecDirectory, OnnxRuntimeOptions runtimeOptions)
+    public Qwen3Codec(string onnxDirectory, string? codecDirectory, OnnxRuntimeOptions runtimeOptions)
     {
-        var files = FindCodec(exportDirectory, codecDirectory) ?? throw new LoadException(
-            $"No codec was found for {exportDirectory}. Put a {FolderName} folder with {EncoderFile} and {DecoderFile} " +
-            "in the export or one of its two parents, or pass its directory.",
-            "Qwen3TTS", exportDirectory);
+        var files = FindCodec(onnxDirectory, codecDirectory) ?? throw new LoadException(
+            $"No codec was found for {onnxDirectory}. Put a {FolderName} folder with {EncoderFile} and {DecoderFile} " +
+            "in that folder or one of its two parents, or pass its directory.",
+            "Qwen3TTS", onnxDirectory);
         try
         {
             _encoder = new OrtSession(files.Encoder, runtimeOptions);
@@ -58,9 +58,9 @@ internal sealed class Qwen3Codec : IDisposable
 
     /// <summary>
     /// Finds the encoder and decoder in <paramref name="codecDirectory"/>, or in a
-    /// <see cref="FolderName"/> folder in the export or its two parents.
+    /// <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> or its two parents.
     /// </summary>
-    internal static (string Encoder, string Decoder)? FindCodec(string exportDirectory, string? codecDirectory)
+    internal static (string Encoder, string Decoder)? FindCodec(string onnxDirectory, string? codecDirectory)
     {
         if (codecDirectory is not null)
         {
@@ -68,7 +68,7 @@ internal sealed class Qwen3Codec : IDisposable
                 ?? throw new DirectoryNotFoundException($"{codecDirectory} must contain {EncoderFile} and {DecoderFile}.");
         }
 
-        var current = new DirectoryInfo(exportDirectory);
+        var current = new DirectoryInfo(onnxDirectory);
         for (var depth = 0; depth < 3 && current is not null; depth++, current = current.Parent)
         {
             if (CodecFiles(Path.Combine(current.FullName, FolderName)) is { } files)

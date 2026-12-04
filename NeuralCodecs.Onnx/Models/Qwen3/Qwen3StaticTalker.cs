@@ -1,7 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core.Configuration;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
@@ -10,8 +9,8 @@ using System.Globalization;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Runs <c>talker.onnx</c> of a NeuralCodecs export, a talker with a fixed-capacity KV cache, for
-/// one or more sequences.
+/// Runs the Qwen3 talker graph, <c>talker.onnx</c>, with a fixed-capacity KV cache for one or more
+/// sequences. Static refers to that cache, which is allocated once and written in place.
 /// </summary>
 /// <remarks>
 /// Each layer's key and value buffer [rows, KV, capacity, D] is bound as both past input and
@@ -26,7 +25,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// CUDA graphs are unavailable, every call runs normally with the cache in the session's memory.
 /// </para>
 /// </remarks>
-internal sealed class StaticTalker : IDisposable
+internal sealed class Qwen3StaticTalker : IDisposable
 {
     private const string EmbedsInput = "inputs_embeds";
     private const string LengthInput = "seqlens_k";
@@ -61,7 +60,7 @@ internal sealed class StaticTalker : IDisposable
     private readonly Dictionary<int, StepBinding> _steps = [];
     private int _graphId;
 
-    private StaticTalker(OrtSession session, bool useCudaGraph, int hiddenSize, int vocabulary, int maxCapacity, int maxBatch)
+    private Qwen3StaticTalker(OrtSession session, bool useCudaGraph, int hiddenSize, int vocabulary, int maxCapacity, int maxBatch)
     {
         _session = session;
         UsesCudaGraph = useCudaGraph;
@@ -75,7 +74,7 @@ internal sealed class StaticTalker : IDisposable
         _kvType = past.ElementDataType;
         _kvHeads = past.Dimensions[1];
         _headDim = past.Dimensions[3];
-        // A format version 1 export has a fixed batch of 1.
+        // Format version 1 graphs have a fixed batch of 1.
         MaxBatch = session.InputMetadata[EmbedsInput].Dimensions[0] < 0 ? maxBatch : 1;
         if (useCudaGraph)
             _plainOptions.AddRunConfigEntry("gpu_graph_id", "-1");
@@ -115,7 +114,7 @@ internal sealed class StaticTalker : IDisposable
 
     private long CacheRowBytes(int capacity) => RowBuffer.RowBytes(_kvType, _kvHeads, capacity, _headDim);
 
-    /// <summary>Rounds a number of positions up to the capacity step, at most the export's limit.</summary>
+    /// <summary>Rounds a number of positions up to the capacity step, at most the graph's limit.</summary>
     private int RoundCapacity(int positions) =>
         Math.Min(_maxCapacity, (positions + CapacityStep - 1) / CapacityStep * CapacityStep);
 
@@ -132,27 +131,32 @@ internal sealed class StaticTalker : IDisposable
     public ReadOnlySpan<float> Hidden(int row) => _hiddenHostAll!.GetTensorDataAsSpan<float>().Slice(row * _hiddenSize, _hiddenSize);
 
     /// <summary>
-    /// Opens the talker of an export.
+    /// Opens the talker graph.
     /// </summary>
     /// <remarks>
     /// On CUDA with <see cref="OrtDeviceCopy"/> the session captures CUDA graphs. If that session
     /// cannot be created on CUDA, the talker runs without CUDA graphs.
     /// </remarks>
-    /// <exception cref="LoadException">The export lists no talker.</exception>
-    public static StaticTalker Open(
-        Qwen3Export export, OnnxRuntimeOptions runtimeOptions, int hiddenSize, int vocabulary)
+    /// <param name="path">The talker graph file.</param>
+    /// <param name="runtimeOptions">Resolved runtime options.</param>
+    /// <param name="hiddenSize">Hidden size of the talker.</param>
+    /// <param name="vocabulary">Codec vocabulary size of the talker's logits.</param>
+    /// <param name="maxPositions">Largest KV capacity the graph's rotary tables cover.</param>
+    /// <param name="maxBatch">Largest batch of graphs with a batch dimension.</param>
+    public static Qwen3StaticTalker Open(
+        string path, OnnxRuntimeOptions runtimeOptions, int hiddenSize, int vocabulary, int maxPositions, int maxBatch)
     {
-        if (!export.Has(Qwen3ExportConfig.Talker) || export.MaxPositions <= 0)
-            throw new LoadException($"The export in {export.Directory} has no talker graph.", "Qwen3TTS", export.Directory);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPositions);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBatch);
 
         if (runtimeOptions.Device?.Type == DeviceType.CUDA && OrtDeviceCopy.IsAvailable)
         {
             OrtSession? session = null;
             try
             {
-                session = export.Open(Qwen3ExportConfig.Talker, WithCudaGraph(runtimeOptions));
+                session = new OrtSession(path, WithCudaGraph(runtimeOptions));
                 if (OnnxSessionFactory.RunsOnCuda(session.Session))
-                    return new StaticTalker(session, useCudaGraph: true, hiddenSize, vocabulary, export.MaxPositions, export.MaxBatch);
+                    return new Qwen3StaticTalker(session, useCudaGraph: true, hiddenSize, vocabulary, maxPositions, maxBatch);
                 Trace.TraceWarning("The Qwen3 talker did not start on CUDA, so it runs without CUDA graphs.");
             }
             catch (OnnxRuntimeException ex)
@@ -162,8 +166,8 @@ internal sealed class StaticTalker : IDisposable
             session?.Dispose();
         }
 
-        var plain = export.Open(Qwen3ExportConfig.Talker, runtimeOptions);
-        return new StaticTalker(plain, useCudaGraph: false, hiddenSize, vocabulary, export.MaxPositions, export.MaxBatch);
+        var plain = new OrtSession(path, runtimeOptions);
+        return new Qwen3StaticTalker(plain, useCudaGraph: false, hiddenSize, vocabulary, maxPositions, maxBatch);
     }
 
     /// <summary>Returns <paramref name="runtimeOptions"/> with CUDA graph capture enabled.</summary>
@@ -183,7 +187,7 @@ internal sealed class StaticTalker : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="rows"/> exceeds <see cref="MaxBatch"/> or <see cref="RowsThatFit"/>.
     /// </exception>
-    /// <exception cref="NotSupportedException">The rotary tables of the export are shorter than <paramref name="positions"/>.</exception>
+    /// <exception cref="NotSupportedException">The rotary tables of the graph are shorter than <paramref name="positions"/>.</exception>
     public void Reserve(int rows, int positions)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
