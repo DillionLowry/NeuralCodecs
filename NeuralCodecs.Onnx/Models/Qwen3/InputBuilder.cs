@@ -85,7 +85,6 @@ namespace NeuralCodecs.Onnx.Models
 
                 ttsEmbedsFull.Dispose();
 
-                bool speakerEmbedOwned = false;
                 OrtValue? speakerEmbed = null;
 
                 if (voice is null)
@@ -96,7 +95,6 @@ namespace NeuralCodecs.Onnx.Models
                     {
                         using var spkOrt = MakeIds2DSmall(spkId, 1, 1);
                         speakerEmbed = scope.Own(embeddings.CodecEmbed(spkOrt));
-                        speakerEmbedOwned = true;
                     }
                 }
                 else
@@ -106,7 +104,6 @@ namespace NeuralCodecs.Onnx.Models
                     var spk = voice.Value.SpeakerEmbedding.GetTensorDataAsSpan<float>();
                     speakerEmbed = scope.Own(OrtTensor.AllocFloat([1, 1, spk.Length]));
                     spk.CopyTo(speakerEmbed.GetTensorMutableDataAsSpan<float>());
-                    speakerEmbedOwned = true;
                 }
 
                 // Language and dialect handling
@@ -162,7 +159,7 @@ namespace NeuralCodecs.Onnx.Models
                 else
                 {
                     codecEmb = scope.Own(OrtTensor.ConcatSeq([ce0, speakerEmbed, ce1]));
-                    if (speakerEmbedOwned) speakerEmbed.Dispose();
+                    speakerEmbed.Dispose();
                 }
                 ce0.Dispose(); ce1.Dispose();
 
