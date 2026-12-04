@@ -11,9 +11,11 @@ using System.Text.Json;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Qwen3 TTS implementation providing high-quality text-to-speech synthesis with voice cloning
-/// support. Supports single generation, batch processing, and streaming synthesis with optional
-/// reference audio. Runs NeuralCodecs exports from python_tools/Qwen3/export_qwen3.py.
+/// Qwen3-TTS text-to-speech with voice cloning, built-in speakers or voices described by an
+/// instruction, depending on the model type. Supports single, batched and streaming generation.
+/// Runs the ONNX graphs written by python_tools/Qwen3/export_qwen3.py: a talker with a
+/// fixed-capacity KV cache, a code predictor that samples inside the graph, embedding lookups, an
+/// optional speaker encoder, and the 12 Hz codec.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
@@ -26,7 +28,6 @@ namespace NeuralCodecs.Onnx.Models;
 public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 {
     private readonly Qwen3TTSConfig _config;
-    private readonly Qwen3ExportConfig _exportConfig;
     private readonly Qwen3Talker _talker;
     private readonly Qwen3Codec _codec;
     private readonly OrtSession? _speakerSession;
@@ -39,8 +40,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     // Speaker encoder embedding dimension (from config)
     private readonly int _speakerEmbedDim;
 
-    // Speaker encoder pre-allocated output and IOBinding state, set when the export has a speaker
-    // encoder. It runs on a mel spectrogram computed in C#.
+    // Speaker encoder pre-allocated output and IOBinding state, set when the model has a speaker
+    // encoder graph. It runs on a mel spectrogram computed in C#.
     private OrtValue? _preSpeakerOutput;          // [1, D] - reused across calls
 
     private OrtIoBinding? _speakerIoBinding;
@@ -61,14 +62,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     internal Qwen3Codec Codec => _codec;
 
     /// <summary>
-    /// Gets the model settings read from config.json.
+    /// Gets the model settings read from config.json, with the ONNX graph settings from
+    /// qwen3_tts_config.json in <see cref="Qwen3TTSConfig.Onnx"/>.
     /// </summary>
     public Qwen3TTSConfig Config => _config;
-
-    /// <summary>
-    /// Gets the export settings read from qwen3_tts_config.json.
-    /// </summary>
-    public Qwen3ExportConfig ExportConfig => _exportConfig;
 
     /// <summary>
     /// Sample rate of the generated audio.
@@ -76,8 +73,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     public int SampleRate => _codec.OutputSampleRate;
 
     /// <summary>
-    /// Gets the largest <see cref="BatchSize"/> the export supports. It is 1 for exports of format
-    /// version 1, whose graphs have no batch dimension.
+    /// Gets the largest <see cref="BatchSize"/> the graphs support. It is 1 for graphs of format
+    /// version 1, which have no batch dimension.
     /// </summary>
     public int MaxBatchSize => _talker.MaxBatch;
 
@@ -111,37 +108,39 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     #region Construction
 
     /// <summary>
-    /// Loads a NeuralCodecs export variant that holds its own model config and tokenizer files.
+    /// Loads a model folder that holds the ONNX graphs, qwen3_tts_config.json, config.json and the
+    /// tokenizer files, as written by python_tools/Qwen3/export_qwen3.py.
     /// </summary>
-    /// <param name="exportDir">
-    /// Export variant folder with qwen3_tts_config.json, the graphs, config.json, vocab.json,
-    /// merges.txt and tokenizer_config.json, written by python_tools/Qwen3/export_qwen3.py.
+    /// <param name="onnxDir">
+    /// Folder with qwen3_tts_config.json, the graphs it lists, config.json, vocab.json, merges.txt
+    /// and tokenizer_config.json.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="codecDir">
     /// Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec"
-    /// folder is searched for in the export and its two parents.
+    /// folder is searched for in <paramref name="onnxDir"/> and its two parents.
     /// </param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded.</exception>
-    public Qwen3TTS(string exportDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
-        : this(exportDir, exportDir, runtimeOptions, codecDir)
+    public Qwen3TTS(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
+        : this(onnxDir, onnxDir, runtimeOptions, codecDir)
     {
     }
 
     /// <summary>
-    /// Loads a NeuralCodecs export variant with the model config and tokenizer files of another folder.
+    /// Loads the ONNX graphs of one folder with the config.json and tokenizer files of another.
     /// </summary>
     /// <param name="modelDir">
     /// Folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the
-    /// PyTorch checkpoint folder. Its model type and size must match the export.
+    /// PyTorch checkpoint folder. Its model type and size must match the graphs.
     /// </param>
     /// <param name="onnxDir">
-    /// Export variant folder with qwen3_tts_config.json, written by python_tools/Qwen3/export_qwen3.py.
+    /// Folder with qwen3_tts_config.json and the graphs it lists, written by
+    /// python_tools/Qwen3/export_qwen3.py.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="codecDir">
     /// Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec"
-    /// folder is searched for in the export and its two parents.
+    /// folder is searched for in <paramref name="onnxDir"/> and its two parents.
     /// </param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded.</exception>
     public Qwen3TTS(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
@@ -150,13 +149,17 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         Qwen3TTSConfig cfg;
         try
         {
-            cfg = Qwen3TTSConfig.Load(modelDir);
+            cfg = Qwen3TTSConfig.Load(modelDir, onnxDir);
             _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
             {
                 VocabPath = Path.Combine(modelDir, "vocab.json"),
                 MergesPath = Path.Combine(modelDir, "merges.txt"),
                 TokenizerConfigPath = Path.Combine(modelDir, "tokenizer_config.json")
             });
+        }
+        catch (ConfigurationException ex)
+        {
+            throw new LoadException(ex.Message, ex, "Qwen3TTS", onnxDir);
         }
         catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
@@ -170,15 +173,12 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
         try
         {
-            var export = Qwen3Export.Load(onnxDir);
-            CheckExportMatches(cfg, export.Config, modelDir, onnxDir);
-            _exportConfig = export.Config;
-            _talker = new Qwen3Talker(cfg.Talker, export, sessionOptions);
+            _talker = new Qwen3Talker(cfg, sessionOptions);
             _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
-            if (export.Has(Qwen3ExportConfig.SpeakerEncoder))
+            if (cfg.GraphPath(Qwen3TTSConfig.OnnxConfig.SpeakerEncoder) is { } speakerEncoder)
             {
-                _speakerSession = export.Open(Qwen3ExportConfig.SpeakerEncoder, sessionOptions);
+                _speakerSession = new OrtSession(speakerEncoder, sessionOptions);
                 _speakerInputNames = _speakerSession.InputNames;
                 _speakerOutputNames = _speakerSession.OutputNames;
                 InitSpeakerHotPath(_speakerSession);
@@ -194,26 +194,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>
-    /// Rejects an export made from another model type or size than config.json describes.
-    /// </summary>
-    /// <exception cref="LoadException">The export's source does not match config.json.</exception>
-    private static void CheckExportMatches(Qwen3TTSConfig config, Qwen3ExportConfig export, string modelDir, string onnxDir)
-    {
-        if (export.Source is not { } source)
-            return;
-        if ((source.TtsModelType is { } type && type != config.TtsModelType)
-            || (source.TtsModelSize is { } size && size != config.TtsModelSize))
-        {
-            throw new LoadException(
-                $"The export in {onnxDir} was made from a {source.TtsModelSize} {source.TtsModelType} model, " +
-                $"but {Path.Combine(modelDir, "config.json")} describes a {config.TtsModelSize} {config.TtsModelType} model.",
-                "Qwen3TTS", onnxDir);
-        }
-    }
-
-    /// <summary>
-    /// Finds the NeuralCodecs export for a model. Searches <paramref name="exportRoot"/> when given,
-    /// otherwise the model directory and its two parents, together with a "neuralcodecs" folder in each.
+    /// Finds the ONNX graph folder for a model from its size and type. The folders are named like
+    /// python_tools/Qwen3/export_qwen3.py names them, Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}.
+    /// Searches <paramref name="exportRoot"/> when given, otherwise the model directory and its two
+    /// parents, together with a "neuralcodecs" folder in each.
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json.</param>
     /// <param name="config">
@@ -221,10 +205,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// </param>
     /// <param name="preferGpu">Whether to prefer the CUDA variant over the CPU variants.</param>
     /// <param name="exportRoot">
-    /// Optional folder holding the exports as Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}.
+    /// Optional folder holding the graph folders as Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}.
     /// </param>
-    /// <returns>The export variant directory.</returns>
-    /// <exception cref="LoadException">config.json cannot be read, or no export exists.</exception>
+    /// <returns>The variant folder, which holds qwen3_tts_config.json.</returns>
+    /// <exception cref="LoadException">config.json cannot be read, or no graph folder exists.</exception>
     public static string ResolveOnnxDirectory(
         string modelDirectory,
         Qwen3TTSConfig? config = null,
@@ -241,15 +225,15 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             {
                 config = Qwen3TTSConfig.Load(modelDirectory);
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ConfigurationException)
             {
                 throw new LoadException($"Could not read {configPath}: {ex.Message}", ex, "Qwen3TTS", modelDirectory);
             }
         }
 
-        var folder = ExportFolderName(config)
+        var folder = GraphFolderName(config)
             ?? throw new LoadException(
-                $"config.json names model size '{config.TtsModelSize}' and type '{config.TtsModelType}', which no export covers.",
+                $"config.json names model size '{config.TtsModelSize}' and type '{config.TtsModelType}', which have no ONNX graphs.",
                 "Qwen3TTS", modelDirectory);
         var variants = preferGpu ? GpuVariants : CpuVariants;
         var searched = new List<string>();
@@ -260,7 +244,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
                 foreach (var root in roots)
                 {
                     var candidate = Path.Combine(root, folder + "-ONNX", variant);
-                    if (Qwen3Export.Exists(candidate))
+                    if (Qwen3TTSConfig.HasOnnxConfig(candidate))
                         return candidate;
                     searched.Add(candidate);
                 }
@@ -268,12 +252,14 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         }
 
         throw new LoadException(
-            $"No NeuralCodecs Qwen3-TTS export was found. Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
+            $"No Qwen3-TTS ONNX graph folder with {Qwen3TTSConfig.OnnxConfigFileName} was found. " +
+            $"Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
     }
 
     /// <summary>
-    /// Returns the folders that may hold exports, grouped by search level. Every variant is tried
-    /// at a level before the next level, so the nearest export wins over a preferred variant further up.
+    /// Returns the folders that may hold graph folders, grouped by search level. Every variant is
+    /// tried at a level before the next level, so the nearest folder wins over a preferred variant
+    /// further up.
     /// </summary>
     private static IEnumerable<string[]> ExportRoots(string modelDirectory, string? exportRoot)
     {
@@ -288,12 +274,12 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>
-    /// Folder that may hold the exports, next to the model directory or one of its two parents.
+    /// Folder that may hold the graph folders, next to the model directory or one of its two parents.
     /// </summary>
     internal const string ExportRootFolder = "neuralcodecs";
 
     /// <summary>
-    /// Variant folders of an export, in search order with and without a CUDA device.
+    /// Variant folders of a model's graphs, in search order with and without a CUDA device.
     /// </summary>
     internal static readonly string[] GpuVariants = ["cuda_fp16", "cpu_int8", "cpu_fp32"];
 
@@ -301,10 +287,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     internal static readonly string[] CpuVariants = ["cpu_int8", "cpu_fp32"];
 
     /// <summary>
-    /// Returns the export folder name for the model size and type, such as
+    /// Returns the graph folder name for the model size and type, without the -ONNX suffix, such as
     /// Qwen3-TTS-12Hz-0.6B-Base, or null when the config names neither.
     /// </summary>
-    private static string? ExportFolderName(Qwen3TTSConfig config)
+    private static string? GraphFolderName(Qwen3TTSConfig config)
     {
         var sizeName = config.TtsModelSize switch { "0b6" => "0.6B", "1b7" => "1.7B", _ => null };
         var typeName = config.TtsModelType switch

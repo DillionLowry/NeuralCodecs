@@ -1,15 +1,27 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Configuration for Qwen3-TTS, read from the model's config.json. Qwen3-TTS is an autoregressive
-/// text-to-speech model with a 12 Hz audio tokenizer (16 codebooks) and a transformer talker.
+/// Configuration for Qwen3-TTS, read from the model's config.json, and the settings of its ONNX
+/// graphs, read from qwen3_tts_config.json. Qwen3-TTS is an autoregressive text-to-speech model
+/// with a 12 Hz audio tokenizer (16 codebooks) and a transformer talker.
 /// </summary>
-/// <remarks>Use <see cref="Load"/> to read config.json from a model directory.</remarks>
+/// <remarks>
+/// Use <see cref="Load(string)"/> to read a folder that holds both files, or
+/// <see cref="Load(string, string)"/> when config.json is in another folder.
+/// </remarks>
 public class Qwen3TTSConfig
 {
+    /// <summary>
+    /// File name of the ONNX graph settings, which python_tools/Qwen3/export_qwen3.py writes next
+    /// to the graphs.
+    /// </summary>
+    public const string OnnxConfigFileName = "qwen3_tts_config.json";
+
     private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
         PropertyNameCaseInsensitive = false,
@@ -20,10 +32,24 @@ public class Qwen3TTSConfig
     };
 
     /// <summary>
-    /// Directory config.json was read from. Set by <see cref="Load"/>.
+    /// Directory config.json was read from. Set by <see cref="Load(string)"/>.
     /// </summary>
     [JsonIgnore]
     public string? ModelPath { get; set; }
+
+    /// <summary>
+    /// Directory of the ONNX graphs, which <see cref="Onnx"/> was read from. Set by
+    /// <see cref="Load(string)"/> when it reads qwen3_tts_config.json.
+    /// </summary>
+    [JsonIgnore]
+    public string? OnnxPath { get; set; }
+
+    /// <summary>
+    /// Settings of the ONNX graphs from qwen3_tts_config.json: their files, the talker's KV
+    /// capacity and the largest batch. Null when no qwen3_tts_config.json was read.
+    /// </summary>
+    [JsonIgnore]
+    public OnnxConfig? Onnx { get; set; }
 
     #region config.json
 
@@ -147,13 +173,56 @@ public class Qwen3TTSConfig
     #endregion Computed Properties
 
     /// <summary>
-    /// Reads config.json from a model directory.
+    /// Reads config.json from a model directory, and its qwen3_tts_config.json when it has one.
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json.</param>
-    /// <returns>The configuration, with <see cref="ModelPath"/> set to <paramref name="modelDirectory"/>.</returns>
+    /// <returns>
+    /// The configuration, with <see cref="ModelPath"/> set to <paramref name="modelDirectory"/>, and
+    /// <see cref="Onnx"/> and <see cref="OnnxPath"/> set when qwen3_tts_config.json exists.
+    /// </returns>
     /// <exception cref="FileNotFoundException">config.json does not exist.</exception>
     /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
+    /// <exception cref="ConfigurationException">
+    /// qwen3_tts_config.json is invalid or describes graphs of another model type or size.
+    /// </exception>
     public static Qwen3TTSConfig Load(string modelDirectory)
+    {
+        var config = ReadConfigJson(modelDirectory);
+        if (HasOnnxConfig(modelDirectory))
+            config.ReadOnnxConfig(modelDirectory);
+        return config;
+    }
+
+    /// <summary>
+    /// Reads config.json from <paramref name="modelDirectory"/> and qwen3_tts_config.json from
+    /// <paramref name="onnxDirectory"/>, and checks that the graphs were made from the model
+    /// config.json describes.
+    /// </summary>
+    /// <param name="modelDirectory">Directory containing config.json.</param>
+    /// <param name="onnxDirectory">Directory containing qwen3_tts_config.json and the ONNX graphs.</param>
+    /// <exception cref="FileNotFoundException">config.json or qwen3_tts_config.json does not exist.</exception>
+    /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
+    /// <exception cref="ConfigurationException">
+    /// qwen3_tts_config.json is invalid or describes graphs of another model type or size.
+    /// </exception>
+    public static Qwen3TTSConfig Load(string modelDirectory, string onnxDirectory)
+    {
+        var config = ReadConfigJson(modelDirectory);
+        if (!HasOnnxConfig(onnxDirectory))
+        {
+            var path = Path.Combine(onnxDirectory, OnnxConfigFileName);
+            throw new FileNotFoundException(
+                $"{path} does not exist. Export the model with python_tools/Qwen3/export_qwen3.py, or add the file " +
+                "to graphs exported before it with python_tools/Qwen3/migrate_config.py.", path);
+        }
+        config.ReadOnnxConfig(onnxDirectory);
+        return config;
+    }
+
+    /// <summary>Returns whether <paramref name="directory"/> holds a qwen3_tts_config.json.</summary>
+    public static bool HasOnnxConfig(string directory) => File.Exists(Path.Combine(directory, OnnxConfigFileName));
+
+    private static Qwen3TTSConfig ReadConfigJson(string modelDirectory)
     {
         var configPath = Path.Combine(modelDirectory, "config.json");
         if (!File.Exists(configPath))
@@ -166,13 +235,70 @@ public class Qwen3TTSConfig
     }
 
     /// <summary>
+    /// Reads and checks the qwen3_tts_config.json of <paramref name="onnxDirectory"/> and sets
+    /// <see cref="Onnx"/> and <see cref="OnnxPath"/>.
+    /// </summary>
+    private void ReadOnnxConfig(string onnxDirectory)
+    {
+        var path = Path.Combine(onnxDirectory, OnnxConfigFileName);
+        OnnxConfig onnx;
+        try
+        {
+            onnx = ModelConfigFile.Read<OnnxConfig>(path);
+            onnx.Validate();
+        }
+        catch (ConfigurationException ex)
+        {
+            throw new ConfigurationException($"Invalid {path}: {ex.Message}", ex);
+        }
+
+        // Graphs of one model type or size do not match the token ids and sizes of another.
+        if (onnx.Source is { } source
+            && ((source.TtsModelType is { } type && type != TtsModelType)
+                || (source.TtsModelSize is { } size && size != TtsModelSize)))
+        {
+            throw new ConfigurationException(
+                $"The graphs in {onnxDirectory} were made from a {source.TtsModelSize} {source.TtsModelType} model, " +
+                $"but {Path.Combine(ModelPath ?? onnxDirectory, "config.json")} describes a {TtsModelSize} {TtsModelType} model.",
+                nameof(OnnxSourceConfig.TtsModelType), source.TtsModelType);
+        }
+
+        Onnx = onnx;
+        OnnxPath = onnxDirectory;
+    }
+
+    /// <summary>
+    /// Returns the path of a graph that <see cref="Onnx"/> lists and whose file exists, or null.
+    /// </summary>
+    /// <param name="name">Graph name, such as <see cref="OnnxConfig.Talker"/>.</param>
+    internal string? GraphPath(string name)
+    {
+        if (Onnx is null || OnnxPath is null || !Onnx.Graphs.TryGetValue(name, out var graph))
+            return null;
+        var path = Path.Combine(OnnxPath, graph.Filename!);
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>Returns the path of a graph the model needs.</summary>
+    /// <param name="name">Graph name, such as <see cref="OnnxConfig.Talker"/>.</param>
+    /// <exception cref="LoadException">
+    /// No qwen3_tts_config.json was read, it does not list the graph, or the file is missing.
+    /// </exception>
+    internal string RequireGraph(string name) =>
+        GraphPath(name) ?? throw new LoadException(
+            OnnxPath is null
+                ? $"No {OnnxConfigFileName} was read, so the {name} graph cannot be found."
+                : $"The {name} graph is not listed in {Path.Combine(OnnxPath, OnnxConfigFileName)}, or its file is missing.",
+            "Qwen3TTS", OnnxPath);
+
+    /// <summary>
     /// Configuration for the Talker (decoder) model. Specifies codec tokens, language mappings,
     /// speaker IDs, and model architecture parameters.
     /// </summary>
     public class TalkerConfig
     {
         /// <summary>
-        /// Whether the attention projections have a bias. Informational for the ONNX export.
+        /// Whether the attention projections have a bias. Informational for the ONNX graphs.
         /// </summary>
         [JsonPropertyName("attention_bias")]
         public bool AttentionBias { get; set; } = false;
@@ -442,7 +568,7 @@ public class Qwen3TTSConfig
         public string ModelType { get; set; } = "qwen3_tts_talker_code_predictor";
 
         /// <summary>
-        /// Whether the attention projections have a bias. Informational for the ONNX export.
+        /// Whether the attention projections have a bias. Informational for the ONNX graphs.
         /// </summary>
         [JsonPropertyName("attention_bias")]
         public bool AttentionBias { get; set; } = false;
@@ -629,6 +755,119 @@ public class Qwen3TTSConfig
         /// Speaker encoder defaults for the 1.7B model.
         /// </summary>
         public static SpeakerEncoderConfig SpeakerEncoder1b7 => new() { EncoderDimension = 2048 };
+    }
+
+    /// <summary>
+    /// Settings of the ONNX graphs, read from qwen3_tts_config.json. Generation needs the talker,
+    /// code predictor and embedding graphs. Voice cloning also needs the speaker encoder.
+    /// </summary>
+    public sealed record OnnxConfig
+    {
+        /// <summary>Value of <see cref="Format"/> that python_tools/Qwen3/export_qwen3.py writes.</summary>
+        public const string FormatName = "neuralcodecs-qwen3-tts-onnx";
+
+        /// <summary>Graph names in <see cref="Graphs"/>.</summary>
+        public const string Talker = "talker", CodePredictor = "code_predictor", TextEmbed = "text_embed",
+            CodecEmbed = "codec_embed", ResidualEmbed = "residual_embed", SpeakerEncoder = "speaker_encoder";
+
+        private static readonly string[] RequiredGraphs = [Talker, CodePredictor, TextEmbed, CodecEmbed, ResidualEmbed];
+
+        /// <summary>
+        /// Name of the graph layout. Must be <see cref="FormatName"/>, since the inputs, outputs and
+        /// KV cache handling of other Qwen3-TTS ONNX graphs differ.
+        /// </summary>
+        [JsonPropertyName("format")]
+        public string? Format { get; init; }
+
+        /// <summary>
+        /// Graph layout version. Version 2 graphs have a batch dimension of up to <see cref="MaxBatch"/>.
+        /// Version 1 graphs have a batch of 1.
+        /// </summary>
+        [JsonPropertyName("format_version")]
+        public int FormatVersion { get; init; }
+
+        /// <summary>Largest batch of the talker and code predictor. Version 1 files omit it, which means 1.</summary>
+        [JsonPropertyName("max_batch")]
+        public int MaxBatch { get; init; } = 1;
+
+        /// <summary>The PyTorch checkpoint the graphs were made from.</summary>
+        [JsonPropertyName("source")]
+        public OnnxSourceConfig? Source { get; init; }
+
+        /// <summary>The graphs by name, such as <see cref="Talker"/>.</summary>
+        [JsonPropertyName("graphs")]
+        public Dictionary<string, OnnxGraphConfig> Graphs { get; init; } = [];
+
+        /// <summary>Largest KV capacity the rotary tables of the talker cover.</summary>
+        [JsonIgnore]
+        public int MaxPositions => Graphs?.TryGetValue(Talker, out var talker) == true ? talker?.MaxPositions ?? 0 : 0;
+
+        /// <summary>Checks that the settings describe graphs this library can run.</summary>
+        /// <exception cref="ConfigurationException">A value is missing or out of range.</exception>
+        public void Validate()
+        {
+            if (Format != FormatName)
+                throw new ConfigurationException(
+                    $"The Qwen3 graph format is '{Format}', but must be '{FormatName}'.", nameof(Format), Format);
+            if (FormatVersion is not (1 or 2))
+                throw new ConfigurationException(
+                    $"Qwen3 graph format version {FormatVersion} is not supported. Versions 1 and 2 are.",
+                    nameof(FormatVersion), FormatVersion.ToString());
+            if (MaxBatch < 1 || (FormatVersion == 1 && MaxBatch != 1))
+                throw new ConfigurationException(
+                    $"The Qwen3 graph MaxBatch is {MaxBatch}, but must be 1 for format version 1 and positive for version 2.",
+                    nameof(MaxBatch), MaxBatch.ToString());
+            if (Graphs is null)
+                throw new ConfigurationException("The Qwen3 graph settings list no graphs.", nameof(Graphs));
+
+            foreach (var name in RequiredGraphs)
+            {
+                if (!Graphs.ContainsKey(name))
+                    throw new ConfigurationException($"The Qwen3 graph settings do not list the {name} graph.", nameof(Graphs), name);
+            }
+            foreach (var (name, graph) in Graphs)
+            {
+                // Graphs are files of the settings' own folder, never paths that leave it.
+                if (string.IsNullOrWhiteSpace(graph?.Filename) || Path.GetFileName(graph.Filename) != graph.Filename)
+                    throw new ConfigurationException(
+                        $"The {name} graph must name a file in the folder of {OnnxConfigFileName}, but names '{graph?.Filename}'.",
+                        nameof(OnnxGraphConfig.Filename), graph?.Filename);
+            }
+            if (MaxPositions <= 0)
+                throw new ConfigurationException(
+                    "The talker graph must have a positive max_positions.",
+                    nameof(OnnxGraphConfig.MaxPositions), Graphs[Talker].MaxPositions?.ToString());
+        }
+    }
+
+    /// <summary>The PyTorch checkpoint ONNX graphs were made from.</summary>
+    public sealed record OnnxSourceConfig
+    {
+        /// <summary>Folder name of the checkpoint.</summary>
+        [JsonPropertyName("checkpoint")]
+        public string? Checkpoint { get; init; }
+
+        /// <summary>Model type: base, custom_voice or voice_design.</summary>
+        [JsonPropertyName("tts_model_type")]
+        public string? TtsModelType { get; init; }
+
+        /// <summary>Model size: 0b6 or 1b7.</summary>
+        [JsonPropertyName("tts_model_size")]
+        public string? TtsModelSize { get; init; }
+    }
+
+    /// <summary>One ONNX graph.</summary>
+    public sealed record OnnxGraphConfig
+    {
+        /// <summary>File name of the graph, in the folder of qwen3_tts_config.json.</summary>
+        [JsonPropertyName("filename")]
+        public string? Filename { get; init; }
+
+        /// <summary>
+        /// Largest KV cache capacity the talker's rotary tables cover. Set for the talker graph only.
+        /// </summary>
+        [JsonPropertyName("max_positions")]
+        public int? MaxPositions { get; init; }
     }
 }
 

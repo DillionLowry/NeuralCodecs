@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
@@ -6,7 +7,7 @@ using NeuralCodecs.Onnx.Sampling;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Generates code frames with the talker and code predictor of a NeuralCodecs export.
+/// Generates code frames with the Qwen3 talker and code predictor graphs.
 /// </summary>
 /// <remarks>
 /// Each frame takes one talker step and one code predictor call for all sequences together. The
@@ -15,27 +16,38 @@ namespace NeuralCodecs.Onnx.Models;
 /// <see cref="Random"/> in the same order as when it runs alone: the first code, then the code
 /// predictor's uniforms. A sequence that reaches the end token or its frame limit stops producing
 /// frames, and its rows keep running until every sequence is done. Prompts whose KV cache would
-/// exceed one buffer (see <see cref="StaticTalker.RowsThatFit"/>) run in consecutive groups.
+/// exceed one buffer (see <see cref="Qwen3StaticTalker.RowsThatFit"/>) run in consecutive groups.
 /// </remarks>
 internal sealed class Qwen3Talker : IDisposable
 {
     private readonly Qwen3TTSConfig.TalkerConfig _config;
-    private readonly StaticTalker _talker;
-    private readonly CodeFrame _frame;
+    private readonly Qwen3StaticTalker _talker;
+    private readonly Qwen3CodePredictor _frame;
     private readonly Qwen3Embeddings _embeddings;
     private readonly Random _random = new();
     private readonly int[] _suppressTokens;
 
-    public Qwen3Talker(Qwen3TTSConfig.TalkerConfig config, Qwen3Export export, OnnxRuntimeOptions runtimeOptions)
+    /// <param name="modelConfig">Model config with the ONNX graph settings read.</param>
+    /// <param name="runtimeOptions">Resolved runtime options.</param>
+    /// <exception cref="ArgumentException">The ONNX graph settings were not read.</exception>
+    /// <exception cref="LoadException">A graph is not listed or its file is missing.</exception>
+    public Qwen3Talker(Qwen3TTSConfig modelConfig, OnnxRuntimeOptions runtimeOptions)
     {
+        var onnx = modelConfig.Onnx
+            ?? throw new ArgumentException($"The config has no {Qwen3TTSConfig.OnnxConfigFileName} settings.", nameof(modelConfig));
+        var config = modelConfig.Talker;
         _config = config;
         _suppressTokens = BuildSuppressTokens(config.VocabSize, config.CodecEosTokenId);
         try
         {
-            _talker = StaticTalker.Open(export, runtimeOptions, config.HiddenSize, config.VocabSize);
-            _embeddings = new Qwen3Embeddings(export, runtimeOptions);
+            _talker = Qwen3StaticTalker.Open(
+                modelConfig.RequireGraph(Qwen3TTSConfig.OnnxConfig.Talker), runtimeOptions,
+                config.HiddenSize, config.VocabSize, onnx.MaxPositions, onnx.MaxBatch);
+            _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions);
             // The talker session may have fallen back to CPU, so this checks where it actually runs.
-            _frame = CodeFrame.Open(export, runtimeOptions, _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
+            _frame = Qwen3CodePredictor.Open(
+                modelConfig.RequireGraph(Qwen3TTSConfig.OnnxConfig.CodePredictor), runtimeOptions,
+                _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
         }
         catch
         {
@@ -49,7 +61,7 @@ internal sealed class Qwen3Talker : IDisposable
     /// <summary>Gets whether the talker's decode steps and the code predictor replay captured CUDA graphs.</summary>
     internal (bool Talker, bool CodePredictor) UsesCudaGraphs => (_talker.UsesCudaGraph, _frame.UsesCudaGraph);
 
-    /// <summary>Gets the embedding lookups of the export.</summary>
+    /// <summary>Gets the embedding lookups.</summary>
     public Qwen3Embeddings Embeddings => _embeddings;
 
     /// <summary>Gets the largest number of prompts one <see cref="GenerateCodes"/> call accepts.</summary>

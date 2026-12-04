@@ -1,11 +1,12 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Embedding lookups backed by the text_embed, codec_embed and residual_embed graphs of an export.
+/// Embedding lookups backed by the Qwen3 text_embed, codec_embed and residual_embed graphs.
 /// </summary>
 internal sealed class Qwen3Embeddings : IDisposable
 {
@@ -14,13 +15,16 @@ internal sealed class Qwen3Embeddings : IDisposable
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
 
-    public Qwen3Embeddings(Qwen3Export export, OnnxRuntimeOptions runtimeOptions)
+    /// <param name="config">Model config with the ONNX graph settings read.</param>
+    /// <param name="runtimeOptions">Resolved runtime options.</param>
+    /// <exception cref="LoadException">A graph is not listed or its file is missing.</exception>
+    public Qwen3Embeddings(Qwen3TTSConfig config, OnnxRuntimeOptions runtimeOptions)
     {
         try
         {
-            _text = export.Open(Qwen3ExportConfig.TextEmbed, runtimeOptions);
-            _codec = export.Open(Qwen3ExportConfig.CodecEmbed, runtimeOptions);
-            _residual = export.Open(Qwen3ExportConfig.ResidualEmbed, runtimeOptions);
+            _text = new OrtSession(config.RequireGraph(Qwen3TTSConfig.OnnxConfig.TextEmbed), runtimeOptions);
+            _codec = new OrtSession(config.RequireGraph(Qwen3TTSConfig.OnnxConfig.CodecEmbed), runtimeOptions);
+            _residual = new OrtSession(config.RequireGraph(Qwen3TTSConfig.OnnxConfig.ResidualEmbed), runtimeOptions);
         }
         catch
         {
