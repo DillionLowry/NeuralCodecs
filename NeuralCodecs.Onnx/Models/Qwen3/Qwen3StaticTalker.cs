@@ -356,7 +356,7 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
         catch
         {
-            step.Dispose(_plainOptions);
+            step.Release(_plainOptions);
             throw;
         }
         _steps[rows] = step;
@@ -366,7 +366,7 @@ internal sealed class Qwen3StaticTalker : IDisposable
     private void ReleaseBuffers()
     {
         foreach (var step in _steps.Values)
-            step.Dispose(_plainOptions);
+            step.Release(_plainOptions);
         _steps.Clear();
         foreach (var value in new[] { _lengthsHostAll, _logitsHostAll, _hiddenHostAll, _capacityHost })
             value?.Dispose();
@@ -409,7 +409,7 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
 
         /// <summary>Releases the binding, the tensors and the run options unless they are <paramref name="shared"/>.</summary>
-        public void Dispose(RunOptions shared)
+        public void Release(RunOptions shared)
         {
             Binding.Dispose();
             foreach (var value in _owned)

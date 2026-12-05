@@ -242,7 +242,7 @@ internal sealed class Qwen3CodePredictor : IDisposable
         }
         catch
         {
-            frame.Dispose(_plainOptions);
+            frame.Release(_plainOptions);
             throw;
         }
         _frames[rows] = frame;
@@ -259,7 +259,7 @@ internal sealed class Qwen3CodePredictor : IDisposable
     private void ReleaseBuffers()
     {
         foreach (var frame in _frames.Values)
-            frame.Dispose(_plainOptions);
+            frame.Release(_plainOptions);
         _frames.Clear();
         foreach (var value in _hostInputsAll)
             value.Dispose();
@@ -302,7 +302,7 @@ internal sealed class Qwen3CodePredictor : IDisposable
         }
 
         /// <summary>Releases the binding, the tensors and the run options unless they are <paramref name="shared"/>.</summary>
-        public void Dispose(RunOptions shared)
+        public void Release(RunOptions shared)
         {
             Binding.Dispose();
             foreach (var value in _owned)
