@@ -63,8 +63,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     internal Qwen3Codec Codec => _codec;
 
     /// <summary>
-    /// Gets the model settings read from config.json, with the ONNX graph settings from
-    /// qwen3_tts_config.json in <see cref="Qwen3TTSConfig.Onnx"/>.
+    /// Gets the model settings, with the ONNX graph settings in <see cref="Qwen3TTSConfig.Onnx"/>.
     /// </summary>
     public Qwen3TTSConfig Config => _config;
 
@@ -109,12 +108,11 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     #region Construction
 
     /// <summary>
-    /// Loads a model folder that holds the ONNX graphs, qwen3_tts_config.json, config.json and the
-    /// tokenizer files, as written by python_tools/Qwen3/export_qwen3.py.
+    /// Loads a graph folder that holds the ONNX graphs, their config.json and the tokenizer files,
+    /// as written by python_tools/Qwen3/export_qwen3.py.
     /// </summary>
     /// <param name="onnxDir">
-    /// Folder with qwen3_tts_config.json, the graphs it lists, config.json, vocab.json, merges.txt
-    /// and tokenizer_config.json.
+    /// Folder with config.json, the graphs it lists, vocab.json, merges.txt and tokenizer_config.json.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="codecDir">
@@ -128,14 +126,14 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>
-    /// Loads the ONNX graphs of one folder with the config.json and tokenizer files of another.
+    /// Loads the ONNX graphs of one folder with the model settings and tokenizer files of another.
     /// </summary>
     /// <param name="modelDir">
     /// Folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the
     /// PyTorch checkpoint folder. Its model type and size must match the graphs.
     /// </param>
     /// <param name="onnxDir">
-    /// Folder with qwen3_tts_config.json and the graphs it lists, written by
+    /// Graph folder with config.json and the graphs it lists, written by
     /// python_tools/Qwen3/export_qwen3.py.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
@@ -208,7 +206,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="exportRoot">
     /// Optional folder holding the graph folders as Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}.
     /// </param>
-    /// <returns>The variant folder, which holds qwen3_tts_config.json.</returns>
+    /// <returns>The variant folder, whose config.json has the graph settings.</returns>
     /// <exception cref="LoadException">config.json cannot be read, or no graph folder exists.</exception>
     public static string ResolveOnnxDirectory(
         string modelDirectory,
@@ -253,7 +251,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         }
 
         throw new LoadException(
-            $"No Qwen3-TTS ONNX graph folder with {Qwen3TTSConfig.OnnxConfigFileName} was found. " +
+            $"No Qwen3-TTS ONNX graph folder with a {Qwen3TTSConfig.ConfigFileName} of graph settings was found. " +
             $"Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
     }
 

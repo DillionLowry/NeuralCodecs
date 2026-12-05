@@ -175,11 +175,11 @@ public static partial class NeuralCodecs
     /// </summary>
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">
-    /// A folder with the ONNX graphs and qwen3_tts_config.json, which holds its own config.json and
-    /// tokenizer files, or a folder containing config.json, vocab.json, merges.txt and tokenizer_config.json.
+    /// A graph folder with the ONNX graphs, their config.json and the tokenizer files, or a folder
+    /// containing config.json, vocab.json, merges.txt and tokenizer_config.json, such as the PyTorch checkpoint.
     /// </param>
     /// <param name="onnxDirectory">
-    /// Folder with the ONNX graphs and qwen3_tts_config.json, or null to use <paramref name="path"/>
+    /// Graph folder with the ONNX graphs and their config.json, or null to use <paramref name="path"/>
     /// when it has them, or else find one from the model size and type with
     /// <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
     /// </param>

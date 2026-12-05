@@ -6,21 +6,20 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Configuration for Qwen3-TTS, read from the model's config.json, and the settings of its ONNX
-/// graphs, read from qwen3_tts_config.json. Qwen3-TTS is an autoregressive text-to-speech model
-/// with a 12 Hz audio tokenizer (16 codebooks) and a transformer talker.
+/// Configuration for Qwen3-TTS: the model settings (token ids, codec tokens, languages, speakers,
+/// layer sizes) and the settings of its ONNX graphs. Qwen3-TTS is an autoregressive
+/// text-to-speech model with a 12 Hz audio tokenizer (16 codebooks) and a transformer talker.
 /// </summary>
 /// <remarks>
-/// Use <see cref="Load(string)"/> to read a folder that holds both files, or
-/// <see cref="Load(string, string)"/> when config.json is in another folder.
+/// The config.json of a graph folder, written by python_tools/Qwen3/export_qwen3.py, holds both.
+/// Its graph settings are read into <see cref="Onnx"/>. The config.json of a PyTorch checkpoint
+/// holds only the model settings. Use <see cref="Load(string)"/> for one folder, or
+/// <see cref="Load(string, string)"/> to take the model settings from another folder.
 /// </remarks>
 public class Qwen3TTSConfig
 {
-    /// <summary>
-    /// File name of the ONNX graph settings, which python_tools/Qwen3/export_qwen3.py writes next
-    /// to the graphs.
-    /// </summary>
-    public const string OnnxConfigFileName = "qwen3_tts_config.json";
+    /// <summary>File name of the config in a graph folder and in a PyTorch checkpoint.</summary>
+    public const string ConfigFileName = "config.json";
 
     private static readonly JsonSerializerOptions s_jsonOptions = new()
     {
@@ -38,15 +37,15 @@ public class Qwen3TTSConfig
     public string? ModelPath { get; set; }
 
     /// <summary>
-    /// Directory of the ONNX graphs, which <see cref="Onnx"/> was read from. Set by
-    /// <see cref="Load(string)"/> when it reads qwen3_tts_config.json.
+    /// Directory of the ONNX graphs, whose config.json <see cref="Onnx"/> was read from. Set when
+    /// <see cref="Onnx"/> is.
     /// </summary>
     [JsonIgnore]
     public string? OnnxPath { get; set; }
 
     /// <summary>
-    /// Settings of the ONNX graphs from qwen3_tts_config.json: their files, the talker's KV
-    /// capacity and the largest batch. Null when no qwen3_tts_config.json was read.
+    /// Settings of the ONNX graphs: their files, the talker's KV capacity and the largest batch.
+    /// Null when the config.json read was a PyTorch checkpoint's.
     /// </summary>
     [JsonIgnore]
     public OnnxConfig? Onnx { get; set; }
@@ -173,18 +172,16 @@ public class Qwen3TTSConfig
     #endregion Computed Properties
 
     /// <summary>
-    /// Reads config.json from a model directory, and its qwen3_tts_config.json when it has one.
+    /// Reads the config.json of a graph folder or of a PyTorch checkpoint.
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json.</param>
     /// <returns>
     /// The configuration, with <see cref="ModelPath"/> set to <paramref name="modelDirectory"/>, and
-    /// <see cref="Onnx"/> and <see cref="OnnxPath"/> set when qwen3_tts_config.json exists.
+    /// <see cref="Onnx"/> and <see cref="OnnxPath"/> set when it is a graph folder.
     /// </returns>
     /// <exception cref="FileNotFoundException">config.json does not exist.</exception>
     /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
-    /// <exception cref="ConfigurationException">
-    /// qwen3_tts_config.json is invalid or describes graphs of another model type or size.
-    /// </exception>
+    /// <exception cref="ConfigurationException">The graph settings are invalid.</exception>
     public static Qwen3TTSConfig Load(string modelDirectory)
     {
         var config = ReadConfigJson(modelDirectory);
@@ -194,37 +191,64 @@ public class Qwen3TTSConfig
     }
 
     /// <summary>
-    /// Reads config.json from <paramref name="modelDirectory"/> and qwen3_tts_config.json from
-    /// <paramref name="onnxDirectory"/>, and checks that the graphs were made from the model
-    /// config.json describes.
+    /// Reads the model settings from the config.json of <paramref name="modelDirectory"/> and the
+    /// graph settings from the config.json of <paramref name="onnxDirectory"/>, and checks that the
+    /// graphs were made from the model the first describes.
     /// </summary>
-    /// <param name="modelDirectory">Directory containing config.json.</param>
-    /// <param name="onnxDirectory">Directory containing qwen3_tts_config.json and the ONNX graphs.</param>
-    /// <exception cref="FileNotFoundException">config.json or qwen3_tts_config.json does not exist.</exception>
+    /// <param name="modelDirectory">Directory containing config.json, such as a PyTorch checkpoint.</param>
+    /// <param name="onnxDirectory">Graph folder, with the ONNX graphs and their config.json.</param>
+    /// <exception cref="FileNotFoundException">
+    /// A config.json does not exist, or the one in <paramref name="onnxDirectory"/> has no graph settings.
+    /// </exception>
     /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
     /// <exception cref="ConfigurationException">
-    /// qwen3_tts_config.json is invalid or describes graphs of another model type or size.
+    /// The graph settings are invalid or describe graphs of another model type or size.
     /// </exception>
     public static Qwen3TTSConfig Load(string modelDirectory, string onnxDirectory)
     {
         var config = ReadConfigJson(modelDirectory);
         if (!HasOnnxConfig(onnxDirectory))
         {
-            var path = Path.Combine(onnxDirectory, OnnxConfigFileName);
+            var path = Path.Combine(onnxDirectory, ConfigFileName);
             throw new FileNotFoundException(
-                $"{path} does not exist. Export the model with python_tools/Qwen3/export_qwen3.py, or add the file " +
-                "to graphs exported before it with python_tools/Qwen3/migrate_config.py.", path);
+                $"{path} does not exist or has no ONNX graph settings. Export the model with " +
+                "python_tools/Qwen3/export_qwen3.py, or update older exports with python_tools/Qwen3/migrate_config.py.",
+                path);
         }
         config.ReadOnnxConfig(onnxDirectory);
         return config;
     }
 
-    /// <summary>Returns whether <paramref name="directory"/> holds a qwen3_tts_config.json.</summary>
-    public static bool HasOnnxConfig(string directory) => File.Exists(Path.Combine(directory, OnnxConfigFileName));
+    /// <summary>
+    /// Returns whether <paramref name="directory"/> is a graph folder: its config.json exists and
+    /// has a "format" entry, which the config.json of a PyTorch checkpoint lacks. A config.json
+    /// that is not valid JSON does not count.
+    /// </summary>
+    public static bool HasOnnxConfig(string directory)
+    {
+        var path = Path.Combine(directory, ConfigFileName);
+        if (!File.Exists(path))
+            return false;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var document = JsonDocument.Parse(stream, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("format", out _);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     private static Qwen3TTSConfig ReadConfigJson(string modelDirectory)
     {
-        var configPath = Path.Combine(modelDirectory, "config.json");
+        var configPath = Path.Combine(modelDirectory, ConfigFileName);
         if (!File.Exists(configPath))
             throw new FileNotFoundException($"config.json not found: {configPath}", configPath);
 
@@ -235,12 +259,12 @@ public class Qwen3TTSConfig
     }
 
     /// <summary>
-    /// Reads and checks the qwen3_tts_config.json of <paramref name="onnxDirectory"/> and sets
-    /// <see cref="Onnx"/> and <see cref="OnnxPath"/>.
+    /// Reads and checks the graph settings in the config.json of <paramref name="onnxDirectory"/>
+    /// and sets <see cref="Onnx"/> and <see cref="OnnxPath"/>.
     /// </summary>
     private void ReadOnnxConfig(string onnxDirectory)
     {
-        var path = Path.Combine(onnxDirectory, OnnxConfigFileName);
+        var path = Path.Combine(onnxDirectory, ConfigFileName);
         OnnxConfig onnx;
         try
         {
@@ -259,7 +283,7 @@ public class Qwen3TTSConfig
         {
             throw new ConfigurationException(
                 $"The graphs in {onnxDirectory} were made from a {source.TtsModelSize} {source.TtsModelType} model, " +
-                $"but {Path.Combine(ModelPath ?? onnxDirectory, "config.json")} describes a {TtsModelSize} {TtsModelType} model.",
+                $"but {Path.Combine(ModelPath ?? onnxDirectory, ConfigFileName)} describes a {TtsModelSize} {TtsModelType} model.",
                 nameof(OnnxSourceConfig.TtsModelType), source.TtsModelType);
         }
 
@@ -282,13 +306,13 @@ public class Qwen3TTSConfig
     /// <summary>Returns the path of a graph the model needs.</summary>
     /// <param name="name">Graph name, such as <see cref="OnnxConfig.Talker"/>.</param>
     /// <exception cref="LoadException">
-    /// No qwen3_tts_config.json was read, it does not list the graph, or the file is missing.
+    /// No graph settings were read, they do not list the graph, or the file is missing.
     /// </exception>
     internal string RequireGraph(string name) =>
         GraphPath(name) ?? throw new LoadException(
             OnnxPath is null
-                ? $"No {OnnxConfigFileName} was read, so the {name} graph cannot be found."
-                : $"The {name} graph is not listed in {Path.Combine(OnnxPath, OnnxConfigFileName)}, or its file is missing.",
+                ? $"No ONNX graph settings were read, so the {name} graph cannot be found."
+                : $"The {name} graph is not listed in {Path.Combine(OnnxPath, ConfigFileName)}, or its file is missing.",
             "Qwen3TTS", OnnxPath);
 
     /// <summary>
@@ -758,7 +782,7 @@ public class Qwen3TTSConfig
     }
 
     /// <summary>
-    /// Settings of the ONNX graphs, read from qwen3_tts_config.json. Generation needs the talker,
+    /// Settings of the ONNX graphs, read from the config.json of a graph folder. Generation needs the talker,
     /// code predictor and embedding graphs. Voice cloning also needs the speaker encoder.
     /// </summary>
     public sealed record OnnxConfig
@@ -830,7 +854,7 @@ public class Qwen3TTSConfig
                 // Graphs are files of the settings' own folder, never paths that leave it.
                 if (string.IsNullOrWhiteSpace(graph?.Filename) || Path.GetFileName(graph.Filename) != graph.Filename)
                     throw new ConfigurationException(
-                        $"The {name} graph must name a file in the folder of {OnnxConfigFileName}, but names '{graph?.Filename}'.",
+                        $"The {name} graph must name a file in the folder of its {ConfigFileName}, but names '{graph?.Filename}'.",
                         nameof(OnnxGraphConfig.Filename), graph?.Filename);
             }
             if (MaxPositions <= 0)
@@ -859,7 +883,7 @@ public class Qwen3TTSConfig
     /// <summary>One ONNX graph.</summary>
     public sealed record OnnxGraphConfig
     {
-        /// <summary>File name of the graph, in the folder of qwen3_tts_config.json.</summary>
+        /// <summary>File name of the graph, in the folder of its config.json.</summary>
         [JsonPropertyName("filename")]
         public string? Filename { get; init; }
 
