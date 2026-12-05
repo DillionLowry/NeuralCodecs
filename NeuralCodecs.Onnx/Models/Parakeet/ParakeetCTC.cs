@@ -25,7 +25,7 @@ namespace NeuralCodecs.Onnx.Models;
 public class ParakeetCTC : IAutomaticSpeechRecognition
 {
     private readonly OnnxSessionManager _sessionManager;
-    private InferenceSession? _session;
+    private readonly InferenceSession? _session;
     private readonly ParakeetConfig _config;
     private readonly string _modelPath;
     private readonly ParakeetCTCTokenizer? _tokenizer;
@@ -102,7 +102,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return merged;
     }
 
-    private ParakeetCTCTokenizer InitializeTokenizer(string modelPath)
+    private static ParakeetCTCTokenizer InitializeTokenizer(string modelPath)
     {
         // Hugging Face exports keep model.onnx in onnx/ and tokenizer.json in the parent folder.
         var modelDir = Path.GetDirectoryName(Path.GetFullPath(modelPath))!;

@@ -74,7 +74,7 @@ internal class UnicodeProcessor
     /// <summary>
     /// Preprocesses text by normalizing characters and whitespace.
     /// </summary>
-    private string PreprocessText(string text)
+    private static string PreprocessText(string text)
     {
         text = text.Normalize(NormalizationForm.FormKD);
 

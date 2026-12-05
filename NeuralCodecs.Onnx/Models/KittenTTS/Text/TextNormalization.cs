@@ -410,7 +410,7 @@ internal static partial class TextNormalizer
 
     public static string ExpandIpAddresses(string text)
     {
-        string Octet(string s) => string.Join(" ", s.Select(c => DigitWords[c]));
+        static string Octet(string s) => string.Join(" ", s.Select(c => DigitWords[c]));
         return IpAddressRegex().Replace(text,
             m => string.Join(" dot ", new[] { m.Groups[1], m.Groups[2], m.Groups[3], m.Groups[4] }
                 .Select(g => Octet(g.Value))));
@@ -418,8 +418,8 @@ internal static partial class TextNormalizer
 
     public static string ExpandPhoneNumbers(string text)
     {
-        string Digits(string s) => string.Join(" ", s.Select(c => DigitWords[c]));
-        string Join(params string[] groups) => string.Join(" ", groups.Select(Digits));
+        static string Digits(string s) => string.Join(" ", s.Select(c => DigitWords[c]));
+        static string Join(params string[] groups) => string.Join(" ", groups.Select(Digits));
 
         text = InternationalPhoneRegex().Replace(text,
             m => Join(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value));
