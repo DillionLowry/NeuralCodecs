@@ -55,6 +55,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     private readonly string[] _decoderInputs;
     private bool _disposed;
 
+    /// <summary>Loads a PocketTTS language bundle.</summary>
     /// <param name="modelsDirectory">
     /// A bundle directory, or a directory containing one folder per language.
     /// </param>

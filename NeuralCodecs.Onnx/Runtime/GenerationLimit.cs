@@ -3,9 +3,7 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>
-/// Reports generation that stopped at its length limit instead of at the end of speech. The audio
-/// of such a generation is usually cut off. Callers set <see cref="NeuralCodecs.Core.AudioResult.ReachedLengthLimit"/>
-/// from the result.
+/// Reports generation that stopped at its length limit instead of at the end of speech.
 /// </summary>
 internal static class GenerationLimit
 {

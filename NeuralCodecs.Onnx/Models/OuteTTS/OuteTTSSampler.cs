@@ -25,6 +25,7 @@ internal sealed class OuteTTSSampler
     private float[] _probabilities = [];
     private float[] _keys = [];
 
+    /// <summary>Creates a sampler from the generation options.</summary>
     /// <param name="options">Merged options, where every sampling value is set.</param>
     public OuteTTSSampler(OuteTTSGenerationOptions options)
     {

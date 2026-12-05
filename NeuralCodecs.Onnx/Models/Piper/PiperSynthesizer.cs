@@ -14,6 +14,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
+/// <summary>Piper text-to-speech.</summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one

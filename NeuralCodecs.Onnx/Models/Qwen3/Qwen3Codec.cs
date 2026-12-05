@@ -25,6 +25,7 @@ internal sealed class Qwen3Codec : IDisposable
     private readonly CpuFallbackSession _decoder;
     private readonly RunOptions _runOptions = new();
 
+    /// <summary>Locates the codec and creates its sessions.</summary>
     /// <param name="onnxDirectory">Folder of the talker graphs, used to search for the codec.</param>
     /// <param name="codecDirectory">
     /// Codec folder, or null to search for a <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> and its two parents.

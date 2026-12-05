@@ -44,6 +44,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     private readonly TextPreprocessor _preprocessor = new(new TextPreprocessorOptions { RemovePunctuation = false });
     private bool _disposed;
 
+    /// <summary>Loads KittenTTS from a model directory.</summary>
     /// <param name="modelDirectory">
     /// Directory containing kitten_config.json, voices.npz, and the ONNX model.
     /// </param>

@@ -35,6 +35,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     /// <inheritdoc/>
     public int SampleRate => _config.SampleRate;
 
+    /// <summary>Loads Supertonic from a model directory.</summary>
     /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and config files</param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
@@ -96,6 +97,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
 
     #region Voice Style Loading
 
+    /// <summary>Loads one voice style.</summary>
     /// <param name="voiceStylePath">Path to the voice style JSON file</param>
     /// <returns>Voice style containing TTL and DP embeddings</returns>
     public static SupertonicVoiceStyle LoadVoiceStyle(string voiceStylePath)
@@ -103,6 +105,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         return LoadVoiceStyles([voiceStylePath]);
     }
 
+    /// <summary>Loads several voice styles as one batch.</summary>
     /// <param name="voiceStylePaths">Paths to voice style JSON files</param>
     /// <returns>Combined voice style for batch processing</returns>
     public static SupertonicVoiceStyle LoadVoiceStyles(List<string> voiceStylePaths)

@@ -15,6 +15,7 @@ internal sealed class Qwen3Embeddings : IDisposable
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
 
+    /// <summary>Creates the text, codec and residual embedding sessions.</summary>
     /// <param name="config">Model config with the ONNX graph settings read.</param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
     /// <exception cref="LoadException">A graph is not listed or its file is missing.</exception>

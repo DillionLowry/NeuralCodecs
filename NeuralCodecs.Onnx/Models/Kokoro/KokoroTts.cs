@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
+/// <summary>Kokoro text-to-speech.</summary>
 /// <remarks>
 /// An instance is not safe for concurrent use. It reuses inference sessions, scratch buffers
 /// and I/O bindings between calls. Call it from one thread at a time or create one instance per thread.
@@ -24,6 +25,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     private readonly RunOptions _runOptions = new();
     private const string InputIdsKey = "input_ids";
 
+    /// <summary>Loads the Kokoro model, voices and phonemizer.</summary>
     /// <param name="modelPath">Path to the Kokoro ONNX model.</param>
     /// <param name="voicesPath">A voices archive, or a directory of raw .bin voices.</param>
     /// <param name="espeakConfig">Optional espeak-ng library and data paths.</param>
