@@ -297,9 +297,9 @@ public class Qwen3TTSConfig
     /// <param name="name">Graph name, such as <see cref="OnnxConfig.Talker"/>.</param>
     internal string? GraphPath(string name)
     {
-        if (Onnx is null || OnnxPath is null || !Onnx.Graphs.TryGetValue(name, out var graph))
+        if (Onnx is null || OnnxPath is null || Onnx.Graph(name) is not { Filename: { } filename })
             return null;
-        var path = Path.Combine(OnnxPath, graph.Filename!);
+        var path = Path.Combine(OnnxPath, filename);
         return File.Exists(path) ? path : null;
     }
 
@@ -782,15 +782,19 @@ public class Qwen3TTSConfig
     }
 
     /// <summary>
-    /// Settings of the ONNX graphs, read from the config.json of a graph folder. Generation needs the talker,
-    /// code predictor and embedding graphs. Voice cloning also needs the speaker encoder.
+    /// Settings of the ONNX graphs, read from the config.json of a graph folder. Settings of the
+    /// whole export are top-level entries. Each graph is listed in the "onnx" entry of the section
+    /// of the component it runs: talker_config for the talker and the text and codec embeddings,
+    /// talker_config.code_predictor_config for the code predictor and the residual embedding, and
+    /// speaker_encoder_config for the speaker encoder. Generation needs every graph except the
+    /// speaker encoder, which voice cloning also needs.
     /// </summary>
     public sealed record OnnxConfig
     {
         /// <summary>Value of <see cref="Format"/> that python_tools/Qwen3/export_qwen3.py writes.</summary>
         public const string FormatName = "neuralcodecs-qwen3-tts-onnx";
 
-        /// <summary>Graph names in <see cref="Graphs"/>.</summary>
+        /// <summary>Graph names, the keys of the "onnx" entries.</summary>
         public const string Talker = "talker", CodePredictor = "code_predictor", TextEmbed = "text_embed",
             CodecEmbed = "codec_embed", ResidualEmbed = "residual_embed", SpeakerEncoder = "speaker_encoder";
 
@@ -818,13 +822,34 @@ public class Qwen3TTSConfig
         [JsonPropertyName("source")]
         public OnnxSourceConfig? Source { get; init; }
 
-        /// <summary>The graphs by name, such as <see cref="Talker"/>.</summary>
-        [JsonPropertyName("graphs")]
-        public Dictionary<string, OnnxGraphConfig> Graphs { get; init; } = [];
+        /// <summary>Graphs of the talker section, with the code predictor section inside it.</summary>
+        [JsonPropertyName("talker_config")]
+        public OnnxTalkerSection? TalkerSection { get; init; }
+
+        /// <summary>Graphs of the speaker encoder section.</summary>
+        [JsonPropertyName("speaker_encoder_config")]
+        public OnnxSection? SpeakerEncoderSection { get; init; }
 
         /// <summary>Largest KV capacity the rotary tables of the talker cover.</summary>
         [JsonIgnore]
-        public int MaxPositions => Graphs?.TryGetValue(Talker, out var talker) == true ? talker?.MaxPositions ?? 0 : 0;
+        public int MaxPositions => Graph(Talker)?.MaxPositions ?? 0;
+
+        /// <summary>
+        /// Returns the settings of a graph from the section of its component, or null when that
+        /// section does not list it.
+        /// </summary>
+        /// <param name="name">Graph name, such as <see cref="Talker"/>.</param>
+        public OnnxGraphConfig? Graph(string name)
+        {
+            var section = name switch
+            {
+                Talker or TextEmbed or CodecEmbed => TalkerSection,
+                CodePredictor or ResidualEmbed => TalkerSection?.CodePredictorSection,
+                SpeakerEncoder => SpeakerEncoderSection,
+                _ => null
+            };
+            return section?.Graphs?.GetValueOrDefault(name);
+        }
 
         /// <summary>Checks that the settings describe graphs this library can run.</summary>
         /// <exception cref="ConfigurationException">A value is missing or out of range.</exception>
@@ -841,27 +866,47 @@ public class Qwen3TTSConfig
                 throw new ConfigurationException(
                     $"The Qwen3 graph MaxBatch is {MaxBatch}, but must be 1 for format version 1 and positive for version 2.",
                     nameof(MaxBatch), MaxBatch.ToString());
-            if (Graphs is null)
-                throw new ConfigurationException("The Qwen3 graph settings list no graphs.", nameof(Graphs));
 
             foreach (var name in RequiredGraphs)
             {
-                if (!Graphs.ContainsKey(name))
-                    throw new ConfigurationException($"The Qwen3 graph settings do not list the {name} graph.", nameof(Graphs), name);
-            }
-            foreach (var (name, graph) in Graphs)
-            {
-                // Graphs are files of the settings' own folder, never paths that leave it.
-                if (string.IsNullOrWhiteSpace(graph?.Filename) || Path.GetFileName(graph.Filename) != graph.Filename)
+                if (Graph(name) is null)
                     throw new ConfigurationException(
-                        $"The {name} graph must name a file in the folder of its {ConfigFileName}, but names '{graph?.Filename}'.",
-                        nameof(OnnxGraphConfig.Filename), graph?.Filename);
+                        $"The Qwen3 graph settings do not list the {name} graph. Configs that list their graphs in a " +
+                        "top-level \"graphs\" entry are updated by python_tools/Qwen3/migrate_config.py.",
+                        nameof(Graph), name);
+            }
+            foreach (var section in new OnnxSection?[] { TalkerSection, TalkerSection?.CodePredictorSection, SpeakerEncoderSection })
+            {
+                foreach (var (name, graph) in section?.Graphs ?? [])
+                {
+                    // Graphs are files of the settings' own folder, never paths that leave it.
+                    if (string.IsNullOrWhiteSpace(graph?.Filename) || Path.GetFileName(graph.Filename) != graph.Filename)
+                        throw new ConfigurationException(
+                            $"The {name} graph must name a file in the folder of its {ConfigFileName}, but names '{graph?.Filename}'.",
+                            nameof(OnnxGraphConfig.Filename), graph?.Filename);
+                }
             }
             if (MaxPositions <= 0)
                 throw new ConfigurationException(
                     "The talker graph must have a positive max_positions.",
-                    nameof(OnnxGraphConfig.MaxPositions), Graphs[Talker].MaxPositions?.ToString());
+                    nameof(OnnxGraphConfig.MaxPositions), Graph(Talker)!.MaxPositions?.ToString());
         }
+    }
+
+    /// <summary>The graphs a config section lists in its "onnx" entry.</summary>
+    public record OnnxSection
+    {
+        /// <summary>The graphs by name, such as <see cref="OnnxConfig.SpeakerEncoder"/>.</summary>
+        [JsonPropertyName("onnx")]
+        public Dictionary<string, OnnxGraphConfig>? Graphs { get; init; }
+    }
+
+    /// <summary>The graphs of the talker section and of the code predictor section inside it.</summary>
+    public sealed record OnnxTalkerSection : OnnxSection
+    {
+        /// <summary>Graphs of the code predictor section.</summary>
+        [JsonPropertyName("code_predictor_config")]
+        public OnnxSection? CodePredictorSection { get; init; }
     }
 
     /// <summary>The PyTorch checkpoint ONNX graphs were made from.</summary>

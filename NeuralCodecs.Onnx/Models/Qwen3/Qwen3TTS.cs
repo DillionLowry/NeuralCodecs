@@ -46,7 +46,6 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     private OrtValue? _preSpeakerOutput;          // [1, D] - reused across calls
 
     private OrtIoBinding? _speakerIoBinding;
-    private readonly bool _speakerGpuAvailable;
     private readonly string[] _speakerInputNames = [];
     private readonly string[] _speakerOutputNames = [];
     private readonly OrtValue[] _speakerInputArr = new OrtValue[1];
@@ -80,6 +79,16 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
     /// <summary>Default of <see cref="BatchSize"/>.</summary>
     public const int DefaultBatchSize = 16;
+
+    // Session settings that apply where the caller's runtime options leave them unset.
+    private static readonly OnnxRuntimeOptions SessionDefaults = new()
+    {
+        OptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+        ExecutionMode = ExecutionMode.ORT_SEQUENTIAL,
+        EnableMemoryPattern = true,
+        EnableCpuMemArena = true,
+        LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
+    };
 
     private int _batchSize;
 
@@ -166,9 +175,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         }
 
         _config = cfg;
-        var sessionOptions = Qwen3Runtime.Resolve(runtimeOptions);
+        // A CUDA request without a usable CUDA provider falls back to CPU per session, and each
+        // component reads the device of its own session.
+        var sessionOptions = OnnxRuntimeOptions.Resolve(runtimeOptions, SessionDefaults);
         _speakerEmbedDim = cfg.SpeakerEncoder?.EncoderDimension ?? 0;
-        _speakerGpuAvailable = Qwen3Runtime.UsesCuda(sessionOptions);
 
         try
         {
@@ -976,7 +986,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         _preSpeakerOutput = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
         _speakerOutputArr = [_preSpeakerOutput];
 
-        if (_speakerGpuAvailable)
+        if (OnnxSessionFactory.RunsOnCuda(speakerSession.Session))
         {
             try
             {
