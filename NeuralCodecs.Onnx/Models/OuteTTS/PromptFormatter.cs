@@ -53,7 +53,7 @@ internal static class SpecialTokens
 /// <summary>
 /// Formats prompts for OuteTTS model generation.
 /// </summary>
-internal partial class PromptFormatter
+internal static partial class PromptFormatter
 {
     /// <summary>
     /// Creates a basic prompt for text-only generation (no speaker).

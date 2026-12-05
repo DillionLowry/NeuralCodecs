@@ -19,7 +19,7 @@ internal readonly struct TokenInfo
 /// <summary>
 /// Loads the vocabulary of a Parakeet CTC export and decodes its token ids.
 /// </summary>
-internal class ParakeetCTCTokenizer : IDisposable
+internal sealed partial class ParakeetCTCTokenizer : IDisposable
 {
     public const string UnkToken = "<unk>";
 
@@ -75,7 +75,7 @@ internal class ParakeetCTCTokenizer : IDisposable
         _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
     }
 
-    private JsonDocument LoadTokenizerJson(string path)
+    private static JsonDocument LoadTokenizerJson(string path)
     {
         var json = File.ReadAllText(path);
         return JsonDocument.Parse(json);
@@ -418,7 +418,7 @@ internal class ParakeetCTCTokenizer : IDisposable
             [PadToken] = TestPadTokenId
         };
         BlankTokenId = TestPadTokenId;
-        _whitespaceRegex = new Regex(@"\s+", RegexOptions.Compiled);
+        _whitespaceRegex = WhiteSpaceRegex();
         _intArrayPool = ArrayPool<int>.Shared;
     }
 
@@ -430,6 +430,8 @@ internal class ParakeetCTCTokenizer : IDisposable
     public void Dispose()
     {
         _disposed = true;
-        GC.SuppressFinalize(this);
     }
+
+    [GeneratedRegex(@"\s+", RegexOptions.Compiled)]
+    private static partial Regex WhiteSpaceRegex();
 }

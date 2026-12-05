@@ -720,7 +720,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return (allC1, allC2);
     }
 
-    private class OuteTTSBatchGenerator : AsyncBatchGenerator<string, (int[] c1, int[] c2)>
+    private sealed class OuteTTSBatchGenerator : AsyncBatchGenerator<string, (int[] c1, int[] c2)>
     {
         private readonly OuteTTS _parent;
         private readonly OuteTTSGenerationOptions _options;
@@ -820,7 +820,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// Releases the managed resources when <paramref name="disposing"/> is true.
     /// </summary>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
-    protected void Dispose(bool disposing)
+    protected virtual void Dispose(bool disposing)
     {
         if (!_disposed && disposing)
         {
