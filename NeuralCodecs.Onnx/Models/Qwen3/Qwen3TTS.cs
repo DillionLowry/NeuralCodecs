@@ -62,7 +62,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     internal Qwen3Codec Codec => _codec;
 
     /// <summary>
-    /// Gets the model settings, with the ONNX graph settings in <see cref="Qwen3TTSConfig.Onnx"/>.
+    /// Gets the model settings, with the export settings in <see cref="Qwen3TTSConfig.Onnx"/>.
     /// </summary>
     public Qwen3TTSConfig Config => _config;
 
@@ -121,7 +121,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// as written by python_tools/Qwen3/export_qwen3.py.
     /// </summary>
     /// <param name="onnxDir">
-    /// Folder with config.json, the graphs it lists, vocab.json, merges.txt and tokenizer_config.json.
+    /// Folder with config.json, the graphs, vocab.json, merges.txt and tokenizer_config.json.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="codecDir">
@@ -142,7 +142,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// PyTorch checkpoint folder. Its model type and size must match the graphs.
     /// </param>
     /// <param name="onnxDir">
-    /// Graph folder with config.json and the graphs it lists, written by
+    /// Graph folder with config.json and the graphs, written by
     /// python_tools/Qwen3/export_qwen3.py.
     /// </param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
@@ -185,7 +185,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             _talker = new Qwen3Talker(cfg, sessionOptions);
             _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
-            if (cfg.GraphPath(Qwen3TTSConfig.OnnxConfig.SpeakerEncoder) is { } speakerEncoder)
+            if (cfg.GraphPath(Qwen3TTSConfig.SpeakerEncoderFile) is { } speakerEncoder)
             {
                 _speakerSession = new OrtSession(speakerEncoder, sessionOptions);
                 _speakerInputNames = _speakerSession.InputNames;
@@ -216,7 +216,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="exportRoot">
     /// Optional folder holding the graph folders as Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}.
     /// </param>
-    /// <returns>The variant folder, whose config.json has the graph settings.</returns>
+    /// <returns>The variant folder, which holds the talker graph.</returns>
     /// <exception cref="LoadException">config.json cannot be read, or no graph folder exists.</exception>
     public static string ResolveOnnxDirectory(
         string modelDirectory,
@@ -253,7 +253,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
                 foreach (var root in roots)
                 {
                     var candidate = Path.Combine(root, folder + "-ONNX", variant);
-                    if (Qwen3TTSConfig.HasOnnxConfig(candidate))
+                    if (Qwen3TTSConfig.IsGraphFolder(candidate))
                         return candidate;
                     searched.Add(candidate);
                 }
@@ -261,7 +261,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         }
 
         throw new LoadException(
-            $"No Qwen3-TTS ONNX graph folder with a {Qwen3TTSConfig.ConfigFileName} of graph settings was found. " +
+            $"No Qwen3-TTS ONNX graph folder with a {Qwen3TTSConfig.TalkerFile} was found. " +
             $"Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
     }
 

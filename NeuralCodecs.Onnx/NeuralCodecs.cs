@@ -206,7 +206,7 @@ public static partial class NeuralCodecs
         return Task.Run(() =>
         {
             var onnxPath = onnxDirectory
-                ?? (Models.Qwen3TTSConfig.HasOnnxConfig(path) ? path : Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu));
+                ?? (Models.Qwen3TTSConfig.IsGraphFolder(path) ? path : Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu));
             return new Models.Qwen3TTS(path, onnxPath, runtimeOptions, codecDirectory);
         }, cancellationToken);
     }
