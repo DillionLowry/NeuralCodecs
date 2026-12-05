@@ -58,7 +58,6 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     private readonly long[] _speakerBuffer = new long[1];
 
     private float[] _chunkSamples = [];
-    private int[] _chunkPhonemes = [];
     private int[] _chunkPhonemeIds = [];
     private int[] _chunkAlignments = [];
 
@@ -380,8 +379,6 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         audioSpan.CopyTo(_chunkSamples);
         int numSamples = audioSpan.Length;
 
-        _chunkPhonemes = nextPhonemes;
-
         if (_chunkPhonemeIds.Length < nextIds.Length)
         {
             _chunkPhonemeIds = new int[nextIds.Length];
@@ -402,7 +399,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
             Samples = _chunkSamples.AsSpan(0, numSamples),
             SampleRate = SampleRate,
             IsLast = _phonemeQueue.Count == 0,
-            Phonemes = _chunkPhonemes,
+            Phonemes = nextPhonemes,
             PhonemeIds = _chunkPhonemeIds.AsSpan(0, phonemeIdCount),
             Alignments = _chunkAlignments.AsSpan(0, numAlignments),
         };

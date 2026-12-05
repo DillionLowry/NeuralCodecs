@@ -275,8 +275,6 @@ public static class AudioFile
 
         public WaveFormat WaveFormat { get; }
 
-        public int Read(float[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
         public int Read(Span<float> buffer)
         {
             var needed = buffer.Length * _channels;
