@@ -45,13 +45,13 @@ internal static class ParakeetCtcDecoder
 
         switch (options.Strategy)
         {
-            case ParakeetDecodingStrategy.Greedy:
+            case DecodingStrategy.Greedy:
                 alignment = GreedyPath(logProbs, frames, vocabSize);
                 bestTokens = Collapse(alignment, blankId);
                 alternatives = [new TranscriptionHypothesis(tokenizer.Decode(bestTokens), PathLogProbability(logProbs, alignment, vocabSize))];
                 break;
 
-            case ParakeetDecodingStrategy.BeamSearch:
+            case DecodingStrategy.BeamSearch:
                 var hypotheses = PrefixBeamSearch(logProbs, frames, vocabSize, blankId, OptionChecks.Required(options.BeamWidth), OptionChecks.Required(options.LengthPenalty));
                 bestTokens = hypotheses[0].Tokens;
                 alignment = ForcedAlignment(logProbs, frames, vocabSize, blankId, bestTokens);

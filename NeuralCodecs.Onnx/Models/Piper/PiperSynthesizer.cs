@@ -10,7 +10,6 @@ using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -29,12 +28,6 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     private const int PhonemeBos = '^';
     private const int PhonemeEos = '$';
     private const int PhonemeSeparator = 0;
-
-    private const float DefaultLengthScale = 1.0f;
-    private const float DefaultNoiseScale = 0.667f;
-    private const float DefaultNoiseWScale = 0.8f;
-    private const int DefaultHopLength = 256;
-    private const int DefaultSampleRate = 22050;
 
     private const string IdsInput = "input";
     private const string LengthsInput = "input_lengths";
@@ -77,28 +70,32 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     /// <inheritdoc/>
     public int SampleRate { get; }
 
-    private PiperSynthesizer((InferenceSession Session, PiperVoiceConfigDto Config, EspeakPhonemizer Phonemizer) voice)
+    /// <summary>Settings read from the voice JSON file.</summary>
+    public PiperConfig Config { get; }
+
+    private PiperSynthesizer((InferenceSession Session, PiperConfig Config, EspeakPhonemizer Phonemizer) voice)
     {
         var (session, config, phonemizer) = voice;
         _session = session;
         _phonemizer = phonemizer;
+        Config = config;
         _outputNames = [.. session.OutputNames];
-        _espeakVoice = (config.Espeak?.Voice ?? "en-us").ToLowerInvariant();
+        _espeakVoice = config.EspeakVoice.ToLowerInvariant();
         // Whether a speaker id is fed depends on the graph. The config says how many there are.
         _hasSpeakerInput = session.InputMetadata.ContainsKey(SpeakerInput);
-        _numSpeakers = _hasSpeakerInput ? Math.Max(config.NumSpeakers, 1) : 1;
+        _numSpeakers = _hasSpeakerInput ? config.NumSpeakers : 1;
         if (!_hasSpeakerInput && config.NumSpeakers > 1)
             Trace.TraceWarning(
                 $"Piper: the voice config lists {config.NumSpeakers} speakers, but the model has no '{SpeakerInput}' input. Only speaker 0 is available.");
-        _hopLength = config.HopLength ?? DefaultHopLength;
-        SampleRate = config.Audio?.SampleRate ?? DefaultSampleRate;
+        _hopLength = config.HopLength;
+        SampleRate = config.SampleRate;
 
         DefaultOptions = new PiperGenerationOptions
         {
             SpeakerId = 0,
-            LengthScale = config.Inference?.LengthScale ?? DefaultLengthScale,
-            NoiseScale = config.Inference?.NoiseScale ?? DefaultNoiseScale,
-            NoiseWScale = config.Inference?.NoiseW ?? DefaultNoiseWScale
+            LengthScale = config.LengthScale,
+            NoiseScale = config.NoiseScale,
+            NoiseWScale = config.NoiseWScale
         };
 
         _lengthScale = OptionChecks.Required(DefaultOptions.LengthScale);
@@ -106,7 +103,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         _noiseWScale = OptionChecks.Required(DefaultOptions.NoiseWScale);
 
         var phonemeIdMap = new Dictionary<int, long[]>();
-        foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap!)
+        foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap)
         {
             int? codepoint = GetCodepoint(fromPhoneme);
             if (codepoint is not null)
@@ -134,7 +131,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     {
     }
 
-    private static (InferenceSession Session, PiperVoiceConfigDto Config, EspeakPhonemizer Phonemizer) Load(
+    private static (InferenceSession Session, PiperConfig Config, EspeakPhonemizer Phonemizer) Load(
         string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
@@ -150,12 +147,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         }
     }
 
-    private static (InferenceSession Session, PiperVoiceConfigDto Config, EspeakPhonemizer Phonemizer) LoadFiles(
+    private static (InferenceSession Session, PiperConfig Config, EspeakPhonemizer Phonemizer) LoadFiles(
         string modelPath, string configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions)
     {
         var config = ReadConfig(configPath);
 
-        var symbols = config.PhonemeIdMap!
+        var symbols = config.PhonemeIdMap
             .Where(pair => pair.Value.Length > 0)
             .ToDictionary(pair => pair.Key, pair => (int)pair.Value[0]);
         var phonemizer = new EspeakPhonemizer(new EspeakConfig { DataPath = espeakDataPath }, symbols);
@@ -187,31 +184,16 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         }
     }
 
-    private static PiperVoiceConfigDto ReadConfig(string configPath)
+    private static PiperConfig ReadConfig(string configPath)
     {
-        PiperVoiceConfigDto? config;
         try
         {
-            using FileStream configStream = File.OpenRead(configPath);
-            config = JsonSerializer.Deserialize(configStream, PiperJsonContext.Default.PiperVoiceConfigDto);
+            return PiperConfig.FromFile(configPath);
         }
-        catch (JsonException ex)
+        catch (ConfigurationException ex)
         {
-            throw new LoadException($"Failed to parse voice config '{configPath}': {ex.Message}", ex, "Piper", configPath);
+            throw new LoadException($"Voice config '{configPath}' is not usable: {ex.Message}", ex, "Piper", configPath);
         }
-
-        var problem = config switch
-        {
-            null => "it is null.",
-            { PhonemeIdMap: null or { Count: 0 } } => "it has no phoneme_id_map.",
-            _ when config.PhonemeIdMap.Values.Any(ids => ids is null) => "phoneme_id_map has a null entry.",
-            { Audio.SampleRate: <= 0 } => "audio.sample_rate must be positive.",
-            { HopLength: <= 0 } => "hop_length must be positive.",
-            _ => null
-        };
-        return problem is null
-            ? config!
-            : throw new LoadException($"Voice config '{configPath}' is not usable: {problem}", "Piper", configPath);
     }
 
     private static void CheckModel(InferenceSession session, string modelPath)

@@ -1,6 +1,7 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Asr;
+using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Onnx.Audio;
@@ -538,7 +539,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private List<EncoderOutput> RunModel(List<ReadOnlyMemory<float>> batch, ParakeetTranscriptionOptions options, CancellationToken cancellationToken)
     {
-        var padLeft = options.PaddingSide == ParakeetPaddingSide.Left;
+        var padLeft = options.PaddingSide == PaddingSide.Left;
         var paddingValue = OptionChecks.Required(options.PaddingValue);
 
         try
