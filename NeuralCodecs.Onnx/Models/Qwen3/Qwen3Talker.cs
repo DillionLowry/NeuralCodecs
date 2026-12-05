@@ -34,7 +34,7 @@ internal sealed class Qwen3Talker : IDisposable
     public Qwen3Talker(Qwen3TTSConfig modelConfig, OnnxRuntimeOptions runtimeOptions)
     {
         var onnx = modelConfig.Onnx
-            ?? throw new ArgumentException($"The config has no {Qwen3TTSConfig.OnnxConfigFileName} settings.", nameof(modelConfig));
+            ?? throw new ArgumentException("The config has no ONNX graph settings.", nameof(modelConfig));
         var config = modelConfig.Talker;
         _config = config;
         _suppressTokens = BuildSuppressTokens(config.VocabSize, config.CodecEosTokenId);

@@ -161,7 +161,8 @@ namespace NeuralCodecs.Onnx.Models
                     codecEmb = scope.Own(OrtTensor.ConcatSeq([ce0, speakerEmbed, ce1]));
                     speakerEmbed.Dispose();
                 }
-                ce0.Dispose(); ce1.Dispose();
+                ce0.Dispose(); 
+                ce1.Dispose();
 
                 var ceInfo = codecEmb.GetTensorTypeAndShape();
                 int codecEmbSeq = (int)ceInfo.Shape[1];
@@ -177,14 +178,13 @@ namespace NeuralCodecs.Onnx.Models
 
                 OrtValue talkerInput;
                 using (roleEmb)
+                {
                     talkerInput = scope.Own(OrtTensor.ConcatSeq([roleEmb, talkerEmbed]));
-                int talkerInputSeq = 3 + padRepeat + 1;
+                }
                 ttsBosEmbed.Dispose();
 
                 OrtValue finalEmbed;
-                int finalEmbedSeq;
                 OrtValue trailEmbed;
-                int trailSeq;
 
                 if (voice?.Codes is { } refCode)
                 {
@@ -202,9 +202,7 @@ namespace NeuralCodecs.Onnx.Models
                     scope.Own(iclOrt);
                     scope.Own(trailOrt);
                     finalEmbed = scope.Own(OrtTensor.ConcatSeq([talkerInput, iclOrt]));
-                    finalEmbedSeq = talkerInputSeq + iclS;
                     trailEmbed = trailOrt;
-                    trailSeq = trailS;
                     talkerInput.Dispose();
                     iclOrt.Dispose();
                 }
@@ -237,20 +235,15 @@ namespace NeuralCodecs.Onnx.Models
                         using var bosBlock = OrtTensor.Add(ttsPadEmbed, bosEmb);
 
                         finalEmbed = scope.Own(OrtTensor.ConcatSeq([header, textTailAdded, bosBlock]));
-                        finalEmbedSeq = talkerInputSeq + textTailLen + 1 + 1;
                         trailEmbed = scope.Own(OrtTensor.CloneFloat(ttsPadEmbed));
-                        trailSeq = 1;
                     }
                     else
                     {
-                        int tailLen = inputIds.Length - 5 - 4;
                         using var tailOrt = MakeIds2DOffset(inputIds, 4, inputIds.Length - 5);
                         using var tailEmb = embeddings.TextProject(tailOrt);
 
                         trailEmbed = scope.Own(OrtTensor.ConcatSeq([tailEmb, ttsEosEmbed]));
-                        trailSeq = tailLen + 1;
                         finalEmbed = scope.Own(OrtTensor.ConcatSeq([talkerInput, ttsFirst]));
-                        finalEmbedSeq = talkerInputSeq + 1;
                         talkerInput.Dispose();
                     }
                 }
@@ -264,7 +257,6 @@ namespace NeuralCodecs.Onnx.Models
                     using var instEmb = embeddings.TextProject(instOrt);
                     var prev = finalEmbed;
                     finalEmbed = scope.Own(OrtTensor.ConcatSeq([instEmb, prev]));
-                    finalEmbedSeq += inst.Length;
                     prev.Dispose();
                 }
 
