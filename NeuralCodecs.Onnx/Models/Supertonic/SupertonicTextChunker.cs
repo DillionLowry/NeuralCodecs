@@ -14,6 +14,7 @@ internal static partial class SupertonicTextChunker
     [GeneratedRegex(@"(?<!Mr\.|Mrs\.|Ms\.|Dr\.|Prof\.|Sr\.|Jr\.|Ph\.D\.|etc\.|e\.g\.|i\.e\.|vs\.|Inc\.|Ltd\.|Co\.|Corp\.|St\.|Ave\.|Blvd\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+")]
     private static partial Regex SentenceRegex();
 
+    /// <summary>Splits text into chunks at paragraph and sentence boundaries.</summary>
     /// <param name="text">Text to chunk</param>
     /// <param name="maxLen">Maximum chunk length in characters. Default: 300</param>
     /// <returns>List of text chunks</returns>

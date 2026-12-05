@@ -27,6 +27,7 @@ internal sealed class Qwen3Talker : IDisposable
     private readonly Random _random = new();
     private readonly int[] _suppressTokens;
 
+    /// <summary>Creates the talker, code predictor and embedding sessions.</summary>
     /// <param name="modelConfig">Model config with the ONNX graph settings read.</param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
     /// <exception cref="ArgumentException">The ONNX graph settings were not read.</exception>

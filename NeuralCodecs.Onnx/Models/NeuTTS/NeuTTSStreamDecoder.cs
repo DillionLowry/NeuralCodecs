@@ -43,6 +43,7 @@ internal sealed class NeuTTSStreamDecoder
     private int _emitted;
     private float[]? _tail;
 
+    /// <summary>Creates a decoder for one generation stream.</summary>
     /// <param name="decoder">The NeuCodec decoder.</param>
     /// <param name="context">
     /// Codes that precede the generated ones (the reference codes). They give the first chunk its

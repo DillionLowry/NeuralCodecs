@@ -20,6 +20,7 @@ internal sealed class RowBuffer : IDisposable
     private readonly long[] _rowShape;
     private readonly long _rowBytes;
 
+    /// <summary>Allocates a buffer of equally shaped rows.</summary>
     /// <param name="allocator">Allocator of the memory, such as a session's CUDA allocator or the CPU allocator.</param>
     /// <param name="type">Element type.</param>
     /// <param name="rows">Number of rows.</param>

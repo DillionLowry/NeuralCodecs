@@ -178,6 +178,7 @@ internal static class OrpheusTokenConverter
     {
         private bool _disposed;
 
+        /// <summary>Creates a converter.</summary>
         /// <param name="maxTokens">Unused. Kept for source compatibility.</param>
         public ReusableConverter(int maxTokens = 4096)
         {

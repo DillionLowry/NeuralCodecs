@@ -66,6 +66,9 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// folder, and without one picks <see cref="SNACConfig.SNAC24kHz"/> for a three-level model and
     /// <see cref="SNACConfig.SNAC44kHz"/> for a four-level model.
     /// </param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// </param>
     /// <exception cref="ArgumentNullException">A path is null.</exception>
     /// <exception cref="LoadException">
     /// A model file is missing, or <paramref name="config"/> has a different number of levels than the model.
@@ -88,6 +91,9 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// The export's settings. Null reads the config.json next to the decoder or in its parent
     /// folder, and without one picks <see cref="SNACConfig.SNAC24kHz"/> for a three-level model and
     /// <see cref="SNACConfig.SNAC44kHz"/> for a four-level model.
+    /// </param>
+    /// <param name="runtimeOptions">
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
     /// <exception cref="LoadException">

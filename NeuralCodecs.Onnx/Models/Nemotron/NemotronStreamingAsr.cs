@@ -37,6 +37,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     private readonly object _streamsLock = new();
     private bool _disposed;
 
+    /// <summary>Loads the Nemotron streaming recognizer from a GenAI model directory.</summary>
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default.</param>

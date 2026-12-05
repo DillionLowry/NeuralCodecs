@@ -52,6 +52,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     private readonly Func<float[], int, string>? _transcriber;
     private bool _disposed;
 
+    /// <summary>Loads OmniVoice from its export and core directories.</summary>
     /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.</param>
     /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to "{modelDirectory}-Bidirectional".</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>

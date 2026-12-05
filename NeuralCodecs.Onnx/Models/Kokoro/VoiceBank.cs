@@ -18,6 +18,7 @@ internal sealed class VoiceBank
     /// <summary>Voice names in ordinal order.</summary>
     public IReadOnlyList<string> Names { get; }
 
+    /// <summary>Returns the style bank of the named voice.</summary>
     /// <exception cref="ArgumentException">No voice has this name.</exception>
     public StyleBank GetStyleBank(string name) =>
         _voices.TryGetValue(name, out var bank)

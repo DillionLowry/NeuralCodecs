@@ -26,6 +26,7 @@ internal static class SpeakerProfileBuilder
     private const double MaxSeconds = 20;
     private const double RecommendedSeconds = 15;
 
+    /// <summary>Builds a speaker profile from reference audio and its word timings.</summary>
     /// <param name="audio">Mono audio at <see cref="SampleRate"/>.</param>
     /// <param name="words">Words in the order they are spoken.</param>
     /// <param name="transcript">Transcript of the audio. Null joins the words with spaces.</param>

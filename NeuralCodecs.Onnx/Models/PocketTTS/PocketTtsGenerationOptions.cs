@@ -117,6 +117,7 @@ public sealed class PocketTtsVoice : IDisposable
 
     internal PocketTtsVoice(PocketTtsState state) => _state = state;
 
+    /// <summary>The model state that holds the voice conditioning.</summary>
     /// <exception cref="ObjectDisposedException">The voice was disposed.</exception>
     internal PocketTtsState State
     {

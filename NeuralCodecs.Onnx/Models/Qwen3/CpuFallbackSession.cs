@@ -19,6 +19,7 @@ internal sealed class CpuFallbackSession : IDisposable
     private readonly OrtSession _session;
     private OrtSession? _cpuSession;
 
+    /// <summary>Creates the primary session. The CPU session is created only if needed.</summary>
     /// <param name="path">Model file.</param>
     /// <param name="runtimeOptions">Resolved runtime options for the GPU session.</param>
     /// <param name="description">Model name used in the fallback warning, such as "Qwen3 decoder".</param>
