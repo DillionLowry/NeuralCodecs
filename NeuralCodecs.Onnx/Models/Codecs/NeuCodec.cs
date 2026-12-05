@@ -50,7 +50,6 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// Audio samples per speech code (20 ms at 24 kHz).
     /// </summary>
     public const int HopLength = 480;
-    private const int MaxStackAllocSize = 256;
 
     /// <summary>
     /// Gets the configuration the codec was created with.

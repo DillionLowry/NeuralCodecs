@@ -14,6 +14,7 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
+/// <summary>NeuTTS voice-cloning text-to-speech with a NeuCodec decoder.</summary>
 /// <remarks>
 /// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
 /// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
@@ -27,7 +28,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     private readonly NeuTTSPhonemizer _phonemizer;
     private readonly NeuCodec? _neuCodecDecoder;
     private readonly string _modelPath;
-    private readonly string? _codecModelPath;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
     private bool _disposed;
@@ -70,7 +70,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         ThrowIfCodecMissing(codecModelPath);
 
         _modelPath = modelPath;
-        _codecModelPath = codecModelPath;
 
         _ownsModel = true;
         _ownsDecoder = true;
@@ -128,7 +127,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         ThrowIfCodecMissing(codecModelPath);
 
         _modelPath = string.Empty;
-        _codecModelPath = codecModelPath;
 
         _ownsModel = ownsModel;
         _ownsDecoder = true;
@@ -173,7 +171,6 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             throw new ArgumentNullException(nameof(decoder));
 
         _modelPath = string.Empty;
-        _codecModelPath = null;
 
         _ownsModel = ownsModel;
         _ownsDecoder = ownsDecoder;
@@ -1016,7 +1013,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             OptionChecks.Required(options.MaxNewTokens), OptionChecks.Required(options.MinNewTokens), MaxContextTokens,
             beams: null, options.PastPresentShareBuffer);
         GenAiSearchOptions.ApplySampling(generatorParams, options);
-        return GenAiSearchOptions.MaxLength(promptLength, options.MaxNewTokens.Value, MaxContextTokens);
+        return GenAiSearchOptions.MaxLength(promptLength, OptionChecks.Required(options.MaxNewTokens), MaxContextTokens);
     }
 
     #endregion Private Methods
