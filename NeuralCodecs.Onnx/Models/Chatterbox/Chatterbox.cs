@@ -65,7 +65,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     // releases the sessions. A run that overlaps Dispose therefore ends with
     // ObjectDisposedException instead of reaching a released session. It does not make the
     // instance safe for concurrent use.
-    private readonly object _lifetimeLock = new();
+    private readonly Lock _lifetimeLock = new();
     private readonly Random _random = new();
     private volatile bool _disposed;
 

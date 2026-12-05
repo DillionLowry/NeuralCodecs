@@ -34,7 +34,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     private readonly GenAiTokenizer _tokenizer;
     private readonly int? _languageIndex;
     private readonly HashSet<NemotronAsrStream> _streams = [];
-    private readonly object _streamsLock = new();
+    private readonly Lock _streamsLock = new();
     private bool _disposed;
 
     /// <summary>Loads the Nemotron streaming recognizer from a GenAI model directory.</summary>

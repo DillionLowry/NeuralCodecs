@@ -11,7 +11,7 @@ internal class NeuTTSPhonemizer : IDisposable
 {
     private readonly EspeakPhonemizer _espeak;
     private readonly Dictionary<string, string> _phonemizationCache;
-    private readonly object _cacheLock = new object();
+    private readonly Lock _cacheLock = new();
     private readonly int _maxCacheSize;
     private bool _disposed = false;
 

@@ -32,8 +32,8 @@ public sealed class EspeakConfig
 public sealed class EspeakPhonemizer
 {
     private const string Punctuation = ".,!?;:";
-    private static readonly object InitLock = new();
-    private static readonly object PhonemizeLock = new();
+    private static readonly Lock InitLock = new();
+    private static readonly Lock PhonemizeLock = new();
     private static readonly Regex PunctuationSplit = new("([.,!?;:])", RegexOptions.Compiled);
     private static bool _initialized;
 
