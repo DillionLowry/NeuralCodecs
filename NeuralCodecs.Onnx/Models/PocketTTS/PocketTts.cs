@@ -13,17 +13,6 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Selects the quantized or full-precision generator and decoder graphs.
-/// </summary>
-public enum PocketTtsPrecision
-{
-    /// <summary>Int8 quantized graphs.</summary>
-    Int8,
-    /// <summary>Full-precision graphs.</summary>
-    Fp32
-}
-
-/// <summary>
 /// Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.
 /// </summary>
 /// <remarks>
@@ -73,21 +62,29 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// Language bundle to load. A date written with underscores, as in english_2026_04, also
     /// matches the bundle name english_2026-04.
     /// </param>
-    /// <param name="precision">Graph precision. Int8 uses quantized graphs, and Fp32 uses full-precision graphs.</param>
+    /// <param name="precision">
+    /// Precision of the generator and decoder graphs: <see cref="ModelPrecision.Int8"/> for the
+    /// quantized graphs, or <see cref="ModelPrecision.Fp32"/>. Int8 uses an Fp32 graph where the
+    /// bundle has no quantized one.
+    /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
     /// </param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The bundle is missing or cannot be loaded.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="precision"/> is not Int8 or Fp32.</exception>
     public PocketTts(
         string modelsDirectory,
         string language = DefaultLanguage,
-        PocketTtsPrecision precision = PocketTtsPrecision.Int8,
+        ModelPrecision precision = ModelPrecision.Int8,
         OnnxRuntimeOptions? runtimeOptions = null,
         string? voicesDirectory = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelsDirectory);
         ArgumentException.ThrowIfNullOrEmpty(language);
+        if (precision is not (ModelPrecision.Int8 or ModelPrecision.Fp32))
+            throw new ArgumentOutOfRangeException(nameof(precision), precision,
+                "Pocket TTS bundles have Int8 and Fp32 graphs only.");
 
         try
         {
@@ -756,9 +753,9 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         return session;
     }
 
-    private string ResolveModelFile(string stem, PocketTtsPrecision precision)
+    private string ResolveModelFile(string stem, ModelPrecision precision)
     {
-        if (precision == PocketTtsPrecision.Int8 && File.Exists(Path.Combine(_bundleDirectory, $"{stem}_int8.onnx")))
+        if (precision == ModelPrecision.Int8 && File.Exists(Path.Combine(_bundleDirectory, $"{stem}_int8.onnx")))
             return $"{stem}_int8.onnx";
         if (File.Exists(Path.Combine(_bundleDirectory, $"{stem}.onnx")))
             return $"{stem}.onnx";

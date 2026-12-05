@@ -1,27 +1,8 @@
 using NeuralCodecs.Core.Asr;
+using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
-
-/// <summary>CTC decoding strategy of Parakeet.</summary>
-public enum ParakeetDecodingStrategy
-{
-    /// <summary>Best path: the most likely id per frame.</summary>
-    Greedy,
-
-    /// <summary>CTC prefix beam search, with <see cref="ParakeetTranscriptionOptions.BeamWidth"/> prefixes.</summary>
-    BeamSearch
-}
-
-/// <summary>Side on which shorter items of a batch are padded.</summary>
-public enum ParakeetPaddingSide
-{
-    /// <summary>Padding after the audio.</summary>
-    Right,
-
-    /// <summary>Padding before the audio.</summary>
-    Left
-}
 
 /// <summary>
 /// Per-call Parakeet settings: decoding, the details of the result, windowing of long audio and
@@ -30,8 +11,8 @@ public enum ParakeetPaddingSide
 /// </summary>
 public sealed record ParakeetTranscriptionOptions
 {
-    /// <summary>Decoding strategy. Default: <see cref="ParakeetDecodingStrategy.Greedy"/>.</summary>
-    public ParakeetDecodingStrategy? Strategy { get; init; }
+    /// <summary>Decoding strategy. Default: <see cref="DecodingStrategy.Greedy"/>.</summary>
+    public DecodingStrategy? Strategy { get; init; }
 
     /// <summary>Number of prefixes kept per frame by beam search. Ignored by greedy decoding. Default: 1.</summary>
     public int? BeamWidth { get; init; }
@@ -105,8 +86,8 @@ public sealed record ParakeetTranscriptionOptions
     /// </summary>
     public int? BatchSize { get; init; }
 
-    /// <summary>Side on which shorter items of a batch are padded. Default: <see cref="ParakeetPaddingSide.Right"/>.</summary>
-    public ParakeetPaddingSide? PaddingSide { get; init; }
+    /// <summary>Side on which shorter items of a batch are padded. Default: <see cref="Core.Configuration.PaddingSide.Right"/>.</summary>
+    public PaddingSide? PaddingSide { get; init; }
 
     /// <summary>
     /// Feature value written into padded frames of a batch. The features are normalized per
@@ -119,7 +100,7 @@ public sealed record ParakeetTranscriptionOptions
     /// <summary>The defaults of every Parakeet model.</summary>
     internal static ParakeetTranscriptionOptions ModelDefaults { get; } = new()
     {
-        Strategy = ParakeetDecodingStrategy.Greedy,
+        Strategy = DecodingStrategy.Greedy,
         BeamWidth = 1,
         LengthPenalty = 0f,
         MaxAlternatives = 1,
@@ -130,7 +111,7 @@ public sealed record ParakeetTranscriptionOptions
         MaxDuration = 60f,
         MinDuration = 0.1f,
         BatchSize = 1,
-        PaddingSide = ParakeetPaddingSide.Right,
+        PaddingSide = Core.Configuration.PaddingSide.Right,
         PaddingValue = 0f
     };
 
@@ -189,7 +170,7 @@ public sealed record ParakeetTranscriptionOptions
     /// <summary>Greedy decoding with a batch size of one.</summary>
     public static ParakeetTranscriptionOptions Fast => new()
     {
-        Strategy = ParakeetDecodingStrategy.Greedy,
+        Strategy = DecodingStrategy.Greedy,
         BeamWidth = 1,
         BatchSize = 1
     };
@@ -197,7 +178,7 @@ public sealed record ParakeetTranscriptionOptions
     /// <summary>Beam search over 5 prefixes, with timestamps, confidence scores and 5 alternatives.</summary>
     public static ParakeetTranscriptionOptions HighAccuracy => new()
     {
-        Strategy = ParakeetDecodingStrategy.BeamSearch,
+        Strategy = DecodingStrategy.BeamSearch,
         BeamWidth = 5,
         MaxAlternatives = 5,
         ReturnConfidenceScores = true,
