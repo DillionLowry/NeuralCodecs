@@ -16,16 +16,16 @@ internal sealed class Qwen3Embeddings : IDisposable
     private readonly RunOptions _runOptions = new();
 
     /// <summary>Creates the text, codec and residual embedding sessions.</summary>
-    /// <param name="config">Model config with the ONNX graph settings read.</param>
+    /// <param name="config">Model config with the graph folder read.</param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
-    /// <exception cref="LoadException">A graph is not listed or its file is missing.</exception>
+    /// <exception cref="LoadException">A graph file is missing.</exception>
     public Qwen3Embeddings(Qwen3TTSConfig config, OnnxRuntimeOptions runtimeOptions)
     {
         try
         {
-            _text = new OrtSession(config.RequireGraph(Qwen3TTSConfig.OnnxConfig.TextEmbed), runtimeOptions);
-            _codec = new OrtSession(config.RequireGraph(Qwen3TTSConfig.OnnxConfig.CodecEmbed), runtimeOptions);
-            _residual = new OrtSession(config.RequireGraph(Qwen3TTSConfig.OnnxConfig.ResidualEmbed), runtimeOptions);
+            _text = new OrtSession(config.RequireGraph(Qwen3TTSConfig.TextEmbedFile), runtimeOptions);
+            _codec = new OrtSession(config.RequireGraph(Qwen3TTSConfig.CodecEmbedFile), runtimeOptions);
+            _residual = new OrtSession(config.RequireGraph(Qwen3TTSConfig.ResidualEmbedFile), runtimeOptions);
         }
         catch
         {
