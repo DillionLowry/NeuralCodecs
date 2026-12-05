@@ -42,11 +42,12 @@ internal sealed class Qwen3Embeddings : IDisposable
     public OrtValue CodecEmbed(OrtValue inputIds) => Embed(_codec, "codec_ids", inputIds);
 
     /// <summary>Sums all code-group embeddings of each frame, returning [1,Frames,D].</summary>
-    public OrtValue SumCodeEmbeddings((long[] Data, int Frames, int Groups) codes, int hiddenSize)
+    public OrtValue SumCodeEmbeddings((long[] Data, int Frames, int Groups) codes)
     {
         using var ids = OrtTensor.FromLong(codes.Data, [codes.Frames, codes.Groups]);
         var feeds = new Dictionary<string, OrtValue>(1) { ["codec_ids"] = ids };
         using var results = _residual.Run(_runOptions, feeds);
+        long hiddenSize = results[0].GetTensorTypeAndShape().Shape[^1];
         return OrtTensor.CloneFloat(results[0], [1, codes.Frames, hiddenSize]);
     }
 

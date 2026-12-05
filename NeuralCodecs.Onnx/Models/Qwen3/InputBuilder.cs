@@ -76,9 +76,6 @@ namespace NeuralCodecs.Onnx.Models
                 using var ttsSpecialOrt = MakeIds2D(ttsSpecialIds, 1, 3);
                 using var ttsEmbedsFull = embeddings.TextProject(ttsSpecialOrt);
 
-                var fullInfo = ttsEmbedsFull.GetTensorTypeAndShape();
-                int D = (int)fullInfo.Shape[2];
-
                 var ttsBosEmbed = scope.Own(OrtTensor.SliceSeq(ttsEmbedsFull, 0, 1));
                 var ttsEosEmbed = scope.Own(OrtTensor.SliceSeq(ttsEmbedsFull, 1, 2));
                 var ttsPadEmbed = scope.Own(OrtTensor.SliceSeq(ttsEmbedsFull, 2, 3));
@@ -153,6 +150,10 @@ namespace NeuralCodecs.Onnx.Models
                     1, 2);
                 var ce1 = scope.Own(embeddings.CodecEmbed(cp1Ort));
 
+                // The ICL and non-streaming prompts reuse these instead of embedding them again.
+                var codecPadEmbed = scope.Own(OrtTensor.SliceSeq(ce1, 0, 1));
+                var codecBosEmbed = scope.Own(OrtTensor.SliceSeq(ce1, 1, 2));
+
                 OrtValue codecEmb;
                 if (speakerEmbed == null)
                     codecEmb = scope.Own(OrtTensor.ConcatSeq([ce0, ce1]));
@@ -191,13 +192,14 @@ namespace NeuralCodecs.Onnx.Models
                     if (refIds is not { } refTextIds)
                         throw new InvalidOperationException("Full voice cloning needs the reference transcript.");
 
-                    var (iclOrt, iclS, trailOrt, trailS) = GenerateIclPrompt(
-                        embeddings, config,
+                    var (iclOrt, trailOrt) = GenerateIclPrompt(
+                        embeddings,
                         inputIds, 3, inputIds.Length - 5,
                         refTextIds, 3, refTextIds.Length - 2,
                         refCode,
                         ttsPadEmbed, ttsEosEmbed,
-                        nonStreamingMode, D);
+                        codecPadEmbed, codecBosEmbed,
+                        nonStreamingMode);
 
                     scope.Own(iclOrt);
                     scope.Own(trailOrt);
@@ -206,49 +208,41 @@ namespace NeuralCodecs.Onnx.Models
                     talkerInput.Dispose();
                     iclOrt.Dispose();
                 }
+                else if (nonStreamingMode)
+                {
+                    // The whole header stays: its last position carries tts_bos.
+                    using var header = talkerInput;
+
+                    int textTailLen = inputIds.Length - 8;
+                    using var ttOrt = MakeIds2DOffset(inputIds, 3, 3 + textTailLen);
+                    using var ttEmb = embeddings.TextProject(ttOrt);
+                    using var textTailWithEos = OrtTensor.ConcatSeq([ttEmb, ttsEosEmbed]);
+
+                    using var padIdsEmb = OrtTensor.RepeatSeq(codecPadEmbed, textTailLen + 1);
+                    using var textTailAdded = OrtTensor.Add(textTailWithEos, padIdsEmb);
+                    using var bosBlock = OrtTensor.Add(ttsPadEmbed, codecBosEmbed);
+
+                    finalEmbed = scope.Own(OrtTensor.ConcatSeq([header, textTailAdded, bosBlock]));
+                    trailEmbed = scope.Own(OrtTensor.CloneFloat(ttsPadEmbed));
+                }
                 else
                 {
+                    // The first text token joins the codec BOS, the last position of codecEmb.
                     using var tf1Ort = MakeIds2DOffset(inputIds, 3, 4);
                     using var tf1Emb = embeddings.TextProject(tf1Ort);
-                    using var codecTail = OrtTensor.SliceSeq(codecEmb, codecEmbSeq - 1, codecEmbSeq);
-                    using var ttsFirst = OrtTensor.Add(tf1Emb, codecTail);
+                    using var ttsFirst = OrtTensor.Add(tf1Emb, codecBosEmbed);
 
-                    if (nonStreamingMode)
-                    {
-                        // The whole header stays: its last position carries tts_bos.
-                        using var header = talkerInput;
+                    using var tailOrt = MakeIds2DOffset(inputIds, 4, inputIds.Length - 5);
+                    using var tailEmb = embeddings.TextProject(tailOrt);
 
-                        int textTailLen = inputIds.Length - 8;
-                        using var ttOrt = MakeIds2DOffset(inputIds, 3, 3 + textTailLen);
-                        using var ttEmb = embeddings.TextProject(ttOrt);
-                        using var textTailWithEos = OrtTensor.ConcatSeq([ttEmb, ttsEosEmbed]);
-
-                        // Embed a single pad token then repeat - avoids allocating a
-                        // long[textTailLen+1] array just to fill with a constant.
-                        using var singlePadEmb = EmbedConstantPad(embeddings, config, ttsPadEmbed);
-                        using var padIdsEmb = OrtTensor.RepeatSeq(singlePadEmb, textTailLen + 1);
-                        using var textTailAdded = OrtTensor.Add(textTailWithEos, padIdsEmb);
-
-                        using var bosIdOrt = MakeIds2DFromSpan(
-                            [config.Talker.CodecBosId], 1, 1);
-                        using var bosEmb = embeddings.CodecEmbed(bosIdOrt);
-                        using var bosBlock = OrtTensor.Add(ttsPadEmbed, bosEmb);
-
-                        finalEmbed = scope.Own(OrtTensor.ConcatSeq([header, textTailAdded, bosBlock]));
-                        trailEmbed = scope.Own(OrtTensor.CloneFloat(ttsPadEmbed));
-                    }
-                    else
-                    {
-                        using var tailOrt = MakeIds2DOffset(inputIds, 4, inputIds.Length - 5);
-                        using var tailEmb = embeddings.TextProject(tailOrt);
-
-                        trailEmbed = scope.Own(OrtTensor.ConcatSeq([tailEmb, ttsEosEmbed]));
-                        finalEmbed = scope.Own(OrtTensor.ConcatSeq([talkerInput, ttsFirst]));
-                        talkerInput.Dispose();
-                    }
+                    trailEmbed = scope.Own(OrtTensor.ConcatSeq([tailEmb, ttsEosEmbed]));
+                    finalEmbed = scope.Own(OrtTensor.ConcatSeq([talkerInput, ttsFirst]));
+                    talkerInput.Dispose();
                 }
 
                 codecEmb.Dispose();
+                codecPadEmbed.Dispose();
+                codecBosEmbed.Dispose();
                 ttsEosEmbed.Dispose();
 
                 if (instructIds is { } inst)
@@ -275,17 +269,21 @@ namespace NeuralCodecs.Onnx.Models
             }
         }
 
-        private static (OrtValue iclOrt, int iclSeq, OrtValue trailOrt, int trailSeq)
-            GenerateIclPrompt(
-                Qwen3Embeddings embeddings,
-                Qwen3TTSConfig config,
-                long[] ids, int textStart, int textEnd,
-                long[] refIds, int refStart, int refEnd,
-                (long[] Data, int Frames, int Groups) refCode,
-                OrtValue ttsPadEmbed,
-                OrtValue ttsEosEmbed,
-                bool nonStreamingMode,
-                int D)
+        /// <summary>
+        /// Builds the in-context prompt of full voice cloning from the reference transcript, the
+        /// target text and the reference codes.
+        /// </summary>
+        /// <returns>The prompt embeddings [1, S, D] and the trailing text embeddings [1, T, D], owned by the caller.</returns>
+        private static (OrtValue Icl, OrtValue Trailing) GenerateIclPrompt(
+            Qwen3Embeddings embeddings,
+            long[] ids, int textStart, int textEnd,
+            long[] refIds, int refStart, int refEnd,
+            (long[] Data, int Frames, int Groups) refCode,
+            OrtValue ttsPadEmbed,
+            OrtValue ttsEosEmbed,
+            OrtValue codecPadEmbed,
+            OrtValue codecBosEmbed,
+            bool nonStreamingMode)
         {
             var scope = new OrtValueScope();
             try
@@ -302,23 +300,14 @@ namespace NeuralCodecs.Onnx.Models
                 var textWithEos = scope.Own(OrtTensor.ConcatSeq([textEmb, ttsEosEmbed]));
                 int textSeq = concatIds.Length + 1;
 
-                int refFrames = refCode.Frames;
-                var codecSumOrt = scope.Own(embeddings.SumCodeEmbeddings(refCode, D));
-
-                using var bosIdOrt = MakeIds2DFromSpan(
-                    [config.Talker.CodecBosId], 1, 1);
-                using var bosEmb = embeddings.CodecEmbed(bosIdOrt);
-                var codecFull = scope.Own(OrtTensor.ConcatSeq([bosEmb, codecSumOrt]));
+                var codecSumOrt = scope.Own(embeddings.SumCodeEmbeddings(refCode));
+                var codecFull = scope.Own(OrtTensor.ConcatSeq([codecBosEmbed, codecSumOrt]));
                 codecSumOrt.Dispose();
-                int codecSeq = 1 + refFrames;
+                int codecSeq = 1 + refCode.Frames;
 
                 if (nonStreamingMode)
                 {
-                    int padN = textSeq;
-
-                    // Embed a single pad token and repeat instead of allocating long[padN].
-                    using var singlePadEmb = EmbedConstantPad(embeddings, config, ttsPadEmbed);
-                    using var padIdsEmb = OrtTensor.RepeatSeq(singlePadEmb, padN);
+                    using var padIdsEmb = OrtTensor.RepeatSeq(codecPadEmbed, textSeq);
                     using var textPadded = OrtTensor.Add(textWithEos, padIdsEmb);
                     textWithEos.Dispose();
 
@@ -328,7 +317,7 @@ namespace NeuralCodecs.Onnx.Models
                     codecFull.Dispose();
 
                     var iclOrt = scope.Own(OrtTensor.ConcatSeq([textPadded, codecPadded]));
-                    return (iclOrt, textSeq + codecSeq, scope.Own(OrtTensor.CloneFloat(ttsPadEmbed)), 1);
+                    return (iclOrt, scope.Own(OrtTensor.CloneFloat(ttsPadEmbed)));
                 }
 
                 if (textSeq > codecSeq)
@@ -337,7 +326,7 @@ namespace NeuralCodecs.Onnx.Models
                     var iclOrt = scope.Own(OrtTensor.Add(textHead, codecFull));
                     var trailOrt = scope.Own(OrtTensor.SliceSeq(textWithEos, codecSeq, textSeq));
                     textWithEos.Dispose(); codecFull.Dispose();
-                    return (iclOrt, codecSeq, trailOrt, textSeq - codecSeq);
+                    return (iclOrt, trailOrt);
                 }
                 else
                 {
@@ -353,7 +342,7 @@ namespace NeuralCodecs.Onnx.Models
 
                     var iclOrt = scope.Own(OrtTensor.Add(textPadded, codecFull));
                     textPadded.Dispose(); codecFull.Dispose();
-                    return (iclOrt, codecSeq, scope.Own(OrtTensor.CloneFloat(ttsPadEmbed)), 1);
+                    return (iclOrt, scope.Own(OrtTensor.CloneFloat(ttsPadEmbed)));
                 }
             }
             catch
@@ -361,19 +350,6 @@ namespace NeuralCodecs.Onnx.Models
                 scope.DisposeAll();
                 throw;
             }
-        }
-
-        /// <summary>
-        /// Embeds a single CodecPad token and returns a [1, 1, D] OrtValue. Used in place of
-        /// allocating a long[N] constant array when we only need a repeated pad embed - caller
-        /// repeats via OrtTensor.RepeatSeq.
-        /// </summary>
-        private static OrtValue EmbedConstantPad(
-            Qwen3Embeddings embeddings, Qwen3TTSConfig config, OrtValue ttsPadEmbed)
-        {
-            using var padIdOrt = MakeIds2DFromSpan(
-                [config.Talker.CodecPadId], 1, 1);
-            return embeddings.CodecEmbed(padIdOrt);
         }
 
         /// <summary>
