@@ -149,7 +149,7 @@ internal sealed class Qwen3StaticTalker : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPositions);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBatch);
 
-        if (runtimeOptions.Device?.Type == DeviceType.CUDA && OrtDeviceCopy.IsAvailable)
+        if (runtimeOptions.Device?.Type == DeviceType.CUDA && OnnxSessionFactory.IsCudaAvailable && OrtDeviceCopy.IsAvailable)
         {
             OrtSession? session = null;
             try

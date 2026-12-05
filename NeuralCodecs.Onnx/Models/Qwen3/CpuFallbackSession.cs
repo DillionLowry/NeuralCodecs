@@ -1,4 +1,5 @@
 using Microsoft.ML.OnnxRuntime;
+using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Diagnostics;
@@ -28,8 +29,8 @@ internal sealed class CpuFallbackSession : IDisposable
         _path = path;
         _description = description;
         _runtimeOptions = runtimeOptions;
-        _onGpu = Qwen3Runtime.UsesCuda(runtimeOptions);
         _session = new OrtSession(path, runtimeOptions);
+        _onGpu = OnnxSessionFactory.RunsOnCuda(_session.Session);
     }
 
     /// <summary>Gets the input metadata of the model.</summary>
@@ -52,7 +53,7 @@ internal sealed class CpuFallbackSession : IDisposable
             OnnxSessionFactory.RaiseCpuFallback(
                 _path, _runtimeOptions.Device!, CpuFallbackReason.GpuOutOfMemory,
                 $"{_description} ran out of GPU memory. Decoding on CPU for this model instance.");
-            _cpuSession = new OrtSession(_path, Qwen3Runtime.ForCpu(_runtimeOptions));
+            _cpuSession = new OrtSession(_path, _runtimeOptions with { Device = DeviceConfiguration.CPU });
             return _cpuSession.Run(runOptions, feeds);
         }
     }
