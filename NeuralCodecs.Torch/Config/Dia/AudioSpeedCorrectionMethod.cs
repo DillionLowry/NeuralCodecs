@@ -16,12 +16,12 @@ public enum AudioSpeedCorrectionMethod
     TorchSharp,
 
     /// <summary>
-    /// Hybrid speed correction combining TorchSharp and NAudio methods
+    /// Hybrid speed correction combining TorchSharp interpolation and windowed-sinc resampling
     /// </summary>
     Hybrid,
 
     /// <summary>
-    /// Use NAudio resampling for speed correction
+    /// Use windowed-sinc resampling for speed correction. The name is kept for config compatibility.
     /// </summary>
     NAudioResampling,
 

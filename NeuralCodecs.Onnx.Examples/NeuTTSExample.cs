@@ -9,14 +9,7 @@ namespace NeuralCodecs.Onnx.Examples
     /// synthesis with voice cloning capabilities.
     /// </summary>
     public class NeuTTSExample
-    {        /// <summary>
-             /// Legacy method for backward compatibility. </summary>
-        [Obsolete("Use RunExamplesAsync instead")]
-        public static async Task RunExamples()
-        {
-            await RunExamplesAsync();
-        }
-
+    {
         public static async Task RunExamplesAsync(string? modelDirectory = null)
         {
             try

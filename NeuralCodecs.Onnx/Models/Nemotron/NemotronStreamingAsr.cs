@@ -2,6 +2,7 @@ using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Asr;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;

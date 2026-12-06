@@ -4,6 +4,7 @@ using NeuralCodecs.Core.Asr;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -30,6 +31,10 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     private readonly string _modelPath;
     private readonly ParakeetCTCTokenizer? _tokenizer;
     private readonly LifetimeGuard _lifetime = new(typeof(ParakeetCTC));
+
+    // Set once the tokenizer's blank id has been checked against the model's class count. The
+    // check runs at load when the export has a fixed class count, otherwise after the first run.
+    private volatile bool _blankIdChecked;
 
     private const string AudioInputName = "input_features";
     private const string AttentionMaskInputName = "attention_mask";
@@ -84,6 +89,11 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         {
             _session = _sessionManager.CreateSession(modelPath);
             _tokenizer = InitializeTokenizer(modelPath);
+            if (_session.OutputMetadata.TryGetValue(LogitsOutputName, out var logitsMetadata)
+                && logitsMetadata.Dimensions is [_, _, > 0 and var classes])
+            {
+                CheckBlankId(classes);
+            }
         }
         catch (Exception ex)
         {
@@ -91,6 +101,21 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
             _sessionManager.Dispose();
             throw new LoadException($"Failed to load Parakeet model: {ex.Message}", ex, "ParakeetCTC", modelPath);
         }
+    }
+
+    /// <summary>
+    /// Throws when the tokenizer's blank id is not one of the model's output classes.
+    /// </summary>
+    private void CheckBlankId(int classes)
+    {
+        if (_tokenizer!.BlankTokenId >= classes)
+        {
+            throw new CodecException(
+                $"The tokenizer's blank id {_tokenizer.BlankTokenId} is outside the model's {classes} classes.",
+                "ParakeetCTC",
+                CodecOperation.Decoding);
+        }
+        _blankIdChecked = true;
     }
 
     private ParakeetTranscriptionOptions Resolve(ParakeetTranscriptionOptions? options)
@@ -149,7 +174,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// requests: word and token timestamps, confidence scores, the frame alignment and beam search alternatives.
     /// </summary>
     /// <param name="audioData">
-    /// Mono samples. Other rates than 16 kHz are resampled with <see cref="AudioResampler.Resample"/>.
+    /// Mono samples. Other rates than 16 kHz are resampled with <see cref="AudioResampler.Resample(float[], int, int)"/>.
     /// Empty audio gives an empty transcription.
     /// </param>
     /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz.</param>
@@ -586,13 +611,8 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
             var shape = outputs[0].GetTensorTypeAndShape().Shape;
             var outFrames = (int)shape[1];
             var vocabSize = (int)shape[2];
-            if (_tokenizer!.BlankTokenId >= vocabSize)
-            {
-                throw new CodecException(
-                    $"The tokenizer's blank id {_tokenizer.BlankTokenId} is outside the model's {vocabSize} classes.",
-                    "ParakeetCTC",
-                    CodecOperation.Decoding);
-            }
+            if (!_blankIdChecked)
+                CheckBlankId(vocabSize);
 
             var logits = outputs[0].GetTensorDataAsSpan<float>();
 

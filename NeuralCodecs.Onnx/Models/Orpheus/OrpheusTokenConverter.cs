@@ -171,29 +171,4 @@ internal static class OrpheusTokenConverter
 
         return results;
     }
-
-    /// <summary>
-    /// Instance form of <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/>, with the same
-    /// results. The conversion no longer needs a filtering buffer, so there is nothing to reuse.
-    /// </summary>
-    internal sealed class ReusableConverter : IDisposable
-    {
-        private bool _disposed;
-
-        /// <summary>Creates a converter.</summary>
-        /// <param name="maxTokens">Unused. Kept for source compatibility.</param>
-        public ReusableConverter(int maxTokens = 4096)
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
-        }
-
-        /// <inheritdoc cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/>
-        public OrtValue[] Convert(ReadOnlySpan<long> tokenIds)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return ConvertTokensToSnacCodes(tokenIds);
-        }
-
-        public void Dispose() => _disposed = true;
-    }
 }

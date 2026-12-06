@@ -1,4 +1,5 @@
 using NAudio.Wave;
+using NeuralCodecs.Core.Audio;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -122,7 +123,7 @@ public static class AudioFile
     }
 
     /// <summary>
-    /// Reads a WAV file as mono and resamples it with <see cref="AudioResampler.Resample"/>.
+    /// Reads a WAV file as mono and resamples it with <see cref="AudioResampler.Resample(float[], int, int)"/>.
     /// </summary>
     /// <param name="path">Path to the WAV file.</param>
     /// <param name="targetSampleRate">Output sample rate in Hz.</param>
@@ -194,7 +195,7 @@ public static class AudioFile
     /// <summary>
     /// Loads any audio file NAudio can read on this platform as mono at <paramref
     /// name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with <see
-    /// cref="AudioResampler.Resample"/>.
+    /// cref="AudioResampler.Resample(float[], int, int)"/>.
     /// </summary>
     /// <param name="path">Path to the audio file.</param>
     /// <param name="targetSampleRate">Output sample rate in Hz.</param>

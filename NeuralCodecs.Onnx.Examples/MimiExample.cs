@@ -12,15 +12,6 @@ namespace NeuralCodecs.Onnx.Examples;
 public static class MimiExample
 {
     /// <summary>
-    /// Legacy method for backward compatibility.
-    /// </summary>
-    [Obsolete("Use RunBasicExampleAsync instead")]
-    public static async Task RunBasicExample()
-    {
-        await RunBasicExampleAsync();
-    }
-
-    /// <summary>
     /// Basic example showing how to encode and decode audio using Mimi.
     /// </summary>
     public static async Task RunBasicExampleAsync(string? modelDirectory = null)

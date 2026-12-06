@@ -183,9 +183,8 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
     /// Decodes a sequence of logits with greedy CTC argmax.
     /// </summary>
     /// <param name="logits">Logits tensor [time_steps, vocab_size]</param>
-    /// <param name="inputLengths">Actual lengths of each sequence</param>
     /// <returns>Decoded text</returns>
-    public string DecodeCTC(float[,] logits, int[]? inputLengths = null)
+    public string DecodeCTC(float[,] logits)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int timeSteps = logits.GetLength(0);
