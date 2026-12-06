@@ -193,8 +193,10 @@ internal static class OuteTTSTokenConverter
 
         var expectedSize = batchSize * numCodebooks * timeSteps;
         if (dacCodes.Length != expectedSize)
+        {
             throw new ArgumentException(
                 $"Expected {expectedSize} elements for shape [{batchSize}, {numCodebooks}, {timeSteps}], got {dacCodes.Length}");
+        }
 
         var longArray = new long[dacCodes.Length];
         var dest = longArray.AsSpan();

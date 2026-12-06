@@ -138,16 +138,20 @@ public partial class SNAC : INeuralCodec<long[][]>
 
         var decoderNames = CodeNames(_sessions.Decoder.InputNames);
         if (decoderNames.Length == 0)
+        {
             throw new LoadException(
                 $"The SNAC decoder has no '{CodeNamePrefix}N' inputs.", "SNAC-Decoder", _decoderPath);
+        }
 
         if (_sessions.Encoder is not null)
         {
             var encoderNames = CodeNames(_sessions.Encoder.OutputNames);
             if (!encoderNames.SequenceEqual(decoderNames))
+            {
                 throw new LoadException(
                     $"The SNAC encoder produces {encoderNames.Length} code levels, but the decoder takes {decoderNames.Length}.",
                     "SNAC", _encoderPath!);
+            }
         }
 
         return new(decoderNames);
@@ -298,8 +302,10 @@ public partial class SNAC : INeuralCodec<long[][]>
         {
             using var codes = EncodeCore(audio, _sessions.CpuMemory);
             if (codes.Count != _codeNames.Count)
+            {
                 throw new CodecException(
                     $"Encoder returned {codes.Count} code levels, expected {_codeNames.Count}", "SNAC", CodecOperation.Encoding);
+            }
 
             var levels = new List<Tensor<long>>(codes.Count);
             foreach (var code in codes)

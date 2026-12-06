@@ -290,8 +290,10 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         var minDuration = OptionChecks.Required(options.MinDuration);
         var seconds = samples / (double)sampleRate;
         if (seconds < minDuration)
+        {
             throw new ArgumentException(
                 $"Audio is {seconds:F2}s, shorter than MinDuration ({minDuration:F2}s).");
+        }
     }
 
     // Mel frames per encoder output frame: three stride-2 convolutions.
@@ -571,10 +573,12 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
                 : default;
 
             if (!_session!.OutputNames.Contains(LogitsOutputName))
+            {
                 throw new CodecException(
                     $"Model did not produce expected output '{LogitsOutputName}'",
                     "ParakeetCTC",
                     CodecOperation.Decoding);
+            }
 
             using var outputs = _session.Run(
                 runOptions, [AudioInputName, AttentionMaskInputName], [melValue, maskValue], [LogitsOutputName]);
@@ -583,10 +587,13 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
             var outFrames = (int)shape[1];
             var vocabSize = (int)shape[2];
             if (_tokenizer!.BlankTokenId >= vocabSize)
+            {
                 throw new CodecException(
                     $"The tokenizer's blank id {_tokenizer.BlankTokenId} is outside the model's {vocabSize} classes.",
                     "ParakeetCTC",
                     CodecOperation.Decoding);
+            }
+
             var logits = outputs[0].GetTensorDataAsSpan<float>();
 
             var results = new List<EncoderOutput>(batchCount);

@@ -162,8 +162,11 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
             throw new ArgumentOutOfRangeException(nameof(GenerationType), type, "GenerationType is not a defined value.");
         Beams?.Validate(this);
         if (Beams is { NumBeams: > 1 } && NeedsSampler)
+        {
             throw new ArgumentOutOfRangeException(nameof(Beams), Beams.NumBeams,
                 $"{nameof(MinP)} and {nameof(RepetitionPenaltyRange)} need a single beam. Set both to 0 to use beam search.");
+        }
+
         Speaker?.Validate();
     }
 

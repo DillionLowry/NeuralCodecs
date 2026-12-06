@@ -171,8 +171,10 @@ namespace NeuralCodecs.Onnx.Sampling
             ApplySuppressTokens(scaled, B, V, suppressTokens);
 
             if (histOrt != null && T > 0 && repetitionPenalty != 1f)
+            {
                 ApplyRepetitionPenalty(scaled, B, V,
                     histOrt.GetTensorDataAsSpan<long>(), T, repetitionPenalty);
+            }
 
             var result = scratch.EnsureTokenResult(B);
 

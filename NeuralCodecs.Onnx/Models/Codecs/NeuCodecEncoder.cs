@@ -77,9 +77,11 @@ public sealed class NeuCodecEncoder : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (audio.Length < MinSamples)
+        {
             throw new ArgumentException(
                 $"Audio must contain at least {MinSamples} samples ({MinSamples * 1000 / SampleRate} ms) at {SampleRate} Hz, but has {audio.Length}.",
                 nameof(audio));
+        }
 
         // Pad to a multiple of 320 samples, matching NeuCodec._prepare_audio.
         var padded = new float[audio.Length + PadMultiple - audio.Length % PadMultiple];

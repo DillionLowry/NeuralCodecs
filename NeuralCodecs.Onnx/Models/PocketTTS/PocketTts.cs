@@ -84,8 +84,10 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         ArgumentException.ThrowIfNullOrEmpty(modelsDirectory);
         ArgumentException.ThrowIfNullOrEmpty(language);
         if (precision is not (ModelPrecision.Int8 or ModelPrecision.Fp32))
+        {
             throw new ArgumentOutOfRangeException(nameof(precision), precision,
                 "Pocket TTS bundles have Int8 and Fp32 graphs only.");
+        }
 
         try
         {
@@ -100,8 +102,11 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
                 using var stream = File.OpenRead(Path.Combine(_bundleDirectory, bosFile));
                 var bos = NpyReader.ReadNpy(stream);
                 if (bos.Data.Length == 0 || bos.Data.Length % _bundle.ConditioningDim != 0)
+                {
                     throw new InvalidDataException(
                         $"'{bosFile}' holds {bos.Data.Length} values, not whole frames of {_bundle.ConditioningDim}.");
+                }
+
                 _bosBeforeVoice = bos.Data;
             }
 
@@ -251,9 +256,12 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         var prefix = _bundle.InsertBosBeforeVoice ? _bosBeforeVoice : null;
         var combined = new float[(prefix?.Length ?? 0) + embeddings.Length];
         if (_bundle.CachePositions is { } capacity && combined.Length / depth > capacity)
+        {
             throw new ArgumentException(
                 $"The voice takes {combined.Length / depth} cache positions, but the model has {capacity}. Use a shorter reference clip.",
                 nameof(embeddings));
+        }
+
         prefix?.CopyTo(combined, 0);
         embeddings.CopyTo(combined, prefix?.Length ?? 0);
 

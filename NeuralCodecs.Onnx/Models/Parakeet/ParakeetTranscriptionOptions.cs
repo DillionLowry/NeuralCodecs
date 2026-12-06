@@ -156,8 +156,10 @@ public sealed record ParakeetTranscriptionOptions
         {
             OptionChecks.NonNegative(overlap, nameof(OverlapDuration));
             if (MaxDuration is > 0f && overlap * 2 >= MaxDuration)
+            {
                 throw new ArgumentOutOfRangeException(nameof(OverlapDuration), overlap,
                     $"OverlapDuration must be less than half of MaxDuration ({MaxDuration}).");
+            }
         }
         if (BatchSize is { } batch)
             OptionChecks.Positive(batch, nameof(BatchSize));

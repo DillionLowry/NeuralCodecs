@@ -64,8 +64,10 @@ public sealed class OnnxSessionManager : IDisposable
             throw new LoadException($"Model file not found: {modelPath}");
 
         if (!string.IsNullOrEmpty(_options.OptimizedModelFilePath) && _sessions.Count > 0)
+        {
             throw new ConfigurationException(
                 "OptimizedModelFilePath can only be used with a model that creates one session.");
+        }
 
         try
         {

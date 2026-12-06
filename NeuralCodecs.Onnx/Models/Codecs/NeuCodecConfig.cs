@@ -116,19 +116,30 @@ public sealed record NeuCodecConfig
     public void Validate()
     {
         if (SampleRate != Models.NeuCodec.SampleRate)
+        {
             throw new ConfigurationException(
                 $"The NeuCodec decoder produces {Models.NeuCodec.SampleRate} Hz audio, but SampleRate is {SampleRate}.",
                 nameof(SampleRate));
+        }
+
         if (HopLength != Models.NeuCodec.HopLength)
+        {
             throw new ConfigurationException(
                 $"The NeuCodec decoder uses {Models.NeuCodec.HopLength} samples per code, but HopLength is {HopLength}.",
                 nameof(HopLength));
+        }
+
         if (MinCode < 0 || MinCode > MaxCode)
+        {
             throw new ConfigurationException(
                 $"MinCode must be between 0 and MaxCode ({MaxCode}), but is {MinCode}.", nameof(MinCode));
+        }
+
         if (MaxCode > MaxSupportedCode)
+        {
             throw new ConfigurationException(
                 $"MaxCode must be at most {MaxSupportedCode}, but is {MaxCode}.", nameof(MaxCode));
+        }
     }
 
     // FSQ levels [4,4,4,4,4,4,4,4] give 4^8 = 65536 codes.

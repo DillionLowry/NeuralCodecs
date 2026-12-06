@@ -63,9 +63,11 @@ public sealed class EspeakPhonemizer
             var dataPath = EspeakNative.Load(config);
             var result = EspeakNative.Initialize(EspeakNative.AudioOutputSynchronous, 0, dataPath, 0);
             if (result < 0)
+            {
                 throw new InvalidOperationException(
                     "Failed to initialize espeak-ng. Ensure espeak-ng is installed and discoverable, " +
                     "or set EspeakConfig.LibPath/DataPath explicitly.");
+            }
 
             _initialized = true;
         }
@@ -117,8 +119,10 @@ public sealed class EspeakPhonemizer
 
         var filtered = new StringBuilder(sb.Length);
         foreach (var ch in sb.ToString())
+        {
             if (_vocabulary.ContainsKey(ch.ToString()))
                 filtered.Append(ch);
+        }
 
         return filtered.ToString().Trim();
     }

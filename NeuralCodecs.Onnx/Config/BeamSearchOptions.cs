@@ -33,7 +33,9 @@ public sealed record BeamSearchOptions
         // TopK 1 picks the most likely token, which is what beam search expects. An unset TopK is
         // checked once the model's default has been merged in.
         if (NumBeams > 1 && sampling.DoSample == true && sampling.TopK is not (null or 1))
+        {
             throw new ArgumentOutOfRangeException(nameof(NumBeams), NumBeams,
                 "Beam search does not sample. Set DoSample to false to use more than one beam.");
+        }
     }
 }

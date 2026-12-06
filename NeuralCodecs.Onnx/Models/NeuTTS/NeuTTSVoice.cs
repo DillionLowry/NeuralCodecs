@@ -20,8 +20,10 @@ public sealed record NeuTTSVoice
         foreach (var code in codes)
         {
             if (code is < 0 or > NeuTTS.MaxSpeechCode)
+            {
                 throw new ArgumentOutOfRangeException(nameof(codes), code,
                     $"Reference code {code} is outside the valid range 0 to {NeuTTS.MaxSpeechCode}.");
+            }
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         Codes = codes;

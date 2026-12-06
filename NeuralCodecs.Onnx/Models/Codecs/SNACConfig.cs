@@ -97,8 +97,11 @@ public sealed record SNACConfig
         }
 
         if (config.VQStrides.Length != levels)
+        {
             throw new LoadException(
                 $"{source} has {config.VQStrides.Length} VQ levels, but the model uses {levels}.", "SNAC", decoderPath);
+        }
+
         return config;
     }
 }

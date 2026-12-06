@@ -141,9 +141,11 @@ internal sealed class VoiceDesignResolver
         var hasDialect = normalized.Any(item => item.EndsWith('话'));
         var hasAccent = normalized.Any(item => item.Contains(" accent", StringComparison.Ordinal));
         if (hasDialect && hasAccent)
+        {
             throw new ArgumentException(
                 "Cannot mix Chinese dialect and English accent in a single instruct. " +
                 "Dialects are for Chinese speech, accents for English speech.");
+        }
 
         if (hasDialect)
             useChinese = true;
@@ -159,9 +161,11 @@ internal sealed class VoiceDesignResolver
             .Select(hits => string.Join(" vs ", hits.Select(hit => $"'{hit}'")))
             .ToList();
         if (conflicts.Count > 0)
+        {
             throw new ArgumentException(
                 $"Conflicting instruct items within the same category: {string.Join("; ", conflicts)}. " +
                 "Each category (gender, age, pitch, style, accent, dialect) allows at most one item.");
+        }
 
         return string.Join(normalized.Any(OmniVoiceText.ContainsChinese) ? "，" : ", ", normalized);
     }

@@ -110,8 +110,11 @@ internal static class SpeakerProfileBuilder
 
         var seconds = samples / (double)SampleRate;
         if (seconds > MaxSeconds)
+        {
             throw new ArgumentException(
                 $"The audio is {seconds:F1} s long. Speaker audio must be at most {MaxSeconds} s.", "audio");
+        }
+
         if (seconds > RecommendedSeconds)
             Trace.TraceWarning($"Speaker audio is {seconds:F1} s long. Up to {RecommendedSeconds} s works best.");
 

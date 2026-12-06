@@ -85,8 +85,11 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         _hasSpeakerInput = session.InputMetadata.ContainsKey(SpeakerInput);
         _numSpeakers = _hasSpeakerInput ? config.NumSpeakers : 1;
         if (!_hasSpeakerInput && config.NumSpeakers > 1)
+        {
             Trace.TraceWarning(
                 $"Piper: the voice config lists {config.NumSpeakers} speakers, but the model has no '{SpeakerInput}' input. Only speaker 0 is available.");
+        }
+
         _hopLength = config.HopLength;
         SampleRate = config.SampleRate;
 
@@ -415,9 +418,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         var info = output.GetTensorTypeAndShape();
         var shape = info.Shape;
         if (info.ElementDataType != TensorElementType.Float || shape.Length == 0 || shape.Take(shape.Length - 1).Any(d => d != 1))
+        {
             throw new CodecException(
                 $"Piper audio output has type {info.ElementDataType} and shape [{string.Join(", ", shape)}]. Expected float [1, ..., samples].",
                 "Piper", CodecOperation.Decoding);
+        }
+
         return output.GetTensorDataAsSpan<float>();
     }
 

@@ -51,8 +51,11 @@ public sealed record MimiConfig
         if (!(FrameRate > 0) || !double.IsFinite(FrameRate))
             throw new ConfigurationException($"Mimi FrameRate must be positive, but is {FrameRate}.", nameof(FrameRate));
         if (AudioChannels != 1)
+        {
             throw new ConfigurationException(
                 $"Mimi encodes mono audio, but the config has AudioChannels = {AudioChannels}.", nameof(AudioChannels));
+        }
+
         if (CodebookSize <= 0)
             throw new ConfigurationException($"Mimi CodebookSize must be positive, but is {CodebookSize}.", nameof(CodebookSize));
         if (NumQuantizers <= 0)
@@ -87,8 +90,11 @@ public sealed record MimiConfig
 
         config.Validate();
         if (modelQuantizers is int count && count != config.NumQuantizers)
+        {
             throw new LoadException(
                 $"{source} has {config.NumQuantizers} quantizers, but the model uses {count}.", "Mimi", decoderPath);
+        }
+
         return config;
     }
 }

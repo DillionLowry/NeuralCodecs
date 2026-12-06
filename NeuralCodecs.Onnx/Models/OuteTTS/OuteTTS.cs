@@ -158,10 +158,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     private static void RequireSingleSequence(OuteTTSGenerationOptions options)
     {
         if (options.Beams is { NumReturnSequences: > 1 } beams)
+        {
             throw new ArgumentException(
                 $"{nameof(beams.NumReturnSequences)} is {beams.NumReturnSequences}, but this method " +
                 $"returns one result. Use {nameof(GenerateTokenSequences)} and {nameof(DecodeAudioTokens)}.",
                 nameof(options));
+        }
     }
 
     #endregion Prompt Formatting
@@ -615,10 +617,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         ArgumentNullException.ThrowIfNull(words);
         if (!_hasEncoder)
+        {
             throw new CodecException(
                 "Creating a speaker profile needs the DAC encoder. Pass dacEncoderPath to the constructor.",
                 "OuteTTS",
                 CodecOperation.Encoding);
+        }
 
         if (sampleRate != SpeakerProfileBuilder.SampleRate)
             audio = AudioResampler.Resample(audio.ToArray(), sampleRate, SpeakerProfileBuilder.SampleRate);

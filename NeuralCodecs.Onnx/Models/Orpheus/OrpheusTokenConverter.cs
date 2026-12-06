@@ -48,9 +48,11 @@ internal static class OrpheusTokenConverter
         int numFrames = audioCount / TOKENS_PER_FRAME;
 
         if (numFrames == 0)
+        {
             throw new ArgumentException(
                 $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {audioCount}.",
                 nameof(tokenIds));
+        }
 
         // The OrtValues pin these arrays, so they are allocated rather than rented.
         var codes0 = new long[numFrames];

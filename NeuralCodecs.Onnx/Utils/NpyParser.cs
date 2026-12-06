@@ -77,8 +77,10 @@ internal static class NpyParser
 
         long byteCount = count * elementSize;
         if (dataStart + byteCount > bytes.Length)
+        {
             throw new InvalidDataException(
                 $"The .npy data needs {byteCount} bytes, but only {bytes.Length - dataStart} follow the header.");
+        }
 
         var source = bytes.Slice(dataStart, (int)byteCount);
         var data = new float[count];

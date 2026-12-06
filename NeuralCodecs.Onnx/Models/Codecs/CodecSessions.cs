@@ -111,9 +111,12 @@ internal sealed class CodecSessions : IDisposable
         var decoder = Count(Decoder.InputMetadata, decoderInput);
         var encoder = Count(Encoder?.OutputMetadata, encoderOutput);
         if (decoder is int d && encoder is int e && d != e)
+        {
             throw new LoadException(
                 $"The {_codecName} encoder produces {e} codebooks but the decoder expects {d}. Use an encoder and decoder from the same export.",
                 _codecName, modelPath);
+        }
+
         return decoder ?? encoder;
     }
 
@@ -127,9 +130,11 @@ internal sealed class CodecSessions : IDisposable
         var info = value.GetTensorTypeAndShape();
         var shape = info.Shape;
         if (shape.Length != 3 || shape[0] != 1)
+        {
             throw new CodecException(
                 $"{_codecName} encoder returned codes shaped [{string.Join(", ", shape)}], expected [1, codebooks, frames].",
                 _codecName, CodecOperation.Encoding);
+        }
 
         var codebooks = (int)shape[1];
         var total = (int)shape[2];
@@ -172,8 +177,11 @@ internal sealed class CodecSessions : IDisposable
     {
         ArgumentNullException.ThrowIfNull(codes, paramName);
         if (expectedCodebooks is not null && codes.Codebooks != expectedCodebooks)
+        {
             throw new ArgumentException(
                 $"{_codecName} decodes {expectedCodebooks} codebooks, got {codes.Codebooks}.", paramName);
+        }
+
         if (codes.Frames == 0)
             throw new ArgumentException("Codes must hold at least one frame.", paramName);
     }

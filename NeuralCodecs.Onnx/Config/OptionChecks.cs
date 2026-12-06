@@ -62,8 +62,10 @@ internal static class OptionChecks
         {
             NonNegative(min, "MinNewTokens");
             if (maxNewTokens is { } limit && min > limit)
+            {
                 throw new ArgumentOutOfRangeException("MinNewTokens", min,
                     $"MinNewTokens must be at most MaxNewTokens ({limit}).");
+            }
         }
     }
 
