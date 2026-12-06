@@ -7,26 +7,26 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Configuration for Qwen3-TTS: the model settings (token ids, codec tokens, languages, speakers,
-/// layer sizes) and the settings of its ONNX graphs. Qwen3-TTS is an autoregressive
+/// layer sizes) and the settings of its ONNX models. Qwen3-TTS is an autoregressive
 /// text-to-speech model with a 12 Hz audio tokenizer (16 codebooks) and a transformer talker.
 /// </summary>
 /// <remarks>
-/// The config.json of a graph folder, written by python_tools/Qwen3/export_qwen3.py, holds both.
+/// The config.json of a model folder, written by python_tools/Qwen3/export_qwen3.py, holds both.
 /// Its export settings are read into <see cref="Onnx"/>. The config.json of a PyTorch checkpoint
 /// holds only the model settings. Use <see cref="Load(string)"/> for one folder, or
 /// <see cref="Load(string, string)"/> to take the model settings from another folder.
 /// </remarks>
 public class Qwen3TTSConfig
 {
-    /// <summary>File name of the config in a graph folder and in a PyTorch checkpoint.</summary>
+    /// <summary>File name of the config in a model folder and in a PyTorch checkpoint.</summary>
     public const string ConfigFileName = "config.json";
 
-    /// <summary>Graph file names in a graph folder.</summary>
+    /// <summary>Model file names in a model folder.</summary>
     public const string TalkerFile = "talker.onnx", CodePredictorFile = "code_predictor.onnx",
         TextEmbedFile = "text_embed.onnx", CodecEmbedFile = "codec_embed.onnx",
         ResidualEmbedFile = "residual_embed.onnx", SpeakerEncoderFile = "speaker_encoder.onnx";
 
-    private static readonly JsonSerializerOptions s_jsonOptions = new()
+    private static readonly JsonSerializerOptions _jsonOptions = new()
     {
         PropertyNameCaseInsensitive = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
@@ -42,17 +42,17 @@ public class Qwen3TTSConfig
     public string? ModelPath { get; set; }
 
     /// <summary>
-    /// Graph folder, whose config.json <see cref="Onnx"/> was read from. Set when <see cref="Onnx"/> is.
+    /// Model folder, whose config.json <see cref="Onnx"/> was read from. Set when <see cref="Onnx"/> is.
     /// </summary>
     [JsonIgnore]
     public string? OnnxPath { get; set; }
 
     /// <summary>
-    /// Settings of the export in the graph folder: the largest batch and the source checkpoint.
-    /// Null when the directory read is not a graph folder, such as a PyTorch checkpoint.
+    /// Largest batch the talker and code predictor were exported for. Exports whose models have a
+    /// batch of 1 omit it, which means 1.
     /// </summary>
-    [JsonIgnore]
-    public OnnxConfig? Onnx { get; set; }
+    [JsonPropertyName("max_batch")]
+    public int MaxBatch { get; init; } = 1;
 
     #region config.json
 
@@ -143,6 +143,9 @@ public class Qwen3TTSConfig
     [JsonPropertyName("talker_config")]
     public TalkerConfig Talker { get; set; } = new();
 
+    [JsonPropertyName("embedding_config")]
+    public EmbeddingConfig Embedding { get; set; } = new();
+
     /// <summary>
     /// Settings of the 0.6B model, for use without a config.json.
     /// </summary>
@@ -163,25 +166,38 @@ public class Qwen3TTSConfig
         Talker = TalkerConfig.Talker1b7
     };
 
+
+    public class EmbeddingConfig
+    {
+        [JsonPropertyName("codec_embedding")]
+        public string CodecEmbedding { get; set; } = "codec_embed.onnx";
+
+        [JsonPropertyName("residual_embedding")]
+        public string ResidualEmbedding { get; set; } = "residual_embed.onnx";
+
+        [JsonPropertyName("text_embedding")]
+        public string TextEmbedding { get; set; } = "text_embed.onnx";
+    }  
+
     #endregion config.json
 
-    #region Computed Properties
+        #region Computed Properties
 
-    /// <summary>
-    /// Whether this is the 0.6B model variant.
-    /// </summary>
-    [JsonIgnore]
+        /// <summary>
+        /// Whether this is the 0.6B model variant.
+        /// </summary>
+        [JsonIgnore]
     public bool Is06BModel => TtsModelSize == "0b6";
 
     #endregion Computed Properties
 
     /// <summary>
-    /// Reads the config.json of a graph folder or of a PyTorch checkpoint.
+    /// Reads the config.json of a model folder or of a PyTorch checkpoint.
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json.</param>
     /// <returns>
     /// The configuration, with <see cref="ModelPath"/> set to <paramref name="modelDirectory"/>, and
-    /// <see cref="Onnx"/> and <see cref="OnnxPath"/> set when it is a graph folder.
+    /// <see cref="Onnx"/> and <see cref="OnnxPath"/> set when it is a model folder.
     /// </returns>
     /// <exception cref="FileNotFoundException">config.json does not exist.</exception>
     /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
@@ -189,99 +205,67 @@ public class Qwen3TTSConfig
     public static Qwen3TTSConfig Load(string modelDirectory)
     {
         var config = ReadConfigJson(modelDirectory);
-        if (IsGraphFolder(modelDirectory))
-            config.ReadOnnxConfig(modelDirectory);
+        if (!IsModelFolder(modelDirectory) && !IsModelFolder(config.OnnxPath ?? ""))
+        {
+            throw new ConfigurationException($"{modelDirectory} does not contain the configured ONNX models. " +
+                "Use Load(string, string) to set the ONNX model paths to another folder.");
+        }
         return config;
     }
 
     /// <summary>
     /// Reads the model settings from the config.json of <paramref name="modelDirectory"/> and the
     /// export settings from the config.json of <paramref name="onnxDirectory"/>, and checks that the
-    /// graphs were made from the model the first describes.
+    /// models were made from the model the first describes.
     /// </summary>
     /// <param name="modelDirectory">Directory containing config.json, such as a PyTorch checkpoint.</param>
-    /// <param name="onnxDirectory">Graph folder, with the ONNX graphs and their config.json.</param>
+    /// <param name="onnxDirectory">Model folder, with the ONNX models and their config.json.</param>
     /// <exception cref="FileNotFoundException">
-    /// A config.json does not exist, or <paramref name="onnxDirectory"/> has no talker graph.
+    /// A config.json does not exist, or <paramref name="onnxDirectory"/> has no talker model.
     /// </exception>
     /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
     /// <exception cref="ConfigurationException">
-    /// The export settings are invalid or describe graphs of another model type or size.
+    /// The export settings are invalid or describe models of another model type or size.
     /// </exception>
     public static Qwen3TTSConfig Load(string modelDirectory, string onnxDirectory)
     {
-        var config = ReadConfigJson(modelDirectory);
-        if (!IsGraphFolder(onnxDirectory))
+        var config = ReadConfigJson(modelDirectory, onnxDirectory);
+        if (!IsModelFolder(modelDirectory) && !IsModelFolder(config.OnnxPath ?? ""))
         {
-            var path = Path.Combine(onnxDirectory, TalkerFile);
-            throw new FileNotFoundException(
-                $"{onnxDirectory} is not a Qwen3-TTS graph folder: {TalkerFile} is missing. Export the model with " +
-                "python_tools/Qwen3/export_qwen3.py.",
-                path);
+            throw new ConfigurationException($"{modelDirectory} does not contain the configured ONNX models. " +
+                "Use Load(string, string) to set the ONNX model paths to another folder.");
         }
-        config.ReadOnnxConfig(onnxDirectory);
         return config;
     }
 
     /// <summary>
-    /// Returns whether <paramref name="directory"/> is a graph folder, which holds the talker graph.
+    /// Returns whether <paramref name="directory"/> is a model folder, which holds the talker model.
     /// </summary>
-    public static bool IsGraphFolder(string directory) =>
+    public static bool IsModelFolder(string directory) =>
         File.Exists(Path.Combine(directory, TalkerFile));
 
-    private static Qwen3TTSConfig ReadConfigJson(string modelDirectory)
+    private static Qwen3TTSConfig ReadConfigJson(string modelDirectory) => ReadConfigJson(modelDirectory, modelDirectory);
+
+    private static Qwen3TTSConfig ReadConfigJson(string modelDirectory, string onnxDirectory)
     {
         var configPath = Path.Combine(modelDirectory, ConfigFileName);
         if (!File.Exists(configPath))
             throw new FileNotFoundException($"config.json not found: {configPath}", configPath);
 
-        var config = JsonSerializer.Deserialize<Qwen3TTSConfig>(File.ReadAllText(configPath), s_jsonOptions)
+        var config = JsonSerializer.Deserialize<Qwen3TTSConfig>(File.ReadAllText(configPath), _jsonOptions)
             ?? throw new InvalidOperationException($"Failed to deserialize {configPath}");
+
         config.ModelPath = modelDirectory;
+        config.OnnxPath = onnxDirectory;
         return config;
     }
 
     /// <summary>
-    /// Reads and checks the export settings in the config.json of <paramref name="onnxDirectory"/>
-    /// and sets <see cref="Onnx"/> and <see cref="OnnxPath"/>.
-    /// </summary>
-    private void ReadOnnxConfig(string onnxDirectory)
-    {
-        var path = Path.Combine(onnxDirectory, ConfigFileName);
-        if (!File.Exists(path))
-            throw new FileNotFoundException($"config.json not found: {path}", path);
-        OnnxConfig onnx;
-        try
-        {
-            onnx = ModelConfigFile.Read<OnnxConfig>(path);
-            onnx.Validate();
-        }
-        catch (ConfigurationException ex)
-        {
-            throw new ConfigurationException($"Invalid {path}: {ex.Message}", ex);
-        }
-
-        // Graphs of one model type or size do not match the token ids and sizes of another.
-        if (onnx.Source is { } source
-            && ((source.TtsModelType is { } type && type != TtsModelType)
-                || (source.TtsModelSize is { } size && size != TtsModelSize)))
-        {
-            throw new ConfigurationException(
-                $"The graphs in {onnxDirectory} were made from a {source.TtsModelSize} {source.TtsModelType} model, " +
-                $"but {Path.Combine(ModelPath ?? onnxDirectory, ConfigFileName)} describes a {TtsModelSize} {TtsModelType} model.",
-                nameof(OnnxSourceConfig.TtsModelType), source.TtsModelType);
-        }
-
-        Onnx = onnx;
-        OnnxPath = onnxDirectory;
-    }
-
-    /// <summary>
-    /// Returns the path of a graph in the graph folder, or null when no graph folder was read or the
+    /// Returns the path of a model in the model folder, or null when no model folder was read or the
     /// file is missing.
     /// </summary>
-    /// <param name="fileName">Graph file name, such as <see cref="TalkerFile"/>.</param>
-    internal string? GraphPath(string fileName)
+    /// <param name="fileName">Model file name, such as <see cref="TalkerFile"/>.</param>
+    internal string? GetModelPath(string fileName)
     {
         if (OnnxPath is null)
             return null;
@@ -289,13 +273,13 @@ public class Qwen3TTSConfig
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>Returns the path of a graph the model needs.</summary>
-    /// <param name="fileName">Graph file name, such as <see cref="TalkerFile"/>.</param>
-    /// <exception cref="LoadException">No graph folder was read, or the file is missing.</exception>
-    internal string RequireGraph(string fileName) =>
-        GraphPath(fileName) ?? throw new LoadException(
+    /// <summary>Returns the path of a model the model needs.</summary>
+    /// <param name="fileName">Model file name, such as <see cref="TalkerFile"/>.</param>
+    /// <exception cref="LoadException">No model folder was read, or the file is missing.</exception>
+    internal string RequireModel(string fileName) =>
+        GetModelPath(fileName) ?? throw new LoadException(
             OnnxPath is null
-                ? $"No graph folder was read, so {fileName} cannot be found."
+                ? $"No model folder was read, so {fileName} cannot be found."
                 : $"{fileName} is missing from {OnnxPath}.",
             "Qwen3TTS", OnnxPath);
 
@@ -306,7 +290,7 @@ public class Qwen3TTSConfig
     public class TalkerConfig
     {
         /// <summary>
-        /// Whether the attention projections have a bias. Informational for the ONNX graphs.
+        /// Whether the attention projections have a bias.
         /// </summary>
         [JsonPropertyName("attention_bias")]
         public bool AttentionBias { get; set; } = false;
@@ -515,6 +499,12 @@ public class Qwen3TTSConfig
         public int VocabSize { get; set; } = 3072;
 
         /// <summary>
+        /// Filename of the ONNX Talker model.
+        /// </summary>
+        [JsonPropertyName("filename")]
+        public string Filename { get; set; } = "talker.onnx";
+
+        /// <summary>
         /// Settings of the code predictor that generates codebooks 1 to 15 for each frame.
         /// </summary>
         [JsonPropertyName("code_predictor_config")]
@@ -576,7 +566,13 @@ public class Qwen3TTSConfig
         public string ModelType { get; set; } = "qwen3_tts_talker_code_predictor";
 
         /// <summary>
-        /// Whether the attention projections have a bias. Informational for the ONNX graphs.
+        /// Filename of the ONNX code predictor model.
+        /// </summary>
+        [JsonPropertyName("filename")]
+        public string Filename { get; set; } = "code_predictor.onnx";
+
+        /// <summary>
+        /// Whether the attention projections have a bias.
         /// </summary>
         [JsonPropertyName("attention_bias")]
         public bool AttentionBias { get; set; } = false;
@@ -720,6 +716,12 @@ public class Qwen3TTSConfig
         public int SampleRate { get; set; } = 24000;
 
         /// <summary>
+        /// Filename of the ONNX speaker encoder model.
+        /// </summary>
+        [JsonPropertyName("filename")]
+        public string Filename { get; set; } = "speaker_encoder.onnx";
+
+        /// <summary>
         /// FFT size for mel spectrogram.
         /// </summary>
         [JsonIgnore]
@@ -763,50 +765,6 @@ public class Qwen3TTSConfig
         /// Speaker encoder defaults for the 1.7B model.
         /// </summary>
         public static SpeakerEncoderConfig SpeakerEncoder1b7 => new() { EncoderDimension = 2048 };
-    }
-
-    /// <summary>
-    /// Settings of the export, read from the config.json of a graph folder. The graph files have
-    /// fixed names, such as <see cref="TalkerFile"/>.
-    /// </summary>
-    public sealed record OnnxConfig
-    {
-        /// <summary>
-        /// Largest batch the talker and code predictor were exported for. Exports whose graphs have a
-        /// batch of 1 omit it, which means 1.
-        /// </summary>
-        [JsonPropertyName("max_batch")]
-        public int MaxBatch { get; init; } = 1;
-
-        /// <summary>The PyTorch checkpoint the graphs were made from.</summary>
-        [JsonPropertyName("source")]
-        public OnnxSourceConfig? Source { get; init; }
-
-        /// <summary>Checks that the settings are in range.</summary>
-        /// <exception cref="ConfigurationException">A value is out of range.</exception>
-        public void Validate()
-        {
-            if (MaxBatch < 1)
-                throw new ConfigurationException(
-                    $"The Qwen3 export max_batch is {MaxBatch}, but must be positive.",
-                    nameof(MaxBatch), MaxBatch.ToString());
-        }
-    }
-
-    /// <summary>The PyTorch checkpoint ONNX graphs were made from.</summary>
-    public sealed record OnnxSourceConfig
-    {
-        /// <summary>Folder name of the checkpoint.</summary>
-        [JsonPropertyName("checkpoint")]
-        public string? Checkpoint { get; init; }
-
-        /// <summary>Model type: base, custom_voice or voice_design.</summary>
-        [JsonPropertyName("tts_model_type")]
-        public string? TtsModelType { get; init; }
-
-        /// <summary>Model size: 0b6 or 1b7.</summary>
-        [JsonPropertyName("tts_model_size")]
-        public string? TtsModelSize { get; init; }
     }
 
 }

@@ -62,7 +62,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     internal Qwen3Codec Codec => _codec;
 
     /// <summary>
-    /// Gets the model settings, with the export settings in <see cref="Qwen3TTSConfig.Onnx"/>.
+    /// Gets the model settings.
     /// </summary>
     public Qwen3TTSConfig Config => _config;
 
@@ -185,7 +185,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             _talker = new Qwen3Talker(cfg, sessionOptions);
             _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
-            if (cfg.GraphPath(Qwen3TTSConfig.SpeakerEncoderFile) is { } speakerEncoder)
+            if (cfg.GetModelPath(Qwen3TTSConfig.SpeakerEncoderFile) is { } speakerEncoder)
             {
                 _speakerSession = new OrtSession(speakerEncoder, sessionOptions);
                 _speakerInputNames = _speakerSession.InputNames;
@@ -253,7 +253,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
                 foreach (var root in roots)
                 {
                     var candidate = Path.Combine(root, folder + "-ONNX", variant);
-                    if (Qwen3TTSConfig.IsGraphFolder(candidate))
+                    if (Qwen3TTSConfig.IsModelFolder(candidate))
                         return candidate;
                     searched.Add(candidate);
                 }
@@ -384,10 +384,13 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
         if (OptionChecks.Required(merged.Streaming).DecodeChunks == false)
+        {
             throw new ArgumentOutOfRangeException(
                 nameof(options), false,
                 $"{nameof(Qwen3StreamingSettings.DecodeChunks)} is false, but {nameof(GenerateStreamAsync)} returns audio. " +
                 $"Use {nameof(GenerateStreaming)} to stream only codes.");
+        }
+
         return TtsStreaming.FromSynchronous(
             () => StreamCodes(text, merged, cancellationToken).Select(chunk =>
                 new AudioResult(chunk.Audio ?? [], SampleRate) { ReachedLengthLimit = chunk.ReachedLengthLimit }),
@@ -879,8 +882,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     private void ThrowIfStreamActive()
     {
         if (_streamActive)
+        {
             throw new InvalidOperationException(
                 "A stream from this Qwen3TTS instance is unfinished. Consume or dispose it before generating again.");
+        }
     }
 
     internal (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef)
@@ -922,9 +927,11 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             if (type != "custom_voice")
                 throw new ArgumentException($"Speaker requires a CustomVoice model, but this model is '{type}'.", nameof(opts));
             if (_config.Talker.SpkId?.ContainsKey(opts.Speaker.ToLowerInvariant()) != true)
+            {
                 throw new ArgumentException(
                     $"Unknown speaker '{opts.Speaker}'. Available: {string.Join(", ", _config.Talker.SpkId?.Keys.ToArray() ?? [])}.",
                     nameof(opts));
+            }
         }
 
         if (!string.IsNullOrEmpty(opts.Instruct) && type is not ("voice_design" or "custom_voice"))
@@ -1048,8 +1055,11 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             return new AudioCodes([], 1, 0);
         var grid = new long[groups * frames];
         for (int f = 0; f < frames; f++)
+        {
             for (int g = 0; g < groups; g++)
                 grid[g * frames + f] = data[f * groups + g];
+        }
+
         return new AudioCodes(grid, groups, frames);
     }
 
@@ -1060,8 +1070,11 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         var data = new long[frames * groups];
         var grid = codes.Data;
         for (int g = 0; g < groups; g++)
+        {
             for (int f = 0; f < frames; f++)
                 data[f * groups + g] = grid[g * frames + f];
+        }
+
         return (data, frames, groups);
     }
 

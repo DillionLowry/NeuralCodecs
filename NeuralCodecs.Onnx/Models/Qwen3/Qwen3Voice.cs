@@ -30,9 +30,11 @@ public sealed record Qwen3Voice
             throw new ArgumentException("Reference audio cannot be empty.", nameof(audio));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         if (!xVectorOnly && string.IsNullOrWhiteSpace(text))
+        {
             throw new ArgumentException(
                 "A transcript is required for in-context voice cloning. Set xVectorOnly to clone from the speaker embedding alone.",
                 nameof(text));
+        }
 
         Audio = audio;
         SampleRate = sampleRate;

@@ -23,9 +23,9 @@ internal sealed class Qwen3Embeddings : IDisposable
     {
         try
         {
-            _text = new OrtSession(config.RequireGraph(Qwen3TTSConfig.TextEmbedFile), runtimeOptions);
-            _codec = new OrtSession(config.RequireGraph(Qwen3TTSConfig.CodecEmbedFile), runtimeOptions);
-            _residual = new OrtSession(config.RequireGraph(Qwen3TTSConfig.ResidualEmbedFile), runtimeOptions);
+            _text = new OrtSession(config.RequireModel(Qwen3TTSConfig.TextEmbedFile), runtimeOptions);
+            _codec = new OrtSession(config.RequireModel(Qwen3TTSConfig.CodecEmbedFile), runtimeOptions);
+            _residual = new OrtSession(config.RequireModel(Qwen3TTSConfig.ResidualEmbedFile), runtimeOptions);
         }
         catch
         {
