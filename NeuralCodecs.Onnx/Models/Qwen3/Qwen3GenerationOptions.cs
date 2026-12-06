@@ -188,8 +188,10 @@ public sealed record Qwen3StreamingSettings
         {
             OptionChecks.NonNegative(overlap, nameof(OverlapFrames));
             if (ChunkSizeFrames is { } size && overlap >= size)
+            {
                 throw new ArgumentOutOfRangeException(nameof(OverlapFrames), overlap,
                     $"OverlapFrames must be 0 or more and less than ChunkSizeFrames ({size}).");
+            }
         }
     }
 }

@@ -31,23 +31,20 @@ internal sealed class Qwen3Talker : IDisposable
     /// <param name="modelConfig">Model config with the graph folder read.</param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
     /// <exception cref="ArgumentException">No graph folder was read.</exception>
-    /// <exception cref="LoadException">A graph file is missing.</exception>
     public Qwen3Talker(Qwen3TTSConfig modelConfig, OnnxRuntimeOptions runtimeOptions)
     {
-        var onnx = modelConfig.Onnx
-            ?? throw new ArgumentException("The config was not read from a graph folder.", nameof(modelConfig));
         var config = modelConfig.Talker;
         _config = config;
         _suppressTokens = BuildSuppressTokens(config.VocabSize, config.CodecEosTokenId);
         try
         {
             _talker = Qwen3StaticTalker.Open(
-                modelConfig.RequireGraph(Qwen3TTSConfig.TalkerFile), runtimeOptions,
-                config.HiddenSize, config.VocabSize, config.MaxPositionEmbeddings, onnx.MaxBatch);
+                modelConfig.RequireModel(Qwen3TTSConfig.TalkerFile), runtimeOptions,
+                config.HiddenSize, config.VocabSize, config.MaxPositionEmbeddings, modelConfig.MaxBatch);
             _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions);
             // The talker session may have fallen back to CPU, so this checks where it actually runs.
             _frame = Qwen3CodePredictor.Open(
-                modelConfig.RequireGraph(Qwen3TTSConfig.CodePredictorFile), runtimeOptions,
+                modelConfig.RequireModel(Qwen3TTSConfig.CodePredictorFile), runtimeOptions,
                 _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
         }
         catch

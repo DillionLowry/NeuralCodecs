@@ -107,7 +107,9 @@ namespace NeuralCodecs.Onnx.Models
                 int? languageId = null;
                 if (!string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase) &&
                     config.Talker.CodecLanguageId?.TryGetValue(language.ToLowerInvariant(), out int langVal) == true)
+                {
                     languageId = langVal;
+                }
 
                 if ((string.Equals(language, "chinese", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase)) &&
