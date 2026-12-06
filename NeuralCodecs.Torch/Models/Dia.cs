@@ -1013,22 +1013,12 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
     /// The result is played back at the original rate, so it changes speed and pitch together.
     /// It is truncated to the length implied by <paramref name="speedFactor"/>.
     /// </summary>
-    /// <remarks>
-    /// The resampler builds one filter per output phase of the reduced rate ratio, so a target
-    /// rate that shares only a small divisor with 44100 Hz would need billions of filter taps.
-    /// The target is rounded to a multiple of 100 Hz, which keeps the ratio at most 441 input
-    /// samples per cycle and changes the speed by at most 0.12%.
-    /// </remarks>
     private static float[] ResampleForSpeed(float[] audio, int targetSampleRate, float speedFactor)
     {
-        var roundedRate = Math.Max(RateStep, (int)Math.Round(targetSampleRate / (double)RateStep) * RateStep);
-        var resampled = AudioResampler.Resample(audio, DefaultSampleRate, roundedRate);
+        var resampled = AudioResampler.Resample(audio, DefaultSampleRate, targetSampleRate);
         var outputLength = Math.Clamp((int)(audio.Length / speedFactor), 0, resampled.Length);
         return outputLength == resampled.Length ? resampled : resampled[..outputLength];
     }
-
-    // Divides DefaultSampleRate, so a target rate that is a multiple of it keeps the ratio small.
-    private const int RateStep = 100;
 
     /// <summary>
     /// Decodes DAC codebook indices to audio waveform
