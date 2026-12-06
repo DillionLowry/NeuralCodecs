@@ -1,4 +1,3 @@
-using NAudio.Wave;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
@@ -11,15 +10,6 @@ namespace NeuralCodecs.Onnx.Examples;
 /// </summary>
 public static class SupertonicExample
 {
-    /// <summary>
-    /// Legacy method for backward compatibility.
-    /// </summary>
-    [Obsolete("Use RunBasicGenerationAsync instead")]
-    public static void RunBasicGeneration()
-    {
-        RunBasicGenerationAsync().Wait();
-    }
-
     /// <summary>
     /// Basic Supertonic TTS example with default settings.
     /// </summary>
@@ -284,26 +274,6 @@ she had created before, blending the real world with fantastical elements.";
         }
 
         Console.WriteLine("\nSpeed variation examples complete!\n");
-    }
-
-    /// <summary>
-    /// Helper method to save audio using NAudio (for compatibility with other examples).
-    /// </summary>
-    private static void SaveWav(string path, float[] samples, int sampleRate)
-    {
-        using var writer = new WaveFileWriter(path, new WaveFormat(sampleRate, 16, 1));
-
-        // Convert float samples to 16-bit PCM
-        var buffer = new byte[samples.Length * 2];
-        for (int i = 0; i < samples.Length; i++)
-        {
-            float clamped = Math.Max(-1.0f, Math.Min(1.0f, samples[i]));
-            short sample = (short)(clamped * 32767);
-            buffer[i * 2] = (byte)(sample & 0xFF);
-            buffer[i * 2 + 1] = (byte)((sample >> 8) & 0xFF);
-        }
-
-        writer.Write(buffer, 0, buffer.Length);
     }
 
     /// <summary>

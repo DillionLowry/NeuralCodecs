@@ -641,7 +641,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             .ToArray();
 
         var maxLength = inputs.Max(input => input.Length);
-        var rows = 2 * batch;
+
+        // Rows batch to 2 * batch hold the unconditional inputs for classifier-free guidance. A
+        // guidance scale of 0 never reads them, so they are left out.
+        var guided = OptionChecks.Required(config.GuidanceScale) != 0;
+        var rows = guided ? 2 * batch : batch;
         var batchIds = new long[rows * NumCodebooks * maxLength];
         var batchAudioMask = new bool[rows * maxLength];
         var batchAttention = new bool[rows * maxLength * maxLength];
@@ -651,17 +655,18 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         {
             var (ids, mask, conditionLength) = inputs[i];
             var targetLength = task.TargetLens[i];
+            for (var c = 0; c < NumCodebooks; c++)
+                Array.Copy(ids, c * conditionLength, batchIds, (i * NumCodebooks + c) * maxLength, conditionLength);
+            Array.Copy(mask, 0, batchAudioMask, i * maxLength, conditionLength);
+            FillBlock(batchAttention, i, maxLength, conditionLength);
+            if (!guided)
+                continue;
+
             var offset = conditionLength - targetLength;
             var unconditional = batch + i;
             for (var c = 0; c < NumCodebooks; c++)
-            {
-                Array.Copy(ids, c * conditionLength, batchIds, (i * NumCodebooks + c) * maxLength, conditionLength);
                 Array.Copy(ids, c * conditionLength + offset, batchIds, (unconditional * NumCodebooks + c) * maxLength, targetLength);
-            }
-
-            Array.Copy(mask, 0, batchAudioMask, i * maxLength, conditionLength);
             Array.Copy(mask, offset, batchAudioMask, unconditional * maxLength, targetLength);
-            FillBlock(batchAttention, i, maxLength, conditionLength);
             FillBlock(batchAttention, unconditional, maxLength, targetLength);
             for (var d = targetLength; d < maxLength; d++)
                 batchAttention[(unconditional * maxLength + d) * maxLength + d] = true;
@@ -695,7 +700,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var sampling = OptionChecks.Required(config.ClassTemperature) > 0 ? new ClassSampling() : null;
         using var threadBuffers = new ThreadLocal<PredictionBuffers>(() => new PredictionBuffers());
         var items = Enumerable.Range(0, batch)
-            .Select(i => new PredictionItem(i, batch + i, inputs[i].Length - task.TargetLens[i], task.TargetLens[i]))
+            .Select(i => new PredictionItem(i, guided ? batch + i : -1, inputs[i].Length - task.TargetLens[i], task.TargetLens[i]))
             .ToArray();
 
         // A cancellation during a run sets the terminate flag, so ORT stops between nodes. The
@@ -748,7 +753,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
                     var token = predicted[i][index];
                     tokens[i][index] = token;
                     batchIds[(i * NumCodebooks + c) * maxLength + offset + t] = token;
-                    batchIds[((batch + i) * NumCodebooks + c) * maxLength + t] = token;
+                    if (guided)
+                        batchIds[((batch + i) * NumCodebooks + c) * maxLength + t] = token;
                 }
             }
         }
@@ -783,7 +789,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     }
 
     /// <summary>
-    /// One batch item's rows and target span in the core's logits.
+    /// One batch item's rows and target span in the core's logits. <c>UnconditionalRow</c> is -1
+    /// when guidance is off and the unconditional rows are not run.
     /// </summary>
     private readonly record struct PredictionItem(int Index, int UnconditionalRow, int Offset, int TargetLength)
     {

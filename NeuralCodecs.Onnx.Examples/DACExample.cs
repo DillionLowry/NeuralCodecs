@@ -10,20 +10,6 @@ namespace NeuralCodecs.Onnx.Examples;
 public static class DACExample
 {
     /// <summary>
-    /// Legacy method for backward compatibility.
-    /// </summary>
-    [Obsolete("Use RunDACExampleAsync instead")]
-    public static async Task RunDACExample(
-        string encoderPath,
-        string decoderPath,
-        string inputAudioPath,
-        string outputAudioPath,
-        bool useGpu = false)
-    {
-        await RunDACExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu);
-    }
-
-    /// <summary>
     /// Example demonstrating DAC encoding and decoding with a complete audio processing pipeline.
     /// </summary>
     /// <param name="modelDirectory">

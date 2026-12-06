@@ -263,7 +263,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     public AudioResult Generate(string text, ChatterboxGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
-        return Guard("speech generation", () =>
+        return Guard("speech generation", CodecOperation.Encoding, () =>
         {
             var inputIds = EncodeText(text);
             var voice = PrepareVoice(merged);
@@ -271,11 +271,15 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         });
     }
 
-    /// <summary>Generates speech tokens for one prompt and decodes them.</summary>
+    /// <summary>
+    /// Generates speech tokens for one prompt and decodes them. Decoder failures are reported as
+    /// <see cref="CodecOperation.Decoding"/>.
+    /// </summary>
     private AudioResult Synthesize(long[] inputIds, VoiceConditioning voice, ChatterboxGenerationOptions options, CancellationToken cancellationToken)
     {
         var speechTokens = GenerateSpeechTokens(inputIds, voice, options, cancellationToken, out bool reachedLimit);
-        return new AudioResult(DecodeToAudio(speechTokens, voice, options), SampleRate) { ReachedLengthLimit = reachedLimit };
+        var audio = Guard("decoding", CodecOperation.Decoding, () => DecodeToAudio(speechTokens, voice, options));
+        return new AudioResult(audio, SampleRate) { ReachedLengthLimit = reachedLimit };
     }
 
     /// <summary>
@@ -301,7 +305,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             (chunk, token) =>
             {
                 _lifetime.ThrowIfDisposed();
-                return Guard("speech generation", () =>
+                return Guard("speech generation", CodecOperation.Encoding, () =>
                 {
                     var inputIds = EncodeText(chunk);
                     voice ??= PrepareVoice(merged);
@@ -328,7 +332,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
-        return Guard("token generation", () =>
+        return Guard("token generation", CodecOperation.Encoding, () =>
         {
             var inputIds = EncodeText(text);
             var voice = PrepareVoice(merged);
@@ -337,10 +341,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     }
 
     /// <summary>
-    /// Runs one generation step and wraps unexpected failures in <see cref="CodecException"/>.
-    /// Invalid arguments, a missing voice file, cancellation and disposal pass through.
+    /// Runs one generation step and wraps unexpected failures in <see cref="CodecException"/>
+    /// tagged with <paramref name="codecOperation"/>. Invalid arguments, a missing voice file,
+    /// cancellation and disposal pass through.
     /// </summary>
-    private static T Guard<T>(string operation, Func<T> run)
+    private static T Guard<T>(string operation, CodecOperation codecOperation, Func<T> run)
     {
         try
         {
@@ -349,7 +354,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         catch (Exception ex) when (ex is not (CodecException or OperationCanceledException or ArgumentException
             or ObjectDisposedException or FileNotFoundException))
         {
-            throw new CodecException($"Error during {operation}: {ex.Message}", "Chatterbox", CodecOperation.Encoding, innerException: ex);
+            throw new CodecException($"Error during {operation}: {ex.Message}", "Chatterbox", codecOperation, innerException: ex);
         }
     }
 

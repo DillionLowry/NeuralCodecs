@@ -1,5 +1,6 @@
 ﻿using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using NeuralCodecs.Core.Audio;
 
 namespace NeuralCodecs.Core.Utils;
 
@@ -124,29 +125,6 @@ internal static class NAudioUtils
     }
 
     /// <summary>
-    /// Resamples audio using NAudio's high-quality resampler
-    /// </summary>
-    public static float[] Resample(float[] input, int channels, int sourceSampleRate, int targetSampleRate)
-    {
-        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sourceSampleRate, channels);
-        var resampler = new WdlResamplingSampleProvider(
-            new FloatArraySampleProvider(waveFormat, input),
-            targetSampleRate
-        );
-
-        var outputLength = (int)((long)input.Length * targetSampleRate / sourceSampleRate);
-        if (outputLength % channels != 0)
-        {
-            outputLength += channels - (outputLength % channels);
-        }
-
-        var output = new float[outputLength];
-        resampler.Read(output.AsSpan());
-
-        return output;
-    }
-
-    /// <summary>
     /// Saves audio data to a WAV file
     /// </summary>
     /// <param name="path">Output file path</param>
@@ -222,7 +200,7 @@ internal static class NAudioUtils
 
         if (reader.WaveFormat.SampleRate != targetSampleRate)
         {
-            buffer = NAudioUtils.Resample(buffer, channels, reader.WaveFormat.SampleRate, targetSampleRate);
+            buffer = AudioResampler.Resample(buffer, channels, reader.WaveFormat.SampleRate, targetSampleRate);
         }
 
         if (channels == 2 && format == AudioInterleaving.Deinterleaved)
@@ -267,7 +245,7 @@ internal static class NAudioUtils
 
         if (reader.WaveFormat.SampleRate != targetSampleRate)
         {
-            buffer = NAudioUtils.Resample(buffer, 2, reader.WaveFormat.SampleRate, targetSampleRate);
+            buffer = AudioResampler.Resample(buffer, 2, reader.WaveFormat.SampleRate, targetSampleRate);
         }
 
         if (format == AudioInterleaving.Deinterleaved)

@@ -30,7 +30,7 @@ public sealed record NeuCodecConfig
     public float FrameRate => SampleRate / (float)HopLength;
 
     /// <summary>
-    /// The FSQ codebook levels. NeuCodec uses 8 levels per dimension: [4,4,4,4,4,4,4,4].
+    /// The FSQ levels, one entry per dimension. NeuCodec uses 8 dimensions with 4 levels each.
     /// </summary>
     [JsonPropertyName("fsq_levels")]
     public int[] FSQLevels { get; init; } = [4, 4, 4, 4, 4, 4, 4, 4];

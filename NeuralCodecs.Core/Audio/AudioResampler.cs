@@ -1,7 +1,7 @@
-namespace NeuralCodecs.Onnx.Audio;
+namespace NeuralCodecs.Core.Audio;
 
 /// <summary>
-/// Sample-rate conversion for mono audio.
+/// Sample-rate conversion for mono and interleaved multichannel audio.
 /// </summary>
 public static class AudioResampler
 {
@@ -73,8 +73,52 @@ public static class AudioResampler
     }
 
     /// <summary>
+    /// Resamples interleaved multichannel audio with <see cref="Resample(float[], int, int)"/>,
+    /// one channel at a time.
+    /// </summary>
+    /// <param name="input">Interleaved samples. The length must be a multiple of <paramref name="channels"/>.</param>
+    /// <param name="channels">Number of interleaved channels.</param>
+    /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz.</param>
+    /// <param name="targetRate">Output sample rate in Hz.</param>
+    /// <returns>
+    /// The resampled interleaved audio, or <paramref name="input"/> itself when the rates match or it is empty.
+    /// </returns>
+    public static float[] Resample(float[] input, int channels, int sourceRate, int targetRate)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(channels);
+        if (input.Length % channels != 0)
+            throw new ArgumentException($"Length {input.Length} is not a multiple of the channel count {channels}.", nameof(input));
+        if (channels == 1)
+            return Resample(input, sourceRate, targetRate);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceRate);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetRate);
+        if (sourceRate == targetRate || input.Length == 0)
+            return input;
+
+        var frames = input.Length / channels;
+        var channel = new float[frames];
+        float[]? output = null;
+        var outputFrames = 0;
+        for (var c = 0; c < channels; c++)
+        {
+            for (var i = 0; i < frames; i++)
+                channel[i] = input[i * channels + c];
+            var resampled = Resample(channel, sourceRate, targetRate);
+            if (output == null)
+            {
+                outputFrames = resampled.Length;
+                output = new float[outputFrames * channels];
+            }
+            for (var i = 0; i < outputFrames; i++)
+                output[i * channels + c] = resampled[i];
+        }
+        return output!;
+    }
+
+    /// <summary>
     /// Resamples with linear interpolation without low-pass filtering, so downsampling can alias.
-    /// Use <see cref="Resample"/> unless that is acceptable.
+    /// Use <see cref="Resample(float[], int, int)"/> unless that is acceptable.
     /// </summary>
     /// <param name="input">Mono samples.</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz.</param>

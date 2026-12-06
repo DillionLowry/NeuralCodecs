@@ -4,6 +4,7 @@ using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;

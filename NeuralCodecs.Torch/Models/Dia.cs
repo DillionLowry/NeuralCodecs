@@ -19,8 +19,8 @@
 // limitations under the License.
 
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using NeuralCodecs.Core;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Tts;
@@ -1008,6 +1008,29 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
     }
 
     /// <summary>
+    /// Resamples <paramref name="audio"/> from <see cref="DefaultSampleRate"/> to <paramref
+    /// name="targetSampleRate"/> with <see cref="AudioResampler.Resample(float[], int, int)"/>.
+    /// The result is played back at the original rate, so it changes speed and pitch together.
+    /// It is truncated to the length implied by <paramref name="speedFactor"/>.
+    /// </summary>
+    /// <remarks>
+    /// The resampler builds one filter per output phase of the reduced rate ratio, so a target
+    /// rate that shares only a small divisor with 44100 Hz would need billions of filter taps.
+    /// The target is rounded to a multiple of 100 Hz, which keeps the ratio at most 441 input
+    /// samples per cycle and changes the speed by at most 0.12%.
+    /// </remarks>
+    private static float[] ResampleForSpeed(float[] audio, int targetSampleRate, float speedFactor)
+    {
+        var roundedRate = Math.Max(RateStep, (int)Math.Round(targetSampleRate / (double)RateStep) * RateStep);
+        var resampled = AudioResampler.Resample(audio, DefaultSampleRate, roundedRate);
+        var outputLength = Math.Clamp((int)(audio.Length / speedFactor), 0, resampled.Length);
+        return outputLength == resampled.Length ? resampled : resampled[..outputLength];
+    }
+
+    // Divides DefaultSampleRate, so a target rate that is a multiple of it keeps the ratio small.
+    private const int RateStep = 100;
+
+    /// <summary>
     /// Decodes DAC codebook indices to audio waveform
     /// </summary>
     /// <param name="audioCodes">Input code tensor [T, C]</param>
@@ -1144,21 +1167,10 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
                         using var cpuTensor = halfSlowedAudio.cpu();
                         using var detachedTensor = cpuTensor.detach();
                         var audioFloats = detachedTensor.data<float>().ToArray();
-                        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(DefaultSampleRate, 1);
-                        var sampleProvider = new NAudioUtils.FloatArraySampleProvider(waveFormat, audioFloats);
 
                         // Apply half resampling for speed adjustment
                         var targetSampleRate = (int)(DefaultSampleRate * (1 + ((1 - speedfactor) / 2)));
-                        var highQualityResampler = new WdlResamplingSampleProvider(sampleProvider, targetSampleRate);
-
-                        // Read resampled audio
-                        var outputLength = (int)(audioFloats.Length / speedfactor);
-                        var outputBuffer = new float[outputLength];
-                        var samplesRead = highQualityResampler.Read(outputBuffer.AsSpan(0, outputLength));
-
-                        var processedAudio = new float[samplesRead];
-                        Array.Copy(outputBuffer, processedAudio, samplesRead);
-                        audios.Add(processedAudio);
+                        audios.Add(ResampleForSpeed(audioFloats, targetSampleRate, speedfactor));
                     }
                     catch (Exception e)
                     {
@@ -1181,31 +1193,20 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
                         using var cpuTensor = audioTensor.cpu();
                         using var detachedTensor = cpuTensor.detach();
                         var audioFloats = detachedTensor.data<float>().ToArray();
-                        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(DefaultSampleRate, 1);
-                        var sampleProvider = new NAudioUtils.FloatArraySampleProvider(waveFormat, audioFloats);
 
                         // Apply full resampling for speed adjustment
                         var targetSampleRate = (int)(DefaultSampleRate * (1 + (1 - speedfactor)));
-                        var highQualityResampler = new WdlResamplingSampleProvider(sampleProvider, targetSampleRate);
-
-                        // Read resampled audio
-                        var outputLength = (int)(audioFloats.Length / speedfactor);
-                        var outputBuffer = new float[outputLength];
-                        var samplesRead = highQualityResampler.Read(outputBuffer.AsSpan(0, outputLength));
-
-                        var processedAudio = new float[samplesRead];
-                        Array.Copy(outputBuffer, processedAudio, samplesRead);
-                        audios.Add(processedAudio);
+                        audios.Add(ResampleForSpeed(audioFloats, targetSampleRate, speedfactor));
                     }
                     catch (Exception e)
                     {
                         if (AudioCorrectionMethod != AudioSpeedCorrectionMethod.All)
                         {
-                            throw new InvalidOperationException($"NAudio resampling failed: {e.Message}", e);
+                            throw new InvalidOperationException($"Resampling failed: {e.Message}", e);
                         }
                         else if (_verbose)
                         {
-                            Debug.WriteLine($"NAudio resampling failed: {e.Message}");
+                            Debug.WriteLine($"Resampling failed: {e.Message}");
                         }
                     }
                 }

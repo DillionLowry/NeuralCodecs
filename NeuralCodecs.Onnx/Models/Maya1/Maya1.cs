@@ -243,7 +243,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         promptTokens[writeIndex++] = Maya1SpecialTokens.TextEOT;
         promptTokens[writeIndex++] = Maya1SpecialTokens.EOH;
         promptTokens[writeIndex++] = Maya1SpecialTokens.SOA;
-        promptTokens[writeIndex++] = Maya1SpecialTokens.CodeStart;
+        promptTokens[writeIndex] = Maya1SpecialTokens.CodeStart;
 
         return promptTokens;
     }

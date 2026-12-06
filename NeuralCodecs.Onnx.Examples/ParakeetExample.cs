@@ -9,15 +9,6 @@ namespace NeuralCodecs.Onnx.Examples;
 public static class ParakeetExample
 {
     /// <summary>
-    /// Legacy method for backward compatibility.
-    /// </summary>
-    [Obsolete("Use BasicTranscriptionExampleAsync instead")]
-    public static async Task BasicTranscriptionExample()
-    {
-        await BasicTranscriptionExampleAsync();
-    }
-
-    /// <summary>
     /// Demonstrates basic speech-to-text transcription using Parakeet CTC.
     /// </summary>
     public static async Task BasicTranscriptionExampleAsync(string? modelDirectory = null)
