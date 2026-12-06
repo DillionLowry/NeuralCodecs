@@ -14,9 +14,12 @@ namespace NeuralCodecs.Onnx.Models;
 /// first code of each frame is sampled on the host with repetition penalty and suppressed tokens,
 /// and the code predictor samples the other codes in the graph. Each sequence draws from its own
 /// <see cref="Random"/> in the same order as when it runs alone: the first code, then the code
-/// predictor's uniforms. A sequence that reaches the end token or its frame limit stops producing
-/// frames, and its rows keep running until every sequence is done. Prompts whose KV cache would
-/// exceed one buffer (see <see cref="Qwen3StaticTalker.RowsThatFit"/>) run in consecutive groups.
+/// predictor's uniforms. A sequence that reaches the end token or its frame limit completes at
+/// once, and its row keeps running until every sequence is done.
+/// <para>
+/// The KV cache and the captured CUDA graphs belong to the instance, so <see cref="Run"/> must not
+/// be called concurrently. <see cref="Qwen3GenerationScheduler"/> calls it from one thread at a time.
+/// </para>
 /// </remarks>
 internal sealed class Qwen3Talker : IDisposable
 {
@@ -24,7 +27,6 @@ internal sealed class Qwen3Talker : IDisposable
     private readonly Qwen3StaticTalker _talker;
     private readonly Qwen3CodePredictor _frame;
     private readonly Qwen3Embeddings _embeddings;
-    private readonly Random _random = new();
     private readonly int[] _suppressTokens;
 
     /// <summary>Creates the talker, code predictor and embedding sessions.</summary>
@@ -41,11 +43,12 @@ internal sealed class Qwen3Talker : IDisposable
             _talker = Qwen3StaticTalker.Open(
                 modelConfig.RequireModel(Qwen3TTSConfig.TalkerFile), runtimeOptions,
                 config.HiddenSize, config.VocabSize, config.MaxPositionEmbeddings, modelConfig.MaxBatch);
-            _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions);
             // The talker session may have fallen back to CPU, so this checks where it actually runs.
             _frame = Qwen3CodePredictor.Open(
                 modelConfig.RequireModel(Qwen3TTSConfig.CodePredictorFile), runtimeOptions,
                 _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
+            CaptureGate = new CudaGraphCaptureGate(_talker.UsesCudaGraph || _frame.UsesCudaGraph);
+            _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions, CaptureGate);
         }
         catch
         {
@@ -59,88 +62,53 @@ internal sealed class Qwen3Talker : IDisposable
     /// <summary>Gets whether the talker's decode steps and the code predictor replay captured CUDA graphs.</summary>
     internal (bool Talker, bool CodePredictor) UsesCudaGraphs => (_talker.UsesCudaGraph, _frame.UsesCudaGraph);
 
+    /// <summary>
+    /// Gets the gate that the model's other GPU runs enter, so they stay off the device while a
+    /// graph of this talker is captured.
+    /// </summary>
+    public CudaGraphCaptureGate CaptureGate { get; } = null!;
+
     /// <summary>Gets the embedding lookups.</summary>
     public Qwen3Embeddings Embeddings => _embeddings;
 
-    /// <summary>Gets the largest number of prompts one <see cref="GenerateCodes"/> call accepts.</summary>
+    /// <summary>Gets the largest number of sequences one <see cref="Run"/> call accepts.</summary>
     public int MaxBatch { get; }
 
     /// <summary>
-    /// Generates the codes of every prompt together, in one loop unless the KV cache of all
-    /// prompts needs more than one buffer can hold. Each prompt keeps its own frame limit, sampling
-    /// settings and seed, and the result holds one entry per prompt, in order.
+    /// Returns how many sequences of <paramref name="positions"/> cache positions fit in one
+    /// <see cref="Run"/> call.
     /// </summary>
-    public GenerationResult GenerateCodes(IReadOnlyList<TalkerPrompt> prompts, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(prompts);
-        if (prompts.Count == 0)
-            throw new ArgumentException("At least one prompt is required.", nameof(prompts));
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(prompts.Count, MaxBatch, nameof(prompts));
-        for (var r = 0; r < prompts.Count; r++)
-            CheckPrompt(prompts[r], r, nameof(prompts));
+    public int RowsThatFit(int positions) => Math.Min(MaxBatch, _talker.RowsThatFit(positions));
 
-        // Consecutive prompts run together while the KV buffers can hold all of them.
-        var codes = new List<(long[] Codes, int Frames, int Groups)>(prompts.Count);
-        for (var start = 0; start < prompts.Count;)
-        {
-            var positions = Positions(prompts[start]);
-            var end = start + 1;
-            while (end < prompts.Count)
-            {
-                var needed = Math.Max(positions, Positions(prompts[end]));
-                if (_talker.RowsThatFit(needed) <= end - start)
-                    break;
-                positions = needed;
-                end++;
-            }
-
-            // Generate with chunkSizeFrames:0 always yields exactly one item whose Result is set.
-            GenerationResult? result = null;
-            foreach (var output in Generate([.. prompts.Skip(start).Take(end - start)], chunkSizeFrames: 0, cancellationToken))
-                result = output.Result ?? result;
-            codes.AddRange(result!.Codes);
-            start = end;
-        }
-        return new GenerationResult { Codes = codes };
-    }
-
-    /// <summary>Returns the cache positions a prompt needs: its length plus its frame limit.</summary>
-    private static int Positions(TalkerPrompt prompt) =>
-        (int)prompt.InputsEmbeds.GetTensorTypeAndShape().Shape[1] + prompt.MaxNewTokens;
-
-    /// <summary>
-    /// Generates the codes of one prompt and yields them in chunks of <paramref name="chunkSizeFrames"/>.
-    /// </summary>
-    public IEnumerable<StreamingCoreOutput> GenerateCodesStreaming(
-        TalkerPrompt prompt, int chunkSizeFrames, CancellationToken cancellationToken = default)
+    /// <summary>Checks the shape, frame limit and length of a prompt.</summary>
+    /// <exception cref="ArgumentException">The prompt has the wrong shape.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The frame limit is negative.</exception>
+    /// <exception cref="NotSupportedException">The prompt and frame limit need more positions than the talker has.</exception>
+    public void CheckPrompt(TalkerPrompt prompt)
     {
         ArgumentNullException.ThrowIfNull(prompt);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkSizeFrames);
-        CheckPrompt(prompt, 0, nameof(prompt));
-        return Generate([prompt], chunkSizeFrames, cancellationToken);
-    }
-
-    /// <summary>Checks the shape and frame limit of a prompt.</summary>
-    private void CheckPrompt(TalkerPrompt prompt, int index, string parameter)
-    {
-        if (prompt is null)
-            throw new ArgumentException($"Prompt {index} is null.", parameter);
         var shape = prompt.InputsEmbeds.GetTensorTypeAndShape().Shape;
         if (shape.Length != 3 || shape[0] != 1 || shape[1] < 1 || shape[2] != _config.HiddenSize)
-            throw new ArgumentException($"Prompt {index} must have the shape [1, length, {_config.HiddenSize}].", parameter);
+            throw new ArgumentException($"The prompt must have the shape [1, length, {_config.HiddenSize}].", nameof(prompt));
         if (prompt.MaxNewTokens < 0)
-            throw new ArgumentOutOfRangeException(parameter, $"Prompt {index} has a negative frame limit.");
+            throw new ArgumentOutOfRangeException(nameof(prompt), "The prompt has a negative frame limit.");
+        if (prompt.Positions > _talker.MaxPositions)
+        {
+            throw new NotSupportedException(
+                $"The prompt and frame limit need {prompt.Positions} positions, but this talker supports {_talker.MaxPositions}.");
+        }
     }
 
     /// <summary>
-    /// The generation loop for checked prompts that fit in the KV buffers together. With
-    /// <paramref name="chunkSizeFrames"/> above 0 there is one prompt, and its codes are yielded in
-    /// chunks. Otherwise only the final result is yielded.
+    /// Generates the codes of checked jobs that fit in the KV buffers together, in one loop. Each
+    /// job completes when its sequence ends or its token is canceled. A failure of the loop throws,
+    /// and the caller fails the jobs that have not completed.
     /// </summary>
-    private IEnumerable<StreamingCoreOutput> Generate(
-        IReadOnlyList<TalkerPrompt> prompts, int chunkSizeFrames, CancellationToken cancellationToken)
+    /// <param name="jobs">The jobs, at most <see cref="RowsThatFit"/> for the largest of them.</param>
+    /// <param name="shutdown">Stops the whole loop at the next step.</param>
+    public void Run(IReadOnlyList<TalkerJob> jobs, CancellationToken shutdown)
     {
-        var rows = prompts.Count;
+        var rows = jobs.Count;
         var groups = _config.NumCodeGroups;
         var vocabulary = _config.VocabSize;
         var hiddenSize = _config.HiddenSize;
@@ -148,49 +116,54 @@ internal sealed class Qwen3Talker : IDisposable
 
         var sequences = new Sequence[rows];
         var zeros = new float[hiddenSize];
-        var positions = prompts.Max(Positions);
+        var positions = jobs.Max(job => job.Prompt.Positions);
 
         try
         {
             for (var r = 0; r < rows; r++)
-                sequences[r] = new Sequence(prompts[r], groups, hiddenSize, _random);
+                sequences[r] = new Sequence(jobs[r], groups, hiddenSize);
 
             _talker.Reserve(rows, positions);
             _frame.Reserve(rows);
             for (var r = 0; r < rows; r++)
             {
-                var sampling = prompts[r].Sampling;
+                var sampling = jobs[r].Prompt.Sampling;
                 _frame.Configure(r, sampling.SubDoSample, sampling.SubTopK, sampling.SubTopP, sampling.SubTemperature);
                 // Every row runs in every code predictor call, so give each finite inputs.
                 _frame.SetRow(r, zeros, 0, zeros, null);
             }
             for (var r = 0; r < rows; r++)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                _talker.Prefill(r, prompts[r].InputsEmbeds, sequences[r].PromptLength);
+                shutdown.ThrowIfCancellationRequested();
+                _talker.Prefill(r, jobs[r].Prompt.InputsEmbeds, sequences[r].PromptLength);
             }
-        }
-        catch
-        {
-            foreach (var sequence in sequences)
-                sequence?.Dispose();
-            throw;
-        }
 
-        using var scratch = new SamplingScratch(vocabulary, 1);
-        using var logits = OrtTensor.AllocFloat([1, 1, vocabulary]);
-        var chunkStart = 0;
-        try
-        {
+            // A frame limit of 0 ends a sequence before its first frame.
+            for (var r = 0; r < rows; r++)
+            {
+                if (sequences[r].MaxNewTokens == 0)
+                    Finish(sequences[r]);
+            }
+
+            using var scratch = new SamplingScratch(vocabulary, 1);
+            using var logits = OrtTensor.AllocFloat([1, 1, vocabulary]);
             while (true)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                shutdown.ThrowIfCancellationRequested();
                 var producing = 0;
                 for (var r = 0; r < rows; r++)
                 {
                     var sequence = sequences[r];
                     if (sequence.Done)
                         continue;
+                    if (sequence.Job.CancellationToken.IsCancellationRequested)
+                    {
+                        sequence.Done = true;
+                        _frame.SetRow(r, zeros, 0, zeros, null);
+                        sequence.Job.Cancel();
+                        continue;
+                    }
+
                     var sampling = sequence.Sampling;
                     _talker.Logits(r).CopyTo(logits.GetTensorMutableDataAsSpan<float>());
                     var first = SamplingUtils.SampleNextToken(
@@ -200,8 +173,8 @@ internal sealed class Qwen3Talker : IDisposable
                         sampling.DoSample, sampling.TopK, sampling.TopP, sampling.Temperature, scratch, sequence.Random)[0];
                     if (first == eos)
                     {
-                        sequence.Done = true;
                         _frame.SetRow(r, zeros, 0, zeros, null);
+                        Finish(sequence);
                         continue;
                     }
 
@@ -217,7 +190,7 @@ internal sealed class Qwen3Talker : IDisposable
                 if (producing == 0)
                     break;
 
-                var nextEmbeddings = _frame.Run(rows);
+                var nextEmbeddings = _frame.Run(rows, CaptureGate);
                 var running = 0;
                 for (var r = 0; r < rows; r++)
                 {
@@ -229,19 +202,19 @@ internal sealed class Qwen3Talker : IDisposable
                     sequence.Frames++;
                     if (sequence.Frames >= sequence.MaxNewTokens)
                     {
-                        sequence.Done = true;
                         _frame.SetRow(r, zeros, 0, zeros, null);
+                        Finish(sequence);
+                        continue;
                     }
-                    else
-                    {
-                        running++;
-                    }
-                }
 
-                if (chunkSizeFrames > 0 && !sequences[0].Done && sequences[0].Frames - chunkStart >= chunkSizeFrames)
-                {
-                    yield return new StreamingCoreOutput { Chunk = CreateChunk(sequences[0], chunkStart, isLast: false) };
-                    chunkStart = sequences[0].Frames;
+                    running++;
+                    var chunkSize = sequence.Job.ChunkSizeFrames;
+                    if (chunkSize > 0 && sequence.Frames - sequence.ChunkStart >= chunkSize)
+                    {
+                        Emit(sequence, isLast: false);
+                        if (sequence.Done)
+                            _frame.SetRow(r, zeros, 0, zeros, null);
+                    }
                 }
                 if (running == 0)
                     break;
@@ -255,30 +228,52 @@ internal sealed class Qwen3Talker : IDisposable
                         sequence.Position++;
                     stepPositions[r] = sequence.Position;
                 }
-                _talker.Step(rows, nextEmbeddings);
+                _talker.Step(rows, nextEmbeddings, CaptureGate);
             }
 
-            yield return new StreamingCoreOutput
+            // Every sequence ends with the end token, its frame limit or a cancellation, which all
+            // complete the job. This covers the rows of a loop that stopped with none producing.
+            foreach (var sequence in sequences)
             {
-                Chunk = chunkSizeFrames > 0 ? CreateChunk(sequences[0], chunkStart, isLast: true) : default,
-                Result = new GenerationResult
-                {
-                    Codes = [.. sequences.Select(s => (s.Codes[..(s.Frames * groups)], s.Frames, groups))]
-                }
-            };
+                if (!sequence.Done)
+                    Finish(sequence);
+            }
         }
         finally
         {
             foreach (var sequence in sequences)
-                sequence.Dispose();
+                sequence?.Dispose();
         }
     }
 
-    private static CodeChunk CreateChunk(Sequence sequence, int start, bool isLast)
+    /// <summary>Ends a sequence: sends its last chunk when it streams, then completes its job.</summary>
+    private static void Finish(Sequence sequence)
+    {
+        if (sequence.Job.ChunkSizeFrames > 0)
+            Emit(sequence, isLast: true);
+        sequence.Done = true;
+        sequence.Job.Succeed((sequence.Codes[..(sequence.Frames * sequence.Groups)], sequence.Frames, sequence.Groups));
+    }
+
+    /// <summary>
+    /// Sends the frames since the last chunk. A chunk handler that throws fails only its own job,
+    /// and the sequence then stops.
+    /// </summary>
+    private static void Emit(Sequence sequence, bool isLast)
     {
         var groups = sequence.Groups;
-        var chunk = sequence.Codes[(start * groups)..(sequence.Frames * groups)];
-        return new CodeChunk(chunk, sequence.Frames - start, groups, sequence.Frames, isLast);
+        var codes = sequence.Codes[(sequence.ChunkStart * groups)..(sequence.Frames * groups)];
+        var chunk = new CodeChunk(codes, sequence.Frames - sequence.ChunkStart, groups, sequence.Frames, isLast);
+        sequence.ChunkStart = sequence.Frames;
+        try
+        {
+            sequence.Job.OnChunk!(chunk);
+        }
+        catch (Exception ex)
+        {
+            sequence.Done = true;
+            sequence.Job.Fail(ex);
+        }
     }
 
     /// <summary>
@@ -293,27 +288,30 @@ internal sealed class Qwen3Talker : IDisposable
         _talker?.Dispose();
         _frame?.Dispose();
         _embeddings?.Dispose();
+        CaptureGate?.Dispose();
     }
 
     /// <summary>The state of one sequence during generation.</summary>
     private sealed class Sequence : IDisposable
     {
-        public Sequence(TalkerPrompt prompt, int groups, int hiddenSize, Random shared)
+        public Sequence(TalkerJob job, int groups, int hiddenSize)
         {
+            var prompt = job.Prompt;
+            Job = job;
             Sampling = prompt.Sampling;
             MaxNewTokens = prompt.MaxNewTokens;
             Groups = groups;
-            PromptLength = (int)prompt.InputsEmbeds.GetTensorTypeAndShape().Shape[1];
+            PromptLength = prompt.Length;
             Position = PromptLength - 1;
             TrailingLength = (int)prompt.TrailingTextHidden.GetTensorTypeAndShape().Shape[1];
             Trailing = prompt.TrailingTextHidden.GetTensorDataAsSpan<float>()[..(TrailingLength * hiddenSize)].ToArray();
             Padding = prompt.TtsPadEmbed.GetTensorDataAsSpan<float>()[..hiddenSize].ToArray();
-            Random = Sampling.Seed is { } seed ? new Random(seed) : shared;
+            Random = Sampling.Seed is { } seed ? new Random(seed) : new Random();
             Codes = new long[MaxNewTokens * groups];
-            Done = MaxNewTokens == 0;
             History = OrtTensor.AllocLong([1, Math.Max(MaxNewTokens, 1)]);
         }
 
+        public TalkerJob Job { get; }
         public TalkerSampling Sampling { get; }
         public int MaxNewTokens { get; }
         public int Groups { get; }
@@ -329,6 +327,9 @@ internal sealed class Qwen3Talker : IDisposable
         public int Position { get; set; }
         public int Frames { get; set; }
         public bool Done { get; set; }
+
+        /// <summary>First frame of the next streamed chunk.</summary>
+        public int ChunkStart { get; set; }
 
         /// <summary>Whether the current code predictor call produces a frame for this sequence.</summary>
         public bool Producing { get; set; }

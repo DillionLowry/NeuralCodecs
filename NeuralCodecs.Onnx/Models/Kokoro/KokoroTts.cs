@@ -12,8 +12,10 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Kokoro text-to-speech.</summary>
 /// <remarks>
-/// An instance is not safe for concurrent use. It reuses inference sessions, scratch buffers
-/// and I/O bindings between calls. Call it from one thread at a time or create one instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference session and
+/// keep their own inputs and outputs. <see cref="Dispose"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the
+/// session alive until it is disposed, and its next batch throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
 {
@@ -84,6 +86,13 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
             }
 
             _voices = VoiceBank.Load(voicesPath);
+            _defaultOptions = new KokoroGenerationOptions
+            {
+                Voice = DefaultVoice,
+                Speed = 1.0f,
+                IsPhonemes = false,
+                Trim = true
+            };
             _tokenizer = new KokoroTokenizer(espeakConfig, vocab);
             _usesInputIds = _session.InputMetadata.ContainsKey(InputIdsKey);
         }
@@ -239,7 +248,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// </summary>
     public IReadOnlyList<string> GetVoices()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _voices.Names;
     }
 
@@ -260,15 +269,9 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// it follows the voice (see <see cref="KokoroLanguages.FromVoice"/>). Unset values in the
     /// options passed to a generation method are taken from here.
     /// </summary>
-    public KokoroGenerationOptions DefaultOptions => _defaultOptions ??= new KokoroGenerationOptions
-    {
-        Voice = DefaultVoice,
-        Speed = 1.0f,
-        IsPhonemes = false,
-        Trim = true
-    };
+    public KokoroGenerationOptions DefaultOptions => _defaultOptions;
 
-    private KokoroGenerationOptions? _defaultOptions;
+    private readonly KokoroGenerationOptions _defaultOptions;
 
     /// <summary>
     /// Generates the whole text, one phoneme batch at a time, and returns the concatenated audio.
@@ -277,7 +280,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// </summary>
     public AudioResult Generate(string text, KokoroGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var parts = new List<float[]>();
         foreach (var part in PrepareBatches(text, options, cancellationToken))
             parts.Add(part);
@@ -289,7 +292,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// </summary>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, KokoroGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var batches = PrepareBatches(text, options, cancellationToken);
         return TtsStreaming.FromSynchronous(() => batches, SampleRate, cancellationToken);
     }
@@ -311,9 +314,12 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
 
     private IEnumerable<float[]> GenerateBatches(string text, KokoroGenerationOptions options, StyleBank styleBank, CancellationToken cancellationToken)
     {
+        // The lease keeps the session alive while the stream is suspended between batches.
+        using var lease = _lifetime.AcquireLease();
         var phonemes = OptionChecks.Required(options.IsPhonemes) ? text : _tokenizer.Phonemize(text, OptionChecks.Required(options.Language));
         foreach (var batch in SplitPhonemes(phonemes))
         {
+            _lifetime.ThrowIfDisposed();
             cancellationToken.ThrowIfCancellationRequested();
             var audio = CreateAudio(batch, styleBank, OptionChecks.Required(options.Speed));
             yield return OptionChecks.Required(options.Trim) ? AudioTrim.Trim(audio).Trimmed : audio;
@@ -411,18 +417,19 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     }
 
     /// <summary>
-    /// Releases the run options, and the session when this instance created it.
+    /// Waits for running calls, then releases the run options, and the session when this instance
+    /// created it. An open stream delays the release until the stream is disposed.
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _runOptions.Dispose();
-        if (_ownsSession) _session.Dispose();
+        _lifetime.TryDispose(() =>
+        {
+            _runOptions.Dispose();
+            if (_ownsSession) _session.Dispose();
+        });
     }
 
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(KokoroTts));
 
     [GeneratedRegex("([.,!?;])", RegexOptions.Compiled)]
     private static partial Regex Punctuation();

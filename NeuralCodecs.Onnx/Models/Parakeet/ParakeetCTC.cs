@@ -18,9 +18,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// architecture for speech-to-text conversion. This is an ASR model (speech-to-text), not a TTS model.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference session and
+/// keep their own inputs, outputs and run options. <see cref="Dispose()"/> waits for running calls,
+/// and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public class ParakeetCTC : IAutomaticSpeechRecognition
 {
@@ -29,7 +29,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     private readonly ParakeetConfig _config;
     private readonly string _modelPath;
     private readonly ParakeetCTCTokenizer? _tokenizer;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(ParakeetCTC));
 
     private const string AudioInputName = "input_features";
     private const string AttentionMaskInputName = "attention_mask";
@@ -133,14 +133,14 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     public string Transcribe(float[] audioData, int sampleRate = 16000, ParakeetTranscriptionOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return TranscribeDetailed(audioData, sampleRate, options, cancellationToken).Text;
     }
 
     /// <inheritdoc/>
     public string Transcribe(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return TranscribeDetailed(audio.ToArray(), _config.SampleRate, null, cancellationToken).Text;
     }
 
@@ -164,7 +164,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     public Transcription TranscribeDetailed(float[] audioData, int sampleRate = 16000, ParakeetTranscriptionOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
 
         ArgumentNullException.ThrowIfNull(audioData);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
@@ -199,7 +199,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string TranscribeFile(string audioFilePath, ParakeetTranscriptionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return TranscribeFileDetailed(audioFilePath, options, cancellationToken).Text;
     }
 
@@ -214,7 +214,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <returns>The detailed transcription.</returns>
     public Transcription TranscribeFileDetailed(string audioFilePath, ParakeetTranscriptionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return TranscribeDetailed(LoadAudioFile(audioFilePath), _config.SampleRate, options, cancellationToken);
     }
 
@@ -236,7 +236,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string[] TranscribeFiles(string[] audioFilePaths, ParakeetTranscriptionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var merged = Resolve(options);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return [];
@@ -259,7 +259,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <exception cref="TranscriptionBatchException">One or more files failed.</exception>
     public Transcription[] TranscribeFilesDetailed(string[] audioFilePaths, ParakeetTranscriptionOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var merged = Resolve(options);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return [];
@@ -660,7 +660,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         ParakeetTranscriptionOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var merged = Resolve(options);
         return Task.Run(() => TranscribeDetailed(audioData, sampleRate, merged, cancellationToken).Text, cancellationToken);
     }
@@ -668,7 +668,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <inheritdoc/>
     public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         return Task.Run(() => TranscribeDetailed(audio.ToArray(), _config.SampleRate, null, cancellationToken).Text, cancellationToken);
     }
 
@@ -685,14 +685,14 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         ParakeetTranscriptionOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var merged = Resolve(options);
         return Task.Run(() => TranscribeFileDetailed(audioFilePath, merged, cancellationToken).Text, cancellationToken);
     }
 
     /// <summary>
     /// Transcribes multiple audio files in batch on the thread pool. The files run one after
-    /// another, as in <see cref="TranscribeFiles"/>, because the model is not safe for concurrent calls.
+    /// another, as in <see cref="TranscribeFiles"/>.
     /// </summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
     /// <param name="options">Settings of this call. Null uses <see cref="DefaultOptions"/>.</param>
@@ -704,7 +704,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         ParakeetTranscriptionOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var merged = Resolve(options);
         if (audioFilePaths == null || audioFilePaths.Length == 0)
             return Task.FromResult(Array.Empty<string>());
@@ -907,7 +907,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// </returns>
     public ModelInfo GetModelInfo()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         IReadOnlyList<TensorInfo> inputs = [], outputs = [];
         if (_session is not null)
             (inputs, outputs) = ModelInfo.Describe(_session);
@@ -936,7 +936,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <param name="errorMessage">Why the audio is rejected, or empty.</param>
     public bool ValidateAudioInput(float[] audioData, int sampleRate, out string errorMessage)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         errorMessage = CheckAudioInput(
             audioData, sampleRate, OptionChecks.Required(DefaultOptions.MinDuration)) ?? string.Empty;
         return errorMessage.Length == 0;
@@ -967,12 +967,11 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        if (disposing && _lifetime.TryDispose())
         {
             _tokenizer?.Dispose();
             _session?.Dispose();
             _sessionManager?.Dispose();
-            _disposed = true;
         }
     }
 

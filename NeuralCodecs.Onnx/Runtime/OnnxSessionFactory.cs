@@ -148,10 +148,22 @@ public static class OnnxSessionFactory
                 sessionOptions.GraphOptimizationLevel = optimizationLevel;
             if (options.ExecutionMode is { } executionMode)
                 sessionOptions.ExecutionMode = executionMode;
-            if (options.IntraOpNumThreads is { } intraOpThreads)
-                sessionOptions.IntraOpNumThreads = intraOpThreads;
-            if (options.InterOpNumThreads is { } interOpThreads)
-                sessionOptions.InterOpNumThreads = interOpThreads;
+            if (options.UseGlobalThreadPool == true)
+            {
+                if (!OrtGlobalThreadPool.IsInitialized)
+                {
+                    throw new ConfigurationException(
+                        "UseGlobalThreadPool needs OrtGlobalThreadPool.Initialize to run before the model loads.");
+                }
+                sessionOptions.DisablePerSessionThreads();
+            }
+            else
+            {
+                if (options.IntraOpNumThreads is { } intraOpThreads)
+                    sessionOptions.IntraOpNumThreads = intraOpThreads;
+                if (options.InterOpNumThreads is { } interOpThreads)
+                    sessionOptions.InterOpNumThreads = interOpThreads;
+            }
             if (options.EnableMemoryPattern is { } enableMemoryPattern)
                 sessionOptions.EnableMemoryPattern = enableMemoryPattern;
             if (options.EnableCpuMemArena is { } enableCpuMemArena)

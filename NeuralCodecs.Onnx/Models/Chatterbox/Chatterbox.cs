@@ -33,10 +33,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// Standard decodes greedily by default, as the reference ONNX script does. Turbo samples by
 /// default. See <see cref="DefaultOptions"/>.
 /// <para>
-/// Thread safety: an instance is not safe for concurrent use. It shares a random number generator
-/// between calls, so call it from one thread at a time, or create one instance per thread.
-/// <see cref="Dispose"/> may be called while a generation runs on another thread: it waits for the
-/// current model step, and the generation then fails with <see cref="ObjectDisposedException"/>.
+/// Thread safety: an instance is safe for concurrent use. Each generation keeps its own buffers,
+/// I/O binding and random number generator, and model steps of different generations run in
+/// parallel. <see cref="Dispose"/> may be called while generations run on other threads: it waits
+/// for their current model steps, and the generations then fail with
+/// <see cref="ObjectDisposedException"/>.
 /// </para>
 /// </remarks>
 public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
@@ -61,13 +62,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     private readonly string _languageModelPath;
     private readonly string _conditionalDecoderPath;
 
-    // Every session run holds this lock and checks _disposed first, and Dispose takes it before it
+    // Every session run enters this guard, and Dispose waits for the runs inside it before it
     // releases the sessions. A run that overlaps Dispose therefore ends with
-    // ObjectDisposedException instead of reaching a released session. It does not make the
-    // instance safe for concurrent use.
-    private readonly Lock _lifetimeLock = new();
-    private readonly Random _random = new();
-    private volatile bool _disposed;
+    // ObjectDisposedException instead of reaching a released session.
+    private readonly LifetimeGuard _lifetime = new(typeof(Chatterbox));
 
     // Null when the instance was built from sessions, so there is no default voice to fall back to.
     private readonly string? _modelDirectory;
@@ -243,7 +241,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     private ChatterboxGenerationOptions Resolve(string text, ChatterboxGenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate(_config);
@@ -302,7 +300,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             TextChunker.ChunkText(text, StreamChunkCharacters),
             (chunk, token) =>
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                _lifetime.ThrowIfDisposed();
                 return Guard("speech generation", () =>
                 {
                     var inputIds = EncodeText(chunk);
@@ -468,7 +466,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 
         var repetitionPenaltyProcessor = new RepetitionPenaltyLogitsProcessor(OptionChecks.Required(options.RepetitionPenalty));
         var generatedTokens = new List<long>(maxNewTokens + 1) { _config.StartSpeechToken };
-        var random = options.Seed is int seed ? new Random(seed) : _random;
+        var random = options.Seed is int seed ? new Random(seed) : Random.Shared;
         var sampling = new RowBuffers();
 
         using var embedder = new TokenEmbedder(this, OptionChecks.Required(options.Exaggeration));
@@ -634,7 +632,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     }
 
     /// <summary>
-    /// Runs a session under the lifetime lock and converts its outputs before they are disposed.
+    /// Runs a session inside the lifetime guard and converts its outputs before they are disposed.
     /// </summary>
     /// <param name="selectSession">Reads the session field. It is called after the disposal check.</param>
     /// <param name="buildInputs">Builds the inputs, which stay owned by the caller.</param>
@@ -644,9 +642,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         Func<InferenceSession, Dictionary<string, OrtValue>> buildInputs,
         Func<IReadOnlyList<OrtValue>, T> convert)
     {
-        lock (_lifetimeLock)
+        using (_lifetime.Enter())
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
             var session = selectSession()!;
 
             // Keep RunOptions rooted for the native call. A temporary object can be finalized mid-run.
@@ -685,9 +682,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             _exaggeration = [exaggeration];
 
             int hiddenSize;
-            lock (owner._lifetimeLock)
+            using (owner._lifetime.Enter())
             {
-                ObjectDisposedException.ThrowIf(owner._disposed, owner);
                 var session = owner._embedTokensSession!;
                 _outputNames = [session.OutputNames[0]];
                 var lastDimension = session.OutputMetadata[_outputNames[0]].Dimensions[^1];
@@ -739,9 +735,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             _token[0] = token;
             _position[0] = position;
 
-            lock (_owner._lifetimeLock)
+            using (_owner._lifetime.Enter())
             {
-                ObjectDisposedException.ThrowIf(_owner._disposed, _owner);
                 _owner._embedTokensSession!.Run(_runOptions, _inputNames, _inputValues, _outputNames, _outputValues);
             }
 
@@ -793,9 +788,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 
             try
             {
-                lock (owner._lifetimeLock)
+                using (owner._lifetime.Enter())
                 {
-                    ObjectDisposedException.ThrowIf(owner._disposed, owner);
                     var session = owner._languageModelSession!;
 
                     _logitsOutput = session.OutputNames[0];
@@ -855,9 +849,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             using var mask = OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, attentionMask, [1, attentionMask.Length]);
 
             IDisposableReadOnlyCollection<OrtValue> outputs;
-            lock (_owner._lifetimeLock)
+            using (_owner._lifetime.Enter())
             {
-                ObjectDisposedException.ThrowIf(_owner._disposed, _owner);
 
                 binding.ClearBoundInputs();
                 binding.ClearBoundOutputs();
@@ -1209,12 +1202,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// </remarks>
     public void Dispose()
     {
-        lock (_lifetimeLock)
+        if (_lifetime.TryDispose())
         {
-            if (_disposed)
-                return;
-            _disposed = true;
-
             if (_ownsSessions)
             {
                 _speechEncoderSession?.Dispose();

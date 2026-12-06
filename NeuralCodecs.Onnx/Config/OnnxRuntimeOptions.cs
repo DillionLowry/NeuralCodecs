@@ -20,6 +20,11 @@ public sealed record OnnxRuntimeOptions
     /// <summary>
     /// Threads used within an operator. 0 lets ONNX Runtime choose.
     /// </summary>
+    /// <remarks>
+    /// Each session has its own pool of this size, and ONNX Runtime's default uses every physical
+    /// core. When several threads call CPU models at once, set it to about the core count divided by
+    /// the number of callers, or use <see cref="UseGlobalThreadPool"/>.
+    /// </remarks>
     public int? IntraOpNumThreads { get; init; }
 
     /// <summary>
@@ -60,6 +65,18 @@ public sealed record OnnxRuntimeOptions
     /// (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.
     /// </remarks>
     public bool? AllowSpinning { get; init; }
+
+    /// <summary>
+    /// Runs CPU work on the shared pools of <see cref="Runtime.OrtGlobalThreadPool"/> instead of
+    /// per-session pools. <see cref="IntraOpNumThreads"/> and <see cref="InterOpNumThreads"/> are
+    /// then ignored. Requires <see cref="Runtime.OrtGlobalThreadPool.Initialize"/> before the model
+    /// loads. GenAI models do not support it.
+    /// </summary>
+    /// <remarks>
+    /// Use it when several threads call CPU models at once, so the total thread count stays at the
+    /// pool size. With per-session pools, lower <see cref="IntraOpNumThreads"/> instead.
+    /// </remarks>
+    public bool? UseGlobalThreadPool { get; init; }
 
     /// <summary>
     /// ONNX Runtime log severity.
@@ -144,6 +161,7 @@ public sealed record OnnxRuntimeOptions
             EnableMemoryPattern = EnableMemoryPattern ?? defaults.EnableMemoryPattern,
             EnableCpuMemArena = EnableCpuMemArena ?? defaults.EnableCpuMemArena,
             AllowSpinning = AllowSpinning ?? defaults.AllowSpinning,
+            UseGlobalThreadPool = UseGlobalThreadPool ?? defaults.UseGlobalThreadPool,
             LogSeverityLevel = LogSeverityLevel ?? defaults.LogSeverityLevel,
             OptimizedModelFilePath = OptimizedModelFilePath ?? defaults.OptimizedModelFilePath,
             ExecutionProviderName = ExecutionProviderName ?? defaults.ExecutionProviderName,

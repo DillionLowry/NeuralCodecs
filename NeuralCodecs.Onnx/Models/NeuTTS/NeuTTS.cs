@@ -16,9 +16,11 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>NeuTTS voice-cloning text-to-speech with a NeuCodec decoder.</summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Each call creates its own generator, and
+/// the model, tokenizer, phonemizer and decoder are shared. <see cref="Dispose()"/> waits for
+/// running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An
+/// open stream keeps the model alive until it is disposed, and its next step throws
+/// <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
 {
@@ -30,7 +32,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     private readonly string _modelPath;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(NeuTTS));
 
     private const string TEXT_PROMPT_START_TAG = "<|TEXT_PROMPT_START|>";
     private const string TEXT_PROMPT_END_TAG = "<|TEXT_PROMPT_END|>";
@@ -268,6 +270,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// <param name="options">Merged options with a voice.</param>
     internal string[] SplitToFit(string text, NeuTTSGenerationOptions options)
     {
+        using var lifetime = _lifetime.Enter();
         if (!OptionChecks.Required(options.SplitLongText))
             return [text];
 
@@ -403,7 +406,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// <exception cref="InvalidOperationException">The options set no voice.</exception>
     private NeuTTSGenerationOptions CheckGeneration(string text, NeuTTSGenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text, nameof(text));
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate();
@@ -461,6 +464,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     private long[] GenerateSpeechCodes(
         string text, NeuTTSGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
+        using var lifetime = _lifetime.Enter();
         var promptText = ApplyChatTemplate(options.Voice!, text);
         using var sequences = _tokenizer.Encode(promptText);
 
@@ -565,18 +569,18 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         [EnumeratorCancellation] CancellationToken cancellationToken,
         GenerationOutcome? outcome = null)
     {
-        var promptText = ApplyChatTemplate(options.Voice!, text);
-        using var sequences = _tokenizer.Encode(promptText);
+        using var sequences = EncodePrompt(options.Voice!, text);
 
-        using var generatorParams = new GeneratorParams(_model);
-        var maxLength = ConfigureGeneratorParams(generatorParams, options, sequences[0].Length);
-        var generator = new Generator(_model, generatorParams);
+        int maxLength = 0;
+        var guarded = GuardedGenerator.Create(
+            _lifetime, _model, generatorParams => maxLength = ConfigureGeneratorParams(generatorParams, options, sequences[0].Length));
+        var generator = guarded.Generator;
 
         const long eosTokenId = SpeechGenerationEndTokenId;
 
         try
         {
-            generator.AppendTokenSequences(sequences);
+            guarded.AppendTokenSequences(sequences);
 
             int promptLength = generator.GetSequence(0).Length;
             int sequenceLength = promptLength;
@@ -597,7 +601,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
                 // GenerateNextToken blocks for a full model step. Yielding first keeps each step
                 // off the caller's synchronization context.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-                generator.GenerateNextToken();
+                guarded.GenerateNextToken();
 
                 if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long currentToken))
                     continue;
@@ -645,8 +649,15 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         }
         finally
         {
-            generator.Dispose();
+            guarded.Dispose();
         }
+    }
+
+    /// <summary>Builds and tokenizes a prompt inside the lifetime guard, for code that cannot hold the guard.</summary>
+    private Sequences EncodePrompt(NeuTTSVoice voice, string text)
+    {
+        using var lifetime = _lifetime.Enter();
+        return _tokenizer.Encode(ApplyChatTemplate(voice, text));
     }
 
     private async IAsyncEnumerable<AudioResult> StreamAudio(
@@ -708,6 +719,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     public SpeechGenerationResult GenerateDetailed(
         string text, NeuTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        using var lifetime = _lifetime.Enter();
         var merged = CheckGeneration(text, options);
         EnsureDecoderInitialized();
 
@@ -778,7 +790,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     public long[] ExtractSpeechCodes(long[] generatedTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return ExtractSpeechCodes(generatedTokens.AsSpan());
     }
 
@@ -788,7 +800,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     public long[] ExtractSpeechCodes(ReadOnlySpan<long> generatedTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
 
         int count = 0;
         foreach (var token in generatedTokens)
@@ -817,7 +829,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var tokenizerStream = _tokenizer.CreateStream();
         var sb = new StringBuilder(tokens.Length * 4);
 
@@ -834,7 +846,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     internal (int totalTokens, int speechTokens, int textTokens) GetTokenStats(long[] tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return GetTokenStats(tokens.AsSpan());
     }
 
@@ -843,7 +855,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     internal (int totalTokens, int speechTokens, int textTokens) GetTokenStats(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         int speechTokens = 0;
         foreach (var token in tokens)
         {
@@ -859,7 +871,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     public string Phonemize(string text)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return ToPhones(text);
     }
 
@@ -1029,22 +1041,24 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
 
     private void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        // Open streams hold leases, so the release waits for the last one.
+        if (disposing)
+            _lifetime.TryDispose(ReleaseResources);
+    }
+
+    private void ReleaseResources()
+    {
+        _phonemizer?.Dispose();
+        _tokenizer?.Dispose();
+
+        if (_ownsDecoder)
         {
-            _phonemizer?.Dispose();
-            _tokenizer?.Dispose();
+            _neuCodecDecoder?.Dispose();
+        }
 
-            if (_ownsDecoder)
-            {
-                _neuCodecDecoder?.Dispose();
-            }
-
-            if (_ownsModel)
-            {
-                _model?.Dispose();
-            }
-
-            _disposed = true;
+        if (_ownsModel)
+        {
+            _model?.Dispose();
         }
     }
 
@@ -1059,4 +1073,4 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     }
 
     #endregion IDisposable
-}
+}

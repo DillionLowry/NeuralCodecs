@@ -104,6 +104,9 @@ internal sealed class Qwen3StaticTalker : IDisposable
     /// <summary>Gets the largest number of rows the graph accepts.</summary>
     public int MaxBatch { get; }
 
+    /// <summary>Gets the most cache positions one row can use, from the graph's rotary tables.</summary>
+    public int MaxPositions => _maxCapacity;
+
     /// <summary>
     /// Returns how many rows of <paramref name="positions"/> positions fit in the KV buffers, at
     /// most <see cref="MaxBatch"/>. Each layer's buffer is one allocation of at most
@@ -290,7 +293,10 @@ internal sealed class Qwen3StaticTalker : IDisposable
     /// [rows, 1, H] in host or GPU memory, at the positions in <see cref="Positions"/>. Afterwards
     /// <see cref="Logits"/> and <see cref="Hidden"/> return each row's output.
     /// </summary>
-    public void Step(int rows, OrtValue embeddings)
+    /// <param name="rows">Rows to run.</param>
+    /// <param name="embeddings">Input embeddings [rows, 1, H].</param>
+    /// <param name="gate">Held exclusively while the step's graph may be captured.</param>
+    public void Step(int rows, OrtValue embeddings, CudaGraphCaptureGate gate)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);
         var step = GetStep(rows);
@@ -299,7 +305,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
             // One copy call needs all sources in one memory location, and the embeddings may be on the GPU.
             OrtDeviceCopy.Copy([embeddings], [step.DeviceEmbeds!]);
             OrtDeviceCopy.Copy([step.HostLengths], [step.DeviceLengths!]);
-            _session.RunWithBinding(step.Options, step.Binding);
+            using (step.Runs++ < CudaGraphCaptureGate.CaptureRuns ? gate.EnterCapture() : default)
+                _session.RunWithBinding(step.Options, step.Binding);
             OrtDeviceCopy.Copy([step.DeviceLogits!, step.DeviceHidden!], [step.HostLogits, step.HostHidden]);
         }
         else
@@ -401,6 +408,9 @@ internal sealed class Qwen3StaticTalker : IDisposable
         public OrtValue? DeviceLengths { get; set; }
         public OrtValue? DeviceLogits { get; set; }
         public OrtValue? DeviceHidden { get; set; }
+
+        /// <summary>Runs of this binding so far, to tell when its graph may be captured.</summary>
+        public int Runs { get; set; }
 
         public OrtValue Own(OrtValue value)
         {

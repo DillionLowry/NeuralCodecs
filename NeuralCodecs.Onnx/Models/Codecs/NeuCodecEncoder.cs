@@ -11,9 +11,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// NeuCodec ONNX encoder for converting 16 kHz audio to 50 Hz FSQ codes. Use the model produced by python_tools/conversion-scripts/neucodec/export_encoder_onnx.py.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// keep their inputs and outputs per call. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class NeuCodecEncoder : IDisposable
 {
@@ -35,7 +35,7 @@ public sealed class NeuCodecEncoder : IDisposable
     private readonly InferenceSession _session;
     private readonly OnnxSessionManager _sessionManager;
     private readonly NeuCodecFeatureExtractor _featureExtractor = new();
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(NeuCodecEncoder));
 
     /// <summary>
     /// Loads the NeuCodec encoder graph.
@@ -75,7 +75,7 @@ public sealed class NeuCodecEncoder : IDisposable
     /// <exception cref="CodecException">The encoder model failed.</exception>
     public int[] Encode(ReadOnlySpan<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (audio.Length < MinSamples)
         {
             throw new ArgumentException(
@@ -103,7 +103,7 @@ public sealed class NeuCodecEncoder : IDisposable
                 output[i] = checked((int)codes[i]);
             return output;
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not ObjectDisposedException)
         {
             throw new CodecException($"Failed to encode audio: {ex.Message}", "NeuCodec", CodecOperation.Encoding, innerException: ex);
         }
@@ -114,11 +114,10 @@ public sealed class NeuCodecEncoder : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (!_lifetime.TryDispose())
             return;
 
         _session.Dispose();
         _sessionManager.Dispose();
-        _disposed = true;
     }
 }

@@ -22,9 +22,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// its input.
 /// </para>
 /// <para>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// keep their inputs and outputs per call. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </para>
 /// </remarks>
 public class NeuCodec : INeuralCodec<AudioCodes>
@@ -39,7 +39,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     private readonly NeuCodecConfig _config;
     private readonly string _modelPath;
     private readonly NeuCodecEncoder? _encoder;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(NeuCodec));
 
     /// <summary>
     /// Sample rate of the decoded audio, in Hz.
@@ -159,7 +159,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <exception cref="InvalidOperationException">No encoder model was provided</exception>
     internal int[] EncodeAudio(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoder is null)
@@ -180,7 +180,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <exception cref="CodecException">No encoder model was provided, or the encoder failed.</exception>
     public AudioCodes Encode(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (_encoder is null)
         {
             throw new CodecException(
@@ -209,7 +209,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </exception>
     public AudioResult Decode(AudioCodes codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
         if (codes.Codebooks != 1)
             throw new ArgumentException($"NeuCodec decodes one codebook, got {codes.Codebooks}.", nameof(codes));
@@ -243,7 +243,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </exception>
     internal float[,,] DecodeToAudio(int[,,] codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
 
         if (codes.GetLength(1) != 1)
@@ -287,7 +287,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
                 ArrayPool<int>.Shared.Return(flatCodes);
             }
         }
-        catch (Exception ex) when (ex is not CodecException)
+        catch (Exception ex) when (ex is not CodecException and not ObjectDisposedException)
         {
             throw new CodecException($"Failed to decode audio: {ex.Message}", "NeuCodec", CodecOperation.Decoding, innerException: ex);
         }
@@ -337,7 +337,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Decoded mono audio waveform</returns>
     internal float[] DecodeToMonoAudio(int[] codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
@@ -348,7 +348,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Decoded mono audio waveform</returns>
     internal float[] DecodeToMonoAudio(ReadOnlySpan<int> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         int seqLength = codes.Length;
         var reshapedCodes = new int[1, 1, seqLength];
 
@@ -375,7 +375,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Number of samples written</returns>
     internal int DecodeToMonoAudio(ReadOnlySpan<int> codes, Span<float> destination)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var audio = DecodeToMonoAudio(codes);
         var sourceSpan = audio.AsSpan();
         int copyLength = Math.Min(sourceSpan.Length, destination.Length);
@@ -390,7 +390,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Decoded mono audio waveform</returns>
     internal float[] DecodeToMonoAudio(long[] codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
@@ -404,7 +404,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </exception>
     internal float[] DecodeToMonoAudio(ReadOnlySpan<long> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
 
         // Check the range before narrowing, so a value such as 2^32 + 5 cannot wrap into range.
         var invalid = _config.IndexOfInvalidCode(codes);
@@ -446,7 +446,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Decoded audio waveforms, in input order</returns>
     internal List<float[]> DecodeBatch(List<int[]> batchCodes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (batchCodes == null || batchCodes.Count == 0)
             throw new ArgumentException("Batch codes cannot be null or empty", nameof(batchCodes));
 
@@ -461,7 +461,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Decoded audio waveforms, in input order</returns>
     internal List<float[]> DecodeBatch(ReadOnlySpan<int[]> batchCodes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (batchCodes.IsEmpty)
             throw new ArgumentException("Batch codes cannot be empty", nameof(batchCodes));
 
@@ -506,7 +506,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Task containing decoded mono audio waveform</returns>
     internal async Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return await Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -522,7 +522,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>Task containing decoded mono audio waveform</returns>
     internal async Task<float[]> DecodeToMonoAudioAsync(ReadOnlyMemory<int> codes, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return await Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -550,7 +550,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <returns>The decoder file, sample rate, hop length, and decoder inputs and outputs.</returns>
     public ModelInfo GetModelInfo()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var (inputs, outputs) = ModelInfo.Describe(_session);
 
         return new ModelInfo
@@ -579,12 +579,11 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        if (disposing && _lifetime.TryDispose())
         {
             _encoder?.Dispose();
             _session?.Dispose();
             _sessionManager?.Dispose();
-            _disposed = true;
         }
     }
 }

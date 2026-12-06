@@ -16,9 +16,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use, and so is a <see cref="PocketTtsVoice"/>
+/// shared between calls. Calls share the inference sessions and keep their own state and random
+/// number generator. <see cref="Dispose"/> waits for running calls, and calls that start
+/// afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the sessions alive
+/// until it is disposed, and its next frame throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
@@ -53,7 +55,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     private readonly InferenceSession _mimiDecoder;
     private readonly string[] _flowMainInputs;
     private readonly string[] _decoderInputs;
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(PocketTts));
 
     /// <summary>Loads a PocketTTS language bundle.</summary>
     /// <param name="modelsDirectory">
@@ -175,7 +177,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public IReadOnlyList<string> SplitText(string text)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _text.SplitIntoChunks(text);
     }
 
@@ -184,7 +186,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public long[] Tokenize(string chunk)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _text.Tokenize(chunk);
     }
 
@@ -193,7 +195,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public float[] EncodeVoice(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         if (audio.Length == 0)
             throw new ArgumentException("Reference audio is empty.", nameof(audio));
@@ -208,7 +210,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public PocketTtsVoice CreateVoice(string voice)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
 
         var path = LocateVoice(voice);
         return Path.GetExtension(path).Equals(".safetensors", StringComparison.OrdinalIgnoreCase)
@@ -238,7 +240,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public PocketTtsVoice CreateVoice(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return CreateVoiceFromEmbeddings(EncodeVoice(audio));
     }
 
@@ -247,7 +249,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public PocketTtsVoice CreateVoiceFromEmbeddings(float[] embeddings)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(embeddings);
         var depth = _bundle.ConditioningDim;
         if (embeddings.Length == 0 || embeddings.Length % depth != 0)
@@ -293,7 +295,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     private PocketTtsGenerationOptions Resolve(string text, PocketTtsGenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate();
@@ -328,6 +330,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     public float[] GenerateLatents(
         string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        using var lifetime = _lifetime.Enter();
         var merged = Resolve(text, options);
         return WithVoice(merged, voice =>
         {
@@ -352,6 +355,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// <exception cref="FileNotFoundException">The voice is not a predefined voice or an existing file.</exception>
     public AudioResult Generate(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        using var lifetime = _lifetime.Enter();
         var merged = Resolve(text, options);
         var samples = WithVoice(merged, voice => GenerateAudio(text, voice, merged, cancellationToken));
         return new AudioResult(samples, SampleRate);
@@ -433,6 +437,8 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     private IEnumerable<float[]> StreamWithVoice(
         string text, List<ChunkPlan>? plans, PocketTtsGenerationOptions options, CancellationToken cancellationToken)
     {
+        // The lease keeps the sessions alive while the stream is suspended between chunks.
+        using var lease = _lifetime.AcquireLease();
         var (voice, owned) = ResolveVoice(options);
         try
         {
@@ -457,7 +463,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// </summary>
     public float[] DecodeLatents(float[] latents, int chunkFrames = 15)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(latents);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunkFrames);
         if (latents.Length % LatentDim != 0)
@@ -475,16 +481,18 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     }
 
     /// <summary>
-    /// Releases the inference sessions.
+    /// Waits for running calls, then releases the inference sessions. An open stream delays the
+    /// release until the stream is disposed.
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        foreach (var session in _sessions)
-            session.Dispose();
-        _runOptions.Dispose();
+        // Open streams hold leases, so the release waits for the last one.
+        _lifetime.TryDispose(() =>
+        {
+            foreach (var session in _sessions)
+                session.Dispose();
+            _runOptions.Dispose();
+        });
     }
 
     private IEnumerable<float[]> StreamChunks(
@@ -506,6 +514,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
 
             foreach (var frame in RunFlowChunk(voice.State, chunk, options, random, cancellationToken))
             {
+                _lifetime.ThrowIfDisposed();
                 generated.Add(frame);
                 var pending = generated.Count - decodedFrames;
                 var size = 0;
