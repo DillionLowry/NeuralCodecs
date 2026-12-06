@@ -210,8 +210,10 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     private void EnsureDecoderInitialized()
     {
         if (_neuCodecDecoder == null)
+        {
             throw new InvalidOperationException(
                 "NeuCodec decoder is not initialized. Provide a codecModelPath in the constructor to enable audio synthesis.");
+        }
     }
 
     private string ToPhones(string text) => _phonemizer.Phonemize(text, "en-us");
@@ -349,9 +351,11 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
             using var stream = tokenizer.CreateStream();
             var actual = stream.Decode(id);
             if (actual != expected)
+            {
                 throw new LoadException(
                     $"Token {id} decodes to '{actual}', not '{expected}'. This tokenizer does not match NeuTTS Air.",
                     "NeuTTS", "");
+            }
         }
     }
 
@@ -404,9 +408,12 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         var merged = (options ?? new()).WithDefaults(DefaultOptions);
         merged.Validate();
         if (merged.Voice is null)
+        {
             throw new InvalidOperationException(
                 "NeuTTS clones a reference voice and has no default. Set NeuTTSGenerationOptions.Voice " +
                 "(see NeuTTSVoice.Load).");
+        }
+
         return merged;
     }
 

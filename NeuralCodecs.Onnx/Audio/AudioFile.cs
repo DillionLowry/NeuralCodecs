@@ -86,7 +86,9 @@ public static class AudioFile
         if (format is not (FormatPcm or FormatIeeeFloat)
             || (format == FormatIeeeFloat && bits != 32)
             || (format == FormatPcm && bits is not (8 or 16 or 24 or 32)))
+        {
             throw new NotSupportedException($"{path} uses unsupported WAV format {format} with {bits} bits.");
+        }
 
         var bytesPerSample = bits / 8;
         var count = data.Length / (bytesPerSample * channels) * channels;

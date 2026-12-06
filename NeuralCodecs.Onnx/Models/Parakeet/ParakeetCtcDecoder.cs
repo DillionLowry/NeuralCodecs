@@ -34,8 +34,10 @@ internal static class ParakeetCtcDecoder
         var returnTimestamps = OptionChecks.Required(options.ReturnTimestamps);
         var confidenceThreshold = OptionChecks.Required(options.ConfidenceThreshold);
         if (ContainsNaN(logits))
+        {
             throw new Core.Exceptions.CodecException(
                 "The model returned NaN logits.", "ParakeetCTC", Core.Operations.CodecOperation.Decoding);
+        }
 
         var logProbs = LogSoftmax(logits, frames, vocabSize);
 

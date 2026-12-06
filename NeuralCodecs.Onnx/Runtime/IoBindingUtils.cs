@@ -633,8 +633,10 @@ public sealed class ModelChain : IDisposable
             var target = sides.Length == 2 ? sides[1].Split(':') : [];
             if (source.Length != 2 || target.Length != 2 ||
                 Array.Exists(source, string.IsNullOrWhiteSpace) || Array.Exists(target, string.IsNullOrWhiteSpace))
+            {
                 throw new ArgumentException(
                     $"Mapping '{entry}' must have the form 'stage:output->stage:input'.", nameof(outputMapping));
+            }
 
             var (sourceStage, output) = (source[0].Trim(), source[1].Trim());
             var (targetStage, input) = (target[0].Trim(), target[1].Trim());
@@ -643,8 +645,11 @@ public sealed class ModelChain : IDisposable
             if (sourceIndex < 0 || targetIndex < 0)
                 throw new ArgumentException($"Mapping '{entry}' names a stage that was not added.", nameof(outputMapping));
             if (sourceIndex >= targetIndex)
+            {
                 throw new ArgumentException(
                     $"Mapping '{entry}' must read from a stage that runs before '{targetStage}'.", nameof(outputMapping));
+            }
+
             if (!_stages[sourceIndex].session.OutputMetadata.ContainsKey(output))
                 throw new ArgumentException($"Stage '{sourceStage}' has no output '{output}'.", nameof(outputMapping));
             if (!_stages[targetIndex].session.InputMetadata.ContainsKey(input))

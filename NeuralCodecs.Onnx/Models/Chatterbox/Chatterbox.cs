@@ -372,8 +372,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     private long[] EncodeText(string text)
     {
         if (_tokenizer == null)
+        {
             throw new InvalidOperationException(
                 "Chatterbox has no tokenizer: tokenizer.json was not in the model directory and none was passed to the constructor.");
+        }
 
         return _tokenizer.EncodeForGeneration(text);
     }
@@ -393,9 +395,12 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         if (string.IsNullOrEmpty(targetVoicePath))
         {
             if (_modelDirectory is null)
+            {
                 throw new ArgumentException(
                     "No target voice was given, and this instance was created from sessions, so it has no default_voice.wav. " +
                     "Set ChatterboxGenerationOptions.TargetVoicePath.", nameof(options));
+            }
+
             targetVoicePath = Path.Combine(_modelDirectory, "default_voice.wav");
         }
 
@@ -559,17 +564,21 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         {
             var maxTextPosition = MaxTextPosition(inputIds);
             if (maxTextPosition >= _config.TextPositionEmbeddings)
+            {
                 throw new ArgumentException(
                     $"The text is too long: it needs {maxTextPosition + 1} text positions, and the model has {_config.TextPositionEmbeddings}. " +
                     "Split it into shorter requests.", "text");
+            }
         }
 
         var promptLength = (long)conditioningLength + inputIds.Length;
         var needed = promptLength + maxNewTokens - 1;
         if (needed > _config.MaxPositionEmbeddings)
+        {
             throw new ArgumentException(
                 $"The prompt ({promptLength} positions, {conditioningLength} of them for the voice) and MaxNewTokens ({maxNewTokens}) " +
                 $"need {needed} positions, and the model has {_config.MaxPositionEmbeddings}. Shorten the text or lower MaxNewTokens.", "text");
+        }
     }
 
     /// <summary>

@@ -77,9 +77,11 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         try
         {
             if (!File.Exists(voicesPath) && !Directory.Exists(voicesPath))
+            {
                 throw new FileNotFoundException(
                     $"Voices not found at {voicesPath}\n" +
                     "wget https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin");
+            }
 
             _voices = VoiceBank.Load(voicesPath);
             _tokenizer = new KokoroTokenizer(espeakConfig, vocab);
@@ -115,9 +117,11 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     private static void ThrowIfModelMissing(string modelPath)
     {
         if (!File.Exists(modelPath))
+        {
             throw new FileNotFoundException(
                 $"Model file not found at {modelPath}\n" +
                 "Download it from https://github.com/thewh1teagle/kokoro-onnx/releases", modelPath);
+        }
     }
 
     /// <summary>
@@ -150,8 +154,10 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     private static void CheckSpeed(InferenceSession session, float speed)
     {
         if (session.InputMetadata["speed"].ElementType != typeof(float) && speed != MathF.Round(speed))
+        {
             throw new ArgumentOutOfRangeException(
                 nameof(KokoroGenerationOptions.Speed), speed, $"This export takes an integer speed, so {speed} is not supported.");
+        }
     }
 
     private static OrtValue CreateSpeedValue(InferenceSession session, float speed)

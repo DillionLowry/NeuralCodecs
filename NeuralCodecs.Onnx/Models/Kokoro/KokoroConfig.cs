@@ -21,14 +21,18 @@ internal sealed class KokoroConfig
     public void Validate()
     {
         if (!File.Exists(VoicesPath) && !Directory.Exists(VoicesPath))
+        {
             throw new FileNotFoundException(
                 $"Voices file not found at {VoicesPath}\n" +
                 "Download it with:\n" +
                 "wget https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin");
+        }
 
         if (!File.Exists(ModelPath))
+        {
             throw new FileNotFoundException(
                 $"Model file not found at {ModelPath}\n" +
                 "Download it from https://github.com/thewh1teagle/kokoro-onnx/releases");
+        }
     }
 }

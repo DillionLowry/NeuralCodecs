@@ -122,8 +122,10 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
         {
             OptionChecks.NonNegative(min, nameof(MinNewTokens));
             if (MaxNewTokens is { } limit && min > limit)
+            {
                 throw new ArgumentOutOfRangeException(nameof(MinNewTokens), min,
                     $"MinNewTokens must be between 0 and MaxNewTokens ({limit}).");
+            }
         }
         if (Exaggeration is { } exaggeration)
             OptionChecks.NonNegative(exaggeration, nameof(Exaggeration));
@@ -145,8 +147,10 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
         Validate();
         var limit = config.MaxNewTokensLimit;
         if (MaxNewTokens > limit)
+        {
             throw new ArgumentOutOfRangeException(nameof(MaxNewTokens), MaxNewTokens,
                 $"MaxNewTokens ({MaxNewTokens}) exceeds the model limit ({limit}).");
+        }
     }
 
     /// <summary>Sampling with temperature 1 and exaggeration 0.3.</summary>

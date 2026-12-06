@@ -38,8 +38,11 @@ internal sealed class KokoroTokenizer
 
         var tokens = new List<int>(phonemes.Length);
         foreach (var ch in phonemes)
+        {
             if (_vocab.TryGetValue(ch.ToString(), out var id))
                 tokens.Add(id);
+        }
+
         return [.. tokens];
     }
 

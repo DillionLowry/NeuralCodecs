@@ -43,8 +43,11 @@ internal sealed class TextCleaner
     {
         var indexes = new List<long>(text.Length);
         foreach (char c in text)
+        {
             if (_wordIndexDictionary.TryGetValue(c, out int idx))
                 indexes.Add(idx);
+        }
+
         return indexes;
     }
 }

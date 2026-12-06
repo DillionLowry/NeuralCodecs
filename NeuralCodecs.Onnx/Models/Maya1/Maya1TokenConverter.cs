@@ -30,9 +30,11 @@ internal static class Maya1TokenConverter
         int numFrames = audioCount / TOKENS_PER_FRAME;
 
         if (numFrames == 0)
+        {
             throw new ArgumentException(
                 $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {audioCount}.",
                 nameof(tokenIds));
+        }
 
         int tokensToUse = numFrames * TOKENS_PER_FRAME;
 

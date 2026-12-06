@@ -207,8 +207,11 @@ internal static partial class TextNormalizer
         string nfd = text.Normalize(NormalizationForm.FormD);
         var sb = new StringBuilder();
         foreach (char c in nfd)
+        {
             if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
                 sb.Append(c);
+        }
+
         return sb.ToString().Normalize(NormalizationForm.FormC);
     }
 
@@ -605,9 +608,11 @@ internal static partial class TextNormalizer
                 .Where(p => p.HasValue).Select(p => p!.Value).ToList();
 
             if (sourcePositions.Count > 0)
+            {
                 spans.Add(new NormalizedSpan(
                     sourcePositions.Min(), sourcePositions.Max() + 1,
                     normalizedStart, normalizedEnd, repl.Reason));
+            }
 
             output.Append(repl.Text);
             newOrigins.AddRange(Enumerable.Repeat((int?)null, repl.Text.Length));

@@ -310,10 +310,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     private static void RequireSingleSequence(Maya1GenerationOptions options)
     {
         if (options.Beams is { NumReturnSequences: > 1 } beams)
+        {
             throw new ArgumentException(
                 $"{nameof(beams.NumReturnSequences)} is {beams.NumReturnSequences}, but this method returns " +
                 $"one result. Use {nameof(GenerateTokenSequences)} and {nameof(DecodeAudioTokens)}.",
                 nameof(options));
+        }
     }
 
     // outcome receives whether the first sequence reached the length limit.

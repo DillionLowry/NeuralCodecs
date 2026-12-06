@@ -68,9 +68,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var normalized = Path.TrimEndingDirectorySeparator(modelDirectory);
         var corePath = Path.Combine(coreDirectory ?? normalized + "-Bidirectional", CoreFileName);
         if (!File.Exists(corePath))
+        {
             throw new LoadException(
                 "The OmniVoice bidirectional core is missing. Create it with " +
                 "python_tools/conversion-scripts/export_omnivoice_core.py.", "OmniVoice", corePath);
+        }
 
         try
         {
@@ -350,24 +352,31 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
                 audio = OmniVoiceAudio.TrimLongAudio(audio, OutputSampleRate);
             audio = OmniVoiceAudio.RemoveSilence(audio, OutputSampleRate, midSil: 200, leadSil: 100, trailSil: 200);
             if (audio.Length == 0)
+            {
                 throw new InvalidOperationException(
                     "Reference audio is empty after silence removal. Try preprocessPrompt: false.");
+            }
         }
 
         var seconds = audio.Length / (double)OutputSampleRate;
         if (seconds > 20)
+        {
             Trace.TraceWarning(
                 $"Reference audio is {seconds:F1}s long (>20s). This may slow generation, use more memory, " +
                 "and reduce cloning quality. A 3-10s reference is recommended." +
                 (refText is null
                     ? ""
                     : " It was not trimmed because a transcript was given and would no longer match. Trim the audio and its transcript together."));
+        }
 
         if (refText is null)
         {
             if (_transcriber is null)
+            {
                 throw new InvalidOperationException(
                     "A reference transcript is required because no transcriber was supplied to OmniVoiceTts.");
+            }
+
             refText = _transcriber(audio, OutputSampleRate).Trim();
         }
 
@@ -702,8 +711,10 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             RunCore(coreValues, coreOutputs, cancellationToken);
 
             if (sampling is null)
+            {
                 PredictGreedy(logits, [.. items.Where(item => schedules[item.Index][step] > 0)], maxLength, OptionChecks.Required(config.GuidanceScale),
                     threadBuffers, predicted, scores);
+            }
 
             for (var i = 0; i < batch; i++)
             {
@@ -1011,8 +1022,10 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
         var referenced = task.RefAudioTokens.Count(tokens => tokens is not null);
         if (referenced != 0 && referenced != batch)
+        {
             throw new InvalidOperationException(
                 "Chunked inference requires all items to either have or not have reference audio.");
+        }
 
         var results = Enumerable.Range(0, batch).Select(_ => new List<long[,]>()).ToList();
         var maxChunks = allChunks.Max(chunks => chunks.Count);
@@ -1050,9 +1063,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             {
                 var indices = Enumerable.Range(0, batch).Where(i => chunk < allChunks[i].Count).ToList();
                 if (indices.Count > 0)
+                {
                     RunBatch(indices, [.. indices.Select(i => allChunks[i][chunk])],
                         [.. indices.Select(i => task.RefAudioTokens[i])],
                         [.. indices.Select(i => task.RefTexts[i])]);
+                }
             }
             return (results, allChunks);
         }
@@ -1066,10 +1081,12 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         {
             var indices = Enumerable.Range(0, batch).Where(i => chunk < allChunks[i].Count).ToList();
             if (indices.Count > 0)
+            {
                 RunBatch(indices, [.. indices.Select(i => allChunks[i][chunk])],
                     [.. indices.Select(i => (long[,]?)results[i][0])],
                     [.. indices.Select(i => (string?)allChunks[i][0])],
                     referenceIsGenerated: true);
+            }
         }
         return (results, allChunks);
     }

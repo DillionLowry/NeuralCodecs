@@ -161,8 +161,11 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
         var length = (int)shape[2];
         var codes = new long[codebooks, length];
         for (var c = 0; c < codebooks; c++)
+        {
             for (var t = 0; t < length; t++)
                 codes[c, t] = values[c * length + t];
+        }
+
         return codes;
     }
 

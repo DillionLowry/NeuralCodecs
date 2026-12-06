@@ -168,18 +168,24 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         if (!root.TryGetProperty(name, out var tensor)
             || !tensor.TryGetProperty("dims", out var dimsElement)
             || !tensor.TryGetProperty("data", out var dataElement))
+        {
             throw new InvalidDataException($"Voice style '{path}' has no '{name}' with 'dims' and 'data'.");
+        }
 
         var dims = ParseInt64Array(dimsElement);
         if (dims.Length != 3 || dims[0] != 1 || dims[1] <= 0 || dims[2] <= 0)
+        {
             throw new InvalidDataException(
                 $"Voice style '{path}' has {name} dims [{string.Join(", ", dims)}]; expected [1, n, m] for a single voice.");
+        }
 
         var data = Flatten(ParseFloat3DArray(dataElement));
         long expected = dims[1] * dims[2];
         if (data.Length != expected)
+        {
             throw new InvalidDataException(
                 $"Voice style '{path}' has {data.Length} {name} values, but its dims [{string.Join(", ", dims)}] need {expected}.");
+        }
 
         return (data, dims);
     }
@@ -270,8 +276,11 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
             ?? (merged.VoiceStylePath is { Length: > 0 } path ? LoadVoiceStyle(path) : GetDefaultVoiceStyle());
         CheckVoiceStyle(voiceStyle, nameof(options));
         if (voiceStyle.TtlShape[0] != 1)
+        {
             throw new ArgumentException(
                 "Generate takes a single voice style. Use GenerateBatch for a style loaded from several files.", nameof(options));
+        }
+
         return (voiceStyle, merged);
     }
 
@@ -405,8 +414,10 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         // The vocoder pads every item to the longest, so batchWav is [batch, rowLength] row-major.
         int bsz = durations.Length;
         if (batchWav.Length % bsz != 0)
+        {
             throw new ArgumentException(
                 $"Batch audio length {batchWav.Length} is not a multiple of the batch size {bsz}.", nameof(batchWav));
+        }
 
         int segmentSize = batchWav.Length / bsz;
         var segments = new float[bsz][];
@@ -510,8 +521,11 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
             using var vectorEstOutputs = _vectorEstSession.Run(runOptions, VectorEstimatorInputs, vectorEstimatorInputs, VectorEstimatorOutputs);
             var denoised = vectorEstOutputs[0].GetTensorDataAsSpan<float>();
             if (denoised.Length != xt.Length)
+            {
                 throw new InvalidOperationException(
                     $"The vector estimator returned {denoised.Length} values for a latent of {xt.Length}.");
+            }
+
             denoised.CopyTo(xt);
         }
 

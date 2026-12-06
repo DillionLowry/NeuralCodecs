@@ -231,8 +231,11 @@ namespace NeuralCodecs.Onnx.Runtime
             var shape = a.GetTensorTypeAndShape().Shape;
             var otherShape = b.GetTensorTypeAndShape().Shape;
             if (!shape.AsSpan().SequenceEqual(otherShape))
+            {
                 throw new ArgumentException(
                     $"Cannot add tensors of shape [{string.Join(", ", shape)}] and [{string.Join(", ", otherShape)}].", nameof(b));
+            }
+
             var dst = AllocFloat(shape);
             var aSpan = a.GetTensorDataAsSpan<float>();
             var bSpan = b.GetTensorDataAsSpan<float>();
@@ -330,8 +333,11 @@ namespace NeuralCodecs.Onnx.Runtime
             var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
 
             for (int b = 0; b < B; b++)
+            {
                 srcSpan.Slice(b * totalS * D + startSeq * D, rowLen)
                        .CopyTo(dstSpan.Slice(b * rowLen, rowLen));
+            }
+
             return dst;
         }
 

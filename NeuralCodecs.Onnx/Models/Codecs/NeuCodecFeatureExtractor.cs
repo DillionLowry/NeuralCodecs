@@ -58,8 +58,10 @@ public sealed class NeuCodecFeatureExtractor
     {
         var rawFrames = audio.Length < FrameLength ? 0 : 1 + (audio.Length - FrameLength) / HopLength;
         if (rawFrames < 2)
+        {
             throw new ArgumentException(
                 $"Audio must contain at least {MinSamples} samples at {SampleRate} Hz.", nameof(audio));
+        }
 
         var mel = new float[rawFrames * NumMelBins];
         var real = new double[FftLength];

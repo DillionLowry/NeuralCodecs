@@ -31,9 +31,12 @@ internal static class GenAiSearchOptions
         OptionChecks.Positive(maxNewTokens, "MaxNewTokens");
         var maxLength = (int)Math.Min((long)promptLength + maxNewTokens, contextLimit ?? int.MaxValue);
         if (promptLength >= maxLength)
+        {
             throw new ArgumentException(
                 $"The prompt has {promptLength} tokens, which fills the model's {contextLimit}-token context. Use a shorter prompt.",
                 "options");
+        }
+
         return maxLength;
     }
 

@@ -116,8 +116,11 @@ public sealed record DACConfig
         }
 
         if (modelCodebooks is int count && count != config.NumCodebooks)
+        {
             throw new LoadException(
                 $"{source} has {config.NumCodebooks} codebooks, but the model uses {count}.", "DAC", decoderPath);
+        }
+
         return config;
     }
 }

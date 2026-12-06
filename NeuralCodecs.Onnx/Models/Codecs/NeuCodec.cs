@@ -163,8 +163,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         ArgumentNullException.ThrowIfNull(audio);
 
         if (_encoder is null)
+        {
             throw new InvalidOperationException(
                 "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.");
+        }
 
         return _encoder.Encode(audio);
     }
@@ -180,9 +182,11 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_encoder is null)
+        {
             throw new CodecException(
                 "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.",
                 "NeuCodec", CodecOperation.Encoding);
+        }
 
         var codes = _encoder.Encode(audio.Span);
         var data = new long[codes.Length];
@@ -249,8 +253,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
             ref Unsafe.As<byte, int>(ref MemoryMarshal.GetArrayDataReference(codes)), codes.Length);
         var invalid = _config.IndexOfInvalidCode(allCodes);
         if (invalid >= 0)
+        {
             throw new ArgumentOutOfRangeException(nameof(codes), allCodes[invalid],
                 $"Code at flat index {invalid} is outside the FSQ range {_config.MinCode} to {_config.MaxCode}.");
+        }
 
         try
         {
@@ -301,11 +307,13 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         unsafe
         {
             fixed (int* pSource = codes)
-            fixed (int* pDest = destination)
+            {
+                fixed (int* pDest = destination)
             {
                 Buffer.MemoryCopy(pSource, pDest,
                     totalElements * sizeof(int),
                     totalElements * sizeof(int));
+            }
             }
         }
     }
@@ -401,8 +409,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         // Check the range before narrowing, so a value such as 2^32 + 5 cannot wrap into range.
         var invalid = _config.IndexOfInvalidCode(codes);
         if (invalid >= 0)
+        {
             throw new ArgumentOutOfRangeException(nameof(codes), codes[invalid],
                 $"Code at index {invalid} is outside the FSQ range {_config.MinCode} to {_config.MaxCode}.");
+        }
 
         int length = codes.Length;
         var intCodes = ArrayPool<int>.Shared.Rent(length);

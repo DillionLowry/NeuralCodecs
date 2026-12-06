@@ -177,10 +177,12 @@ public class NeMoNano : INeuralCodec<AudioCodes>
         }
 
         if (modelCodebooks is int m && m != config.NumCodebooks)
+        {
             throw new LoadException(
                 $"The config has {config.NumCodebooks} codebooks but the model uses {m}. " +
                 "Pass the config for this variant, or pass null to select it from the model.",
                 "NeMoNano", _decoderPath);
+        }
 
         return config;
     }
@@ -311,8 +313,10 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (codes == null || codes.Count != 2)
+        {
             throw new ArgumentException(
                 $"NeMoNano decodes the tokens and token lengths that EncodeOrt returns, got {codes?.Count ?? 0} values.", nameof(codes));
+        }
 
         var values = codes as IReadOnlyList<OrtValue> ?? [.. codes];
         ValidateTokenShape(values[0].GetTensorTypeAndShape().Shape, nameof(codes));
@@ -389,9 +393,11 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     private void ValidateTokenShape(ReadOnlySpan<long> dimensions, string paramName)
     {
         if (dimensions.Length != 3 || dimensions[1] != _numCodebooks)
+        {
             throw new ArgumentException(
                 $"Expected tokens shaped [batch, {_numCodebooks}, frames] but got [{string.Join(", ", dimensions.ToArray())}].",
                 paramName);
+        }
     }
 
     #endregion OrtValue-based inference

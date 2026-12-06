@@ -264,10 +264,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private static void RequireSingleSequence(OrpheusGenerationOptions options)
     {
         if (options.Beams is { NumReturnSequences: > 1 } beams)
+        {
             throw new ArgumentException(
                 $"{nameof(beams.NumReturnSequences)} is {beams.NumReturnSequences}, but this method returns " +
                 $"one result. Use {nameof(GenerateTokenSequences)} and {nameof(DecodeAudioTokens)}.",
                 nameof(options));
+        }
     }
 
     private static int? StopToken(OrpheusGenerationOptions options) =>
