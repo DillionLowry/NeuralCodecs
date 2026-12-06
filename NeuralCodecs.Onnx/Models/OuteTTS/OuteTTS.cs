@@ -20,9 +20,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// Codec) for audio generation and supports voice cloning through speaker profiles.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Each call creates its own generators, and
+/// the model, tokenizer and DAC decoder are shared. <see cref="Dispose()"/> waits for running calls,
+/// and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 {
@@ -32,7 +32,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     // Holds the decoder, and the encoder when one was given.
     private readonly DAC _dac;
     private readonly bool _hasEncoder;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(OuteTTS));
 
     /// <summary>
     /// The values used for options left unset: temperature 0.4, top-k 40, top-p 0.9, min-p 0.05,
@@ -122,7 +122,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatPrompt(string text, OuteTTSSpeakerProfile? speaker = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrEmpty(text);
 
         return PromptFormatter.GetCompletionPrompt(text, speaker);
@@ -187,7 +187,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     public ReadOnlyMemory<long> GenerateTokens(
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
         return GenerateSequences(text, resolved, cancellationToken)[0];
@@ -204,7 +204,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     public IReadOnlyList<ReadOnlyMemory<long>> GenerateTokenSequences(
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return GenerateSequences(text, Resolve(options), cancellationToken);
     }
 
@@ -213,6 +213,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     private ReadOnlyMemory<long>[] GenerateSequences(
         string text, OuteTTSGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
+        using var lifetime = _lifetime.Enter();
         cancellationToken.ThrowIfCancellationRequested();
         string prompt = FormatPrompt(text, ActiveSpeaker(options));
 
@@ -401,7 +402,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return OuteTTSTokenConverter.ExtractAudioTokens(allTokens.Span);
     }
 
@@ -423,6 +424,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// <exception cref="CodecException">No audio was generated, or decoding failed.</exception>
     public AudioResult Generate(string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        // Held while the batch path waits for its chunks, so Dispose waits for them too.
+        using var lifetime = _lifetime.Enter();
         var resolved = CheckRequest(text, options);
 
         switch (OptionChecks.Required(resolved.GenerationType))
@@ -485,6 +488,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     public async Task<AudioResult> GenerateBatchedAsync(
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        using var lifetime = _lifetime.Enter();
         var resolved = CheckRequest(text, options);
         return await GenerateBatchedCoreAsync(text, resolved, cancellationToken).ConfigureAwait(false);
     }
@@ -500,7 +504,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// <exception cref="CodecException">The tokens hold no audio frame, or decoding failed.</exception>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens, bool applyPostProcessing = true)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return DecodeTokensToAudio(tokens, applyPostProcessing);
     }
 
@@ -510,7 +514,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// </summary>
     private OuteTTSGenerationOptions CheckRequest(string text, OuteTTSGenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
@@ -613,7 +617,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         string? transcript = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         ArgumentNullException.ThrowIfNull(words);
         if (!_hasEncoder)
@@ -644,7 +648,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         string? transcript = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrEmpty(audioPath);
         if (!File.Exists(audioPath))
             throw new FileNotFoundException($"Audio file not found: {audioPath}", audioPath);
@@ -758,7 +762,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// </summary>
     internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (tokens.IsEmpty)
             return string.Empty;
 
@@ -788,7 +792,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return OuteTTSTokenConverter.GetTokenStats(tokens);
     }
 
@@ -826,13 +830,11 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        if (disposing && _lifetime.TryDispose())
         {
             _model?.Dispose();
             _tokenizer?.Dispose();
             _dac?.Dispose();
-
-            _disposed = true;
         }
     }
 

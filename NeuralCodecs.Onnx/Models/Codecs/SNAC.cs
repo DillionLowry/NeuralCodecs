@@ -17,9 +17,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// the 32 and 44 kHz models. The level count is read from the loaded decoder.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// create their own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public partial class SNAC : INeuralCodec<long[][]>
 {
@@ -54,7 +54,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     private readonly CodecSessions _sessions;
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(SNAC));
 
     /// <summary>
     /// Initializes a new instance of the SNAC codec with both encoder and decoder.
@@ -170,7 +170,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     public long[][] Encode(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var codes = EncodeCore(audio, _sessions.CpuMemory);
         var levels = new long[codes.Count][];
         for (var i = 0; i < codes.Count; i++)
@@ -187,7 +187,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <exception cref="ArgumentException"><paramref name="codes"/> does not hold one non-empty array per level.</exception>
     public AudioResult Decode(long[][] codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
         if (codes.Length != _codeNames.Count)
             throw new ArgumentException($"SNAC requires exactly {_codeNames.Count} code levels, got {codes.Length}", nameof(codes));
@@ -224,7 +224,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return EncodeCore(audio, outputMemory: null);
     }
 
@@ -237,7 +237,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
         if (codes.Count != _codeNames.Count)
@@ -259,7 +259,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// <remarks>The result is trimmed to the length of the input, as upstream does.</remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var codes = EncodeCore(audio, outputMemory: null);
         var decoded = DecodeOrt(codes);
         return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
@@ -296,7 +296,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal List<Tensor<long>> EncodeAudio(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         try
         {
@@ -312,7 +312,7 @@ public partial class SNAC : INeuralCodec<long[][]>
                 levels.Add(code.ToDenseTensor<long>());
             return levels;
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not ObjectDisposedException)
         {
             throw new CodecException(
                 $"Failed to encode audio: {ex.Message}",
@@ -333,7 +333,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IEnumerable<float> DecodeAudio(List<Tensor<long>> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (codes == null || codes.Count == 0)
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
         if (codes.Count != _codeNames.Count)
@@ -346,7 +346,7 @@ public partial class SNAC : INeuralCodec<long[][]>
                 inputs.Add(OrtValueUtils.CreateFromTensor(code));
             return DecodeOrt(inputs);
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not ObjectDisposedException)
         {
             throw new CodecException(
                 $"Failed to decode audio: {ex.Message}",
@@ -370,7 +370,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
 
         var levels = new List<Tensor<long>>(_codeNames.Count);
@@ -393,7 +393,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         if (audio.Length == 0)
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
@@ -411,7 +411,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// </summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _sessions.GetMetadata();
     }
 
@@ -429,10 +429,7 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// </summary>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
-        {
+        if (disposing && _lifetime.TryDispose())
             _sessions.Dispose();
-            _disposed = true;
-        }
     }
 }

@@ -11,6 +11,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// the GPU fails because the GPU is out of memory. The Qwen3 codec decoder uses it because its
 /// memory use grows with the length of the audio.
 /// </summary>
+/// <remarks>Safe for concurrent runs. Concurrent failures create the CPU session once.</remarks>
 internal sealed class CpuFallbackSession : IDisposable
 {
     private readonly string _path;
@@ -18,7 +19,8 @@ internal sealed class CpuFallbackSession : IDisposable
     private readonly OnnxRuntimeOptions _runtimeOptions;
     private readonly bool _onGpu;
     private readonly OrtSession _session;
-    private OrtSession? _cpuSession;
+    private readonly Lock _fallbackLock = new();
+    private volatile OrtSession? _cpuSession;
 
     /// <summary>Creates the primary session. The CPU session is created only if needed.</summary>
     /// <param name="path">Model file.</param>
@@ -41,8 +43,9 @@ internal sealed class CpuFallbackSession : IDisposable
     /// </summary>
     public IDisposableReadOnlyCollection<OrtValue> Run(RunOptions runOptions, IReadOnlyDictionary<string, OrtValue> feeds)
     {
-        if (_cpuSession is not null)
-            return _cpuSession.Run(runOptions, feeds);
+        var cpu = _cpuSession;
+        if (cpu is not null)
+            return cpu.Run(runOptions, feeds);
 
         try
         {
@@ -50,11 +53,22 @@ internal sealed class CpuFallbackSession : IDisposable
         }
         catch (OnnxRuntimeException ex) when (_onGpu && IsOutOfMemory(ex))
         {
-            OnnxSessionFactory.RaiseCpuFallback(
-                _path, _runtimeOptions.Device!, CpuFallbackReason.GpuOutOfMemory,
-                $"{_description} ran out of GPU memory. Decoding on CPU for this model instance.");
-            _cpuSession = new OrtSession(_path, _runtimeOptions with { Device = DeviceConfiguration.CPU });
-            return _cpuSession.Run(runOptions, feeds);
+            return GetCpuSession().Run(runOptions, feeds);
+        }
+    }
+
+    private OrtSession GetCpuSession()
+    {
+        lock (_fallbackLock)
+        {
+            if (_cpuSession is null)
+            {
+                OnnxSessionFactory.RaiseCpuFallback(
+                    _path, _runtimeOptions.Device!, CpuFallbackReason.GpuOutOfMemory,
+                    $"{_description} ran out of GPU memory. Decoding on CPU for this model instance.");
+                _cpuSession = new OrtSession(_path, _runtimeOptions with { Device = DeviceConfiguration.CPU });
+            }
+            return _cpuSession;
         }
     }
 

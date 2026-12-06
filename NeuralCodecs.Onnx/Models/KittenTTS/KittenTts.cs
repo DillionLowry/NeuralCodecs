@@ -16,9 +16,10 @@ namespace NeuralCodecs.Onnx.Models;
 /// Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference session and
+/// keep their own inputs and outputs. <see cref="Dispose"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the
+/// session alive until it is disposed, and its next chunk throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
 {
@@ -42,7 +43,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     private readonly TextCleaner _cleaner = new();
     private readonly EspeakPhonemizer _phonemizer;
     private readonly TextPreprocessor _preprocessor = new(new TextPreprocessorOptions { RemovePunctuation = false });
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(KittenTts));
 
     /// <summary>Loads KittenTTS from a model directory.</summary>
     /// <param name="modelDirectory">
@@ -135,7 +136,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     /// </summary>
     public AudioResult Generate(string text, KittenTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var audio = new List<float>();
         foreach (var chunk in PrepareChunks(text, options, cancellationToken))
             audio.AddRange(chunk);
@@ -147,7 +148,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     /// </summary>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, KittenTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var chunks = PrepareChunks(text, options, cancellationToken);
         return TtsStreaming.FromSynchronous(() => chunks, SampleRate, cancellationToken);
     }
@@ -169,7 +170,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     /// </summary>
     public IReadOnlyList<string> SplitText(string text, bool cleanText = true)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return ChunkTextUtil.ChunkText(cleanText ? _preprocessor.Process(text) : text);
     }
 
@@ -178,7 +179,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     /// </summary>
     public long[] Tokenize(string chunk)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var phonemes = new StringBuilder();
         foreach (var part in PunctuationSplit.Split(chunk))
         {
@@ -194,9 +195,11 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
 
     private IEnumerable<float[]> GenerateChunks(IReadOnlyList<string> chunks, string voiceId, float speed, CancellationToken cancellationToken)
     {
+        // The lease keeps the session alive while the stream is suspended between chunks.
+        using var lease = _lifetime.AcquireLease();
         foreach (var chunk in chunks)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            _lifetime.ThrowIfDisposed();
             cancellationToken.ThrowIfCancellationRequested();
             yield return GenerateChunk(chunk, voiceId, speed);
         }
@@ -294,15 +297,15 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     }
 
     /// <summary>
-    /// Releases the inference session and run options.
+    /// Waits for running calls, then releases the inference session and run options. An open
+    /// stream delays the release until the stream is disposed.
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
-            return;
-
-        _disposed = true;
-        _runOptions.Dispose();
-        _session.Dispose();
+        _lifetime.TryDispose(() =>
+        {
+            _runOptions.Dispose();
+            _session.Dispose();
+        });
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -20,7 +21,8 @@ internal sealed class OmniVoiceTextTokenizer
     private readonly Dictionary<string, int> _addedTokens;
     private readonly Regex _addedTokenPattern;
     private readonly Regex _splitPattern;
-    private readonly Dictionary<string, int[]> _cache = new(StringComparer.Ordinal);
+    // Shared by concurrent calls. Two calls that miss on the same piece both encode it, with the same result.
+    private readonly ConcurrentDictionary<string, int[]> _cache = new(StringComparer.Ordinal);
 
     public OmniVoiceTextTokenizer(string tokenizerJsonPath)
     {

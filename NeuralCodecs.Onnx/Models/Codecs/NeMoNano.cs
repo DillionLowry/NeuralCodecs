@@ -27,9 +27,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// Pad audio to a multiple of samplesPerFrame before encoding.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// create their own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public class NeMoNano : INeuralCodec<AudioCodes>
 {
@@ -71,7 +71,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     private readonly CodecSessions _sessions;
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(NeMoNano));
 
     /// <summary>
     /// Initializes a new instance of the NeMoNano codec with both encoder and decoder.
@@ -215,7 +215,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         if (audio.Length == 0)
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
@@ -248,7 +248,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     public AudioCodes Encode(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var outputs = EncodeCore(audio, OrtMemoryInfo.DefaultInstance);
         var frames = (int)outputs[1].GetTensorDataAsSpan<long>()[0];
         return _sessions.ReadCodes(outputs[0], frames);
@@ -267,7 +267,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames or the wrong number of codebooks.</exception>
     public AudioResult Decode(AudioCodes codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         _sessions.CheckCodes(codes, _numCodebooks, nameof(codes));
 
         // The decoder takes int32 tokens.
@@ -293,7 +293,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return EncodeCore(audio, outputMemory: null);
     }
 
@@ -311,7 +311,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// </exception>
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (codes == null || codes.Count != 2)
         {
             throw new ArgumentException(
@@ -327,7 +327,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <remarks>The result is trimmed to the length of the input.</remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var codes = EncodeCore(audio, outputMemory: null);
         var decoded = DecodeCore(codes[0], codes[1]);
 
@@ -419,7 +419,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal (Tensor<int> tokens, int frameCount) EncodeAudio(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         using var outputs = EncodeCore(audio, OrtMemoryInfo.DefaultInstance);
 
@@ -445,7 +445,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal float[] DecodeAudio(Tensor<int> tokens, int frameCount)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(tokens);
         ValidateTokenShape([.. tokens.Dimensions.ToArray().Select(d => (long)d)], nameof(tokens));
 
@@ -469,7 +469,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// </summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _sessions.GetMetadata();
     }
 
@@ -487,10 +487,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// </summary>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
-        {
+        if (disposing && _lifetime.TryDispose())
             _sessions.Dispose();
-            _disposed = true;
-        }
     }
 }

@@ -16,9 +16,10 @@ namespace NeuralCodecs.Onnx.Models;
 /// voice selection, batching, and long-text chunking.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// keep their own inputs, buffers, run options and random number generator.
+/// <see cref="Dispose"/> waits for running calls, and calls that start afterwards throw
+/// <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 {
@@ -43,14 +44,13 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     private static readonly string[] CoreOutputs = ["logits"];
 
     private readonly InferenceSession _core;
-    private readonly RunOptions _runOptions = new();
     private readonly HiggsAudioCodec _codec;
     private readonly OmniVoiceTextTokenizer _tokenizer;
     private readonly OmniVoiceLanguageMap _languages = OmniVoiceLanguageMap.LoadEmbedded();
     private readonly VoiceDesignResolver _voiceDesign = new();
     private readonly RuleDurationEstimator _durationEstimator = new();
     private readonly Func<float[], int, string>? _transcriber;
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(OmniVoiceTts));
 
     /// <summary>Loads OmniVoice from its export and core directories.</summary>
     /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.</param>
@@ -91,7 +91,6 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             catch
             {
                 _core.Dispose();
-                _runOptions.Dispose();
                 throw;
             }
             _transcriber = transcriber;
@@ -136,7 +135,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public AudioResult Generate(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
         var task = Preprocess([new OmniVoiceRequest(text)], merged);
@@ -155,7 +154,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
         // Each group resolves the instruction for its own language. Whether it is valid does not
@@ -205,7 +204,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
     private float[] GenerateStreamChunk(string chunk, OmniVoiceGenerationOptions options, StreamVoice stream, CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var request = new OmniVoiceRequest(chunk) { Duration = stream.Duration, Speed = stream.Speed };
         var task = Preprocess([request], options with { Duration = null, Speed = null });
 
@@ -242,7 +241,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     public IReadOnlyList<AudioResult> GenerateBatch(
         IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(requests);
         var merged = Resolve(options);
         var task = Preprocess(requests, merged);
@@ -309,7 +308,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         OmniVoiceGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var merged = Resolve(options);
         var task = Preprocess([new OmniVoiceRequest(text)], merged);
         return GenerateIterative(task, merged, CreateRandom(merged), cancellationToken)[0];
@@ -320,7 +319,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// </summary>
     public OmniVoiceClonePrompt CreateVoice(string wavPath, string? refText = null, bool preprocessPrompt = true)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return CreateVoice(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
     }
 
@@ -329,7 +328,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// </summary>
     public OmniVoiceClonePrompt CreateVoice(float[] waveform, string? refText = null, bool preprocessPrompt = true)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(waveform);
         if (waveform.Length == 0)
             throw new ArgumentException("Reference audio is empty.", nameof(waveform));
@@ -393,16 +392,14 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     }
 
     /// <summary>
-    /// Releases the model session, the audio codec and the run options.
+    /// Waits for running calls, then releases the model session and the audio codec.
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (!_lifetime.TryDispose())
             return;
-        _disposed = true;
         _core.Dispose();
         _codec.Dispose();
-        _runOptions.Dispose();
     }
 
     /// <summary>
@@ -701,14 +698,15 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             .Select(i => new PredictionItem(i, batch + i, inputs[i].Length - task.TargetLens[i], task.TargetLens[i]))
             .ToArray();
 
-        // A cancellation during a run sets the terminate flag, so ORT stops between nodes.
-        _runOptions.Terminate = false;
-        using var registration = cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, _runOptions);
+        // A cancellation during a run sets the terminate flag, so ORT stops between nodes. The
+        // options belong to this call, so the flag does not stop concurrent calls.
+        using var runOptions = new RunOptions();
+        using var registration = cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, runOptions);
 
         for (var step = 0; step < OptionChecks.Required(config.NumStep); step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            RunCore(coreValues, coreOutputs, cancellationToken);
+            RunCore(runOptions, coreValues, coreOutputs, cancellationToken);
 
             if (sampling is null)
             {
@@ -772,11 +770,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             Array.Fill(attention, true, (row * maxLength + q) * maxLength, blockLength);
     }
 
-    private void RunCore(OrtValue[] inputs, OrtValue[] outputs, CancellationToken cancellationToken)
+    private void RunCore(RunOptions runOptions, OrtValue[] inputs, OrtValue[] outputs, CancellationToken cancellationToken)
     {
         try
         {
-            _core.Run(_runOptions, CoreInputs, inputs, CoreOutputs, outputs);
+            _core.Run(runOptions, CoreInputs, inputs, CoreOutputs, outputs);
         }
         catch (OnnxRuntimeException ex) when (cancellationToken.IsCancellationRequested)
         {

@@ -17,9 +17,10 @@ namespace NeuralCodecs.Onnx.Models;
 /// from text and supports multiple voices and emotive tags.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Each call creates its own generator, and
+/// the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls,
+/// and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream
+/// keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 {
@@ -29,7 +30,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private readonly SNAC _decoder;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(Orpheus));
 
     /// <summary>
     /// The values used for options left unset: temperature 0.6, top-k 50, top-p 0.9, repetition
@@ -157,7 +158,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <exception cref="ArgumentException">The text is empty, or the voice is null or unknown.</exception>
     public string FormatPrompt(string text, string voice = OrpheusVoices.Tara, bool useSpecialTokens = true)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrEmpty(text);
 
         if (!OrpheusVoices.IsValid(voice))
@@ -236,7 +237,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, OrpheusGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
         return GenerateSequences(text, resolved, cancellationToken)[0];
@@ -257,7 +258,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     public IReadOnlyList<long[]> GenerateTokenSequences(
         string text, OrpheusGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return GenerateSequences(text, Resolve(options), cancellationToken);
     }
 
@@ -279,6 +280,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private long[][] GenerateSequences(
         string text, OrpheusGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
+        using var lifetime = _lifetime.Enter();
         cancellationToken.ThrowIfCancellationRequested();
         string prompt = FormatPrompt(text, OptionChecks.Required(options.Voice), OptionChecks.Required(options.UseSpecialTokens));
         var stopToken = StopToken(options);
@@ -372,7 +374,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         OrpheusGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
         return GenerateTokensCoreAsync(text, resolved, cancellationToken);
@@ -387,15 +389,15 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     {
         string prompt = FormatPrompt(text, OptionChecks.Required(options.Voice), OptionChecks.Required(options.UseSpecialTokens));
         var stopToken = StopToken(options);
-        using var sequences = _tokenizer.Encode(prompt);
+        using var sequences = EncodePrompt(prompt);
 
-        using var generatorParams = new GeneratorParams(_model);
-        UpdateGeneratorParamsFromOptions(generatorParams, options, sequences[0].Length);
-        var generator = new Generator(_model, generatorParams);
+        var guarded = GuardedGenerator.Create(
+            _lifetime, _model, generatorParams => UpdateGeneratorParamsFromOptions(generatorParams, options, sequences[0].Length));
+        var generator = guarded.Generator;
 
         try
         {
-            generator.AppendTokenSequences(sequences);
+            guarded.AppendTokenSequences(sequences);
 
             if (options.Beams is { NumBeams: > 1 })
             {
@@ -403,7 +405,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-                    generator.GenerateNextToken();
+                    guarded.GenerateNextToken();
                 }
 
                 var best = ReadBeams(generator, options, sequences[0].Length)[0];
@@ -429,7 +431,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                 // GenerateNextToken blocks for a full model step. Yielding first keeps each step
                 // off the caller's synchronization context.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-                generator.GenerateNextToken();
+                guarded.GenerateNextToken();
 
                 if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long lastToken))
                     continue;
@@ -451,8 +453,15 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         }
         finally
         {
-            generator.Dispose();
+            guarded.Dispose();
         }
+    }
+
+    /// <summary>Tokenizes a prompt inside the lifetime guard, for code that cannot hold the guard.</summary>
+    private Sequences EncodePrompt(string prompt)
+    {
+        using var lifetime = _lifetime.Enter();
+        return _tokenizer.Encode(prompt);
     }
 
     #endregion Async Token Generation
@@ -465,7 +474,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         int count = 0;
         foreach (var token in allTokens)
         {
@@ -489,7 +498,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(long[] allTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return ExtractAudioTokens(allTokens.AsSpan());
     }
 
@@ -504,7 +513,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <returns>Audio samples, empty when the tokens hold no complete audio frame.</returns>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var audioTokens = ExtractAudioTokens(tokens);
         if (audioTokens.Length == 0)
             return [];
@@ -534,7 +543,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             var tokens = GenerateSequences(text, resolved, cancellationToken, outcome)[0];
             return new(DecodeAudioTokens(tokens), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException and not ObjectDisposedException)
         {
             throw new CodecException($"Failed to generate speech: {ex.Message}", "Orpheus", CodecOperation.Decoding, text, ex);
         }
@@ -610,7 +619,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// </summary>
     private OrpheusGenerationOptions CheckRequest(string text, OrpheusGenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
@@ -626,7 +635,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// </summary>
     internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var tokenizerStream = _tokenizer.CreateStream();
         var sb = new StringBuilder();
 
@@ -643,7 +652,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// </summary>
     internal object? GetService(Type serviceType, object? serviceKey = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return
             serviceKey is not null ? null :
             serviceType == typeof(Model) ? _model :
@@ -684,21 +693,23 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
     private void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        // Open streams hold leases, so the release waits for the last one.
+        if (disposing)
+            _lifetime.TryDispose(ReleaseResources);
+    }
+
+    private void ReleaseResources()
+    {
+        _tokenizer?.Dispose();
+
+        if (_ownsDecoder)
         {
-            _tokenizer?.Dispose();
+            _decoder?.Dispose();
+        }
 
-            if (_ownsDecoder)
-            {
-                _decoder?.Dispose();
-            }
-
-            if (_ownsModel)
-            {
-                _model?.Dispose();
-            }
-
-            _disposed = true;
+        if (_ownsModel)
+        {
+            _model?.Dispose();
         }
     }
 

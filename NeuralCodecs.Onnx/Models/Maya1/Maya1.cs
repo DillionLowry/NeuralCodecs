@@ -16,9 +16,10 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers, and I/O bindings between calls, so call it from one thread at a time or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Each call creates its own generator, and
+/// the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls,
+/// and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream
+/// keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.
 /// </para>
 /// </remarks>
 public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
@@ -29,7 +30,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     private readonly SNAC _decoder;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(Maya1));
 
     /// <summary>
     /// The values used for options left unset: temperature 0.4, top-k 50, top-p 0.9, repetition
@@ -208,7 +209,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public int[] BuildPromptTokens(string text, string description)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrEmpty(text);
 
         if (string.IsNullOrEmpty(description))
@@ -282,7 +283,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
         return GenerateSequences(text, resolved, cancellationToken)[0];
@@ -303,7 +304,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     public IReadOnlyList<long[]> GenerateTokenSequences(
         string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return GenerateSequences(text, Resolve(options), cancellationToken);
     }
 
@@ -322,6 +323,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     private long[][] GenerateSequences(
         string text, Maya1GenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
+        using var lifetime = _lifetime.Enter();
         cancellationToken.ThrowIfCancellationRequested();
         var promptTokens = BuildPromptTokens(text, options.Description!);
 
@@ -447,7 +449,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         Maya1GenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
         return GenerateTokensCoreAsync(text, resolved, cancellationToken);
@@ -462,13 +464,13 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     {
         var promptTokens = BuildPromptTokens(text, options.Description!);
 
-        using var generatorParams = new GeneratorParams(_model);
-        UpdateGeneratorParamsFromOptions(generatorParams, options, promptTokens.Length);
-        var generator = new Generator(_model, generatorParams);
+        var guarded = GuardedGenerator.Create(
+            _lifetime, _model, generatorParams => UpdateGeneratorParamsFromOptions(generatorParams, options, promptTokens.Length));
+        var generator = guarded.Generator;
 
         try
         {
-            generator.AppendTokens(promptTokens);
+            guarded.AppendTokens(promptTokens);
 
             if (options.Beams is { NumBeams: > 1 })
             {
@@ -476,7 +478,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-                    generator.GenerateNextToken();
+                    guarded.GenerateNextToken();
                 }
 
                 var best = ReadBeams(generator, options, promptTokens.Length)[0];
@@ -506,7 +508,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 // GenerateNextToken blocks for a full model step. Yielding first keeps each step
                 // off the caller's synchronization context.
                 await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-                generator.GenerateNextToken();
+                guarded.GenerateNextToken();
 
                 if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long token))
                     continue;
@@ -543,7 +545,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         }
         finally
         {
-            generator.Dispose();
+            guarded.Dispose();
         }
     }
 
@@ -563,7 +565,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return Maya1TokenConverter.ExtractAudioTokens(allTokens, Maya1SpecialTokens.CodeEnd);
     }
 
@@ -571,7 +573,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(long[] allTokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return ExtractAudioTokens(allTokens.AsSpan());
     }
 
@@ -587,7 +589,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <returns>Audio samples, empty when the tokens hold no audio.</returns>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var audioTokens = ExtractAudioTokens(tokens);
         if (audioTokens.Length == 0)
         {
@@ -627,7 +629,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
             var tokens = GenerateSequences(text, resolved, cancellationToken, outcome)[0];
             return new(DecodeAudioTokens(tokens), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException and not ObjectDisposedException)
         {
             throw new CodecException($"Failed to generate speech: {ex.Message}", "Maya1", CodecOperation.Decoding, text, ex);
         }
@@ -699,7 +701,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// </summary>
     private Maya1GenerationOptions CheckRequest(string text, Maya1GenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var resolved = Resolve(options);
         RequireSingleSequence(resolved);
@@ -756,21 +758,23 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// </param>
     private void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
+        // Open streams hold leases, so the release waits for the last one.
+        if (disposing)
+            _lifetime.TryDispose(ReleaseResources);
+    }
+
+    private void ReleaseResources()
+    {
+        _tokenizer?.Dispose();
+
+        if (_ownsDecoder)
         {
-            _tokenizer?.Dispose();
+            _decoder?.Dispose();
+        }
 
-            if (_ownsDecoder)
-            {
-                _decoder?.Dispose();
-            }
-
-            if (_ownsModel)
-            {
-                _model?.Dispose();
-            }
-
-            _disposed = true;
+        if (_ownsModel)
+        {
+            _model?.Dispose();
         }
     }
 
@@ -778,8 +782,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// Releases all resources used by the <see cref="Maya1"/> instance.
     /// </summary>
     /// <remarks>
-    /// This method disposes the cached generator, tokenizer, decoder (if owned), and model (if
-    /// owned). Call this method when the instance is no longer needed to free GPU and CPU resources.
+    /// Waits for running calls, then releases the tokenizer, the decoder (if owned) and the model
+    /// (if owned). An open stream delays the release until the stream is disposed.
     /// </remarks>
     public void Dispose()
     {

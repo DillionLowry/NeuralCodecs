@@ -1,4 +1,4 @@
-﻿﻿using Microsoft.ML.OnnxRuntime;
+﻿using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
@@ -6,6 +6,7 @@ using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
+using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -18,12 +19,12 @@ namespace NeuralCodecs.Onnx.Models;
 /// optional speaker encoder, and the 12 Hz codec.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread. Generating while a stream from the same instance is unfinished throws
-/// <see cref="InvalidOperationException"/>. <see cref="DecodeAudio(AudioCodes)"/>,
-/// <see cref="EncodeAudio"/> and <see cref="ComputeSpeakerEmbedding(float[], int)"/> may be called
-/// between chunks.
+/// Thread safety: an instance is safe for concurrent use. Every generation call, including streams,
+/// queues its sequences for one generation worker, which runs the queued sequences together in
+/// batches of up to <see cref="BatchSize"/>. Encoding, decoding and speaker embeddings run on the
+/// calling thread. Disposing the instance fails queued and running generations with
+/// <see cref="ObjectDisposedException"/>, waits for running calls, and releases the sessions once
+/// every open stream has ended.
 /// </remarks>
 public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 {
@@ -33,23 +34,19 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     private readonly OrtSession? _speakerSession;
     private readonly BpeTokenizer _bpeTokenizer;
     private readonly RunOptions _runOpts = new RunOptions();
-    // Protected so subclasses can guard their own Dispose(bool) calls.
-    protected bool _disposed;
-    // Set while a stream is being enumerated. Its talker state must not be overwritten.
-    private bool _streamActive;
+    private readonly LifetimeGuard _lifetime = new(typeof(Qwen3TTS));
+    private readonly Qwen3GenerationScheduler _scheduler;
 
     // Speaker encoder embedding dimension (from config)
     private readonly int _speakerEmbedDim;
 
-    // Speaker encoder pre-allocated output and IOBinding state, set when the model has a speaker
-    // encoder graph. It runs on a mel spectrogram computed in C#.
-    private OrtValue? _preSpeakerOutput;          // [1, D] - reused across calls
-
-    private OrtIoBinding? _speakerIoBinding;
+    // The speaker encoder runs on a mel spectrogram computed in C#, through an I/O binding on CUDA.
+    private readonly bool _speakerOnCuda;
     private readonly string[] _speakerInputNames = [];
     private readonly string[] _speakerOutputNames = [];
-    private readonly OrtValue[] _speakerInputArr = new OrtValue[1];
-    private OrtValue[]? _speakerOutputArr;
+
+    /// <summary>Gets whether the instance has been disposed.</summary>
+    protected bool IsDisposed => _lifetime.IsDisposed;
 
     /// <summary>
     /// Gets the code generator.
@@ -96,6 +93,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// Gets or sets how many requests <see cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/>
     /// runs in one generation loop. Larger batches run in parts of this size. Defaults to
     /// <see cref="DefaultBatchSize"/> or <see cref="MaxBatchSize"/>, whichever is smaller.
+    /// The limit applies to every generation loop, so concurrent calls and streams share it.
     /// </summary>
     /// <remarks>
     /// Each row reserves KV cache for its prompt and frame limit, rounded up to 1,024 positions.
@@ -105,12 +103,12 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <exception cref="ArgumentOutOfRangeException">The value is below 1 or above <see cref="MaxBatchSize"/>.</exception>
     public int BatchSize
     {
-        get => _batchSize;
+        get => Volatile.Read(ref _batchSize);
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxBatchSize);
-            _batchSize = value;
+            Volatile.Write(ref _batchSize, value);
         }
     }
 
@@ -183,14 +181,15 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         try
         {
             _talker = new Qwen3Talker(cfg, sessionOptions);
-            _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions);
+            _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions, _talker.CaptureGate);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
+            _scheduler = new Qwen3GenerationScheduler(_talker, () => BatchSize);
             if (cfg.GetModelPath(Qwen3TTSConfig.SpeakerEncoderFile) is { } speakerEncoder)
             {
                 _speakerSession = new OrtSession(speakerEncoder, sessionOptions);
                 _speakerInputNames = _speakerSession.InputNames;
                 _speakerOutputNames = _speakerSession.OutputNames;
-                InitSpeakerHotPath(_speakerSession);
+                _speakerOnCuda = OnnxSessionFactory.RunsOnCuda(_speakerSession.Session);
             }
         }
         catch (Exception ex)
@@ -232,9 +231,10 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
             try
             {
-                config = Qwen3TTSConfig.Load(modelDirectory);
+                // The model directory may be a checkpoint without ONNX models.
+                config = Qwen3TTSConfig.ReadModelSettings(modelDirectory);
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ConfigurationException)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
                 throw new LoadException($"Could not read {configPath}: {ex.Message}", ex, "Qwen3TTS", modelDirectory);
             }
@@ -357,16 +357,17 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// The text is empty, or an option needs another model type or names an unknown speaker or language.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
-    /// <exception cref="InvalidOperationException">A stream from this instance is unfinished.</exception>
     public SpeechGenerationResult GenerateDetailed(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
-        ThrowIfStreamActive();
         var maxNewTokens = OptionChecks.Required(merged.MaxNewTokens);
         using var request = Prepare(text, merged, maxNewTokens, streamingOutput: false);
-        var codes = _talker.GenerateCodes([request.Prompt], cancellationToken).Codes[0];
+        var job = new TalkerJob(request.Prompt, 0, null, cancellationToken);
+        _scheduler.Submit([job]);
+        // The job has completed when Wait returns or throws, so the prompt can be released.
+        var codes = job.Wait();
         return Finish(request, codes, maxNewTokens);
     }
 
@@ -380,7 +381,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// </exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
         if (OptionChecks.Required(merged.Streaming).DecodeChunks == false)
@@ -420,7 +421,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         bool xVectorOnly = false,
         string? referenceTextPath = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (_config.SpeakerEncoder is null || _speakerSession is null)
             throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var transcript = ResolveReferenceText(referenceText, referenceTextPath);
@@ -449,22 +450,22 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>
-    /// Computes the speaker embedding for the given audio waveform. Uses IOBinding on GPU or
-    /// pre-allocated output Run on CPU.
+    /// Computes the speaker embedding for the given audio waveform.
     /// </summary>
     /// <param name="wav">Audio samples (mono float PCM).</param>
     /// <param name="sampleRate">Sample rate of the audio.</param>
     /// <returns>Speaker embedding vector of dimension <see cref="Qwen3TTSConfig.SpeakerEncoderConfig.EncoderDimension"/>.</returns>
     public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var spkCfg = _config.SpeakerEncoder
             ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         if (sampleRate != spkCfg.SampleRate)
             wav = AudioResampler.Resample(wav, sampleRate, spkCfg.SampleRate);
 
         using var melOrt = ComputeMelOrt(wav);
-        return OrtTensor.CopyFloatData(RunSpeakerEncoder(melOrt));
+        using var output = RunSpeakerEncoder(melOrt);
+        return OrtTensor.CopyFloatData(output);
     }
 
     /// <summary>
@@ -475,11 +476,9 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <returns>Speaker embedding [1, 1, D] that must be disposed by the caller.</returns>
     internal OrtValue ComputeSpeakerEmbedding(float[] wav)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var melOrt = ComputeMelOrt(wav);
-        var output = RunSpeakerEncoder(melOrt);
-
-        // Clone from the pre-allocated output into a caller-owned buffer [1, 1, D].
+        using var output = RunSpeakerEncoder(melOrt);
         return OrtTensor.CloneFloat(output, [1, 1, _speakerEmbedDim]);
     }
 
@@ -491,7 +490,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <returns>Codec codes with frame and group information.</returns>
     public (long[] Codes, int Frames, int Groups) EncodeAudio(float[] wav, int sampleRate)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _codec.Encode([wav], [sampleRate])[0];
     }
 
@@ -500,7 +499,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// </summary>
     public (float[] Audio, int SampleRate) DecodeAudio((long[] Codes, int Frames, int Groups) codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var (wavs, sr) = _codec.Decode([codes]);
         return (wavs[0], sr);
     }
@@ -528,13 +527,14 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <para>The final chunk has <see cref="Qwen3StreamingChunk.IsLast"/> set to true.</para>
     /// </summary>
     /// <returns>
-    /// The chunks. The enumerator must be fully consumed or disposed to release ONNX resources,
-    /// and until then other generation calls on this instance throw.
+    /// The chunks. The enumerator must be fully consumed or disposed to end the sequence and release
+    /// its ONNX resources. Other calls may run while it is open, and their sequences share the
+    /// generation loop with it.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown by this call if an argument is invalid.</exception>
     public IEnumerable<Qwen3StreamingChunk> GenerateStreaming(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var merged = Resolve(options);
         return StreamCodes(text, merged, cancellationToken);
@@ -542,167 +542,192 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
     private IEnumerable<Qwen3StreamingChunk> StreamCodes(string text, Qwen3GenerationOptions opts, CancellationToken cancellationToken)
     {
-        // The model may have been disposed between the call and the first chunk.
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ThrowIfStreamActive();
-        _streamActive = true;
-        try
+        // Keeps the sessions alive while the caller holds the stream between chunks. Acquiring it
+        // throws if the model was disposed between the call and the first chunk.
+        using var lease = _lifetime.AcquireLease();
+        var streaming = OptionChecks.Required(opts.Streaming);
+        int overlapFrames = OptionChecks.Required(streaming.OverlapFrames);
+        bool decodeChunks = OptionChecks.Required(streaming.DecodeChunks);
+        int maxNewTokens = OptionChecks.Required(opts.MaxNewTokens);
+
+        // Streaming output always uses streaming text mode so the model can start producing
+        // codes before all text is consumed.
+        using var request = Prepare(text, opts, maxNewTokens, streamingOutput: true);
+        var (refCode, hasRef) = (request.RefCode, request.HasRef);
+
+        int chunkIdx = 0;
+        int generatedFrames = 0;
+        int upsample = _codec.DecodeUpsampleRate;
+        int refSamples = hasRef ? refCode.Frames * upsample : 0;
+
+        // Overlap-and-crossfade state: keep trailing codes from the previous chunk so the decoder
+        // has context across the boundary.
+        (long[] Data, int Frames, int Groups) prevOverlapCodes = default;
+        float[]? prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
+        int lastSampleRate = 0;
+
+        foreach (var chunk in GenerateChunks(
+            request.Prompt, OptionChecks.Required(streaming.ChunkSizeFrames), cancellationToken))
         {
-            var streaming = OptionChecks.Required(opts.Streaming);
-            int overlapFrames = OptionChecks.Required(streaming.OverlapFrames);
-            bool decodeChunks = OptionChecks.Required(streaming.DecodeChunks);
-            int maxNewTokens = OptionChecks.Required(opts.MaxNewTokens);
+            bool isLast = chunk.IsLast;
 
-            // Streaming output always uses streaming text mode so the model can start producing
-            // codes before all text is consumed.
-            using var request = Prepare(text, opts, maxNewTokens, streamingOutput: true);
-            var (refCode, hasRef) = (request.RefCode, request.HasRef);
+            // Reported before the last chunk is yielded, so a caller that stops there still gets
+            // the warning. The end token is not counted in a chunk's frames.
+            generatedFrames += chunk.Frames;
+            bool reachedLimit = isLast && generatedFrames >= maxNewTokens;
+            if (reachedLimit)
+                GenerationLimit.Warn("Qwen3-TTS", maxNewTokens);
 
-            int chunkIdx = 0;
-            int generatedFrames = 0;
-            int upsample = _codec.DecodeUpsampleRate;
-            int refSamples = hasRef ? refCode.Frames * upsample : 0;
+            AudioCodes? codesOut = chunk.Frames > 0
+                ? ToAudioCodes((chunk.Codes, chunk.Frames, chunk.Groups))
+                : null;
 
-            // Overlap-and-crossfade state: keep trailing codes from the previous chunk so the decoder
-            // has context across the boundary.
-            (long[] Data, int Frames, int Groups) prevOverlapCodes = default;
-            float[]? prevOverlapAudio = null; // decoded tail from previous decode (overlap region)
-            int lastSampleRate = 0;
+            float[]? audio = null;
+            int sampleRate = 0;
 
-            foreach (var coreOutput in _talker.GenerateCodesStreaming(
-                request.Prompt, OptionChecks.Required(streaming.ChunkSizeFrames), cancellationToken))
+            if (decodeChunks && chunk.Frames > 0)
             {
-                var chunk = coreOutput.Chunk;
-                bool isLast = chunk.IsLast;
+                int G = chunk.Groups;
 
-                // Reported before the last chunk is yielded, so a caller that stops there still gets
-                // the warning. The end token is not counted in a chunk's frames.
-                generatedFrames += chunk.Frames;
-                bool reachedLimit = isLast && generatedFrames >= maxNewTokens;
-                if (reachedLimit)
-                    GenerationLimit.Warn("Qwen3-TTS", maxNewTokens);
+                // Build decode input: [refCodes?] + [overlapCodes?] + [chunkCodes]
+                var decodeInput = (chunk.Codes, chunk.Frames, chunk.Groups);
 
-                AudioCodes? codesOut = chunk.Frames > 0
-                    ? ToAudioCodes((chunk.Codes, chunk.Frames, chunk.Groups))
-                    : null;
+                // Prepend overlap context from previous chunk (if any)
+                if (overlapFrames > 0 && prevOverlapCodes.Frames > 0)
+                    decodeInput = CombineCodes(prevOverlapCodes, decodeInput);
 
-                float[]? audio = null;
-                int sampleRate = 0;
+                // Prepend reference codes (if voice-clone mode)
+                if (hasRef)
+                    decodeInput = CombineCodes(refCode, decodeInput);
 
-                if (decodeChunks && chunk.Frames > 0)
+                var (wavs, sr) = _codec.Decode([decodeInput]);
+                var rawAudio = wavs[0];
+                sampleRate = sr;
+                lastSampleRate = sr;
+
+                // Trim reference prefix
+                if (hasRef)
                 {
-                    int G = chunk.Groups;
+                    if (refSamples < rawAudio.Length)
+                        rawAudio = rawAudio.AsSpan(refSamples).ToArray();
+                    else
+                        rawAudio = [];
+                }
 
-                    // Build decode input: [refCodes?] + [overlapCodes?] + [chunkCodes]
-                    var decodeInput = (chunk.Codes, chunk.Frames, chunk.Groups);
+                int overlapSamples = prevOverlapCodes.Frames * upsample;
 
-                    // Prepend overlap context from previous chunk (if any)
-                    if (overlapFrames > 0 && prevOverlapCodes.Frames > 0)
-                        decodeInput = CombineCodes(prevOverlapCodes, decodeInput);
+                if (overlapFrames > 0 && prevOverlapAudio != null && rawAudio.Length > overlapSamples)
+                {
+                    // The first overlapSamples of rawAudio correspond to the overlap context
+                    // region. Crossfade between previous chunk's tail (prevOverlapAudio) and this
+                    // decode's rendering of the same overlap region. The previous chunk withheld
+                    // that tail, so the blended region is emitted here.
+                    int fadeLen = Math.Min(prevOverlapAudio.Length, overlapSamples);
+                    fadeLen = Math.Min(fadeLen, rawAudio.Length);
 
-                    // Prepend reference codes (if voice-clone mode)
-                    if (hasRef)
-                        decodeInput = CombineCodes(refCode, decodeInput);
-
-                    var (wavs, sr) = _codec.Decode([decodeInput]);
-                    var rawAudio = wavs[0];
-                    sampleRate = sr;
-                    lastSampleRate = sr;
-
-                    // Trim reference prefix
-                    if (hasRef)
+                    for (int i = 0; i < fadeLen; i++)
                     {
-                        if (refSamples < rawAudio.Length)
-                            rawAudio = rawAudio.AsSpan(refSamples).ToArray();
-                        else
-                            rawAudio = [];
+                        float t = (float)i / fadeLen; // 0 → 1
+                        rawAudio[i] = prevOverlapAudio[i] * (1f - t) + rawAudio[i] * t;
                     }
+                }
+                else if (overlapFrames > 0 && prevOverlapCodes.Frames > 0 && rawAudio.Length > overlapSamples)
+                {
+                    // First chunk after initial: no previous audio to crossfade, just trim context
+                    rawAudio = rawAudio.AsSpan(overlapSamples).ToArray();
+                }
 
-                    int overlapSamples = prevOverlapCodes.Frames * upsample;
+                // Save overlap context for next chunk: last overlapFrames of current chunk's codes
+                if (overlapFrames > 0 && chunk.Frames > 0)
+                {
+                    int overlapF = Math.Min(overlapFrames, chunk.Frames);
+                    int startFrame = chunk.Frames - overlapF;
+                    var overlapData = new long[overlapF * G];
+                    Array.Copy(chunk.Codes, startFrame * G, overlapData, 0, overlapF * G);
+                    prevOverlapCodes = (overlapData, overlapF, G);
 
-                    if (overlapFrames > 0 && prevOverlapAudio != null && rawAudio.Length > overlapSamples)
+                    // Save the decoded audio for the overlap tail region so we can crossfade it
+                    // with the next chunk's rendering of the same frames.
+                    int tailSamples = overlapF * upsample;
+                    if (rawAudio.Length >= tailSamples)
                     {
-                        // The first overlapSamples of rawAudio correspond to the overlap context
-                        // region. Crossfade between previous chunk's tail (prevOverlapAudio) and this
-                        // decode's rendering of the same overlap region. The previous chunk withheld
-                        // that tail, so the blended region is emitted here.
-                        int fadeLen = Math.Min(prevOverlapAudio.Length, overlapSamples);
-                        fadeLen = Math.Min(fadeLen, rawAudio.Length);
-
-                        for (int i = 0; i < fadeLen; i++)
-                        {
-                            float t = (float)i / fadeLen; // 0 → 1
-                            rawAudio[i] = prevOverlapAudio[i] * (1f - t) + rawAudio[i] * t;
-                        }
+                        prevOverlapAudio = rawAudio.AsSpan(rawAudio.Length - tailSamples).ToArray();
+                        // Trim the overlap tail - it will be emitted (crossfaded) with the next chunk
+                        rawAudio = rawAudio.AsSpan(0, rawAudio.Length - tailSamples).ToArray();
                     }
-                    else if (overlapFrames > 0 && prevOverlapCodes.Frames > 0 && rawAudio.Length > overlapSamples)
+                    else
                     {
-                        // First chunk after initial: no previous audio to crossfade, just trim context
-                        rawAudio = rawAudio.AsSpan(overlapSamples).ToArray();
-                    }
-
-                    // Save overlap context for next chunk: last overlapFrames of current chunk's codes
-                    if (overlapFrames > 0 && chunk.Frames > 0)
-                    {
-                        int overlapF = Math.Min(overlapFrames, chunk.Frames);
-                        int startFrame = chunk.Frames - overlapF;
-                        var overlapData = new long[overlapF * G];
-                        Array.Copy(chunk.Codes, startFrame * G, overlapData, 0, overlapF * G);
-                        prevOverlapCodes = (overlapData, overlapF, G);
-
-                        // Save the decoded audio for the overlap tail region so we can crossfade it
-                        // with the next chunk's rendering of the same frames.
-                        int tailSamples = overlapF * upsample;
-                        if (rawAudio.Length >= tailSamples)
-                        {
-                            prevOverlapAudio = rawAudio.AsSpan(rawAudio.Length - tailSamples).ToArray();
-                            // Trim the overlap tail - it will be emitted (crossfaded) with the next chunk
-                            rawAudio = rawAudio.AsSpan(0, rawAudio.Length - tailSamples).ToArray();
-                        }
-                        else
-                        {
-                            prevOverlapAudio = null;
-                        }
-                    }
-
-                    // On the final chunk, flush any withheld overlap audio
-                    if (isLast && prevOverlapAudio != null)
-                    {
-                        var flushed = new float[rawAudio.Length + prevOverlapAudio.Length];
-                        rawAudio.CopyTo(flushed, 0);
-                        prevOverlapAudio.CopyTo(flushed, rawAudio.Length);
-                        rawAudio = flushed;
                         prevOverlapAudio = null;
                     }
-
-                    audio = rawAudio;
                 }
-                else if (decodeChunks && isLast && prevOverlapAudio != null)
+
+                // On the final chunk, flush any withheld overlap audio
+                if (isLast && prevOverlapAudio != null)
                 {
-                    // EOS landed on a chunk boundary, so this empty chunk carries the withheld tail.
-                    audio = prevOverlapAudio;
-                    sampleRate = lastSampleRate;
+                    var flushed = new float[rawAudio.Length + prevOverlapAudio.Length];
+                    rawAudio.CopyTo(flushed, 0);
+                    prevOverlapAudio.CopyTo(flushed, rawAudio.Length);
+                    rawAudio = flushed;
                     prevOverlapAudio = null;
                 }
 
-                yield return new Qwen3StreamingChunk
-                {
-                    Audio = audio,
-                    Codes = codesOut,
-                    SampleRate = sampleRate,
-                    ChunkIndex = chunkIdx++,
-                    TotalFramesSoFar = chunk.TotalFramesSoFar,
-                    IsLast = isLast,
-                    ReachedLengthLimit = reachedLimit
-                };
-
-                // Stop before touching the sessions again if the model was disposed between chunks.
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                audio = rawAudio;
             }
+            else if (decodeChunks && isLast && prevOverlapAudio != null)
+            {
+                // EOS landed on a chunk boundary, so this empty chunk carries the withheld tail.
+                audio = prevOverlapAudio;
+                sampleRate = lastSampleRate;
+                prevOverlapAudio = null;
+            }
+
+            yield return new Qwen3StreamingChunk
+            {
+                Audio = audio,
+                Codes = codesOut,
+                SampleRate = sampleRate,
+                ChunkIndex = chunkIdx++,
+                TotalFramesSoFar = chunk.TotalFramesSoFar,
+                IsLast = isLast,
+                ReachedLengthLimit = reachedLimit
+            };
+
+            // Stop before touching the sessions again if the model was disposed between chunks.
+            _lifetime.ThrowIfDisposed();
+        }
+    }
+
+    /// <summary>
+    /// Queues one streaming sequence and yields its code chunks as the generation worker produces
+    /// them. Ending the enumeration early cancels the sequence.
+    /// </summary>
+    /// <exception cref="OperationCanceledException">The token was canceled.</exception>
+    /// <exception cref="ObjectDisposedException">The model was disposed during generation.</exception>
+    private IEnumerable<CodeChunk> GenerateChunks(TalkerPrompt prompt, int chunkSizeFrames, CancellationToken cancellationToken)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var chunks = new BlockingCollection<CodeChunk>();
+        var job = new TalkerJob(prompt, chunkSizeFrames, chunks.Add, stop.Token);
+        // The worker adds every chunk before it completes the job, so this ends the enumeration
+        // after the last one.
+        var closed = job.Completion.ContinueWith(
+            _ => chunks.CompleteAdding(), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        _scheduler.Submit([job]);
+        try
+        {
+            // The token cancels the job, which then ends the enumeration, so the wait itself needs none.
+            foreach (var chunk in chunks.GetConsumingEnumerable(CancellationToken.None))
+                yield return chunk;
+            // Throws the error or cancellation that ended the sequence.
+            job.Wait();
         }
         finally
         {
-            _streamActive = false;
+            // The prompt and the collection must outlive the sequence.
+            stop.Cancel();
+            job.WaitQuietly();
+            closed.Wait(CancellationToken.None);
         }
     }
 
@@ -723,15 +748,15 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// There are no requests, a text is empty, or an option needs another model type.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option or <paramref name="maxNewTokens"/> is out of range.</exception>
-    /// <exception cref="InvalidOperationException">A stream from this instance is unfinished.</exception>
     /// <remarks>
-    /// The KV cache holds every row of the largest batch until the instance is disposed. See
-    /// <see cref="BatchSize"/> for its size.
+    /// Every request is prepared and queued before generation starts, and each is decoded as soon
+    /// as its codes are ready while later parts generate. The KV cache holds every row of the
+    /// largest batch until the instance is disposed. See <see cref="BatchSize"/> for its size.
     /// </remarks>
     public IReadOnlyList<SpeechGenerationResult> GenerateBatch(
         IReadOnlyList<Qwen3Request> requests, int? maxNewTokens = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(requests);
         if (requests.Count == 0)
             throw new ArgumentException("Batch must contain at least one item.", nameof(requests));
@@ -747,34 +772,42 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
                 throw new ArgumentException($"Item {i}: Text must not be empty.", nameof(requests));
             items[i] = Resolve(requests[i].Options);
         }
-        ThrowIfStreamActive();
-
         var results = new List<SpeechGenerationResult>(items.Length);
-        for (int start = 0; start < items.Length; start += _batchSize)
+        var prepared = new List<PreparedRequest>(items.Length);
+        var jobs = new List<TalkerJob>(items.Length);
+        // Stops the remaining sequences when one fails or decoding throws.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
         {
-            var count = Math.Min(_batchSize, items.Length - start);
-            var prepared = new List<PreparedRequest>(count);
-            try
+            for (int i = 0; i < items.Length; i++)
             {
-                for (int i = start; i < start + count; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var limit = maxNewTokens ?? OptionChecks.Required(items[i].MaxNewTokens);
-                    prepared.Add(Prepare(requests[i].Text, items[i], limit, streamingOutput: false));
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                var limit = maxNewTokens ?? OptionChecks.Required(items[i].MaxNewTokens);
+                prepared.Add(Prepare(requests[i].Text, items[i], limit, streamingOutput: false));
+            }
 
-                var generated = _talker.GenerateCodes([.. prepared.Select(p => p.Prompt)], cancellationToken);
-                for (int i = 0; i < count; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    results.Add(Finish(prepared[i], generated.Codes[i], prepared[i].Prompt.MaxNewTokens));
-                }
-            }
-            finally
+            foreach (var request in prepared)
+                jobs.Add(new TalkerJob(request.Prompt, 0, null, stop.Token));
+            _scheduler.Submit(jobs);
+            for (int i = 0; i < prepared.Count; i++)
             {
-                foreach (var request in prepared)
-                    request.Dispose();
+                var codes = jobs[i].Wait();
+                cancellationToken.ThrowIfCancellationRequested();
+                results.Add(Finish(prepared[i], codes, prepared[i].Prompt.MaxNewTokens));
             }
+        }
+        catch
+        {
+            stop.Cancel();
+            throw;
+        }
+        finally
+        {
+            // A queued or running sequence reads its prompt until its job completes.
+            foreach (var job in jobs)
+                job.WaitQuietly();
+            foreach (var request in prepared)
+                request.Dispose();
         }
         return results;
     }
@@ -879,15 +912,6 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             new AudioResult(outputWav, sampleRate) { ReachedLengthLimit = reachedLimit }, ToAudioCodes(codes));
     }
 
-    private void ThrowIfStreamActive()
-    {
-        if (_streamActive)
-        {
-            throw new InvalidOperationException(
-                "A stream from this Qwen3TTS instance is unfinished. Consume or dispose it before generating again.");
-        }
-    }
-
     internal (OrtValue spkEmb, (long[] Data, int Frames, int Groups) refCode, bool hasRef)
         ProcessReferenceAudio(float[] wav, int sampleRate, bool xVectorOnly)
     {
@@ -979,71 +1003,45 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
     #endregion Internal processing
 
-    #region Speaker encoder hot path
+    #region Speaker encoder
 
     /// <summary>
-    /// Initializes pre-allocated output buffer and optional IOBinding for the speaker encoder. On
-    /// GPU: creates IOBinding for zero-copy input binding. On CPU: uses pre-allocated output arrays
-    /// for <c>RunPreAllocated</c>.
+    /// Runs the speaker encoder on a mel spectrogram [1, T, mels]. On CUDA the input is bound
+    /// through an I/O binding. Each call uses its own binding and output, so calls may overlap.
     /// </summary>
-    private void InitSpeakerHotPath(OrtSession speakerSession)
-    {
-        // Pre-allocated output buffer - speaker encoder output is [1, D], we reshape to [1, 1, D]
-        // The mel input has dynamic T dimension, so we can't pre-allocate it, but the output is fixed.
-        _preSpeakerOutput = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
-        _speakerOutputArr = [_preSpeakerOutput];
-
-        if (OnnxSessionFactory.RunsOnCuda(speakerSession.Session))
-        {
-            try
-            {
-                _speakerIoBinding = speakerSession.CreateIoBinding();
-            }
-            catch
-            {
-                _speakerIoBinding?.Dispose(); _speakerIoBinding = null;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Runs speaker encoder inference into the pre-allocated output buffer. Uses IOBinding on GPU,
-    /// pre-allocated output <c>Run</c> on CPU.
-    /// </summary>
-    /// <returns>The shared [1, D] output buffer. The caller must not dispose it.</returns>
+    /// <returns>The embedding [1, D]. The caller disposes it.</returns>
     private OrtValue RunSpeakerEncoder(OrtValue melOrt)
     {
-        if (_speakerSession is null || _preSpeakerOutput is null || _speakerOutputArr is null)
+        if (_speakerSession is null)
             throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
 
-        if (_speakerIoBinding != null)
+        var output = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
+        try
         {
-            _speakerIoBinding.ClearBoundInputs();
-            _speakerIoBinding.ClearBoundOutputs();
-            _speakerIoBinding.BindInput(_speakerInputNames[0], melOrt);
-            _speakerIoBinding.BindOutput(_speakerOutputNames[0], _preSpeakerOutput);
-            _speakerIoBinding.SynchronizeBoundInputs();
-            _speakerSession.RunWithBinding(_runOpts, _speakerIoBinding);
-            _speakerIoBinding.SynchronizeBoundOutputs();
+            using var gate = _talker.CaptureGate.EnterRun();
+            if (_speakerOnCuda)
+            {
+                using var binding = _speakerSession.CreateIoBinding();
+                binding.BindInput(_speakerInputNames[0], melOrt);
+                binding.BindOutput(_speakerOutputNames[0], output);
+                binding.SynchronizeBoundInputs();
+                _speakerSession.RunWithBinding(_runOpts, binding);
+                binding.SynchronizeBoundOutputs();
+            }
+            else
+            {
+                _speakerSession.RunPreAllocated(_runOpts, _speakerInputNames, [melOrt], _speakerOutputNames, [output]);
+            }
+            return output;
         }
-        else
+        catch
         {
-            _speakerInputArr[0] = melOrt;
-            _speakerSession.RunPreAllocated(_runOpts,
-                _speakerInputNames, _speakerInputArr,
-                _speakerOutputNames, _speakerOutputArr);
+            output.Dispose();
+            throw;
         }
-        return _preSpeakerOutput;
     }
 
-    private void CleanupSpeakerHotPath()
-    {
-        _speakerIoBinding?.Dispose(); _speakerIoBinding = null;
-        _preSpeakerOutput?.Dispose(); _preSpeakerOutput = null;
-        _speakerOutputArr = null;
-    }
-
-    #endregion Speaker encoder hot path
+    #endregion Speaker encoder
 
     #region Utilities
 
@@ -1107,19 +1105,23 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// Releases the managed resources when <paramref name="disposing"/> is true.
     /// </summary>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
+    /// <remarks>
+    /// Fails queued and running generations with <see cref="ObjectDisposedException"/>, waits for
+    /// the other running calls, and releases the sessions when the last open stream ends.
+    /// </remarks>
     protected virtual void Dispose(bool disposing)
     {
-        if (_disposed) return;
-        if (disposing)
-            ReleaseNativeResources();
-        _disposed = true;
+        if (!disposing)
+            return;
+        _scheduler.Shutdown();
+        _lifetime.TryDispose(ReleaseNativeResources);
     }
 
     private void ReleaseNativeResources()
     {
+        _scheduler?.Dispose();
         _talker?.Dispose();
         _codec?.Dispose();
-        CleanupSpeakerHotPath();
         _speakerSession?.Dispose();
         _runOpts?.Dispose();
     }

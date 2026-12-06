@@ -14,9 +14,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// Implements the Descript Audio Codec (DAC) neural audio codec.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// create their own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public partial class DAC : INeuralCodec<AudioCodes>
 {
@@ -47,7 +47,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     private const string DECODER_OUTPUT_NAME = "audio_values";
 
     private readonly CodecSessions _sessions;
-    private bool _disposed = false;
+    private readonly LifetimeGuard _lifetime = new(typeof(DAC));
 
     /// <summary>
     /// Initializes a new instance of the DAC codec with both encoder and decoder.
@@ -129,7 +129,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     public AudioCodes Encode(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var codes = EncodeCore(audio, _sessions.CpuMemory);
         return _sessions.ReadCodes(codes[0]);
     }
@@ -143,7 +143,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames.</exception>
     public AudioResult Decode(AudioCodes codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         _sessions.CheckCodes(codes, null, nameof(codes));
         using var input = CodecSessions.CreateCodesValue(codes);
         return new AudioResult(DecodeOrt([input]), SampleRate);
@@ -162,7 +162,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return EncodeCore(audio, outputMemory: null);
     }
 
@@ -175,7 +175,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (codes == null || codes.Count != 1)
             throw new ArgumentException($"DAC decodes exactly one code tensor, got {codes?.Count ?? 0}.", nameof(codes));
 
@@ -188,7 +188,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <remarks>The result is trimmed to the length of the input, as upstream does.</remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         using var codes = EncodeCore(audio, outputMemory: null);
         var decoded = DecodeOrt(codes);
         return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
@@ -240,14 +240,14 @@ public partial class DAC : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Tensor<long> EncodeAudio(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         try
         {
             using var codes = EncodeCore(audio, _sessions.CpuMemory);
             return codes[0].ToDenseTensor<long>();
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not ObjectDisposedException)
         {
             throw new CodecException($"Error encoding audio: {ex.Message}", "DAC", CodecOperation.Encoding, innerException: ex);
         }
@@ -263,7 +263,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
 
         try
@@ -271,7 +271,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
             using var input = OrtValueUtils.CreateFromTensor(codes);
             return DecodeOrt([input]);
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException)
+        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not ObjectDisposedException)
         {
             throw new CodecException($"Error decoding audio: {ex.Message}", "DAC", CodecOperation.Decoding, innerException: ex);
         }
@@ -285,7 +285,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IEnumerable<float> DecodeAudio(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
         if (codes.Count == 0)
             throw new ArgumentException("Codes cannot be empty", nameof(codes));
@@ -304,7 +304,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
         if (audio.Length == 0)
             throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
@@ -323,7 +323,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// </summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         return _sessions.GetMetadata();
     }
 
@@ -341,10 +341,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// </summary>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed && disposing)
-        {
+        if (disposing && _lifetime.TryDispose())
             _sessions.Dispose();
-            _disposed = true;
-        }
     }
 }

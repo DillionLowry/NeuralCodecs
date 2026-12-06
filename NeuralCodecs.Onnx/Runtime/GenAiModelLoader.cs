@@ -41,6 +41,8 @@ internal static class GenAiModelLoader
             throw new ConfigurationException("GenAI models do not support OptimizedModelFilePath.");
         if (!string.IsNullOrEmpty(options?.ExecutionProviderName))
             throw new ConfigurationException("GenAI models do not support ExecutionProviderName.");
+        if (options?.UseGlobalThreadPool == true)
+            throw new ConfigurationException("GenAI models do not support UseGlobalThreadPool.");
 
         var overlay = BuildOverlay(options);
         if (options?.Device is { Type: DeviceType.CUDA } device)

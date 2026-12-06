@@ -192,14 +192,17 @@ internal sealed class Qwen3CodePredictor : IDisposable
     /// when <see cref="UsesCudaGraph"/> is true and in host memory otherwise. They stay valid until
     /// the next call. <see cref="Codes"/> then returns each row's codes.
     /// </summary>
-    public OrtValue Run(int rows)
+    /// <param name="rows">Rows to run.</param>
+    /// <param name="gate">Held exclusively while the run's graph may be captured.</param>
+    public OrtValue Run(int rows, CudaGraphCaptureGate gate)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);
         var frame = GetFrame(rows);
         if (UsesCudaGraph)
             OrtDeviceCopy.Copy(frame.HostInputs, frame.DeviceInputs!);
         frame.Binding.SynchronizeBoundInputs();
-        _session.RunWithBinding(frame.Options, frame.Binding);
+        using (UsesCudaGraph && frame.Runs++ < CudaGraphCaptureGate.CaptureRuns ? gate.EnterCapture() : default)
+            _session.RunWithBinding(frame.Options, frame.Binding);
         frame.Binding.SynchronizeBoundOutputs();
         if (UsesCudaGraph)
             OrtDeviceCopy.Copy([frame.DeviceCodes!], [frame.HostCodes]);
@@ -294,6 +297,9 @@ internal sealed class Qwen3CodePredictor : IDisposable
         public OrtValue HostCodes { get; set; } = null!;
         public OrtValue? DeviceCodes { get; set; }
         public OrtValue NextEmbeds { get; set; } = null!;
+
+        /// <summary>Runs of this binding so far, to tell when its graph may be captured.</summary>
+        public int Runs { get; set; }
 
         public OrtValue Own(OrtValue value)
         {

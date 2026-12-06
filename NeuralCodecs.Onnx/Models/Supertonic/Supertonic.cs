@@ -15,7 +15,13 @@ namespace NeuralCodecs.Onnx.Models;
 /// Supertonic text-to-speech model using ONNX Runtime.
 /// The model has a duration predictor, text encoder, vector estimator, and vocoder.
 /// </summary>
-/// <remarks>Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch buffers and I/O bindings between calls, so call it from one thread at a time, or create one instance per thread.</remarks>
+/// <remarks>
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// keep their own inputs, outputs and random number generator. <see cref="Dispose()"/> waits for
+/// running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An
+/// open stream keeps the sessions alive until it is disposed, and its next chunk throws
+/// <see cref="ObjectDisposedException"/>.
+/// </remarks>
 public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
 {
     private readonly InferenceSession _dpSession;
@@ -27,7 +33,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     private readonly OnnxSessionManager? _sessionManager;
     private readonly string _modelDirectory;
     private SupertonicVoiceStyle? _defaultVoiceStyle;
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(Supertonic));
 
     /// <summary>Settings read from the model's tts.json.</summary>
     public SupertonicConfig Config => _config;
@@ -251,6 +257,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public AudioResult Generate(string text, SupertonicGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        using var lifetime = _lifetime.Enter();
         var (voiceStyle, merged) = Prepare(text, options);
         var parts = GenerateChunks(text, voiceStyle, merged, cancellationToken).ToList();
         var audio = new float[TotalLength(parts)];
@@ -268,7 +275,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     private (SupertonicVoiceStyle Voice, SupertonicGenerationOptions Options) Prepare(
         string text, SupertonicGenerationOptions? options)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         var merged = Resolve(options);
@@ -303,7 +310,11 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
                 ? preferred
                 : Directory.EnumerateFiles(directory, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
             if (path is not null)
-                return _defaultVoiceStyle = LoadVoiceStyle(path);
+            {
+                // Concurrent first calls may both load the file. All of them return the first stored style.
+                var loaded = LoadVoiceStyle(path);
+                return Interlocked.CompareExchange(ref _defaultVoiceStyle, loaded, null) ?? loaded;
+            }
         }
 
         throw new InvalidOperationException(
@@ -351,12 +362,15 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     private IEnumerable<float[]> GenerateChunks(
         string text, SupertonicVoiceStyle voiceStyle, SupertonicGenerationOptions options, CancellationToken cancellationToken)
     {
+        // The lease keeps the sessions alive while the stream is suspended between chunks.
+        using var lease = _lifetime.AcquireLease();
         var textChunks = SupertonicTextChunker.ChunkText(text, OptionChecks.Required(options.MaxChunkLength));
         var random = CreateRandom(options);
         var silenceLength = (int)(OptionChecks.Required(options.SilenceDuration) * SampleRate);
 
         for (var i = 0; i < textChunks.Count; i++)
         {
+            _lifetime.ThrowIfDisposed();
             cancellationToken.ThrowIfCancellationRequested();
             var silence = i == 0 ? 0 : silenceLength;
             var (wav, _) = InferSingle(
@@ -389,7 +403,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         SupertonicGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         if (texts == null || texts.Count == 0)
             throw new ArgumentException("Text list cannot be null or empty", nameof(texts));
 
@@ -637,18 +651,17 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
-        if (!_disposed)
+        // Open streams hold leases, so the release waits for the last one.
+        if (disposing)
         {
-            if (disposing)
+            _lifetime.TryDispose(() =>
             {
                 _dpSession?.Dispose();
                 _textEncSession?.Dispose();
                 _vectorEstSession?.Dispose();
                 _vocoderSession?.Dispose();
                 _sessionManager?.Dispose();
-            }
-
-            _disposed = true;
+            });
         }
     }
 

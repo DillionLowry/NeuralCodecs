@@ -14,13 +14,16 @@ internal sealed class Qwen3Embeddings : IDisposable
     private readonly OrtSession _codec;
     private readonly OrtSession _residual;
     private readonly RunOptions _runOptions = new();
+    private readonly CudaGraphCaptureGate _gate;
 
     /// <summary>Creates the text, codec and residual embedding sessions.</summary>
     /// <param name="config">Model config with the graph folder read.</param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
+    /// <param name="gate">Gate of the talker's CUDA graphs, entered shared around every lookup.</param>
     /// <exception cref="LoadException">A graph file is missing.</exception>
-    public Qwen3Embeddings(Qwen3TTSConfig config, OnnxRuntimeOptions runtimeOptions)
+    public Qwen3Embeddings(Qwen3TTSConfig config, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureGate gate)
     {
+        _gate = gate;
         try
         {
             _text = new OrtSession(config.RequireModel(Qwen3TTSConfig.TextEmbedFile), runtimeOptions);
@@ -46,6 +49,7 @@ internal sealed class Qwen3Embeddings : IDisposable
     {
         using var ids = OrtTensor.FromLong(codes.Data, [codes.Frames, codes.Groups]);
         var feeds = new Dictionary<string, OrtValue>(1) { ["codec_ids"] = ids };
+        using var gate = _gate.EnterRun();
         using var results = _residual.Run(_runOptions, feeds);
         long hiddenSize = results[0].GetTensorTypeAndShape().Shape[^1];
         return OrtTensor.CloneFloat(results[0], [1, codes.Frames, hiddenSize]);
@@ -54,6 +58,7 @@ internal sealed class Qwen3Embeddings : IDisposable
     private OrtValue Embed(OrtSession session, string inputName, OrtValue ids)
     {
         var feeds = new Dictionary<string, OrtValue>(1) { [inputName] = ids };
+        using var gate = _gate.EnterRun();
         using var results = session.Run(_runOptions, feeds);
         return OrtTensor.CloneFloat(results[0]);
     }

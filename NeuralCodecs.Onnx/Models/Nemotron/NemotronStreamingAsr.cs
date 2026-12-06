@@ -18,10 +18,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// resamples other rates.
 /// </summary>
 /// <remarks>
-/// An instance and the streams it creates are not safe for concurrent use: call them from one
-/// thread at a time. Each stream has its own encoder and decoder state, so several can be open at
-/// once. Disposing the instance disposes its open streams, which hold native references to the
-/// model.
+/// Thread safety: an instance is safe for concurrent use. Each stream has its own encoder and
+/// decoder state, so several can be open and used on different threads at once, but one stream
+/// must be used from one thread at a time. Disposing the instance waits for running calls on its
+/// streams, then disposes the open streams, which hold native references to the model. Calls that
+/// start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
 {
@@ -35,7 +36,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     private readonly int? _languageIndex;
     private readonly HashSet<NemotronAsrStream> _streams = [];
     private readonly Lock _streamsLock = new();
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(NemotronStreamingAsr));
 
     /// <summary>Loads the Nemotron streaming recognizer from a GenAI model directory.</summary>
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
@@ -76,12 +77,15 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// </summary>
     public NemotronAsrStream CreateStream()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var stream = new NemotronAsrStream(this, _model, _tokenizer, _languageIndex);
         lock (_streamsLock)
             _streams.Add(stream);
         return stream;
     }
+
+    /// <summary>Enters the lifetime guard for a call on one of this instance's streams.</summary>
+    internal LifetimeGuard.Scope EnterLifetime() => _lifetime.Enter();
 
     internal void Release(NemotronAsrStream stream)
     {
@@ -107,7 +111,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
     public string Transcribe(ReadOnlySpan<float> audio, int sampleRate, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -138,7 +142,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
     public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, int sampleRate, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
         return Task.Run(() => Transcribe(audio.Span, sampleRate, cancellationToken), cancellationToken);
     }
@@ -151,7 +155,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     public string TranscribeFile(string audioFilePath, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException($"Audio file not found: {audioFilePath}", audioFilePath);
@@ -164,7 +168,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// </summary>
     public Task<string> TranscribeFileAsync(string audioFilePath, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
         return Task.Run(() => TranscribeFile(audioFilePath, cancellationToken), cancellationToken);
     }
@@ -182,9 +186,9 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        // Waits for running Push and Flush calls, so no stream is disposed under them.
+        if (!_lifetime.TryDispose())
             return;
-        _disposed = true;
 
         NemotronAsrStream[] open;
         lock (_streamsLock)
@@ -217,7 +221,9 @@ public sealed partial class NemotronAsrStream : IDisposable
     private readonly Generator _generator;
     private bool _flushed;
     private bool _canceled;
-    private bool _disposed;
+
+    // Set atomically, because the owner's Dispose may dispose the stream on another thread.
+    private int _disposed;
 
     internal NemotronAsrStream(NemotronStreamingAsr owner, Microsoft.ML.OnnxRuntimeGenAI.Model model, Microsoft.ML.OnnxRuntimeGenAI.Tokenizer tokenizer, int? languageIndex)
     {
@@ -262,6 +268,7 @@ public sealed partial class NemotronAsrStream : IDisposable
     /// <exception cref="InvalidOperationException">The stream was flushed or canceled.</exception>
     public string Push(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default)
     {
+        using var lifetime = _owner.EnterLifetime();
         ThrowIfUnusable();
         if (_flushed)
             throw new InvalidOperationException("The stream has been flushed. Create a new stream for more audio.");
@@ -283,6 +290,7 @@ public sealed partial class NemotronAsrStream : IDisposable
     /// <exception cref="InvalidOperationException">The stream was canceled.</exception>
     public string Flush(CancellationToken cancellationToken = default)
     {
+        using var lifetime = _owner.EnterLifetime();
         ThrowIfUnusable();
         if (_flushed)
             return string.Empty;
@@ -296,7 +304,7 @@ public sealed partial class NemotronAsrStream : IDisposable
 
     private void ThrowIfUnusable()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (_canceled)
             throw new InvalidOperationException("The stream was canceled part way through its audio. Create a new stream.");
     }
@@ -339,9 +347,8 @@ public sealed partial class NemotronAsrStream : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        _disposed = true;
         _generator.Dispose();
         _generatorParams.Dispose();
         _processor.Dispose();

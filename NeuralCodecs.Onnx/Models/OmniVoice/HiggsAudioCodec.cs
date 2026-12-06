@@ -13,9 +13,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// with a fourth.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
+/// keep their inputs and outputs per call. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
 {
@@ -112,7 +112,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentException"><paramref name="codes"/> does not have <see cref="NumCodebooks"/> codebooks or has no frames.</exception>
     public AudioResult Decode(AudioCodes codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
         if (codes.Codebooks != NumCodebooks)
             throw new ArgumentException($"The Higgs codec decodes {NumCodebooks} codebooks, got {codes.Codebooks}.", nameof(codes));
@@ -134,7 +134,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// </summary>
     internal long[,] EncodeArray(float[] waveform)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(waveform);
         if (waveform.Length == 0)
             throw new ArgumentException("Reference audio is empty.", nameof(waveform));
@@ -174,7 +174,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// </summary>
     internal float[] DecodeArray(long[,] codes)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         var codebooks = codes.GetLength(0);
         var frames = codes.GetLength(1);
         var flat = new long[codebooks * frames];
@@ -188,17 +188,15 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
         using var outputs = _decoder.Run(_runOptions, ["codes"], [input], ["waveform_24k"]);
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
-
-    private bool _disposed;
+    private readonly LifetimeGuard _lifetime = new(typeof(HiggsAudioCodec));
 
     /// <summary>
     /// Releases the four sessions.
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (!_lifetime.TryDispose())
             return;
-        _disposed = true;
         _acoustic.Dispose();
         _semantic.Dispose();
         _quantizer.Dispose();

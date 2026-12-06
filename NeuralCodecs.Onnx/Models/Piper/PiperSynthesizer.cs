@@ -16,9 +16,13 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Piper text-to-speech.</summary>
 /// <remarks>
-/// Thread safety: an instance is not safe for concurrent use. It reuses inference sessions, scratch
-/// buffers and I/O bindings between calls, so call it from one thread at a time, or create one
-/// instance per thread.
+/// Thread safety: <see cref="Generate"/> and <see cref="GenerateStreamAsync"/> are safe for
+/// concurrent use. Each call keeps its own sentence queue and buffers, and the inference session is
+/// shared. <see cref="StartGeneration"/> and <see cref="TryGenerateNext"/> work on one sentence
+/// queue per instance, so call them from one thread at a time. <see cref="Dispose"/> waits for
+/// running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An
+/// open stream keeps the session alive until it is disposed, and its next sentence throws
+/// <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 {
@@ -49,23 +53,30 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     private readonly IReadOnlyDictionary<int, long[]> _phonemeIdMap;
     private readonly int _hopLength;
 
+    private readonly LifetimeGuard _lifetime = new(typeof(PiperSynthesizer));
 
-    private readonly Queue<(int[] Phonemes, long[] Ids)> _phonemeQueue = new();
+    // The queue of StartGeneration and TryGenerateNext.
+    private readonly PiperSequence _incremental = new();
 
-    private long[] _idsBuffer = new long[256];
-    private readonly long[] _lengthsBuffer = new long[1];
-    private readonly float[] _scalesBuffer = new float[3];
-    private readonly long[] _speakerBuffer = new long[1];
+    // Sequences for Generate and GenerateStreamAsync, one per running call.
+    private readonly ScratchPool<PiperSequence> _sequences = new(() => new PiperSequence());
 
-    private float[] _chunkSamples = [];
-    private int[] _chunkPhonemeIds = [];
-    private int[] _chunkAlignments = [];
+    /// <summary>
+    /// The queued sentences, model inputs and output buffers of one generation.
+    /// </summary>
+    private sealed class PiperSequence
+    {
+        public readonly Queue<(int[] Phonemes, long[] Ids)> Queue = new();
+        public readonly long[] Lengths = new long[1];
 
-    private float _lengthScale;
-    private float _noiseScale;
-    private float _noiseWScale;
-    private long _speakerId;
-    private bool _disposed;
+        // Noise, length and noise width scales, in the order of the scales input.
+        public readonly float[] Scales = new float[3];
+        public readonly long[] Speaker = new long[1];
+        public long[] Ids = new long[256];
+        public float[] Samples = [];
+        public int[] PhonemeIds = [];
+        public int[] Alignments = [];
+    }
 
     /// <inheritdoc/>
     public int SampleRate { get; }
@@ -101,9 +112,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
             NoiseWScale = config.NoiseWScale
         };
 
-        _lengthScale = OptionChecks.Required(DefaultOptions.LengthScale);
-        _noiseScale = OptionChecks.Required(DefaultOptions.NoiseScale);
-        _noiseWScale = OptionChecks.Required(DefaultOptions.NoiseWScale);
+        SetScales(_incremental, DefaultOptions);
 
         var phonemeIdMap = new Dictionary<int, long[]>();
         foreach ((string fromPhoneme, long[] toIds) in config.PhonemeIdMap)
@@ -225,19 +234,24 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     /// <exception cref="ArgumentOutOfRangeException">The speaker ID or a scale is out of range.</exception>
     public void StartGeneration(string text, PiperGenerationOptions? options = null)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
+        Start(_incremental, text, options);
+    }
 
-        _phonemeQueue.Clear();
-
+    private void Start(PiperSequence sequence, string text, PiperGenerationOptions? options)
+    {
+        sequence.Queue.Clear();
         var merged = Resolve(options);
+        SetScales(sequence, merged);
+        BuildPhonemeIdQueue(sequence.Queue, PhonemizeSentences(text));
+    }
 
-        _lengthScale = OptionChecks.Required(merged.LengthScale);
-        _noiseScale = OptionChecks.Required(merged.NoiseScale);
-        _noiseWScale = OptionChecks.Required(merged.NoiseWScale);
-        _speakerId = OptionChecks.Required(merged.SpeakerId);
-
-        List<string> sentencePhonemes = PhonemizeSentences(text);
-        BuildPhonemeIdQueue(sentencePhonemes);
+    private static void SetScales(PiperSequence sequence, PiperGenerationOptions options)
+    {
+        sequence.Scales[0] = OptionChecks.Required(options.NoiseScale);
+        sequence.Scales[1] = OptionChecks.Required(options.LengthScale);
+        sequence.Scales[2] = OptionChecks.Required(options.NoiseWScale);
+        sequence.Speaker[0] = OptionChecks.Required(options.SpeakerId);
     }
 
     /// <summary>
@@ -260,12 +274,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     }
 
     /// <summary>
-    /// Generates all sentences and returns the concatenated audio. This resets any generation
-    /// started with <see cref="StartGeneration"/>.
+    /// Generates all sentences and returns the concatenated audio. A generation started with
+    /// <see cref="StartGeneration"/> is not affected.
     /// </summary>
     public AudioResult Generate(string text, PiperGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var audio = new List<float>();
         foreach (var sentence in GenerateSentences(text, options, cancellationToken))
@@ -274,33 +288,41 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     }
 
     /// <summary>
-    /// Streams one result per sentence. The voice holds one sentence queue, so do not interleave
-    /// this with <see cref="StartGeneration"/> or another stream on the same instance.
+    /// Streams one result per sentence. Each stream has its own sentence queue.
     /// </summary>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PiperGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        // GenerateSentences is an iterator, so StartGeneration runs only when it is enumerated.
+        // GenerateSentences is an iterator, so phonemization runs only when it is enumerated.
         Resolve(options);
         return TtsStreaming.FromSynchronous(() => GenerateSentences(text, options, cancellationToken), SampleRate, cancellationToken);
     }
 
     private IEnumerable<float[]> GenerateSentences(string text, PiperGenerationOptions? options, CancellationToken cancellationToken)
     {
-        StartGeneration(text, options);
-        while (true)
+        // The lease keeps the session alive while the stream is suspended between sentences.
+        using var lease = _lifetime.AcquireLease();
+        using var rented = _sequences.RentLease();
+        var sequence = rented.Item;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var samples = NextSentence();
-            if (samples is null)
-                yield break;
-            yield return samples;
+            Start(sequence, text, options);
+            while (true)
+            {
+                _lifetime.ThrowIfDisposed();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!GenerateNext(sequence, out PiperAudioChunk chunk))
+                    yield break;
+                yield return chunk.Samples.ToArray();
+            }
+        }
+        finally
+        {
+            // A stream stopped early leaves sentences that the next renter must not see.
+            sequence.Queue.Clear();
         }
     }
-
-    private float[]? NextSentence() =>
-        TryGenerateNext(out PiperAudioChunk chunk) ? chunk.Samples.ToArray() : null;
 
     /// <summary>
     /// Generates the next queued sentence. The chunk is valid until the next call. Returns false
@@ -309,9 +331,13 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     /// <exception cref="CodecException">ONNX Runtime failed, or the audio output has an unexpected shape.</exception>
     public bool TryGenerateNext(out PiperAudioChunk chunk)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        using var lifetime = _lifetime.Enter();
+        return GenerateNext(_incremental, out chunk);
+    }
 
-        if (_phonemeQueue.Count == 0)
+    private bool GenerateNext(PiperSequence sequence, out PiperAudioChunk chunk)
+    {
+        if (sequence.Queue.Count == 0)
         {
             chunk = new PiperAudioChunk
             {
@@ -325,29 +351,25 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
             return false;
         }
 
-        (int[] nextPhonemes, long[] nextIds) = _phonemeQueue.Dequeue();
+        (int[] nextPhonemes, long[] nextIds) = sequence.Queue.Dequeue();
 
-        if (_idsBuffer.Length < nextIds.Length)
+        if (sequence.Ids.Length < nextIds.Length)
         {
-            _idsBuffer = new long[nextIds.Length];
+            sequence.Ids = new long[nextIds.Length];
         }
-        nextIds.CopyTo(_idsBuffer, 0);
-        _lengthsBuffer[0] = nextIds.Length;
-        _scalesBuffer[0] = _noiseScale;
-        _scalesBuffer[1] = _lengthScale;
-        _scalesBuffer[2] = _noiseWScale;
+        nextIds.CopyTo(sequence.Ids, 0);
+        sequence.Lengths[0] = nextIds.Length;
 
         using OrtValue inputIds = OrtValue.CreateTensorValueFromMemory(
-            _cpuMemoryInfo, _idsBuffer.AsMemory(0, nextIds.Length), [1, nextIds.Length]);
+            _cpuMemoryInfo, sequence.Ids.AsMemory(0, nextIds.Length), [1, nextIds.Length]);
         using OrtValue inputLengths = OrtValue.CreateTensorValueFromMemory(
-            _cpuMemoryInfo, _lengthsBuffer.AsMemory(), [1]);
+            _cpuMemoryInfo, sequence.Lengths.AsMemory(), [1]);
         using OrtValue scales = OrtValue.CreateTensorValueFromMemory(
-            _cpuMemoryInfo, _scalesBuffer.AsMemory(), [3]);
+            _cpuMemoryInfo, sequence.Scales.AsMemory(), [3]);
 
         using OrtIoBinding binding = _session.CreateIoBinding();
-        _speakerBuffer[0] = _speakerId;
         using OrtValue? speakerValue = _hasSpeakerInput
-            ? OrtValue.CreateTensorValueFromMemory(_cpuMemoryInfo, _speakerBuffer.AsMemory(), [1])
+            ? OrtValue.CreateTensorValueFromMemory(_cpuMemoryInfo, sequence.Speaker.AsMemory(), [1])
             : null;
 
         IDisposableReadOnlyCollection<OrtValue> results;
@@ -375,36 +397,36 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         using IDisposableReadOnlyCollection<OrtValue> outputs = results;
 
         ReadOnlySpan<float> audioSpan = ReadAudio(outputs[0]);
-        if (_chunkSamples.Length < audioSpan.Length)
+        if (sequence.Samples.Length < audioSpan.Length)
         {
-            _chunkSamples = new float[audioSpan.Length];
+            sequence.Samples = new float[audioSpan.Length];
         }
-        audioSpan.CopyTo(_chunkSamples);
+        audioSpan.CopyTo(sequence.Samples);
         int numSamples = audioSpan.Length;
 
-        if (_chunkPhonemeIds.Length < nextIds.Length)
+        if (sequence.PhonemeIds.Length < nextIds.Length)
         {
-            _chunkPhonemeIds = new int[nextIds.Length];
+            sequence.PhonemeIds = new int[nextIds.Length];
         }
         int phonemeIdCount = 0;
         foreach (long id in nextIds)
         {
             if (id is >= int.MinValue and <= int.MaxValue)
             {
-                _chunkPhonemeIds[phonemeIdCount++] = (int)id;
+                sequence.PhonemeIds[phonemeIdCount++] = (int)id;
             }
         }
 
-        int numAlignments = outputs.Count > 1 ? ReadAlignments(outputs[1], nextIds.Length) : 0;
+        int numAlignments = outputs.Count > 1 ? ReadAlignments(sequence, outputs[1], nextIds.Length) : 0;
 
         chunk = new PiperAudioChunk
         {
-            Samples = _chunkSamples.AsSpan(0, numSamples),
+            Samples = sequence.Samples.AsSpan(0, numSamples),
             SampleRate = SampleRate,
-            IsLast = _phonemeQueue.Count == 0,
+            IsLast = sequence.Queue.Count == 0,
             Phonemes = nextPhonemes,
-            PhonemeIds = _chunkPhonemeIds.AsSpan(0, phonemeIdCount),
-            Alignments = _chunkAlignments.AsSpan(0, numAlignments),
+            PhonemeIds = sequence.PhonemeIds.AsSpan(0, phonemeIdCount),
+            Alignments = sequence.Alignments.AsSpan(0, numAlignments),
         };
 
         return true;
@@ -432,25 +454,25 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     /// <c>Ceil</c> tensor that upstream's alignment patch exposes) into sample counts. An output of
     /// another type or size is not an alignment and gives none.
     /// </summary>
-    private int ReadAlignments(OrtValue output, int idCount)
+    private int ReadAlignments(PiperSequence sequence, OrtValue output, int idCount)
     {
         var info = output.GetTensorTypeAndShape();
         if (info.ElementDataType != TensorElementType.Float || info.ElementCount != idCount)
             return 0;
 
         var frames = output.GetTensorDataAsSpan<float>();
-        if (_chunkAlignments.Length < idCount)
+        if (sequence.Alignments.Length < idCount)
         {
-            _chunkAlignments = new int[idCount];
+            sequence.Alignments = new int[idCount];
         }
         for (int i = 0; i < idCount; i++)
         {
-            _chunkAlignments[i] = (int)(frames[i] * _hopLength);
+            sequence.Alignments[i] = (int)(frames[i] * _hopLength);
         }
         return idCount;
     }
 
-    private void BuildPhonemeIdQueue(IReadOnlyList<string> sentencePhonemes)
+    private void BuildPhonemeIdQueue(Queue<(int[] Phonemes, long[] Ids)> queue, IReadOnlyList<string> sentencePhonemes)
     {
         foreach (string phonemesStr in sentencePhonemes)
         {
@@ -503,7 +525,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
             ids.Add(EosId);
             codepoints.Add(PhonemeSeparator);
 
-            _phonemeQueue.Enqueue(([.. codepoints], [.. ids]));
+            queue.Enqueue(([.. codepoints], [.. ids]));
         }
     }
 
@@ -514,17 +536,16 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         string.IsNullOrEmpty(s) ? null : Rune.GetRuneAt(s, 0).Value;
 
     /// <summary>
-    /// Releases the session and run options.
+    /// Waits for running calls, then releases the session and run options. An open stream delays
+    /// the release until the stream is disposed.
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        _lifetime.TryDispose(() =>
         {
-            return;
-        }
-
-        _disposed = true;
-        _runOptions.Dispose();
-        _session.Dispose();
+            _sequences.Dispose();
+            _runOptions.Dispose();
+            _session.Dispose();
+        });
     }
 }
