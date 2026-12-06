@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace NeuralCodecs.Core.Audio;
 
 /// <summary>
@@ -32,20 +34,31 @@ public static class AudioResampler
         var baseFrequency = Math.Min(orig, next) * Rolloff;
         var width = (int)Math.Ceiling(LowpassFilterWidth * orig / baseFrequency);
         var kernelLength = 2 * width + orig;
-        var kernels = new float[next, kernelLength];
         var scale = baseFrequency / orig;
 
+        // torchaudio uses kernelLength taps per phase, but the window is zero outside
+        // LowpassFilterWidth zero crossings of the sinc. Each phase keeps only the taps that can be
+        // nonzero, so the bank holds about 17 * max(orig, next) values instead of next * kernelLength.
+        var span = (double)LowpassFilterWidth * orig / baseFrequency;
+        var taps = Math.Min(kernelLength, 2 * width + 3);
+        var offsets = new int[next];
+        var kernels = new float[next * taps];
         for (var phase = 0; phase < next; phase++)
         {
-            for (var k = 0; k < kernelLength; k++)
+            var center = width + (double)orig * phase / next;
+            var first = (long)Math.Ceiling(center - span) - 1;
+            var offset = (int)Math.Clamp(first, 0, kernelLength - taps);
+            offsets[phase] = offset;
+            for (var j = 0; j < taps; j++)
             {
+                var k = offset + j;
                 var t = (-(double)phase / next + (double)(k - width) / orig) * baseFrequency;
                 t = Math.Clamp(t, -LowpassFilterWidth, LowpassFilterWidth);
                 var window = Math.Cos(t * Math.PI / LowpassFilterWidth / 2);
                 window *= window;
                 var angle = t * Math.PI;
                 var sinc = angle == 0 ? 1.0 : Math.Sin(angle) / angle;
-                kernels[phase, k] = (float)(sinc * window * scale);
+                kernels[phase * taps + j] = (float)(sinc * window * scale);
             }
         }
 
@@ -53,19 +66,18 @@ public static class AudioResampler
         Array.Copy(input, 0, padded, width, input.Length);
         var frames = (padded.Length - kernelLength) / orig + 1;
         var targetLength = (int)Math.Ceiling((double)((long)next * input.Length) / orig);
-        var output = new float[Math.Min(targetLength, frames * next)];
+        var output = new float[Math.Min(targetLength, (long)frames * next)];
 
-        Parallel.For(0, frames, frame =>
+        Parallel.ForEach(Partitioner.Create(0, output.Length, 4096), range =>
         {
-            var start = frame * orig;
-            for (var phase = 0; phase < next; phase++)
+            for (var index = range.Item1; index < range.Item2; index++)
             {
-                var index = frame * next + phase;
-                if (index >= output.Length)
-                    break;
+                var phase = index % next;
+                var start = index / next * orig + offsets[phase];
+                var row = phase * taps;
                 var sum = 0f;
-                for (var k = 0; k < kernelLength; k++)
-                    sum += padded[start + k] * kernels[phase, k];
+                for (var j = 0; j < taps; j++)
+                    sum += padded[start + j] * kernels[row + j];
                 output[index] = sum;
             }
         });
