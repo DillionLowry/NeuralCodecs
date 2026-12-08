@@ -16,7 +16,7 @@ public sealed record MimiConfig
 
     /// <summary>Code frames per second.</summary>
     [JsonPropertyName("frame_rate")]
-    public double FrameRate { get; init; } = 12.5;
+    public float FrameRate { get; init; } = 12.5f;
 
     /// <summary>Audio channel count. The ONNX export takes mono audio.</summary>
     [JsonPropertyName("audio_channels")]
@@ -48,7 +48,7 @@ public sealed record MimiConfig
     {
         if (SampleRate <= 0)
             throw new ConfigurationException($"Mimi SampleRate must be positive, but is {SampleRate}.", nameof(SampleRate));
-        if (!(FrameRate > 0) || !double.IsFinite(FrameRate))
+        if (!(FrameRate > 0) || !float.IsFinite(FrameRate))
             throw new ConfigurationException($"Mimi FrameRate must be positive, but is {FrameRate}.", nameof(FrameRate));
         if (AudioChannels != 1)
         {
