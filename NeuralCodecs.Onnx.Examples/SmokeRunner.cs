@@ -39,7 +39,10 @@ public static class SmokeRunner
     private static readonly IReadOnlyDictionary<string, Func<bool, string, SmokeCase>> Cases =
         new Dictionary<string, Func<bool, string, SmokeCase>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["dac"] = LoadDac,
+            ["dac"] = (gpu, output) => LoadDac("16kHz", "dac", gpu, output),
+            ["dac-24khz"] = (gpu, output) => LoadDac("24kHz", "dac-24khz", gpu, output),
+            ["dac-44khz"] = (gpu, output) => LoadDac("44.1kHz", "dac-44khz", gpu, output),
+            ["dac-speech"] = (gpu, output) => LoadDac("Speech", "dac-speech", gpu, output),
             ["snac"] = LoadSnac,
             ["mimi"] = LoadMimi,
             ["nemo-nano"] = LoadNeMoNano,
@@ -257,12 +260,12 @@ public static class SmokeRunner
         return reader.TotalTime.TotalSeconds;
     }
 
-    private static SmokeCase LoadDac(bool gpu, string outputDir)
+    private static SmokeCase LoadDac(string variant, string name, bool gpu, string outputDir)
     {
-        var dir = ExampleSettings.Current.DAC.ModelDirectory;
-        var model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), DACConfig.DAC16kHz, Runtime(gpu));
+        var dir = DACExample.VariantDirectory(variant);
+        var model = new DAC(Path.Combine(dir, "encoder_model.onnx"), Path.Combine(dir, "decoder_model.onnx"), runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, async () =>
-            new SmokeOutput((await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, "dac"))).ToArray(), model.OutputSampleRate));
+            new SmokeOutput((await model.ProcessAudioFileAsync(ExampleSettings.Current.Audio.InputPath, TempWav(outputDir, name))).ToArray(), model.OutputSampleRate));
     }
 
     private static SmokeCase LoadSnac(bool gpu, string outputDir)
