@@ -163,6 +163,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
                 MergesPath = Path.Combine(modelDir, "merges.txt"),
                 TokenizerConfigPath = Path.Combine(modelDir, "tokenizer_config.json")
             });
+            CheckChatTemplateTokens(_bpeTokenizer, cfg);
         }
         catch (ConfigurationException ex)
         {
@@ -199,6 +200,33 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             if (ModelLoad.IsLoadFailure(ex))
                 throw ModelLoad.Wrap("Qwen3TTS", onnxDir, ex);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Checks that the tokenizer encodes the chat markers as the single tokens the prompt layout
+    /// expects. <see cref="InputBuilder"/> takes the role from the first 3 ids of the text prompt,
+    /// drops the last 5 ids of the text prompt and the last 2 ids of the reference prompt.
+    /// </summary>
+    /// <exception cref="ConfigurationException">The tokenizer splits the markers differently.</exception>
+    internal static void CheckChatTemplateTokens(BpeTokenizer tokenizer, Qwen3TTSConfig config)
+    {
+        long imStart = config.ImStartTokenId, imEnd = config.ImEndTokenId, assistant = config.AssistantTokenId;
+        var text = tokenizer.Encode(PromptBuilder.BuildAssistantText("a"));
+        var reference = tokenizer.Encode(PromptBuilder.BuildRefText("a"));
+        var textMatches = text.Length >= 9
+            && text[0] == imStart && text[1] == assistant
+            && text[^5] == imEnd && text[^4] == text[2]
+            && text[^3] == imStart && text[^2] == assistant && text[^1] == text[2];
+        var referenceMatches = reference.Length >= 6
+            && reference[0] == imStart && reference[1] == assistant && reference[2] == text[2]
+            && reference[^2] == imEnd && reference[^1] == text[2];
+        if (!textMatches || !referenceMatches)
+        {
+            throw new ConfigurationException(
+                $"The tokenizer encodes '{PromptBuilder.BuildAssistantText("a").ReplaceLineEndings("\\n")}' as " +
+                $"[{string.Join(", ", text)}]. The prompt needs <|im_start|> ({imStart}), assistant ({assistant}), " +
+                $"<|im_end|> ({imEnd}) and the newline as single tokens. Use the tokenizer files of the model.");
         }
     }
 
@@ -412,7 +440,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// </param>
     /// <exception cref="ArgumentException">
     /// Both a transcript and a transcript file were given, or neither while <paramref
-    /// name="xVectorOnly"/> is false.
+    /// name="xVectorOnly"/> is false, or the recording is too short for the speaker encoder
+    /// (under about 53 ms).
     /// </exception>
     /// <exception cref="NotSupportedException">The model has no speaker encoder.</exception>
     public Qwen3Voice CreateVoice(
@@ -426,6 +455,9 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
         var transcript = ResolveReferenceText(referenceText, referenceTextPath);
         var (wav, sr) = LoadReferenceAudio(referenceAudioPath);
+        // The length after resampling to the speaker encoder's rate, as AudioResampler computes it.
+        var encoderRate = _config.SpeakerEncoder.SampleRate;
+        CheckSpeakerAudioLength((long)Math.Ceiling((double)wav.Length * encoderRate / sr), nameof(referenceAudioPath));
         return new Qwen3Voice(wav, sr, transcript, xVectorOnly);
     }
 
@@ -455,6 +487,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="wav">Audio samples (mono float PCM).</param>
     /// <param name="sampleRate">Sample rate of the audio.</param>
     /// <returns>Speaker embedding vector of dimension <see cref="Qwen3TTSConfig.SpeakerEncoderConfig.EncoderDimension"/>.</returns>
+    /// <exception cref="ArgumentException">The audio is too short for the speaker encoder (under about 53 ms).</exception>
+    /// <exception cref="NotSupportedException">The model has no speaker encoder.</exception>
     public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
     {
         using var lifetime = _lifetime.Enter();
@@ -980,11 +1014,32 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             ? null
             : _bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct));
 
-    private OrtValue ComputeMelOrt(float[] wav)
+    /// <summary>
+    /// Throws when audio is too short for the speaker encoder. Its dilated convolutions reflect pad
+    /// up to 4 frames on each side, so the mel spectrogram needs at least 5 frames.
+    /// </summary>
+    /// <param name="samples">Length of the audio at the speaker encoder's sample rate.</param>
+    /// <param name="paramName">Name of the argument that holds the audio.</param>
+    private void CheckSpeakerAudioLength(long samples, string paramName)
+    {
+        const int minFrames = 5;
+        var melCfg = SpeakerMelConfig();
+        if (MelSpectrogram.FrameCount((int)Math.Min(samples, int.MaxValue), melCfg) >= minFrames)
+            return;
+
+        // The mel spectrogram pads (NFft - HopLength) / 2 samples on each side.
+        var minSamples = melCfg.NFft + (minFrames - 1) * melCfg.HopLength - 2 * ((melCfg.NFft - melCfg.HopLength) / 2);
+        throw new ArgumentException(
+            $"The reference audio is too short for the speaker encoder. It needs at least {minSamples} samples " +
+            $"({1000.0 * minSamples / melCfg.SampleRate:0} ms) at {melCfg.SampleRate} Hz, but has {samples}.",
+            paramName);
+    }
+
+    private MelSpectrogram.Config SpeakerMelConfig()
     {
         var spkCfg = _config.SpeakerEncoder
             ?? throw new NotSupportedException("This model has no speaker encoder. Voice cloning requires a Base model.");
-        var melCfg = new MelSpectrogram.Config
+        return new MelSpectrogram.Config
         {
             SampleRate = spkCfg.SampleRate,
             NFft = spkCfg.NFft,
@@ -994,9 +1049,14 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
             Fmin = spkCfg.FMin,
             Fmax = spkCfg.FMax
         };
+    }
 
+    private OrtValue ComputeMelOrt(float[] wav)
+    {
+        CheckSpeakerAudioLength(wav.Length, nameof(wav));
+        var melCfg = SpeakerMelConfig();
         int T = MelSpectrogram.FrameCount(wav.Length, melCfg);
-        var ortVal = OrtTensor.AllocFloat([1, T, spkCfg.NumMels]);
+        var ortVal = OrtTensor.AllocFloat([1, T, melCfg.NumMels]);
         MelSpectrogram.ComputeInto(wav, melCfg, ortVal.GetTensorMutableDataAsSpan<float>());
         return ortVal;
     }

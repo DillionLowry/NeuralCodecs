@@ -184,8 +184,8 @@ public static partial class NeuralCodecs
     /// <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/>.
     /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device, the cuda_fp16 variant is
-    /// preferred when <paramref name="onnxDirectory"/> is null.
+    /// ONNX Runtime settings. Runs on CPU by default. With a CUDA device and an installed CUDA provider,
+    /// the cuda_fp16 variant is preferred when <paramref name="onnxDirectory"/> is null.
     /// </param>
     /// <param name="codecDirectory">
     /// Codec directory with codec_encoder.onnx and vocoder.onnx, or null to search for a "codec"
@@ -202,7 +202,8 @@ public static partial class NeuralCodecs
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
 
-        var preferGpu = runtimeOptions?.Device?.Type == DeviceType.CUDA;
+        // Without a CUDA provider the sessions run on CPU, where the CPU variants are faster.
+        var preferGpu = runtimeOptions?.Device?.Type == DeviceType.CUDA && Runtime.OnnxSessionFactory.IsCudaAvailable;
         return Task.Run(() =>
         {
             var onnxPath = onnxDirectory
