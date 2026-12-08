@@ -22,6 +22,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// its input.
 /// </para>
 /// <para>
+/// Unlike the other codecs there is no <c>EncodeOrt</c> or <c>DecodeOrt</c>. The encoder computes
+/// its input features on the host, the codes are one small int32 sequence, and the default int8
+/// decoder runs on CPU, so device-resident values would save no copies worth having.
+/// </para>
+/// <para>
 /// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
 /// keep their inputs and outputs per call. <see cref="Dispose()"/> waits for running calls, and calls
 /// that start afterwards throw <see cref="ObjectDisposedException"/>.
@@ -156,20 +161,17 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="audio">Mono audio waveform at 16 kHz</param>
     /// <returns>FSQ codes at 50 Hz</returns>
-    /// <exception cref="InvalidOperationException">No encoder model was provided</exception>
+    /// <exception cref="CodecException">No encoder model was provided</exception>
     internal int[] EncodeAudio(float[] audio)
     {
         using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(audio);
-
-        if (_encoder is null)
-        {
-            throw new InvalidOperationException(
-                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.");
-        }
-
-        return _encoder.Encode(audio);
+        return RequireEncoder().Encode(audio);
     }
+
+    private NeuCodecEncoder RequireEncoder() => _encoder ?? throw new CodecException(
+        "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.",
+        "NeuCodec", CodecOperation.Encoding);
 
     /// <summary>
     /// Encodes mono 16 kHz audio to one codebook of 50 Hz FSQ codes.
@@ -181,14 +183,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     public AudioCodes Encode(ReadOnlyMemory<float> audio)
     {
         using var lifetime = _lifetime.Enter();
-        if (_encoder is null)
-        {
-            throw new CodecException(
-                "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.",
-                "NeuCodec", CodecOperation.Encoding);
-        }
-
-        var codes = _encoder.Encode(audio.Span);
+        var codes = RequireEncoder().Encode(audio.Span);
         var data = new long[codes.Length];
         for (var i = 0; i < codes.Length; i++)
             data[i] = codes[i];
@@ -237,11 +232,13 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// 0.08 per sample). <see cref="DecodeBatch(List{int[]})"/> decodes each sequence on its own.
     /// </remarks>
     /// <param name="codes">FSQ codes array with shape [batch_size, 1, sequence_length]</param>
+    /// <param name="cancellationToken">Stops the decoder run when canceled.</param>
     /// <returns>Decoded audio waveform with shape [batch_size, 1, audio_length]</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// A code is outside <see cref="NeuCodecConfig.MinCode"/>..<see cref="NeuCodecConfig.MaxCode"/>.
     /// </exception>
-    internal float[,,] DecodeToAudio(int[,,] codes)
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    internal float[,,] DecodeToAudio(int[,,] codes, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
         ArgumentNullException.ThrowIfNull(codes);
@@ -274,6 +271,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
                 using var input = OrtValue.CreateTensorValueFromMemory(
                     OrtMemoryInfo.DefaultInstance, flatCodes.AsMemory(0, totalElements), [batchSize, channels, seqLength]);
                 using var runOptions = new RunOptions();
+                using var registration = cancellationToken.CanBeCanceled
+                    ? cancellationToken.Register(static state => ((RunOptions)state!).Terminate = true, runOptions)
+                    : default;
+                cancellationToken.ThrowIfCancellationRequested();
                 using var results = _session.Run(runOptions, CodesInput, [input], [_session.OutputNames[0]]);
 
                 var shape = results[0].GetTensorTypeAndShape().Shape;
@@ -286,6 +287,15 @@ public class NeuCodec : INeuralCodec<AudioCodes>
             {
                 ArrayPool<int>.Shared.Return(flatCodes);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            // RunOptions.Terminate makes ORT throw an OrtException.
+            throw new OperationCanceledException("Decoding was canceled.", ex, cancellationToken);
         }
         catch (Exception ex) when (ex is not CodecException and not ObjectDisposedException)
         {
@@ -309,11 +319,11 @@ public class NeuCodec : INeuralCodec<AudioCodes>
             fixed (int* pSource = codes)
             {
                 fixed (int* pDest = destination)
-            {
-                Buffer.MemoryCopy(pSource, pDest,
-                    totalElements * sizeof(int),
-                    totalElements * sizeof(int));
-            }
+                {
+                    Buffer.MemoryCopy(pSource, pDest,
+                        totalElements * sizeof(int),
+                        totalElements * sizeof(int));
+                }
             }
         }
     }
@@ -346,9 +356,18 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="codes">FSQ codes span with shape [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> is empty.</exception>
     internal float[] DecodeToMonoAudio(ReadOnlySpan<int> codes)
     {
         using var lifetime = _lifetime.Enter();
+        return DecodeMonoCore(codes, CancellationToken.None);
+    }
+
+    private float[] DecodeMonoCore(ReadOnlySpan<int> codes, CancellationToken cancellationToken)
+    {
+        if (codes.IsEmpty)
+            throw new ArgumentException("Codes must hold at least one code.", nameof(codes));
+
         int seqLength = codes.Length;
         var reshapedCodes = new int[1, 1, seqLength];
 
@@ -357,7 +376,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
             seqLength);
         codes.CopyTo(destSpan);
 
-        var audioArray = DecodeToAudio(reshapedCodes);
+        var audioArray = DecodeToAudio(reshapedCodes, cancellationToken);
 
         int audioLength = audioArray.GetLength(2);
         var monoAudio = new float[audioLength];
@@ -499,35 +518,30 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Asynchronously decodes FSQ codes to audio (useful for large sequences).
+    /// Decodes FSQ codes to audio on a thread pool thread.
     /// </summary>
     /// <param name="codes">FSQ codes array</param>
-    /// <param name="cancellationToken">Cancellation token</param>
+    /// <param name="cancellationToken">Cancels the wait for a thread and stops a running decoder run.</param>
     /// <returns>Task containing decoded mono audio waveform</returns>
-    internal async Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    internal Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
     {
-        using var lifetime = _lifetime.Enter();
-        return await Task.Run(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return DecodeToMonoAudio(codes);
-        }, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(codes);
+        return DecodeToMonoAudioAsync(codes.AsMemory(), cancellationToken);
     }
 
     /// <summary>
-    /// Asynchronously decodes FSQ codes to audio using ReadOnlyMemory.
+    /// Decodes FSQ codes to audio on a thread pool thread.
     /// </summary>
     /// <param name="codes">FSQ codes as ReadOnlyMemory</param>
-    /// <param name="cancellationToken">Cancellation token</param>
+    /// <param name="cancellationToken">Cancels the wait for a thread and stops a running decoder run.</param>
     /// <returns>Task containing decoded mono audio waveform</returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
     internal async Task<float[]> DecodeToMonoAudioAsync(ReadOnlyMemory<int> codes, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
-        return await Task.Run(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return DecodeToMonoAudio(codes.Span);
-        }, cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => DecodeMonoCore(codes.Span, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
