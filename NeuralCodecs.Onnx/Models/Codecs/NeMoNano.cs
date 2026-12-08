@@ -11,20 +11,18 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the NeMo Nano neural audio codec with external padding support. This codec uses
-/// bypassed internal padding to enable dynamic input/output shapes.
+/// Implements the NeMo Nano neural audio codec. The exported encoder bypasses NeMo's internal
+/// padding, so the codec zero pads input audio to whole frames before encoding.
 ///
 /// Supported Variants:
-/// - 0.6kbps @ 12.5fps: 4 codebooks, 1764 samples/frame (4032 tokens, for fine-tuning)
-/// - 1.78kbps @ 12.5fps: 13 codebooks, 1764 samples/frame (2016 tokens, recommended)
-/// - 1.89kbps @ 21.5fps: 8 codebooks, 1024 samples/frame (2016 tokens, best with Magpie TTS)
+/// - 0.6kbps @ 12.5fps: 4 codebooks, 1764 samples/frame, codebook size 4032 (for fine-tuning)
+/// - 1.78kbps @ 12.5fps: 13 codebooks, 1764 samples/frame, codebook size 2016 (recommended)
+/// - 1.89kbps @ 21.5fps: 8 codebooks, 1024 samples/frame, codebook size 2016 (used by Magpie TTS)
 ///
 /// Common Features:
 /// - Sample Rate: 22,050 Hz (all variants)
 /// - Dynamic input/output shapes
 /// - Finite Scalar Quantization (FSQ)
-///
-/// Pad audio to a multiple of samplesPerFrame before encoding.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
@@ -204,36 +202,6 @@ public class NeMoNano : INeuralCodec<AudioCodes>
         return new NeMoNano(encoderPath, decoderPath, config, runtimeOptions);
     }
 
-    /// <summary>
-    /// Pads audio to complete frames, using multiples of <c>_samplesPerFrame</c>.
-    /// The encoder requires external padding because its internal padding is bypassed.
-    /// </summary>
-    /// <param name="audio">Input audio samples</param>
-    /// <returns>Tuple of (padded audio, original length, number of frames)</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal (float[] paddedAudio, int originalLength, int numFrames) PadAudioToFrames(float[] audio)
-    {
-        using var lifetime = _lifetime.Enter();
-        ArgumentNullException.ThrowIfNull(audio);
-        if (audio.Length == 0)
-            throw new ArgumentException("Audio must contain at least one sample.", nameof(audio));
-        int originalLength = audio.Length;
-        int numFrames = (originalLength + _samplesPerFrame - 1) / _samplesPerFrame;
-        int paddedLength = numFrames * _samplesPerFrame;
-
-        if (paddedLength == originalLength)
-        {
-            return (audio, originalLength, numFrames);
-        }
-
-        var paddedAudio = new float[paddedLength];
-        Array.Copy(audio, paddedAudio, originalLength);
-
-        return (paddedAudio, originalLength, numFrames);
-    }
-
     private static readonly string[] EncoderOutputs = [ENCODER_OUTPUT_TOKENS, ENCODER_OUTPUT_LEN];
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_AUDIO, DECODER_OUTPUT_AUDIO_LEN];
 
@@ -264,16 +232,28 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <param name="codes">Codes shaped [codebooks, frames].</param>
     /// <returns>The decoded audio at <see cref="SampleRate"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames or the wrong number of codebooks.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="codes"/> has no frames, the wrong number of codebooks, or a code outside 0 to CodebookSize - 1.
+    /// </exception>
     public AudioResult Decode(AudioCodes codes)
     {
         using var lifetime = _lifetime.Enter();
         _sessions.CheckCodes(codes, _numCodebooks, nameof(codes));
 
-        // The decoder takes int32 tokens.
+        // The decoder takes int32 tokens. Range checking first keeps the narrowing exact.
+        var size = _config.CodebookSize;
         var tokens = new int[codes.Data.Length];
         for (var i = 0; i < tokens.Length; i++)
-            tokens[i] = checked((int)codes.Data[i]);
+        {
+            var code = codes.Data[i];
+            if ((ulong)code >= (ulong)size)
+            {
+                throw new ArgumentException(
+                    $"Codebook {i / codes.Frames} has code {code} at frame {i % codes.Frames}. NeMo Nano codes must be between 0 and {size - 1}.",
+                    nameof(codes));
+            }
+            tokens[i] = (int)code;
+        }
 
         using var tokensValue = OrtValue.CreateTensorValueFromMemory(tokens, [1, codes.Codebooks, codes.Frames]);
         using var tokensLenValue = OrtValue.CreateTensorValueFromMemory(new long[] { codes.Frames }, [1]);

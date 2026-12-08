@@ -302,6 +302,12 @@ public sealed class NeMoNanoSettings
     /// <summary>Directory containing encoder.onnx and decoder.onnx.</summary>
     public string ModelDirectory { get; set; } = "";
 
+    /// <summary>nemo-nano-codec-22khz-1.78kbps-12.5fps export directory with encoder.onnx and decoder.onnx.</summary>
+    public string Model1_78KbpsDirectory { get; set; } = "";
+
+    /// <summary>nemo-nano-codec-22khz-1.89kbps-21.5fps export directory with encoder.onnx and decoder.onnx.</summary>
+    public string Model1_89KbpsDirectory { get; set; } = "";
+
     public string EncoderPath { get; set; } = "";
     public string DecoderPath { get; set; } = "";
 
