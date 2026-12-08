@@ -17,11 +17,16 @@ namespace NeuralCodecs.Onnx.Models;
 /// the 32 and 44 kHz models. The level count is read from the loaded decoder.
 /// </summary>
 /// <remarks>
+/// <para>
+/// The decoder adds random noise, as upstream SNAC does (the 24 kHz export has four
+/// RandomNormalLike nodes). The noise has no seed, so two decodes of the same codes give
+/// slightly different samples.
+/// </para>
 /// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
 /// create their own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls
 /// that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
-public partial class SNAC : INeuralCodec<long[][]>
+public class SNAC : INeuralCodec<long[][]>
 {
     private readonly SNACConfig _config;
     /// <summary>
@@ -183,8 +188,12 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// </summary>
     /// <param name="codes">One array per level, coarsest level first.</param>
     /// <returns>The decoded audio at <see cref="SampleRate"/>, covering whole frames.</returns>
+    /// <remarks>The decoder adds unseeded random noise, so repeated decodes of the same codes differ slightly.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="codes"/> does not hold one non-empty array per level.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="codes"/> does not hold one non-empty array per level, or a code is outside
+    /// 0 to <see cref="SNACConfig.CodebookSize"/> minus 1.
+    /// </exception>
     public AudioResult Decode(long[][] codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -195,6 +204,7 @@ public partial class SNAC : INeuralCodec<long[][]>
         {
             if (codes[i] is null || codes[i].Length == 0)
                 throw new ArgumentException($"Code level {i} is null or empty.", nameof(codes));
+            CheckCodeRange(codes[i], i, nameof(codes));
         }
 
         var inputs = new OrtValue[codes.Length];
@@ -233,6 +243,10 @@ public partial class SNAC : INeuralCodec<long[][]>
     /// </summary>
     /// <param name="codes">OrtValue collection containing one entry per SNAC code level. They are not disposed.</param>
     /// <returns>Reconstructed audio waveform as float array</returns>
+    /// <remarks>
+    /// The decoder adds unseeded random noise, so repeated decodes of the same codes differ slightly.
+    /// Code values are not checked here because they can be in device memory.
+    /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold one value per code level.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
@@ -263,6 +277,20 @@ public partial class SNAC : INeuralCodec<long[][]>
         using var codes = EncodeCore(audio, outputMemory: null);
         var decoded = DecodeOrt(codes);
         return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
+    }
+
+    /// <summary>
+    /// Throws when a code in <paramref name="level"/> is outside the codebook.
+    /// </summary>
+    private void CheckCodeRange(ReadOnlySpan<long> level, int index, string paramName)
+    {
+        var size = _config.CodebookSize;
+        for (var j = 0; j < level.Length; j++)
+        {
+            if ((ulong)level[j] >= (ulong)size)
+                throw new ArgumentException(
+                    $"Code level {index} has code {level[j]} at position {j}. SNAC codes must be between 0 and {size - 1}.", paramName);
+        }
     }
 
     /// <summary>
@@ -338,6 +366,13 @@ public partial class SNAC : INeuralCodec<long[][]>
             throw new ArgumentException("Codes cannot be null or empty", nameof(codes));
         if (codes.Count != _codeNames.Count)
             throw new ArgumentException($"SNAC requires exactly {_codeNames.Count} code levels, got {codes.Count}", nameof(codes));
+
+        for (var i = 0; i < codes.Count; i++)
+        {
+            if (codes[i] is null)
+                throw new ArgumentException($"Code level {i} is null.", nameof(codes));
+            CheckCodeRange(codes[i] is DenseTensor<long> dense ? dense.Buffer.Span : codes[i].ToArray(), i, nameof(codes));
+        }
 
         var inputs = new List<OrtValue>(codes.Count);
         try
