@@ -138,7 +138,11 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.
     /// </summary>
     /// <param name="codes">Codes shaped [codebooks, frames].</param>
-    /// <returns>The decoded audio at <see cref="SampleRate"/>. The exports return 8 samples fewer than frames * <see cref="DACConfig.HopLength"/>.</returns>
+    /// <returns>
+    /// The decoded audio at <see cref="SampleRate"/>, <see cref="DACConfig.DecodedLength"/> samples
+    /// long. That is 8 samples fewer than frames * <see cref="DACConfig.HopLength"/> for the 16 and
+    /// 24 kHz exports.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames.</exception>
     public AudioResult Decode(AudioCodes codes)
@@ -185,13 +189,19 @@ public partial class DAC : INeuralCodec<AudioCodes>
     }
 
     /// <inheritdoc/>
-    /// <remarks>The result is trimmed to the length of the input, as upstream does.</remarks>
+    /// <remarks>
+    /// The result has the length of the input. It is trimmed as upstream does, and when the decoder
+    /// output is shorter (up to 8 samples for input within 8 samples of a whole frame, see
+    /// <see cref="DACConfig.DecodedLength"/>) the missing tail is zero.
+    /// </remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {
         using var lifetime = _lifetime.Enter();
         using var codes = EncodeCore(audio, outputMemory: null);
         var decoded = DecodeOrt(codes);
-        return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
+        if (decoded.Length != audio.Length)
+            Array.Resize(ref decoded, audio.Length);
+        return new AudioResult(decoded, SampleRate);
     }
 
     /// <summary>

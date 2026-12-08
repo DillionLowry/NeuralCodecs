@@ -24,6 +24,8 @@ internal class Program
     {
         if (SmokeRunner.IsSmokeCommand(args))
             return await SmokeRunner.RunAsync(args);
+        if (args.Contains("--dac-variants"))
+            return await RunDacVariantsAsync(args);
 
         try
         {
@@ -148,7 +150,7 @@ internal class Program
             ),
             "DAC (Audio Codec)" => (
                 ExampleSettings.Current.DAC.ModelDirectory,
-                new[] { "16kHz", "24kHz", "44.1kHz" }
+                new[] { "16kHz", "24kHz", "44.1kHz", "Speech", "All variants" }
             ),
             "Mimi (Audio Codec)" => (
                 ExampleSettings.Current.Mimi.ModelDirectory,
@@ -299,13 +301,20 @@ internal class Program
                 break;
 
             case "DAC (Audio Codec)":
-                var dacConfig = config switch
+                if (config == "All variants")
                 {
-                    "24kHz" => DACConfig.DAC24kHz,
-                    "44.1kHz" => DACConfig.DAC44kHz,
-                    _ => DACConfig.DAC16kHz
-                };
-                await DACExample.RunDACExampleAsync(modelPath, dacConfig: dacConfig);
+                    var audio = ExampleSettings.Current.Audio;
+                    await DACExample.RunAllVariantsAsync([audio.InputPath, audio.SpeechSamplePath],
+                        Path.Combine("output", "dac"), useGpu: true);
+                    break;
+                }
+
+                // The default path is the 16 kHz export, so each variant uses its own directory.
+                // A custom path is used as given. Both read the config from the export's config.json.
+                var dacDirectory = modelPath == ExampleSettings.Current.DAC.ModelDirectory
+                    ? DACExample.VariantDirectory(config)
+                    : modelPath;
+                await DACExample.RunDACExampleAsync(dacDirectory, outputAudioPath: $"output_dac_{config}.wav");
                 break;
 
             case "Mimi (Audio Codec)":
@@ -365,6 +374,51 @@ internal class Program
         {
             AnsiConsole.MarkupLine($"[red]✗ Error: {Markup.Escape(ex.Message)}[/]");
         }
+    }
+
+    /// <summary>
+    /// Non-interactive DAC run over every variant.
+    /// Usage: --dac-variants [--device cuda|cpu] [--output dir] [input.wav ...]
+    /// Without inputs it uses Audio.InputPath and Audio.SpeechSamplePath from the settings.
+    /// </summary>
+    private static async Task<int> RunDacVariantsAsync(string[] args)
+    {
+        string? device = null, output = null;
+        var inputs = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--dac-variants":
+                    break;
+                case "--device" when i + 1 < args.Length:
+                    device = args[++i];
+                    break;
+                case "--output" when i + 1 < args.Length:
+                    output = args[++i];
+                    break;
+                default:
+                    inputs.Add(args[i]);
+                    break;
+            }
+        }
+
+        if (device is not (null or "cuda" or "cpu"))
+        {
+            Console.Error.WriteLine($"Unknown device '{device}'. Use cuda or cpu.");
+            return 2;
+        }
+        if (inputs.Count == 0)
+            inputs = [ExampleSettings.Current.Audio.InputPath, ExampleSettings.Current.Audio.SpeechSamplePath];
+        var missing = inputs.Where(path => !File.Exists(path)).ToArray();
+        if (missing.Length > 0)
+        {
+            Console.Error.WriteLine($"Input not found: {string.Join(", ", missing)}");
+            return 2;
+        }
+
+        await DACExample.RunAllVariantsAsync(inputs, Path.GetFullPath(output ?? Path.Combine("output", "dac")), device != "cpu");
+        return 0;
     }
 
     private static async Task RunAllTests()

@@ -16,14 +16,16 @@ public static class DACExample
     /// Path to the directory containing DAC model files. If null, uses default paths.
     /// </param>
     /// <param name="useGpu">Whether to use GPU acceleration</param>
-    public static async Task RunDACExampleAsync(string? modelDirectory = null, bool useGpu = false, DACConfig? dacConfig = null)
+    /// <param name="dacConfig">Config to use. If null, the export's config.json is read.</param>
+    /// <param name="outputAudioPath">Where to write the reconstruction.</param>
+    public static async Task RunDACExampleAsync(string? modelDirectory = null, bool useGpu = false, DACConfig? dacConfig = null,
+        string outputAudioPath = "output_dac_reconstructed.wav")
     {
         // Use provided directory or fall back to defaults
         string encoderPath = modelDirectory ?? ExampleSettings.Current.DAC.ModelDirectory;
         string decoderPath = Path.Combine(encoderPath, "decoder_model.onnx");
         encoderPath = Path.Combine(encoderPath, "encoder_model.onnx");
         string inputAudioPath = ExampleSettings.Current.Audio.InputPath;
-        string outputAudioPath = "output_dac_reconstructed.wav";
 
         await RunDACExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu, dacConfig);
     }
@@ -49,16 +51,14 @@ public static class DACExample
             Console.WriteLine($"GPU: {useGpu}");
             Console.WriteLine();
 
-            // Use the requested DAC configuration, defaulting to 16kHz audio
-            var config = dacConfig ?? DACConfig.DAC16kHz;
+            // Initialize DAC processor. Without an explicit config, the export's config.json is used.
+            using var dac = new DAC(encoderPath, decoderPath, dacConfig, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            var config = dac.Config;
             Console.WriteLine($"Using DAC configuration:");
             Console.WriteLine($"  Sample Rate: {config.SampleRate}Hz");
             Console.WriteLine($"  Codebooks: {config.NumCodebooks}");
             Console.WriteLine($"  Codebook Size: {config.CodebookSize}");
             Console.WriteLine();
-
-            // Initialize DAC processor
-            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();
@@ -82,6 +82,68 @@ public static class DACExample
             Console.WriteLine($"Error in DAC example: {ex.Message}");
             throw;
         }
+    }
+
+    /// <summary>
+    /// Returns the export directory for a variant name: 16kHz, 24kHz, 44.1kHz or Speech.
+    /// </summary>
+    public static string VariantDirectory(string variant)
+    {
+        var settings = ExampleSettings.Current.DAC;
+        return variant switch
+        {
+            "16kHz" => settings.ModelDirectory,
+            "24kHz" => settings.Model24kHzDirectory,
+            "44.1kHz" => settings.Model44kHzDirectory,
+            "Speech" => settings.SpeechModelDirectory,
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "Use 16kHz, 24kHz, 44.1kHz or Speech.")
+        };
+    }
+
+    /// <summary>Variant names accepted by <see cref="VariantDirectory"/>.</summary>
+    public static readonly string[] Variants = ["16kHz", "24kHz", "44.1kHz", "Speech"];
+
+    /// <summary>
+    /// Encodes and decodes each input clip with every DAC variant whose export is configured. Each
+    /// output is written to <paramref name="outputDirectory"/>/&lt;variant&gt;/&lt;clip&gt;.wav at the
+    /// variant's sample rate.
+    /// </summary>
+    /// <param name="inputPaths">Audio files to reconstruct. They are resampled to each variant's rate.</param>
+    /// <param name="outputDirectory">Root directory for the outputs.</param>
+    /// <param name="useGpu">Whether to use GPU acceleration</param>
+    /// <returns>The written file paths.</returns>
+    public static async Task<IReadOnlyList<string>> RunAllVariantsAsync(
+        IReadOnlyList<string> inputPaths, string outputDirectory, bool useGpu = false)
+    {
+        var written = new List<string>();
+        foreach (var variant in Variants)
+        {
+            var directory = VariantDirectory(variant);
+            var encoderPath = Path.Combine(directory, "encoder_model.onnx");
+            var decoderPath = Path.Combine(directory, "decoder_model.onnx");
+            if (!File.Exists(encoderPath) || !File.Exists(decoderPath))
+            {
+                Console.WriteLine($"{variant}: skipped, no encoder and decoder in '{directory}'.");
+                continue;
+            }
+
+            using var dac = new DAC(encoderPath, decoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            var variantDirectory = Path.Combine(outputDirectory, variant);
+            Directory.CreateDirectory(variantDirectory);
+            Console.WriteLine($"{variant}: {dac.SampleRate}Hz, {dac.Config.NumCodebooks} codebooks, hop {dac.Config.HopLength}");
+
+            foreach (var input in inputPaths)
+            {
+                var output = Path.Combine(variantDirectory, Path.GetFileNameWithoutExtension(input) + ".wav");
+                var start = DateTime.UtcNow;
+                var result = await dac.ProcessAudioFileAsync(input, output);
+                var elapsed = DateTime.UtcNow - start;
+                var seconds = result.Samples.Length / (double)result.SampleRate;
+                Console.WriteLine($"  {Path.GetFileName(input)}: {seconds:F2}s in {elapsed.TotalMilliseconds:F0}ms -> {output}");
+                written.Add(output);
+            }
+        }
+        return written;
     }
 
     /// <summary>
@@ -109,7 +171,7 @@ public static class DACExample
             Console.WriteLine();
 
             Console.WriteLine("Decoder-only DAC initialized successfully!");
-            Console.WriteLine("You can now use dac.DecodeAudio() with pre-encoded audio codes.");
+            Console.WriteLine("You can now use dac.Decode() with pre-encoded audio codes.");
         }
         catch (Exception ex)
         {

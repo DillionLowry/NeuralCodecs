@@ -170,7 +170,17 @@ public sealed class SupertonicSettings
 
 public sealed class DACSettings
 {
+    /// <summary>descript/dac_16khz export directory with encoder_model.onnx and decoder_model.onnx.</summary>
     public string ModelDirectory { get; set; } = "";
+
+    /// <summary>descript/dac_24khz export directory.</summary>
+    public string Model24kHzDirectory { get; set; } = "";
+
+    /// <summary>descript/dac_44khz export directory.</summary>
+    public string Model44kHzDirectory { get; set; } = "";
+
+    /// <summary>OuteAI/DAC-speech-v1.0 export directory with both encoder and decoder.</summary>
+    public string SpeechModelDirectory { get; set; } = "";
 }
 
 public sealed class MimiSettings

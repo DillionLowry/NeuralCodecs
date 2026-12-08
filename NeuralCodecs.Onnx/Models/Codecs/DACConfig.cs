@@ -33,6 +33,28 @@ public sealed record DACConfig
     [JsonIgnore]
     public int HopLength => DownsamplingRatios.Aggregate(1, (product, ratio) => product * ratio);
 
+    /// <summary>
+    /// Returns the number of samples the decoder produces for <paramref name="frames"/> code frames.
+    /// The Hugging Face decoder loses one sample at each odd upsampling stride, and later strides
+    /// multiply that loss. Strides [8, 5, 4, 2] give frames * 320 - 8, and [8, 8, 4, 2] give
+    /// frames * 512.
+    /// </summary>
+    /// <param name="frames">Number of code frames.</param>
+    public int DecodedLength(int frames)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(frames);
+        if (frames == 0)
+            return 0;
+
+        var length = frames;
+        for (var i = DownsamplingRatios.Length - 1; i >= 0; i--)
+        {
+            var stride = DownsamplingRatios[i];
+            length = length * stride - (stride % 2);
+        }
+        return length;
+    }
+
     /// <summary>descript/dac_16khz: 12 codebooks.</summary>
     public static DACConfig DAC16kHz => new();
 
