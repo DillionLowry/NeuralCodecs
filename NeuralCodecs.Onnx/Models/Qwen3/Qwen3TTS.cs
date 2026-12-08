@@ -17,7 +17,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// instruction, depending on the model type. Supports single, batched and streaming generation.
 /// Runs the ONNX graphs written by python_tools/Qwen3/export_qwen3.py: a talker with a
 /// fixed-capacity KV cache, a code predictor that samples inside the graph, embedding lookups, an
-/// optional speaker encoder, and the 12 Hz codec.
+/// optional speaker encoder, and the 12.5 Hz codec.
 /// </summary>
 /// <remarks>
 /// Thread safety: an instance is safe for concurrent use. Every generation call, including streams,
@@ -346,13 +346,12 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// The text is empty, or an option needs another model type or names an unknown speaker or language.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
-    /// <exception cref="InvalidOperationException">A stream from this instance is unfinished.</exception>
     public AudioResult Generate(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
         GenerateDetailed(text, options, cancellationToken).Audio;
 
     /// <summary>
     /// Generates speech as in <see cref="Generate"/> and returns the audio with the generated codec
-    /// codes, a [16, frames] grid.
+    /// codes, a [code groups, frames] grid with <see cref="Qwen3TTSConfig.TalkerConfig.NumCodeGroups"/> groups.
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The text is empty, or an option needs another model type or names an unknown speaker or language.

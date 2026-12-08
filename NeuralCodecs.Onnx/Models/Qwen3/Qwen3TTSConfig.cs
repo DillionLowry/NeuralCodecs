@@ -8,7 +8,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// Configuration for Qwen3-TTS: the model settings (token ids, codec tokens, languages, speakers,
 /// layer sizes) and the settings of its ONNX models. Qwen3-TTS is an autoregressive
-/// text-to-speech model with a 12 Hz audio tokenizer (16 codebooks) and a transformer talker.
+/// text-to-speech model with a 12.5 Hz audio tokenizer (16 codebooks) and a transformer talker.
 /// </summary>
 /// <remarks>
 /// The config.json of a model folder, written by python_tools/Qwen3/export_qwen3.py, holds both.
@@ -39,13 +39,13 @@ public class Qwen3TTSConfig
     /// Directory the model settings were read from.
     /// </summary>
     [JsonIgnore]
-    public string? ModelPath { get; set; }
+    public string? ModelPath { get; private set; }
 
     /// <summary>
     /// Model folder that holds the ONNX models.
     /// </summary>
     [JsonIgnore]
-    public string? OnnxPath { get; set; }
+    public string? OnnxPath { get; private set; }
 
     /// <summary>
     /// Largest batch the talker and code predictor were exported for. Exports whose models have a
@@ -61,25 +61,26 @@ public class Qwen3TTSConfig
     /// Model class names from config.json. Informational.
     /// </summary>
     [JsonPropertyName("architectures")]
-    public string[]? Architectures { get; set; }
+    [JsonConverter(typeof(ReadOnlyListConverter<string>))]
+    public IReadOnlyList<string>? Architectures { get; init; }
 
     /// <summary>
     /// Model type from config.json. Informational.
     /// </summary>
     [JsonPropertyName("model_type")]
-    public string ModelType { get; set; } = "qwen3_tts";
+    public string ModelType { get; init; } = "qwen3_tts";
 
     /// <summary>
     /// Audio tokenizer type from config.json. Informational.
     /// </summary>
     [JsonPropertyName("tokenizer_type")]
-    public string TokenizerType { get; set; } = "qwen3_tts_tokenizer_12hz";
+    public string TokenizerType { get; init; } = "qwen3_tts_tokenizer_12hz";
 
     /// <summary>
     /// Model size variant (e.g., "0b6", "1b7").
     /// </summary>
     [JsonPropertyName("tts_model_size")]
-    public string TtsModelSize { get; set; } = "0b6";
+    public string TtsModelSize { get; init; } = "0b6";
 
     /// <summary>
     /// Checkpoint variant: "base" (voice cloning), "custom_voice" (built-in speakers) or
@@ -87,65 +88,65 @@ public class Qwen3TTSConfig
     /// support.
     /// </summary>
     [JsonPropertyName("tts_model_type")]
-    public string TtsModelType { get; set; } = "base";
+    public string TtsModelType { get; init; } = "base";
 
     /// <summary>
     /// Token ID for "assistant" role token.
     /// </summary>
     [JsonPropertyName("assistant_token_id")]
-    public int AssistantTokenId { get; set; } = 77091;
+    public int AssistantTokenId { get; init; } = 77091;
 
     /// <summary>
     /// Token ID for &lt;|im_start|&gt; marker.
     /// </summary>
     [JsonPropertyName("im_start_token_id")]
-    public int ImStartTokenId { get; set; } = 151644;
+    public int ImStartTokenId { get; init; } = 151644;
 
     /// <summary>
     /// Token ID for &lt;|im_end|&gt; marker.
     /// </summary>
     [JsonPropertyName("im_end_token_id")]
-    public int ImEndTokenId { get; set; } = 151645;
+    public int ImEndTokenId { get; init; } = 151645;
 
     /// <summary>
     /// Token ID for TTS beginning-of-sequence marker.
     /// </summary>
     [JsonPropertyName("tts_bos_token_id")]
-    public int TtsBosTokenId { get; set; } = 151672;
+    public int TtsBosTokenId { get; init; } = 151672;
 
     /// <summary>
     /// Token ID for TTS end-of-sequence marker.
     /// </summary>
     [JsonPropertyName("tts_eos_token_id")]
-    public int TtsEosTokenId { get; set; } = 151673;
+    public int TtsEosTokenId { get; init; } = 151673;
 
     /// <summary>
     /// Token ID for TTS padding.
     /// </summary>
     [JsonPropertyName("tts_pad_token_id")]
-    public int TtsPadTokenId { get; set; } = 151671;
+    public int TtsPadTokenId { get; init; } = 151671;
 
     /// <summary>
     /// Transformers version that wrote config.json. Informational.
     /// </summary>
     [JsonPropertyName("transformers_version")]
-    public string? TransformersVersion { get; set; }
+    public string? TransformersVersion { get; init; }
 
     /// <summary>
     /// Speaker encoder configuration. Null for CustomVoice and VoiceDesign models, which have no
     /// speaker encoder.
     /// </summary>
     [JsonPropertyName("speaker_encoder_config")]
-    public SpeakerEncoderConfig? SpeakerEncoder { get; set; }
+    public SpeakerEncoderConfig? SpeakerEncoder { get; init; }
 
     /// <summary>
     /// Talker (decoder) configuration.
     /// </summary>
     [JsonPropertyName("talker_config")]
-    public TalkerConfig Talker { get; set; } = new();
+    public TalkerConfig Talker { get; init; } = new();
 
     [JsonPropertyName("embedding_config")]
-    public EmbeddingConfig Embedding { get; set; } = new();
+    public EmbeddingConfig Embedding { get; init; } = new();
 
     /// <summary>
     /// Settings of the 0.6B model, for use without a config.json.
@@ -171,23 +172,23 @@ public class Qwen3TTSConfig
     public class EmbeddingConfig
     {
         [JsonPropertyName("codec_embedding")]
-        public string CodecEmbedding { get; set; } = "codec_embed.onnx";
+        public string CodecEmbedding { get; init; } = "codec_embed.onnx";
 
         [JsonPropertyName("residual_embedding")]
-        public string ResidualEmbedding { get; set; } = "residual_embed.onnx";
+        public string ResidualEmbedding { get; init; } = "residual_embed.onnx";
 
         [JsonPropertyName("text_embedding")]
-        public string TextEmbedding { get; set; } = "text_embed.onnx";
-    }  
+        public string TextEmbedding { get; init; } = "text_embed.onnx";
+    }
 
     #endregion config.json
 
-        #region Computed Properties
+    #region Computed Properties
 
-        /// <summary>
-        /// Whether this is the 0.6B model variant.
-        /// </summary>
-        [JsonIgnore]
+    /// <summary>
+    /// Whether this is the 0.6B model variant.
+    /// </summary>
+    [JsonIgnore]
     public bool Is06BModel => TtsModelSize == "0b6";
 
     #endregion Computed Properties
@@ -315,62 +316,62 @@ public class Qwen3TTSConfig
         /// Whether the attention projections have a bias.
         /// </summary>
         [JsonPropertyName("attention_bias")]
-        public bool AttentionBias { get; set; } = false;
+        public bool AttentionBias { get; init; } = false;
 
         /// <summary>
         /// Attention dropout used in training. Informational.
         /// </summary>
         [JsonPropertyName("attention_dropout")]
-        public float AttentionDropout { get; set; }
+        public float AttentionDropout { get; init; }
 
         /// <summary>
         /// Codec token that starts the audio codes, after the codec prefix.
         /// </summary>
         [JsonPropertyName("codec_bos_id")]
-        public int CodecBosId { get; set; } = 2149;
+        public int CodecBosId { get; init; } = 2149;
 
         /// <summary>
         /// Codec token that ends generation.
         /// </summary>
         [JsonPropertyName("codec_eos_token_id")]
-        public int CodecEosTokenId { get; set; } = 2150;
+        public int CodecEosTokenId { get; init; } = 2150;
 
         /// <summary>
         /// First codec prefix token when a language is set.
         /// </summary>
         [JsonPropertyName("codec_think_id")]
-        public int CodecThinkId { get; set; } = 2154;
+        public int CodecThinkId { get; init; } = 2154;
 
         /// <summary>
         /// First codec prefix token when the language is "auto".
         /// </summary>
         [JsonPropertyName("codec_nothink_id")]
-        public int CodecNothinkId { get; set; } = 2155;
+        public int CodecNothinkId { get; init; } = 2155;
 
         /// <summary>
         /// Codec padding token. It also precedes <see cref="CodecBosId"/> in the prompt.
         /// </summary>
         [JsonPropertyName("codec_pad_id")]
-        public int CodecPadId { get; set; } = 2148;
+        public int CodecPadId { get; init; } = 2148;
 
         /// <summary>
         /// Codec token that opens the language section of the codec prefix.
         /// </summary>
         [JsonPropertyName("codec_think_bos_id")]
-        public int CodecThinkBosId { get; set; } = 2156;
+        public int CodecThinkBosId { get; init; } = 2156;
 
         /// <summary>
         /// Codec token that closes the language section of the codec prefix.
         /// </summary>
         [JsonPropertyName("codec_think_eos_id")]
-        public int CodecThinkEosId { get; set; } = 2157;
+        public int CodecThinkEosId { get; init; } = 2157;
 
         /// <summary>
         /// Codec token for each language name, with lowercase keys. Dialect names are also keys.
         /// </summary>
         [JsonPropertyName("codec_language_id")]
         [JsonConverter(typeof(LowercaseKeyDictionaryConverter))]
-        public Dictionary<string, int>? CodecLanguageId { get; set; } = new()
+        public IReadOnlyDictionary<string, int>? CodecLanguageId { get; init; } = new Dictionary<string, int>
         {
             ["chinese"] = 2055,
             ["english"] = 2050,
@@ -382,7 +383,7 @@ public class Qwen3TTSConfig
             ["korean"] = 2064,
             ["french"] = 2061,
             ["russian"] = 2069
-        };
+        }.AsReadOnly();
 
         /// <summary>
         /// Codec token for each built-in speaker of a CustomVoice model, with lowercase keys. Null
@@ -390,7 +391,7 @@ public class Qwen3TTSConfig
         /// </summary>
         [JsonPropertyName("spk_id")]
         [JsonConverter(typeof(LowercaseKeyDictionaryConverter))]
-        public Dictionary<string, int>? SpkId { get; set; }
+        public IReadOnlyDictionary<string, int>? SpkId { get; init; }
 
         /// <summary>
         /// For each built-in speaker, false or the dialect key in <see cref="CodecLanguageId"/>
@@ -398,139 +399,139 @@ public class Qwen3TTSConfig
         /// </summary>
         [JsonPropertyName("spk_is_dialect")]
         [JsonConverter(typeof(LowercaseKeyObjectDictionaryConverter))]
-        public Dictionary<string, object>? SpkIsDialect { get; set; }
+        public IReadOnlyDictionary<string, object>? SpkIsDialect { get; init; }
 
         /// <summary>
         /// Attention head dimension.
         /// </summary>
         [JsonPropertyName("head_dim")]
-        public int HeadDim { get; set; } = 128;
+        public int HeadDim { get; init; } = 128;
 
         /// <summary>
         /// Activation function name. Informational.
         /// </summary>
         [JsonPropertyName("hidden_act")]
-        public string HiddenAct { get; set; } = "silu";
+        public string HiddenAct { get; init; } = "silu";
 
         /// <summary>
         /// Text hidden size for projection. 1024 for 0.6B model, 2048 for 1.7B model.
         /// </summary>
         [JsonPropertyName("hidden_size")]
-        public int HiddenSize { get; set; } = 1024;
+        public int HiddenSize { get; init; } = 1024;
 
         /// <summary>
         /// Weight initializer range used in training. Informational.
         /// </summary>
         [JsonPropertyName("initializer_range")]
-        public float InitializerRange { get; set; } = 0.02f;
+        public float InitializerRange { get; init; } = 0.02f;
 
         /// <summary>
         /// Intermediate (FFN) size. 3072 for 0.6B model, 6144 for 1.7B model.
         /// </summary>
         [JsonPropertyName("intermediate_size")]
-        public int IntermediateSize { get; set; } = 3072;
+        public int IntermediateSize { get; init; } = 3072;
 
         /// <summary>
         /// Maximum number of positions the talker supports.
         /// </summary>
         [JsonPropertyName("max_position_embeddings")]
-        public int MaxPositionEmbeddings { get; set; } = 32768;
+        public int MaxPositionEmbeddings { get; init; } = 32768;
 
         /// <summary>
         /// Number of attention heads.
         /// </summary>
         [JsonPropertyName("num_attention_heads")]
-        public int NumAttentionHeads { get; set; } = 16;
+        public int NumAttentionHeads { get; init; } = 16;
 
         /// <summary>
         /// Number of codebooks per audio frame.
         /// </summary>
         [JsonPropertyName("num_code_groups")]
-        public int NumCodeGroups { get; set; } = 16;
+        public int NumCodeGroups { get; init; } = 16;
 
         /// <summary>
         /// Number of transformer layers.
         /// </summary>
         [JsonPropertyName("num_hidden_layers")]
-        public int NumHiddenLayers { get; set; } = 28;
+        public int NumHiddenLayers { get; init; } = 28;
 
         /// <summary>
         /// Number of key and value heads (grouped query attention).
         /// </summary>
         [JsonPropertyName("num_key_value_heads")]
-        public int NumKeyValueHeads { get; set; } = 8;
+        public int NumKeyValueHeads { get; init; } = 8;
 
         /// <summary>
         /// Position IDs per second of audio. Informational.
         /// </summary>
         [JsonPropertyName("position_id_per_seconds")]
-        public int PositionIdPerSeconds { get; set; } = 13;
+        public int PositionIdPerSeconds { get; init; } = 13;
 
         /// <summary>
         /// Epsilon of the RMS norm layers.
         /// </summary>
         [JsonPropertyName("rms_norm_eps")]
-        public float RmsNormEps { get; set; } = 1e-06f;
+        public float RmsNormEps { get; init; } = 1e-06f;
 
         /// <summary>
         /// Rotary embedding scaling settings.
         /// </summary>
         [JsonPropertyName("rope_scaling")]
-        public RopeScalingConfig? RopeScaling { get; set; }
+        public RopeScalingConfig? RopeScaling { get; init; }
 
         /// <summary>
         /// Rotary embedding base frequency.
         /// </summary>
         [JsonPropertyName("rope_theta")]
-        public int RopeTheta { get; set; } = 1000000;
+        public int RopeTheta { get; init; } = 1000000;
 
         /// <summary>
         /// Sliding attention window size, or null when the model uses full attention.
         /// </summary>
         [JsonPropertyName("sliding_window")]
-        public int? SlidingWindow { get; set; }
+        public int? SlidingWindow { get; init; }
 
         /// <summary>
         /// Hidden size of the text embedding before projection.
         /// </summary>
         [JsonPropertyName("text_hidden_size")]
-        public int TextHiddenSize { get; set; } = 2048;
+        public int TextHiddenSize { get; init; } = 2048;
 
         /// <summary>
         /// Size of the text vocabulary.
         /// </summary>
         [JsonPropertyName("text_vocab_size")]
-        public int TextVocabSize { get; set; } = 151936;
+        public int TextVocabSize { get; init; } = 151936;
 
         /// <summary>
         /// Whether the model uses a KV cache. Informational.
         /// </summary>
         [JsonPropertyName("use_cache")]
-        public bool UseCache { get; set; } = true;
+        public bool UseCache { get; init; } = true;
 
         /// <summary>
         /// Whether sliding window attention is on.
         /// </summary>
         [JsonPropertyName("use_sliding_window")]
-        public bool UseSlidingWindow { get; set; } = false;
+        public bool UseSlidingWindow { get; init; } = false;
 
         /// <summary>
         /// Size of the codec vocabulary, including the special codec tokens.
         /// </summary>
         [JsonPropertyName("vocab_size")]
-        public int VocabSize { get; set; } = 3072;
+        public int VocabSize { get; init; } = 3072;
 
         /// <summary>
         /// Filename of the ONNX Talker model.
         /// </summary>
         [JsonPropertyName("filename")]
-        public string Filename { get; set; } = "talker.onnx";
+        public string Filename { get; init; } = "talker.onnx";
 
         /// <summary>
         /// Settings of the code predictor that generates codebooks 1 to 15 for each frame.
         /// </summary>
         [JsonPropertyName("code_predictor_config")]
-        public CodePredictorConfig? CodePredictor { get; set; }
+        public CodePredictorConfig? CodePredictor { get; init; }
 
         /// <summary>
         /// Talker defaults for the 0.6B model.
@@ -554,25 +555,26 @@ public class Qwen3TTSConfig
         /// Whether the multimodal rotary sections are interleaved.
         /// </summary>
         [JsonPropertyName("interleaved")]
-        public bool Interleaved { get; set; } = true;
+        public bool Interleaved { get; init; } = true;
 
         /// <summary>
         /// Rotary dimensions assigned to each multimodal position axis.
         /// </summary>
         [JsonPropertyName("mrope_section")]
-        public int[]? MropeSection { get; set; }
+        [JsonConverter(typeof(ReadOnlyListConverter<int>))]
+        public IReadOnlyList<int>? MropeSection { get; init; }
 
         /// <summary>
         /// Rotary embedding type.
         /// </summary>
         [JsonPropertyName("rope_type")]
-        public string RopeType { get; set; } = "default";
+        public string RopeType { get; init; } = "default";
 
         /// <summary>
         /// Rotary embedding type (older key).
         /// </summary>
         [JsonPropertyName("type")]
-        public string Type { get; set; } = "default";
+        public string Type { get; init; } = "default";
     }
 
     /// <summary>
@@ -585,139 +587,140 @@ public class Qwen3TTSConfig
         /// Model type from config.json. Informational.
         /// </summary>
         [JsonPropertyName("model_type")]
-        public string ModelType { get; set; } = "qwen3_tts_talker_code_predictor";
+        public string ModelType { get; init; } = "qwen3_tts_talker_code_predictor";
 
         /// <summary>
         /// Filename of the ONNX code predictor model.
         /// </summary>
         [JsonPropertyName("filename")]
-        public string Filename { get; set; } = "code_predictor.onnx";
+        public string Filename { get; init; } = "code_predictor.onnx";
 
         /// <summary>
         /// Whether the attention projections have a bias.
         /// </summary>
         [JsonPropertyName("attention_bias")]
-        public bool AttentionBias { get; set; } = false;
+        public bool AttentionBias { get; init; } = false;
 
         /// <summary>
         /// Attention dropout used in training. Informational.
         /// </summary>
         [JsonPropertyName("attention_dropout")]
-        public float AttentionDropout { get; set; }
+        public float AttentionDropout { get; init; }
 
         /// <summary>
         /// Attention head dimension.
         /// </summary>
         [JsonPropertyName("head_dim")]
-        public int HeadDim { get; set; } = 128;
+        public int HeadDim { get; init; } = 128;
 
         /// <summary>
         /// Activation function name. Informational.
         /// </summary>
         [JsonPropertyName("hidden_act")]
-        public string HiddenAct { get; set; } = "silu";
+        public string HiddenAct { get; init; } = "silu";
 
         /// <summary>
         /// Hidden size of the code predictor.
         /// </summary>
         [JsonPropertyName("hidden_size")]
-        public int HiddenSize { get; set; } = 1024;
+        public int HiddenSize { get; init; } = 1024;
 
         /// <summary>
         /// Weight initializer range used in training. Informational.
         /// </summary>
         [JsonPropertyName("initializer_range")]
-        public float InitializerRange { get; set; } = 0.02f;
+        public float InitializerRange { get; init; } = 0.02f;
 
         /// <summary>
         /// Intermediate (FFN) size of the code predictor.
         /// </summary>
         [JsonPropertyName("intermediate_size")]
-        public int IntermediateSize { get; set; } = 3072;
+        public int IntermediateSize { get; init; } = 3072;
 
         /// <summary>
         /// Attention type of each layer. Informational.
         /// </summary>
         [JsonPropertyName("layer_types")]
-        public string[]? LayerTypes { get; set; }
+        [JsonConverter(typeof(ReadOnlyListConverter<string>))]
+        public IReadOnlyList<string>? LayerTypes { get; init; }
 
         /// <summary>
         /// Maximum number of positions the code predictor supports.
         /// </summary>
         [JsonPropertyName("max_position_embeddings")]
-        public int MaxPositionEmbeddings { get; set; } = 65536;
+        public int MaxPositionEmbeddings { get; init; } = 65536;
 
         /// <summary>
         /// Number of layers that use sliding window attention when it is on. Informational.
         /// </summary>
         [JsonPropertyName("max_window_layers")]
-        public int MaxWindowLayers { get; set; } = 28;
+        public int MaxWindowLayers { get; init; } = 28;
 
         /// <summary>
         /// Number of attention heads.
         /// </summary>
         [JsonPropertyName("num_attention_heads")]
-        public int NumAttentionHeads { get; set; } = 16;
+        public int NumAttentionHeads { get; init; } = 16;
 
         /// <summary>
         /// Number of codebooks per audio frame.
         /// </summary>
         [JsonPropertyName("num_code_groups")]
-        public int NumCodeGroups { get; set; } = 16;
+        public int NumCodeGroups { get; init; } = 16;
 
         /// <summary>
         /// Number of transformer layers.
         /// </summary>
         [JsonPropertyName("num_hidden_layers")]
-        public int NumHiddenLayers { get; set; } = 5;
+        public int NumHiddenLayers { get; init; } = 5;
 
         /// <summary>
         /// Number of key and value heads (grouped query attention).
         /// </summary>
         [JsonPropertyName("num_key_value_heads")]
-        public int NumKeyValueHeads { get; set; } = 8;
+        public int NumKeyValueHeads { get; init; } = 8;
 
         /// <summary>
         /// Epsilon of the RMS norm layers.
         /// </summary>
         [JsonPropertyName("rms_norm_eps")]
-        public float RmsNormEps { get; set; } = 1e-06f;
+        public float RmsNormEps { get; init; } = 1e-06f;
 
         /// <summary>
         /// Rotary embedding scaling settings as read from config.json. Informational.
         /// </summary>
         [JsonPropertyName("rope_scaling")]
-        public object? RopeScaling { get; set; }
+        public object? RopeScaling { get; init; }
 
         /// <summary>
         /// Rotary embedding base frequency.
         /// </summary>
         [JsonPropertyName("rope_theta")]
-        public int RopeTheta { get; set; } = 1000000;
+        public int RopeTheta { get; init; } = 1000000;
 
         /// <summary>
         /// Sliding attention window size, or null when the model uses full attention.
         /// </summary>
         [JsonPropertyName("sliding_window")]
-        public int? SlidingWindow { get; set; }
+        public int? SlidingWindow { get; init; }
 
         /// <summary>
         /// Whether the model uses a KV cache. Informational.
         /// </summary>
         [JsonPropertyName("use_cache")]
-        public bool UseCache { get; set; } = true;
+        public bool UseCache { get; init; } = true;
 
         /// <summary>
         /// Whether sliding window attention is on.
         /// </summary>
         [JsonPropertyName("use_sliding_window")]
-        public bool UseSlidingWindow { get; set; } = false;
+        public bool UseSlidingWindow { get; init; } = false;
 
         /// <summary>
         /// Codebook size of the code predictor output.
         /// </summary>
         [JsonPropertyName("vocab_size")]
-        public int VocabSize { get; set; } = 2048;
+        public int VocabSize { get; init; } = 2048;
     }
 
     /// <summary>
@@ -729,55 +732,55 @@ public class Qwen3TTSConfig
         /// Embedding dimension (1024 for 0.6B, 2048 for 1.7B).
         /// </summary>
         [JsonPropertyName("enc_dim")]
-        public int EncoderDimension { get; set; } = 1024;
+        public int EncoderDimension { get; init; } = 1024;
 
         /// <summary>
         /// Audio sample rate for speaker encoder (24000 Hz).
         /// </summary>
         [JsonPropertyName("sample_rate")]
-        public int SampleRate { get; set; } = 24000;
+        public int SampleRate { get; init; } = 24000;
 
         /// <summary>
         /// Filename of the ONNX speaker encoder model.
         /// </summary>
         [JsonPropertyName("filename")]
-        public string Filename { get; set; } = "speaker_encoder.onnx";
+        public string Filename { get; init; } = "speaker_encoder.onnx";
 
         /// <summary>
         /// FFT size for mel spectrogram.
         /// </summary>
         [JsonIgnore]
-        public int NFft { get; set; } = 1024;
+        public int NFft { get; init; } = 1024;
 
         /// <summary>
         /// Hop length for mel spectrogram.
         /// </summary>
         [JsonIgnore]
-        public int HopSize { get; set; } = 256;
+        public int HopSize { get; init; } = 256;
 
         /// <summary>
         /// Window size for mel spectrogram.
         /// </summary>
         [JsonIgnore]
-        public int WinSize { get; set; } = 1024;
+        public int WinSize { get; init; } = 1024;
 
         /// <summary>
         /// Number of mel filterbank channels.
         /// </summary>
         [JsonIgnore]
-        public int NumMels { get; set; } = 128;
+        public int NumMels { get; init; } = 128;
 
         /// <summary>
         /// Minimum frequency for mel spectrogram.
         /// </summary>
         [JsonIgnore]
-        public float FMin { get; set; } = 0.0f;
+        public float FMin { get; init; } = 0.0f;
 
         /// <summary>
         /// Maximum frequency for mel spectrogram.
         /// </summary>
         [JsonIgnore]
-        public float FMax { get; set; } = 12000.0f;
+        public float FMax { get; init; } = 12000.0f;
 
         /// <summary>
         /// Speaker encoder defaults for the 0.6B model.
@@ -792,11 +795,11 @@ public class Qwen3TTSConfig
 }
 
 /// <summary>
-/// Converts dictionary keys to lowercase during deserialization.
+/// Reads a dictionary with lowercase keys into a read-only dictionary.
 /// </summary>
-internal class LowercaseKeyDictionaryConverter : JsonConverter<Dictionary<string, int>>
+internal class LowercaseKeyDictionaryConverter : JsonConverter<IReadOnlyDictionary<string, int>>
 {
-    public override Dictionary<string, int>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override IReadOnlyDictionary<string, int>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
             return null;
@@ -809,7 +812,7 @@ internal class LowercaseKeyDictionaryConverter : JsonConverter<Dictionary<string
         while (reader.Read())
         {
             if (reader.TokenType == JsonTokenType.EndObject)
-                return dictionary;
+                return dictionary.AsReadOnly();
 
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException("Expected property name");
@@ -825,7 +828,7 @@ internal class LowercaseKeyDictionaryConverter : JsonConverter<Dictionary<string
         throw new JsonException("Unexpected end of JSON");
     }
 
-    public override void Write(Utf8JsonWriter writer, Dictionary<string, int> value, JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<string, int> value, JsonSerializerOptions options)
     {
         writer.WriteStartObject();
         foreach (var kvp in value)
@@ -837,11 +840,11 @@ internal class LowercaseKeyDictionaryConverter : JsonConverter<Dictionary<string
 }
 
 /// <summary>
-/// Converts dictionary keys to lowercase and handles various value types during deserialization.
+/// Reads a dictionary with lowercase keys and string, number or boolean values into a read-only dictionary.
 /// </summary>
-internal class LowercaseKeyObjectDictionaryConverter : JsonConverter<Dictionary<string, object>>
+internal class LowercaseKeyObjectDictionaryConverter : JsonConverter<IReadOnlyDictionary<string, object>>
 {
-    public override Dictionary<string, object>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override IReadOnlyDictionary<string, object>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.Null)
             return null;
@@ -854,7 +857,7 @@ internal class LowercaseKeyObjectDictionaryConverter : JsonConverter<Dictionary<
         while (reader.Read())
         {
             if (reader.TokenType == JsonTokenType.EndObject)
-                return dictionary;
+                return dictionary.AsReadOnly();
 
             if (reader.TokenType != JsonTokenType.PropertyName)
                 throw new JsonException("Expected property name");
@@ -878,7 +881,7 @@ internal class LowercaseKeyObjectDictionaryConverter : JsonConverter<Dictionary<
         throw new JsonException("Unexpected end of JSON");
     }
 
-    public override void Write(Utf8JsonWriter writer, Dictionary<string, object> value, JsonSerializerOptions options)
+    public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<string, object> value, JsonSerializerOptions options)
     {
         writer.WriteStartObject();
         foreach (var kvp in value)
@@ -888,4 +891,16 @@ internal class LowercaseKeyObjectDictionaryConverter : JsonConverter<Dictionary<
         }
         writer.WriteEndObject();
     }
+}
+
+/// <summary>
+/// Reads a JSON array into a read-only list.
+/// </summary>
+internal class ReadOnlyListConverter<T> : JsonConverter<IReadOnlyList<T>>
+{
+    public override IReadOnlyList<T>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        JsonSerializer.Deserialize<List<T>>(ref reader, options)?.AsReadOnly();
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<T> value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, value.ToArray(), options);
 }
