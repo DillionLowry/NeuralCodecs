@@ -86,7 +86,8 @@ public partial class ChatterboxTokenizer
     private readonly Dictionary<string, int> _addedTokens;
     // Merge rank by pair. A lower rank merges first; a pair listed twice keeps its first rank.
     private readonly Dictionary<(string Left, string Right), int> _mergeRanks;
-    private Regex? _addedTokenRegex;
+    // Null when the tokenizer has no added tokens.
+    private readonly Regex? _addedTokenRegex;
     private readonly Regex _preTokenizeRegex;
 
     /// <summary>
@@ -153,6 +154,15 @@ public partial class ChatterboxTokenizer
         LoadVocabulary(tokenizerData);
         LoadAddedTokens(tokenizerData);
         LoadMergeRules(tokenizerData);
+
+        // Longer tokens are matched first so overlapping names resolve correctly. An empty pattern
+        // would match between every character.
+        if (_addedTokens.Count > 0)
+        {
+            _addedTokenRegex = new Regex(
+                string.Join("|", _addedTokens.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape)),
+                RegexOptions.Compiled);
+        }
 
         if (VocabSize > 40000)
         {
@@ -350,17 +360,12 @@ public partial class ChatterboxTokenizer
     }
 
     /// <summary>
-    /// Splits text around added tokens such as [laughter], which must stay atomic. Longer tokens
-    /// are matched first so overlapping names resolve correctly.
+    /// Splits text around added tokens such as [laughter], which must stay atomic.
     /// </summary>
     private IEnumerable<(string Segment, bool IsAddedToken)> SplitOnAddedTokens(string text)
     {
-        _addedTokenRegex ??= new Regex(
-            string.Join("|", _addedTokens.Keys.OrderByDescending(k => k.Length).Select(Regex.Escape)),
-            RegexOptions.Compiled);
-
         var position = 0;
-        foreach (Match match in _addedTokenRegex.Matches(text))
+        foreach (Match match in (IEnumerable<Match>?)_addedTokenRegex?.Matches(text) ?? [])
         {
             if (match.Index > position)
                 yield return (text[position..match.Index], false);

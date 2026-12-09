@@ -8,6 +8,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
 using NeuralCodecs.Onnx.Text;
+using System.Diagnostics;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -33,6 +34,15 @@ namespace NeuralCodecs.Onnx.Models;
 /// Standard decodes greedily by default, as the reference ONNX script does. Turbo samples by
 /// default. See <see cref="DefaultOptions"/>.
 /// <para>
+/// <see cref="SamplingOptions.Seed"/> fixes the speech tokens, not the audio. The conditional
+/// decoder exports contain random operators without a seed, so the samples differ between runs.
+/// </para>
+/// <para>
+/// The sampling order follows the ONNX model card scripts: repetition penalty, then temperature
+/// and the filters. The upstream Python Turbo pipeline applies the penalty last, so its sampled
+/// tokens differ.
+/// </para>
+/// <para>
 /// Thread safety: an instance is safe for concurrent use. Each generation keeps its own buffers,
 /// I/O binding and random number generator, and model steps of different generations run in
 /// parallel. <see cref="Dispose"/> may be called while generations run on other threads: it waits
@@ -46,6 +56,13 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     // The exports cap their prompt tokens and features at 10 s themselves, but compute the speaker
     // embedding from the whole input.
     private const int MaxReferenceSeconds = 10;
+
+    // The shortest reference at 24 kHz for which the published speech encoders return finite
+    // speaker embeddings. Shorter input fails inside the encoder or yields NaN.
+    private const int MinReferenceSamples = 1079;
+
+    // The upstream Python Turbo pipeline requires a longer reference than this.
+    private const int RecommendedReferenceSeconds = 5;
 
     private InferenceSession? _speechEncoderSession;
     private InferenceSession? _embedTokensSession;
@@ -101,7 +118,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// Thrown when <paramref name="modelDirectory"/> is null or empty.
     /// </exception>
     /// <exception cref="LoadException">
-    /// Thrown when the model directory is not found or model loading fails.
+    /// Thrown when the model directory is not found, a graph or tokenizer.json is missing, the
+    /// graphs do not match config.json, or model loading fails.
     /// </exception>
     public Chatterbox(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null)
     {
@@ -122,7 +140,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             _languageModelPath = Path.Combine(onnxDir, "language_model.onnx");
             _conditionalDecoderPath = Path.Combine(onnxDir, "conditional_decoder.onnx");
 
-            ValidateModelFiles();
+            var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
+            ValidateModelFiles(tokenizerPath);
 
             _sessionManager = new OnnxSessionManager(runtimeOptions, new OnnxRuntimeOptions
             {
@@ -136,7 +155,10 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             _languageModelSession = _sessionManager.CreateSession(_languageModelPath);
             _conditionalDecoderSession = _sessionManager.CreateSession(_conditionalDecoderPath);
 
-            _tokenizer = InitializeTokenizer(modelDirectory);
+            if (!MatchesVariant(_embedTokensSession, _config))
+                throw new LoadException(VariantMismatch(_config), "Chatterbox", modelDirectory);
+
+            _tokenizer = LoadTokenizer(tokenizerPath);
         }
         catch (Exception ex)
         {
@@ -158,10 +180,15 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// <param name="embedTokens">The ONNX session for token embedding.</param>
     /// <param name="languageModel">The ONNX session for language model inference.</param>
     /// <param name="conditionalDecoder">The ONNX session for conditional audio decoding.</param>
-    /// <param name="tokenizer">The tokenizer for text encoding.</param>
+    /// <param name="tokenizer">
+    /// The tokenizer for text encoding. Without one, every generation method fails.
+    /// </param>
     /// <param name="config">The Chatterbox model configuration.</param>
     /// <param name="ownsSessions">Whether this instance disposes the sessions. Defaults to true.</param>
     /// <exception cref="ArgumentNullException">Thrown when required sessions or configuration are null.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="embedTokens"/> does not belong to the variant of <paramref name="config"/>.
+    /// </exception>
     public Chatterbox(
         InferenceSession speechEncoder,
         InferenceSession embedTokens,
@@ -178,6 +205,9 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         _tokenizer = tokenizer;
         _config = config ?? throw new ArgumentNullException(nameof(config));
 
+        if (!MatchesVariant(embedTokens, config))
+            throw new ArgumentException(VariantMismatch(config), nameof(embedTokens));
+
         _speechEncoderPath = string.Empty;
         _embedTokensPath = string.Empty;
         _languageModelPath = string.Empty;
@@ -186,15 +216,22 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         _ownsSessions = ownsSessions;
     }
 
+    // Standard's embed_tokens takes positions and Turbo's takes only ids.
+    private static bool MatchesVariant(InferenceSession embedTokens, ChatterboxConfig config) =>
+        embedTokens.InputMetadata.ContainsKey("position_ids") != config.IsTurbo;
+
+    private static string VariantMismatch(ChatterboxConfig config) =>
+        $"The embed_tokens graph does not match the {config.Version} configuration. Check that config.json belongs to these graphs.";
+
     /// <summary>
-    /// Validates that all required ONNX model files exist in the expected locations.
+    /// Validates that the ONNX graphs and tokenizer.json exist in the expected locations.
     /// </summary>
     /// <exception cref="FileNotFoundException">
     /// Thrown when one or more required model files are missing.
     /// </exception>
-    private void ValidateModelFiles()
+    private void ValidateModelFiles(string tokenizerPath)
     {
-        var requiredFiles = new[] { _speechEncoderPath, _embedTokensPath, _languageModelPath, _conditionalDecoderPath };
+        var requiredFiles = new[] { _speechEncoderPath, _embedTokensPath, _languageModelPath, _conditionalDecoderPath, tokenizerPath };
         var missingFiles = requiredFiles.Where(file => !File.Exists(file)).ToArray();
 
         if (missingFiles.Any())
@@ -202,17 +239,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     }
 
     /// <summary>
-    /// Initializes the tokenizer from the model directory if available.
+    /// Loads tokenizer.json.
     /// </summary>
-    /// <param name="modelDirectory">The model directory to search for tokenizer.json.</param>
-    /// <returns>The initialized tokenizer, or null if tokenizer.json is not in the directory.</returns>
-    /// <exception cref="LoadException">tokenizer.json exists but could not be loaded.</exception>
-    private static ChatterboxTokenizer? InitializeTokenizer(string modelDirectory)
+    /// <exception cref="LoadException">The file could not be loaded.</exception>
+    private static ChatterboxTokenizer LoadTokenizer(string tokenizerPath)
     {
-        var tokenizerPath = Path.Combine(modelDirectory, "tokenizer.json");
-        if (!File.Exists(tokenizerPath))
-            return null;
-
         try
         {
             return new ChatterboxTokenizer(tokenizerPath);
@@ -254,7 +285,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// </summary>
     /// <exception cref="ArgumentException">
     /// The text is empty, or too long for the model's positions together with <see
-    /// cref="ChatterboxGenerationOptions.MaxNewTokens"/>.
+    /// cref="ChatterboxGenerationOptions.MaxNewTokens"/>, or the reference voice is too short to
+    /// encode.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="FileNotFoundException">The reference voice file does not exist.</exception>
@@ -288,7 +320,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// and encoded once, for the first group.
     /// </summary>
     /// <exception cref="ArgumentException">
-    /// The text is empty, or no voice is set on an instance created from sessions.
+    /// The text is empty, or no voice is set on an instance created from sessions. A reference
+    /// voice that is too short to encode is reported during enumeration.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="FileNotFoundException">The reference voice file does not exist.</exception>
@@ -376,8 +409,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     {
         if (_tokenizer == null)
         {
-            throw new InvalidOperationException(
-                "Chatterbox has no tokenizer: tokenizer.json was not in the model directory and none was passed to the constructor.");
+            throw new InvalidOperationException("Chatterbox has no tokenizer: none was passed to the constructor.");
         }
 
         return _tokenizer.EncodeForGeneration(text);
@@ -422,22 +454,39 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// </param>
     /// <remarks>
     /// The audio is resampled to the model's sample rate and mixed to mono. Loudness is measured on
-    /// the whole file, then the first 10 seconds are kept, in the order upstream uses.
+    /// the whole file, then the first 10 seconds are kept, in the order upstream uses. A silent
+    /// reference or one under 5 seconds is encoded, and a trace warning reports it.
     /// </remarks>
     /// <exception cref="FileNotFoundException">Thrown when the target voice file is not found.</exception>
-    /// <exception cref="CodecException">Thrown when the loaded audio is empty.</exception>
+    /// <exception cref="ArgumentException">The audio is too short to encode.</exception>
     private VoiceConditioning PrepareVoice(ChatterboxGenerationOptions options)
     {
         var targetVoicePath = LocateVoice(options);
 
         var samples = AudioFile.Load(targetVoicePath, _config.SampleRate);
-        if (samples.Length == 0)
+        if (samples.Length < MinReferenceSamples)
         {
-            throw new CodecException("Loaded audio file is empty", "Chatterbox", CodecOperation.Encoding);
+            throw new ArgumentException(
+                $"The reference voice {targetVoicePath} is too short: it has {samples.Length} samples at {_config.SampleRate} Hz, " +
+                $"and the speech encoder needs at least {MinReferenceSamples}.", nameof(options));
         }
 
-        if (OptionChecks.Required(options.NormalizeLoudness))
-            Loudness.Normalize(samples, _config.SampleRate, OptionChecks.Required(options.TargetLoudnessLufs));
+        if (samples.Length <= (long)RecommendedReferenceSeconds * _config.SampleRate)
+        {
+            Trace.TraceWarning(
+                $"Chatterbox reference voice is {samples.Length / (double)_config.SampleRate:F1} s long. " +
+                $"Cloning quality is poor for references of {RecommendedReferenceSeconds} s or less.");
+        }
+
+        if (!samples.AsSpan().ContainsAnyExcept(0f))
+        {
+            Trace.TraceWarning("Chatterbox reference voice is silent.");
+        }
+        else if (OptionChecks.Required(options.NormalizeLoudness)
+            && Loudness.Normalize(samples, _config.SampleRate, OptionChecks.Required(options.TargetLoudnessLufs)) == 1f)
+        {
+            Trace.TraceWarning("Chatterbox could not measure the reference voice loudness, so it was not normalized.");
+        }
 
         var length = (int)Math.Min(samples.Length, (long)MaxReferenceSeconds * _config.SampleRate);
         var audioValues = new float[1, length];
@@ -548,7 +597,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         reachedLimit = GenerationLimit.WarnIfReached(
             "Chatterbox", CollectionsMarshal.AsSpan(generatedTokens)[1..], maxNewTokens, _config.StopSpeechToken);
 
-        return BuildDecoderTokens(CollectionsMarshal.AsSpan(generatedTokens), voice.PromptTokens);
+        return BuildDecoderTokens(CollectionsMarshal.AsSpan(generatedTokens), voice.PromptTokens, _config);
     }
 
     /// <summary>
@@ -593,8 +642,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// <returns>A 1D array of audio samples.</returns>
     /// <remarks>
     /// For exports that take <c>n_timesteps</c>, the decoder uses
-    /// <see cref="ChatterboxGenerationOptions.CfmSteps"/> steps. Published Turbo exports bake the
-    /// timestep schedule into the graph.
+    /// <see cref="ChatterboxGenerationOptions.CfmSteps"/> steps. The published Standard and Turbo
+    /// exports have no such input and bake the timestep schedule into the graph.
     /// </remarks>
     private float[] DecodeToAudio(long[] speechTokens, VoiceConditioning voice, ChatterboxGenerationOptions options)
     {
@@ -611,7 +660,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
                 ["speaker_embeddings"] = embeddings,
                 ["speaker_features"] = features
             };
-            if (_config.UseMeanflow && session.InputMetadata.ContainsKey("n_timesteps"))
+            if (session.InputMetadata.ContainsKey("n_timesteps"))
                 inputs["n_timesteps"] = timesteps;
             return inputs;
         }, outputs => Squeeze(ToFloat2D(outputs[0])));
@@ -902,7 +951,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             }
             catch
             {
-                foreach (var output in outputs.Skip(index + 1))
+                // The first output (logits) is disposed by its own using block.
+                foreach (var output in outputs.Skip(Math.Max(index + 1, 1)))
                     output.Dispose();
                 throw;
             }
@@ -996,27 +1046,29 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     /// </summary>
     /// <param name="generatedTokens">All generated tokens, starting with the start token.</param>
     /// <param name="promptTokens">The voice's prompt tokens.</param>
+    /// <param name="config">The model's special tokens and variant.</param>
     /// <remarks>
     /// Skips the start token at index 0 and stops at the stop token. Tokens outside the speech
     /// vocabulary (StartSpeechToken and above, which the language model can still produce) are
-    /// dropped, as upstream does for both models, and Turbo gets three silence tokens at the end.
+    /// dropped, as the upstream Python pipelines do. The ONNX model card scripts do not filter
+    /// them. Turbo gets three silence tokens at the end.
     /// </remarks>
-    private long[] BuildDecoderTokens(ReadOnlySpan<long> generatedTokens, long[] promptTokens)
+    internal static long[] BuildDecoderTokens(ReadOnlySpan<long> generatedTokens, long[] promptTokens, ChatterboxConfig config)
     {
         var speech = generatedTokens[1..];
-        var stop = speech.IndexOf(_config.StopSpeechToken);
+        var stop = speech.IndexOf(config.StopSpeechToken);
         if (stop >= 0)
             speech = speech[..stop];
 
         var tokens = new List<long>(promptTokens.Length + speech.Length + 3);
         foreach (var token in promptTokens)
         {
-            if (token < _config.StartSpeechToken)
+            if (token < config.StartSpeechToken)
                 tokens.Add(token);
         }
         foreach (var token in speech)
         {
-            if (token < _config.StartSpeechToken)
+            if (token < config.StartSpeechToken)
                 tokens.Add(token);
         }
 
@@ -1024,11 +1076,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
         if (tokens.Count == 0)
             tokens.Add(0);
 
-        if (IsTurbo)
+        if (config.IsTurbo)
         {
-            tokens.Add(_config.SilenceToken);
-            tokens.Add(_config.SilenceToken);
-            tokens.Add(_config.SilenceToken);
+            tokens.Add(config.SilenceToken);
+            tokens.Add(config.SilenceToken);
+            tokens.Add(config.SilenceToken);
         }
 
         return [.. tokens];

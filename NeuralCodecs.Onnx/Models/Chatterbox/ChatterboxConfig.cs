@@ -88,7 +88,7 @@ public sealed record ChatterboxConfig
     /// <summary>Silence token, appended three times before Turbo decodes.</summary>
     public long SilenceToken { get; init; } = 4299;
 
-    /// <summary>Whether the decoder is a meanflow model that takes a step count (Turbo).</summary>
+    /// <summary>Whether the decoder is a meanflow model (Turbo).</summary>
     public bool UseMeanflow { get; init; }
 
     /// <summary>Whether this is the Turbo variant.</summary>
