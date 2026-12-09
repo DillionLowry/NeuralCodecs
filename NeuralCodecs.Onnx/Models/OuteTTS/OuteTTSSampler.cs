@@ -48,17 +48,24 @@ internal sealed class OuteTTSSampler
     /// <param name="sequence">
     /// Every token so far, prompt included. The penalty window is taken from its end.
     /// </param>
-    public int Next(Tensor logits, ReadOnlySpan<int> sequence)
+    /// <param name="blocked">Token ids that cannot be picked.</param>
+    public int Next(Tensor logits, ReadOnlySpan<int> sequence, ReadOnlySpan<int> blocked = default)
     {
         var row = LastRow(logits);
-        return Next(row, sequence);
+        return Next(row, sequence, blocked);
     }
 
     /// <summary>
     /// Picks the next token from one row of logits. The row is modified.
     /// </summary>
-    internal int Next(Span<float> row, ReadOnlySpan<int> sequence)
+    internal int Next(Span<float> row, ReadOnlySpan<int> sequence, ReadOnlySpan<int> blocked = default)
     {
+        foreach (var token in blocked)
+        {
+            if ((uint)token < (uint)row.Length)
+                row[token] = float.NegativeInfinity;
+        }
+
         ApplyRepetitionPenalty(row, sequence);
 
         if (!_doSample || _temperature <= 0f)

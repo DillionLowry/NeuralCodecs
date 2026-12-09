@@ -40,6 +40,11 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     public int? MaxNewTokens { get; init; }
 
     /// <summary>Fewest tokens generated after the prompt before an end token is allowed. Default: 0.</summary>
+    /// <remarks>
+    /// The C# sampler (see <see cref="RepetitionPenaltyRange"/>) blocks the end-of-sequence and
+    /// audio end tokens until this many tokens exist. GenAI's search blocks only the export's
+    /// end-of-sequence tokens, so the audio end token can still stop it earlier.
+    /// </remarks>
     public int? MinNewTokens { get; init; }
 
     /// <summary>

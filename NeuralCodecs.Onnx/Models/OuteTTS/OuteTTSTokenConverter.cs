@@ -169,53 +169,6 @@ internal static class OuteTTSTokenConverter
     }
 
     /// <summary>
-    /// Converts a flat span of DAC codes to an OrtValue collection.
-    /// </summary>
-    /// <param name="dacCodes">DAC codes as flat ReadOnlySpan of ints</param>
-    /// <param name="batchSize">Batch dimension size (typically 1)</param>
-    /// <param name="numCodebooks">Number of codebooks (must be 2 for OuteTTS)</param>
-    /// <param name="timeSteps">Number of time steps</param>
-    /// <returns>Collection of OrtValue objects</returns>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static ReadOnlyCollection<OrtValue> ConvertIntSpanToDacCodes(
-        ReadOnlySpan<int> dacCodes,
-        int batchSize = 1,
-        int numCodebooks = NUM_CODEBOOKS,
-        int timeSteps = -1)
-    {
-        if (numCodebooks != NUM_CODEBOOKS)
-            throw new ArgumentException($"Expected {NUM_CODEBOOKS} codebooks, got {numCodebooks}", nameof(numCodebooks));
-
-        if (timeSteps == -1)
-        {
-            timeSteps = dacCodes.Length / (batchSize * numCodebooks);
-        }
-
-        var expectedSize = batchSize * numCodebooks * timeSteps;
-        if (dacCodes.Length != expectedSize)
-        {
-            throw new ArgumentException(
-                $"Expected {expectedSize} elements for shape [{batchSize}, {numCodebooks}, {timeSteps}], got {dacCodes.Length}");
-        }
-
-        var longArray = new long[dacCodes.Length];
-        var dest = longArray.AsSpan();
-
-        for (int i = 0; i < dacCodes.Length; i++)
-        {
-            dest[i] = dacCodes[i];
-        }
-
-        var ortValue = OrtValue.CreateTensorValueFromMemory(
-            OrtMemoryInfo.DefaultInstance,
-            longArray.AsMemory(),
-            [batchSize, numCodebooks, timeSteps]
-        );
-
-        return new ReadOnlyCollection<OrtValue>([ortValue]);
-    }
-
-    /// <summary>
     /// Converts separate arrays for two codebooks to an OrtValue collection.
     /// </summary>
     /// <param name="c1Codes">Codebook 1 codes (size: timeSteps)</param>
@@ -250,27 +203,6 @@ internal static class OuteTTSTokenConverter
         );
 
         return new ReadOnlyCollection<OrtValue>([ortValue]);
-    }
-
-    /// <summary>
-    /// Validates token IDs are within the OuteTTS audio token ranges.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static bool ValidateTokens(ReadOnlySpan<long> tokenIds)
-    {
-        foreach (var token in tokenIds)
-        {
-            if ((token >= C1_TOKEN_START && token <= C1_TOKEN_END) ||
-                (token >= C2_TOKEN_START && token <= C2_TOKEN_END))
-            {
-                continue;
-            }
-            else if (token >= C1_TOKEN_START)
-            {
-                return false;
-            }
-        }
-        return true;
     }
 
     /// <summary>
