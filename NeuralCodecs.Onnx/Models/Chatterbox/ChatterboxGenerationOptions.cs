@@ -8,6 +8,8 @@ namespace NeuralCodecs.Onnx.Models;
 /// script does, with temperature 0.8, top-k 50, top-p 0.9 and repetition penalty 1.2 for
 /// sampling. Turbo samples with temperature 0.8, top-k 1000, top-p 0.95, repetition penalty 1.2
 /// and 2 decoder steps, and normalizes the reference voice to -27 LUFS.
+/// <see cref="SamplingOptions.Seed"/> fixes the speech tokens. The audio still differs between
+/// runs, because the decoder exports draw unseeded noise.
 /// </summary>
 public sealed record ChatterboxGenerationOptions : SamplingOptions
 {
@@ -58,8 +60,9 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
     public double? TargetLoudnessLufs { get; init; }
 
     /// <summary>
-    /// Number of CFM decoder steps, for exports that take <c>n_timesteps</c>. Published Turbo
-    /// exports bake the schedule into the graph. Default: 10 for Standard, 2 for Turbo.
+    /// Number of CFM decoder steps, for exports that take <c>n_timesteps</c>. It has no effect on
+    /// the published Standard and Turbo exports, which bake the schedule into the graph.
+    /// Default: 10 for Standard, 2 for Turbo.
     /// </summary>
     public int? CfmSteps { get; init; }
 
