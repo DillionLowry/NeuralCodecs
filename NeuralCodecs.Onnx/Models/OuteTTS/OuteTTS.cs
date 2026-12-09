@@ -30,6 +30,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     private readonly Model _model;
     private readonly Microsoft.ML.OnnxRuntimeGenAI.Tokenizer _tokenizer;
     private readonly int[] _endTokenIds;
+    // Every token that ends generation, blocked by the C# sampler until MinNewTokens are generated.
+    private readonly int[] _stopTokenIds;
     // Holds the decoder, and the encoder when one was given.
     private readonly DAC _dac;
     private readonly bool _hasEncoder;
@@ -93,6 +95,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
             _model = GenAiModelLoader.Load(modelPath, runtimeOptions);
             _tokenizer = new Microsoft.ML.OnnxRuntimeGenAI.Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
+            _stopTokenIds = [.. _endTokenIds.Append(OuteTTSSpecialTokens.EosTokenId).Append(OuteTTSSpecialTokens.AudioEndTokenId).Distinct()];
             _dac = _hasEncoder
                 ? new DAC(dacEncoderPath!, dacDecoderPath, config: DACConfig.DACSpeech, runtimeOptions: runtimeOptions)
                 : new DAC(dacDecoderPath, config: DACConfig.DACSpeech, runtimeOptions: runtimeOptions);
@@ -287,7 +290,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// <summary>
     /// Generation loop that samples each token in C# with <see cref="OuteTTSSampler"/>, so min-p
     /// and the windowed repetition penalty apply. Each step reads the logits, picks a token, and
-    /// appends it, which runs the model for the next step.
+    /// appends it, which runs the model for the next step. End tokens cannot be picked until
+    /// <see cref="OuteTTSGenerationOptions.MinNewTokens"/> tokens exist.
     /// </summary>
     /// <param name="generator">Generator with the prompt appended.</param>
     /// <param name="options">Merged options.</param>
@@ -297,6 +301,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         Generator generator, OuteTTSGenerationOptions options, int maxLength, CancellationToken cancellationToken)
     {
         var sampler = new OuteTTSSampler(options);
+        var minNewTokens = OptionChecks.Required(options.MinNewTokens);
         var tokens = new List<long>(4096);
         Span<int> next = stackalloc int[1];
 
@@ -306,7 +311,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
             int token;
             using (var logits = generator.GetOutput("logits"))
-                token = sampler.Next(logits, generator.GetSequence(0));
+                token = sampler.Next(logits, generator.GetSequence(0),
+                    tokens.Count < minNewTokens ? _stopTokenIds : default);
 
             // End tokens are not returned, as in GenerateTokensOptimized.
             if (token == OuteTTSSpecialTokens.EosTokenId || Array.IndexOf(_endTokenIds, token) >= 0)
@@ -398,7 +404,8 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     #region Audio Token Extraction
 
     /// <summary>
-    /// Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;= OuteTTSTokenConverter.AUDIO_TOKEN_OFFSET.
+    /// Extracts only audio tokens from a sequence of tokens: c1 tokens 128256-129279 and c2 tokens
+    /// 129281-130304.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlyMemory<long> allTokens)
