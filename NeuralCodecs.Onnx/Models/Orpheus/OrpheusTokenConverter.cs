@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -35,6 +36,24 @@ internal static class OrpheusTokenConverter
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static OrtValue[] ConvertTokensToSnacCodes(ReadOnlySpan<long> tokenIds)
     {
+        if (TryConvertTokensToSnacCodes(tokenIds, out var values, out string? error))
+            return values;
+        throw new ArgumentException(error, nameof(tokenIds));
+    }
+
+    /// <summary>
+    /// Converts tokens as <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/> does, but
+    /// returns false instead of throwing when no complete frame with valid codes remains.
+    /// </summary>
+    /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
+    /// <param name="values">The SNAC codes at the three levels, when the result is true.</param>
+    /// <param name="error">Why no codes were produced, when the result is false.</param>
+    public static bool TryConvertTokensToSnacCodes(
+        ReadOnlySpan<long> tokenIds,
+        [NotNullWhen(true)] out OrtValue[]? values,
+        [NotNullWhen(false)] out string? error)
+    {
+        values = null;
         int audioCount = 0;
         foreach (var token in tokenIds)
         {
@@ -43,15 +62,17 @@ internal static class OrpheusTokenConverter
         }
 
         if (audioCount == 0)
-            throw new ArgumentException("No audio tokens found in input", nameof(tokenIds));
+        {
+            error = "No audio tokens found in input";
+            return false;
+        }
 
         int numFrames = audioCount / TOKENS_PER_FRAME;
 
         if (numFrames == 0)
         {
-            throw new ArgumentException(
-                $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {audioCount}.",
-                nameof(tokenIds));
+            error = $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {audioCount}.";
+            return false;
         }
 
         // The OrtValues pin these arrays, so they are allocated rather than rented.
@@ -83,12 +104,17 @@ internal static class OrpheusTokenConverter
         }
 
         if (validFrames == 0)
-            throw new ArgumentException($"None of the {numFrames} frames has valid SNAC codes.", nameof(tokenIds));
+        {
+            error = $"None of the {numFrames} frames has valid SNAC codes.";
+            return false;
+        }
 
         if (validFrames < numFrames)
             Trace.TraceWarning($"Orpheus: skipped {numFrames - validFrames} of {numFrames} frames that contain a token for the wrong slot.");
 
-        return SnacFrames.CreateOrtValues(codes0, codes1, codes2, validFrames);
+        values = SnacFrames.CreateOrtValues(codes0, codes1, codes2, validFrames);
+        error = null;
+        return true;
     }
 
     public static OrtValue[] ConvertTokensToSnacCodes(long[] tokenIds)
