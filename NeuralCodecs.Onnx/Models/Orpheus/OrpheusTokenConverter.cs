@@ -7,9 +7,8 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Converts Orpheus TTS model tokens to SNAC audio codes. Orpheus is a Llama-3B based TTS model
-/// that generates audio tokens in groups of 7. These tokens must be redistributed into SNAC's
-/// 3-layer hierarchical structure.
+/// Converts Orpheus tokens to SNAC audio codes. Orpheus, a Llama-3B based TTS model, emits audio
+/// tokens in groups of 7. These are redistributed into SNAC's 3-layer hierarchy.
 /// </summary>
 /// <remarks>
 /// Audio tokens are those at or above <see cref="CODE_TOKEN_OFFSET"/>. The n-th audio token is
@@ -29,7 +28,7 @@ internal static class OrpheusTokenConverter
     /// frame is dropped, and frames with an invalid code are skipped.
     /// </summary>
     /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
-    /// <returns>Array of 3 OrtValue objects representing SNAC codes at hierarchical levels</returns>
+    /// <returns>Three OrtValues holding the SNAC codes at each hierarchy level</returns>
     /// <exception cref="ArgumentException">
     /// The tokens contain no complete frame, or no frame with valid codes.
     /// </exception>

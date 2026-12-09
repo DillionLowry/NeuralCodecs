@@ -13,9 +13,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// with a fourth.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
-/// keep their inputs and outputs per call. <see cref="Dispose()"/> waits for running calls, and calls
-/// that start afterwards throw <see cref="ObjectDisposedException"/>.
+/// Safe for concurrent use. Calls share the inference sessions but keep their own inputs and outputs.
+/// <see cref="Dispose()"/> waits for running calls. Calls that start after it throw
+/// <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
 {

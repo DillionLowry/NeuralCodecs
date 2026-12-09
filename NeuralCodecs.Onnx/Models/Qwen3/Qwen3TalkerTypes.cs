@@ -26,7 +26,7 @@ internal sealed record TalkerPrompt(
 }
 
 /// <summary>One sequence submitted to <see cref="Qwen3GenerationScheduler"/>, with its own completion, code chunks and cancellation.</summary>
-/// <remarks>The prompt tensors must stay valid until <see cref="Completion"/> has completed, so callers wait for it before they release them, including after a cancellation.</remarks>
+/// <remarks>The prompt tensors must stay valid until <see cref="Completion"/> completes. Callers wait for it before releasing them, including after a cancellation.</remarks>
 internal sealed class TalkerJob
 {
     private readonly TaskCompletionSource<(long[] Codes, int Frames, int Groups)> _completion =

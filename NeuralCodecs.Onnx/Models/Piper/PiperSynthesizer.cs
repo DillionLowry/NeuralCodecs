@@ -17,12 +17,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>Piper text-to-speech.</summary>
 /// <remarks>
 /// Thread safety: <see cref="Generate"/> and <see cref="GenerateStreamAsync"/> are safe for
-/// concurrent use. Each call keeps its own sentence queue and buffers, and the inference session is
-/// shared. <see cref="StartGeneration"/> and <see cref="TryGenerateNext"/> work on one sentence
-/// queue per instance, so call them from one thread at a time. <see cref="Dispose"/> waits for
-/// running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An
-/// open stream keeps the session alive until it is disposed, and its next sentence throws
-/// <see cref="ObjectDisposedException"/>.
+/// concurrent use. Each call has its own sentence queue and buffers and shares the inference session.
+/// <see cref="StartGeneration"/> and <see cref="TryGenerateNext"/> use one sentence queue per instance,
+/// so call them from one thread at a time. <see cref="Dispose"/> waits for running calls. Calls that
+/// start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the session alive
+/// until it is disposed, and its next sentence throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 {
@@ -222,8 +221,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     }
 
     /// <summary>
-    /// Default generation settings of this voice: speaker 0 and the length and noise scales from
-    /// the voice config. Unset values in the options passed to a generation method are taken from here.
+    /// Default generation settings: speaker 0 and the scales from the voice config. Unset values in
+    /// the options passed to a generation method are taken from here.
     /// </summary>
     public PiperGenerationOptions DefaultOptions { get; }
 
@@ -450,9 +449,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     }
 
     /// <summary>
-    /// Converts a second output holding the frames of each phoneme id (the VITS duration
-    /// <c>Ceil</c> tensor that upstream's alignment patch exposes) into sample counts. An output of
-    /// another type or size is not an alignment and gives none.
+    /// Converts a second output holding the frames of each phoneme id (the VITS duration <c>Ceil</c>
+    /// tensor exposed by upstream's alignment patch) into sample counts. An output of another type or
+    /// size is not an alignment and yields none.
     /// </summary>
     private int ReadAlignments(PiperSequence sequence, OrtValue output, int idCount)
     {
@@ -537,7 +536,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 
     /// <summary>
     /// Waits for running calls, then releases the session and run options. An open stream delays
-    /// the release until the stream is disposed.
+    /// the release until it is disposed.
     /// </summary>
     public void Dispose()
     {

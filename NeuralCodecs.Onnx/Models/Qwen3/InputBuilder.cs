@@ -120,8 +120,8 @@ namespace NeuralCodecs.Onnx.Models
                     languageId = dialectId;
                 }
 
-                // Build codec prefix - use MakeIds2DSmall for constant small arrays to avoid
-                // allocating a new long[] for each embed call.
+                // Build the codec prefix. MakeIds2DSmall avoids the
+                // allocation of a long[] per embed call.
                 OrtValue ce0;
                 if (languageId.HasValue)
                 {
@@ -263,7 +263,7 @@ namespace NeuralCodecs.Onnx.Models
             }
             catch
             {
-                // Release every intermediate and partial output; values already disposed are skipped.
+                // Release every intermediate and partial output. Values already disposed are skipped.
                 scope.DisposeAll();
                 throw;
             }
@@ -354,7 +354,7 @@ namespace NeuralCodecs.Onnx.Models
 
         /// <summary>
         /// Creates an ORT-allocated [rows, cols] int64 tensor from a stackalloc span. Copies the
-        /// span into ORT-owned memory - safe for stack-allocated sources and avoids pinning a
+        /// span into ORT-owned memory. This is safe for stack-allocated sources and avoids pinning a
         /// managed array for small constant-size id sequences.
         /// </summary>
         internal static OrtValue MakeIds2DFromSpan(ReadOnlySpan<long> ids, int rows, int cols)
@@ -377,7 +377,7 @@ namespace NeuralCodecs.Onnx.Models
 
         /// <summary>
         /// Creates a [1, end-start] int64 OrtValue by copying a sub-range of <paramref name="src"/>
-        /// into an ORT-allocated buffer. ORT-allocated memory is used so no managed array is pinned.
+        /// into an ORT-allocated buffer, so no managed array is pinned.
         /// </summary>
         private static OrtValue MakeIds2DOffset(long[] src, int start, int end)
         {

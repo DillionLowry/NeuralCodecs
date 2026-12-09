@@ -14,16 +14,16 @@ using GenAiTokenizer = Microsoft.ML.OnnxRuntimeGenAI.Tokenizer;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Nemotron 3.5 multilingual streaming ASR, running the ONNX export through the ONNX Runtime GenAI
-/// streaming processor. The model takes mono 16 kHz float PCM; <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>
+/// Nemotron 3.5 multilingual streaming ASR on the ONNX Runtime GenAI streaming processor.
+/// Input is mono float PCM at 16 kHz. <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>
 /// resamples other rates.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Each stream has its own encoder and
-/// decoder state, so several can be open and used on different threads at once, but one stream
-/// must be used from one thread at a time. Disposing the instance waits for running calls on its
-/// streams, then disposes the open streams, which hold native references to the model. Calls that
-/// start afterwards throw <see cref="ObjectDisposedException"/>.
+/// Thread safety: the instance is safe for concurrent use. Each stream has its own encoder and
+/// decoder state. Streams may run on different threads, but one stream must not be used from
+/// more than one thread at a time. Disposing the instance waits for running calls on its streams,
+/// then disposes the open streams, which hold native references to the model. Calls that start
+/// afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
 {
@@ -213,7 +213,7 @@ public sealed partial class NemotronAsrStream : IDisposable
     // Small writes are buffered, so bounded slices keep each completed chunk observable.
     private const int MaxPushSamples = 1600;
 
-    // Keeps the owner reachable while the stream is open: the native streaming processor holds a
+    // Keeps the owner alive while the stream is open. The native streaming processor holds a
     // plain reference to the model, so the model must outlive the stream.
     private readonly NemotronStreamingAsr _owner;
     private readonly TokenizerStream _tokenizerStream;
@@ -234,9 +234,9 @@ public sealed partial class NemotronAsrStream : IDisposable
         {
             _processor = new StreamingProcessor(model);
             // The export's genai_config enables Silero VAD by default. On CUDA, GenAI (confirmed through
-            // 0.20.0) crashes the process on the first chunk. SileroVadState wraps its host buffers with
-            // the model's device memory info and reads the outputs as host memory. VAD works on CPU, but
-            // it stays off on every device so a transcript does not depend on the execution provider.
+            // 0.20.0) crashes the process on the first chunk. SileroVadState wraps host buffers with the
+            // model's device memory info and reads outputs as host memory. VAD works on CPU, but it stays
+            // off on every device so transcripts do not depend on the execution provider.
             _processor.SetOption("use_vad", "false");
             _generatorParams = new GeneratorParams(model);
             _generator = new Generator(model, _generatorParams);

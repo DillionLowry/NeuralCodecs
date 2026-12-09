@@ -16,10 +16,9 @@ namespace NeuralCodecs.Onnx.Models;
 /// voice selection, batching, and long-text chunking.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
-/// keep their own inputs, buffers, run options and random number generator.
-/// <see cref="Dispose"/> waits for running calls, and calls that start afterwards throw
-/// <see cref="ObjectDisposedException"/>.
+/// Safe for concurrent use. Calls share the inference sessions but keep their own inputs, buffers,
+/// run options and random number generator. <see cref="Dispose"/> waits for running calls. Calls
+/// that start after it throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 {
@@ -144,11 +143,11 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
     /// <summary>
     /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so
-    /// each group is generated separately with the same voice settings. As in the long-text path
-    /// of <see cref="Generate"/>, <see cref="OmniVoiceGenerationOptions.Duration"/> sets one
-    /// speech rate for the whole text, so the groups together last about that long. Without a
-    /// <see cref="OmniVoiceGenerationOptions.Voice"/>, the first group's speech is the voice
-    /// reference for the later groups, so the voice stays the same.
+    /// each group is generated separately with the same voice settings. As in the long-text path of
+    /// <see cref="Generate"/>, <see cref="OmniVoiceGenerationOptions.Duration"/> sets one speech rate
+    /// for the whole text, so the groups together last about that long. Without a
+    /// <see cref="OmniVoiceGenerationOptions.Voice"/>, the first group's speech is the voice reference
+    /// for the later groups, which keeps the voice consistent.
     /// </summary>
     /// <exception cref="ArgumentException">The text is empty, or the voice design instruction is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
@@ -210,7 +209,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
         // Later groups clone the first one, with its text as the transcript, as GenerateChunked
         // does. The output keeps the peak normalization of a request without a reference. The
-        // first group was generated at the stream's speed, so its rate carries over unchanged.
+        // first group already used the stream's speed, so its rate carries over unchanged.
         if (stream.Reference is { } reference)
         {
             task.RefAudioTokens[0] = reference.Codes;
@@ -1035,9 +1034,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var results = Enumerable.Range(0, batch).Select(_ => new List<long[,]>()).ToList();
         var maxChunks = allChunks.Max(chunks => chunks.Count);
 
-        // A chunk that clones the item's own first chunk gets the speech rate from that chunk, which
-        // was generated at the item's speed, so the speed is not applied again. Upstream applies it
-        // again, which made Speed 1.5 about 2.25 and shortened a fixed Duration.
+        // A chunk that clones the item's first chunk takes its speech rate from that chunk, which
+        // already used the item's speed, so the speed is not applied again. Upstream applies it
+        // twice, making Speed 1.5 about 2.25 and shortening a fixed Duration.
         void RunBatch(List<int> indices, List<string> texts, List<long[,]?> refAudio, List<string?> refTexts, bool referenceIsGenerated = false)
         {
             var targetLens = indices

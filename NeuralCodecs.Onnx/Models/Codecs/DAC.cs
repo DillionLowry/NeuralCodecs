@@ -74,8 +74,8 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// Initializes a decoder-only DAC instance for inference.
     /// </summary>
     /// <remarks>
-    /// Pass a null config by name ( <c>config: null</c>). A bare null second argument also matches
-    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// Pass the null config by name (<c>config: null</c>). A bare null second argument also matches
+    /// the encoder and decoder constructor and is ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">
@@ -193,8 +193,8 @@ public partial class DAC : INeuralCodec<AudioCodes>
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The result has the length of the input. It is trimmed as upstream does. When the decoder
-    /// output is shorter, by up to 8 samples for input within 8 samples of a whole frame (see <see
+    /// The result matches the input length. The decoder output is trimmed as upstream does. When it
+    /// is shorter, by up to 8 samples for input within 8 samples of a whole frame (see <see
     /// cref="DACConfig.DecodedLength"/>), the missing tail is zero.
     /// </remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)

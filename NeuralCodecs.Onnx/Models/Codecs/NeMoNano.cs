@@ -92,8 +92,8 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// Initializes a NeMo Nano codec with the decoder only, for playback and decoding.
     /// </summary>
     /// <remarks>
-    /// Pass a null config by name ( <c>config: null</c>). A bare null second argument also matches
-    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// Pass the null config by name (<c>config: null</c>). A bare null second argument also matches
+    /// the encoder and decoder constructor and is ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
     /// <param name="config">
@@ -132,10 +132,10 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Returns the configuration for the loaded sessions. Each variant has a different codebook
-    /// count (4, 13 or 8), which the exports declare as a fixed dimension of the token tensor. A
-    /// null <paramref name="config"/> selects the matching variant. An explicit config must agree
-    /// with the model, since a mismatch also means the wrong frame size for padding.
+    /// Returns the configuration for the loaded sessions. Each variant has its own codebook count
+    /// (4, 13 or 8), fixed in the export's token tensor. A null <paramref name="config"/> selects the
+    /// matching variant. An explicit config must match the model, since a mismatch also gives the
+    /// wrong padding frame size.
     /// </summary>
     private NeMoNanoConfig ResolveConfig(NeMoNanoConfig? config)
     {
@@ -308,7 +308,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
         using var codes = EncodeCore(audio, outputMemory: null);
         var decoded = DecodeCore(codes[0], codes[1]);
 
-        // The encoder input was padded to whole frames, drop the reconstruction of that padding.
+        // The encoder input was padded to whole frames. Drop the reconstruction of that padding.
         return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
     }
 

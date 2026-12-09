@@ -4,14 +4,14 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Processes text for Supertonic synthesis and converts characters to Unicode indices.
+/// Converts text to Unicode indices for Supertonic synthesis.
 /// </summary>
 internal class UnicodeProcessor
 {
     private readonly Dictionary<int, long> _indexer;
 
     /// <summary>
-    /// Initializes the Unicode processor with the indexer file.
+    /// Loads the Unicode indexer file.
     /// </summary>
     /// <param name="unicodeIndexerPath">Path to the unicode_indexer.json file</param>
     public UnicodeProcessor(string unicodeIndexerPath)

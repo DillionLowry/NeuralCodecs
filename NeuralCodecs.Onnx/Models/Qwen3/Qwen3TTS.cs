@@ -77,7 +77,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
     private int _batchSize;
 
-    /// <summary>Gets or sets how many requests <see cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/> runs in one generation loop. Larger batches run in parts of this size. Defaults to <see cref="DefaultBatchSize"/> or <see cref="MaxBatchSize"/>, whichever is smaller. The limit applies to every generation loop, so concurrent calls and streams share it.</summary>
+    /// <summary>Gets or sets how many requests <see cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/> runs per generation loop. Larger batches run in parts of this size. Defaults to the smaller of <see cref="DefaultBatchSize"/> and <see cref="MaxBatchSize"/>. The limit applies to every loop, so concurrent calls and streams share it.</summary>
     /// <remarks>Each row reserves KV cache for its prompt and frame limit, rounded up to 1,024 positions. With the default limit of 1,024 frames that is 2,048 positions: 235 MB per row in fp16 and 470 MB in fp32 for both model sizes.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is below 1 or above <see cref="MaxBatchSize"/></exception>
     public int BatchSize
@@ -455,8 +455,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
         return DecodeAudio(FromAudioCodes(codes));
     }
 
-    /// <summary>Streams generation: yields <see cref="Qwen3StreamingChunk"/>s as codec frames are produced. Each chunk holds <see cref="Qwen3StreamingSettings.ChunkSizeFrames"/> frames, decoded to audio when <see cref="Qwen3StreamingSettings.DecodeChunks"/> is true. The voice is chosen as in <see cref="Generate"/>. When <see cref="Qwen3StreamingSettings.OverlapFrames"/> is above 0, each chunk is decoded with extra context from the previous chunk, and the overlap is crossfaded. This removes boundary artifacts from the codec decoder's convolutional receptive field. The final chunk has <see cref="Qwen3StreamingChunk.IsLast"/> set to true.</summary>
-    /// <returns>The chunks. Consume or dispose the enumerator fully to end the sequence and release its ONNX resources. Other calls may run while it is open, and their sequences share the generation loop with it</returns>
+    /// <summary>Streams generation: yields <see cref="Qwen3StreamingChunk"/>s as codec frames are produced. Each chunk holds <see cref="Qwen3StreamingSettings.ChunkSizeFrames"/> frames, decoded to audio when <see cref="Qwen3StreamingSettings.DecodeChunks"/> is true. The voice is chosen as in <see cref="Generate"/>. When <see cref="Qwen3StreamingSettings.OverlapFrames"/> is above 0, each chunk is decoded with context from the previous chunk and the overlap is crossfaded, which removes boundary artifacts from the codec decoder's convolutional receptive field. The final chunk has <see cref="Qwen3StreamingChunk.IsLast"/> set to true.</summary>
+    /// <returns>The chunks. Consume or dispose the enumerator fully to end the sequence and release its ONNX resources. Other calls may run while it is open and share the generation loop.</returns>
     /// <exception cref="ArgumentException">Thrown by this call if an argument is invalid</exception>
     public IEnumerable<Qwen3StreamingChunk> GenerateStreaming(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -544,8 +544,8 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
 
                 if (overlapFrames > 0 && prevOverlapAudio != null && rawAudio.Length > overlapSamples)
                 {
-                    // Crossfades the first overlapSamples of rawAudio with the previous chunk's withheld tail (prevOverlapAudio).
-                    // The previous chunk withheld that tail, so the blended region is emitted here.
+                    // Crossfades the first overlapSamples of rawAudio with the tail withheld by the previous chunk (prevOverlapAudio).
+                    // The blended region is emitted here.
                     int fadeLen = Math.Min(prevOverlapAudio.Length, overlapSamples);
                     fadeLen = Math.Min(fadeLen, rawAudio.Length);
 
@@ -576,7 +576,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
                     if (rawAudio.Length >= tailSamples)
                     {
                         prevOverlapAudio = rawAudio.AsSpan(rawAudio.Length - tailSamples).ToArray();
-                        // Trim the overlap tail - it will be emitted (crossfaded) with the next chunk
+                        // Trim the overlap tail. It is emitted, crossfaded, with the next chunk.
                         rawAudio = rawAudio.AsSpan(0, rawAudio.Length - tailSamples).ToArray();
                     }
                     else
@@ -751,7 +751,7 @@ public class Qwen3TTS : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="text">Text to speak</param>
     /// <param name="opts">Resolved options</param>
     /// <param name="maxNewTokens">Frame limit</param>
-    /// <param name="streamingOutput">Whether codes are streamed, which always uses streaming text mode. Otherwise only voice clones use it, matching the official defaults. CustomVoice, VoiceDesign and plain generation then see all text during prefill</param>
+    /// <param name="streamingOutput">Whether codes are streamed. Streaming always uses streaming text mode. Otherwise only voice clones use it, matching the official defaults. Other modes see all text during prefill</param>
     private PreparedRequest Prepare(string text, Qwen3GenerationOptions opts, int maxNewTokens, bool streamingOutput)
     {
         OptionChecks.Positive(maxNewTokens, nameof(maxNewTokens));

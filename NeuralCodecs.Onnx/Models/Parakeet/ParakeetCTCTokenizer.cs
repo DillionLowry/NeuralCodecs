@@ -132,7 +132,7 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
         if (tokenIds.IsEmpty)
             return string.Empty;
 
-        // Pre-calculate approximate capacity to avoid reallocation
+        // Estimate capacity up front to avoid reallocation
         int estimatedLength = 0;
         foreach (var tokenId in tokenIds)
         {
@@ -158,7 +158,7 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
             }
         }
 
-        // Post-process: remove space prefixes and restore spaces
+        // Remove space prefixes and restore spaces
         var text = sb.ToString();
         text = text.Replace(SpacePrefix, " ");
 

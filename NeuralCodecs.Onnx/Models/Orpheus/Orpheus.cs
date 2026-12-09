@@ -12,7 +12,7 @@ using System.Text;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Orpheus text-to-speech model on ONNX Runtime GenAI. It generates SNAC audio codec tokens from text and supports multiple voices and emotive tags.</summary>
+/// <summary>Orpheus text-to-speech model on ONNX Runtime GenAI. Generates SNAC audio codec tokens from text, with multiple voices and emotive tags.</summary>
 /// <remarks>Safe for concurrent use. Each call creates its own generator, and the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 {
@@ -70,7 +70,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <param name="model">The model to use</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
     /// <param name="runtimeOptions">ONNX Runtime settings for the SNAC decoder. Unset values use this model's defaults. The SNAC decoder runs on CPU by default</param>
-    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership passes only when the constructor succeeds. If it throws, the model is not disposed and the caller still owns it</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership passes only when the constructor succeeds. If it throws, the caller still owns the model</param>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is null</exception>
     /// <exception cref="ArgumentException"><paramref name="snacDecoderPath"/> is null or empty</exception>
     /// <exception cref="LoadException">The tokenizer or the SNAC decoder cannot be loaded, or the tokenizer does not encode the prompt template markers as single tokens</exception>
@@ -542,7 +542,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         }
     }
 
-    /// <summary>Streams audio in chunks of <see cref="OrpheusGenerationOptions.StreamChunkFrames"/> SNAC frames. Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks match <see cref="Generate"/> without clicks at the joins. A chunk is decoded once the four frames after it have been generated. With beam search, the first chunk is yielded after generation ends.</summary>
+    /// <summary>Streams audio in chunks of <see cref="OrpheusGenerationOptions.StreamChunkFrames"/> SNAC frames. Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks match <see cref="Generate"/> without clicks. A chunk is decoded once the four following frames are generated. With beam search, the first chunk is yielded after generation ends.</summary>
     /// <param name="text">Text to speak. It may hold <see cref="OrpheusEmotiveTags"/></param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Checked between tokens</param>

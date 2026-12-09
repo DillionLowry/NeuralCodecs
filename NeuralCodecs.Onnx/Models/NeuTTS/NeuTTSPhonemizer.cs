@@ -16,7 +16,7 @@ internal class NeuTTSPhonemizer : IDisposable
     private bool _disposed = false;
 
     /// <summary>
-    /// Initializes the NeuTTS phonemizer and cache.
+    /// Creates the phonemizer and its result cache.
     /// </summary>
     /// <param name="espeakConfig">
     /// espeak-ng library and data locations. Null searches the default install location (Program

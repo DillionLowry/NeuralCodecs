@@ -291,8 +291,8 @@ internal static class ParakeetCtcDecoder
 
         var score = new double[states];
         var nextScore = new double[states];
-        // How many states back each path came from (0, 1 or 2), one byte per frame and state, which
-        // keeps the alignment of long audio in memory.
+        // States back each path came from (0, 1 or 2). Stored as one byte per frame and state to keep
+        // the alignment of long audio in memory.
         var back = new byte[frames][];
         Array.Fill(score, double.NegativeInfinity);
         score[0] = logProbs[blankId];

@@ -201,7 +201,7 @@ public class Qwen3TTSConfig
         return config;
     }
 
-    /// <summary>Reads the model settings from the config.json of <paramref name="modelDirectory"/> and the export settings from the config.json of <paramref name="onnxDirectory"/>, then checks that the models were made from the model the first describes.</summary>
+    /// <summary>Reads the model settings from <paramref name="modelDirectory"/> and the export settings from <paramref name="onnxDirectory"/>, and checks that the ONNX models match the model settings.</summary>
     /// <param name="modelDirectory">Directory containing config.json, such as a PyTorch checkpoint</param>
     /// <param name="onnxDirectory">Model folder with the ONNX models and their config.json</param>
     /// <exception cref="FileNotFoundException">A config.json does not exist, or <paramref name="onnxDirectory"/> has no talker model</exception>

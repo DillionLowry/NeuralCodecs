@@ -10,16 +10,16 @@ namespace NeuralCodecs.Onnx.Models;
 public sealed record NeuTTSGenerationOptions : SamplingOptions
 {
     /// <summary>
-    /// Reference voice to speak with. NeuTTS has no built-in voice, so <see cref="NeuTTS.Generate"/>
-    /// and <see cref="NeuTTS.GenerateStreamAsync"/> need one. Default: null.
+    /// Reference voice. NeuTTS has no built-in voice, so <see cref="NeuTTS.Generate"/> and
+    /// <see cref="NeuTTS.GenerateStreamAsync"/> require one. Default: null.
     /// </summary>
     public NeuTTSVoice? Voice { get; init; }
 
     /// <summary>
-    /// Most tokens generated after the prompt. The prompt holds the reference codes and both
-    /// texts, usually several hundred tokens, and prompt plus generated tokens stay within the
-    /// 2048-token context of the reference implementation. Default: 2048, which leaves the
-    /// context as the only limit.
+    /// Maximum tokens generated after the prompt. The prompt holds the reference codes and both
+    /// texts, usually several hundred tokens. Prompt plus generated tokens stay within the
+    /// 2048-token context of the reference implementation. Default: 2048, so the context is the
+    /// only limit.
     /// </summary>
     public int? MaxNewTokens { get; init; }
 

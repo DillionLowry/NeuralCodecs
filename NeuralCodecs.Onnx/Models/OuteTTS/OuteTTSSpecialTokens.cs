@@ -24,8 +24,7 @@ internal static class OuteTTSSpecialTokens
     public const int AudioEndTokenId = 133318;
 
     /// <summary>
-    /// Context the model was trained with, before RoPE scaling. Prompt and generated tokens must
-    /// fit in it.
+    /// Trained context length, before RoPE scaling. Prompt and generated tokens must fit in it.
     /// </summary>
     public const int TrainedContextLength = 8192;
 }

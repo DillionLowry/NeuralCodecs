@@ -17,10 +17,10 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Chatterbox text-to-speech model on ONNX Runtime, with Standard and Turbo modes. Standard uses the Llama-based model with exaggeration control. Turbo uses the GPT-2-based model with a two-step decoder.</summary>
 /// <remarks>
-/// <para>The pipeline runs speech encoding from reference audio, text embedding with optional exaggeration, autoregressive language model token generation, and conditional decoding to audio. Both modes sample with temperature, top-k, top-p and min-p when <see cref="SamplingOptions.DoSample"/> is true, and decode greedily otherwise. Standard decodes greedily by default, as the reference ONNX script does. Turbo samples by default. See <see cref="DefaultOptions"/>.</para>
+/// <para>The pipeline runs speech encoding of the reference audio, text embedding with optional exaggeration, autoregressive token generation, and conditional decoding to audio. Both modes sample with temperature, top-k, top-p and min-p when <see cref="SamplingOptions.DoSample"/> is true, and decode greedily otherwise. Standard decodes greedily by default, as the reference ONNX script does. Turbo samples by default. See <see cref="DefaultOptions"/>.</para>
 /// <para><see cref="SamplingOptions.Seed"/> fixes the speech tokens, not the audio. The conditional decoder exports contain random operators without a seed, so samples differ between runs.</para>
 /// <para>The sampling order follows the ONNX model card scripts: repetition penalty, then temperature and the filters. The upstream Python Turbo pipeline applies the penalty last, so its sampled tokens differ.</para>
-/// <para>Safe for concurrent use. Each generation keeps its own buffers, I/O binding and random number generator, and model steps of different generations run in parallel. <see cref="Dispose"/> may be called while generations run on other threads. It waits for their current model steps, and the generations then fail with <see cref="ObjectDisposedException"/>.</para>
+/// <para>Safe for concurrent use. Each generation has its own buffers, I/O binding and random number generator, and model steps of different generations run in parallel. <see cref="Dispose"/> may be called while generations run on other threads. It waits for their current model steps, then those generations fail with <see cref="ObjectDisposedException"/>.</para>
 /// </remarks>
 public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 {
@@ -51,9 +51,8 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     private readonly string _languageModelPath;
     private readonly string _conditionalDecoderPath;
 
-    // Every session run enters this guard, and Dispose waits for the runs inside it before it
-    // releases the sessions. A run that overlaps Dispose therefore ends with
-    // ObjectDisposedException instead of reaching a released session.
+    // Every session run enters this guard. Dispose waits for runs inside it before releasing
+    // the sessions, so an overlapping run ends with ObjectDisposedException.
     private readonly LifetimeGuard _lifetime = new(typeof(Chatterbox));
 
     // Null when the instance was built from sessions, so there is no default voice to fall back to.
@@ -707,7 +706,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
     }
 
     /// <summary>Runs the language model step by step with its outputs bound to CPU memory.</summary>
-    /// <remarks>The present tensors are bound as the next step's past inputs, and only the last-position logits are copied out. The cache stays in CPU memory on purpose. With this export, binding it to CUDA memory made each decode step about twice as slow (15.8 s against 7.7 s for 9.8 s of audio on an RTX 3090). ONNX Runtime reports Memcpy nodes for this graph, so part of it runs on the CPU, and a device-resident cache likely adds copies rather than removing them.</remarks>
+    /// <remarks>The present tensors are bound as the next step's past inputs, and only the last-position logits are copied out. The cache stays in CPU memory on purpose. With this export, a CUDA-bound cache made each decode step about twice as slow (15.8 s against 7.7 s for 9.8 s of audio on an RTX 3090). ONNX Runtime reports Memcpy nodes for this graph, so part of it runs on the CPU, and a device-resident cache likely adds copies rather than removing them.</remarks>
     private sealed class LanguageModelRunner : IDisposable
     {
         private const string EmbedsInput = "inputs_embeds";

@@ -15,7 +15,7 @@ using System.Text.Json;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>NeuTTS voice-cloning text-to-speech with a NeuCodec decoder.</summary>
-/// <remarks>Safe for concurrent use. Each call creates its own generator, and the model, tokenizer, phonemizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>. On CUDA, concurrent seeded calls can return different speech than the same calls run one at a time, because the attention kernels give slightly different logits when calls overlap.</remarks>
+/// <remarks>Safe for concurrent use. Each call creates its own generator. The model, tokenizer, phonemizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and later calls throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>. On CUDA, concurrent seeded calls can return different speech than the same calls run one at a time, because overlapping calls get slightly different attention kernel logits.</remarks>
 public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
 {
     private readonly Model _model;
@@ -41,7 +41,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// <summary>Loads NeuTTS from a GenAI model directory and a NeuCodec decoder file.</summary>
     /// <param name="modelPath">GenAI model directory with genai_config.json. Use an FP32 export</param>
     /// <param name="codecModelPath">NeuCodec ONNX decoder file</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default. The codec decoder takes the other settings but keeps its own device, CPU, where its int8 export is fastest</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults, which run on CPU. The codec decoder takes the other settings but keeps its own device, CPU, where its int8 export is fastest</param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults. espeak-ng is initialized once per process, so these settings are ignored if another phonemizer (for example from Kokoro, Piper, KittenTTS or another NeuTTS instance) was created first</param>
     /// <exception cref="ArgumentException">A path is null or empty</exception>
     /// <exception cref="LoadException">The model directory or codec file does not exist, or the model, tokenizer, phonemizer or codec cannot be loaded</exception>
@@ -89,7 +89,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// <summary>Creates NeuTTS from a loaded GenAI model and a NeuCodec decoder file.</summary>
     /// <param name="model">The GenAI model. Use an FP32 export</param>
     /// <param name="codecModelPath">NeuCodec ONNX decoder file. The decoder runs on CPU by default</param>
-    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership passes only when the constructor succeeds. If it throws, the model is not disposed and the caller still owns it</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership passes only when the constructor succeeds. If it throws, the caller still owns the model</param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults. espeak-ng is initialized once per process, so these settings are ignored if another phonemizer (for example from Kokoro, Piper, KittenTTS or another NeuTTS instance) was created first</param>
     /// <param name="codecRuntimeOptions">ONNX Runtime settings for the codec decoder. Unset values use the decoder's defaults, so it runs on CPU unless <see cref="OnnxRuntimeOptions.Device"/> is set</param>
     /// <exception cref="ArgumentException">The codec path is null or empty</exception>
@@ -215,7 +215,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     /// </summary>
     private const int SpeechCodesPerPhoneme = 4;
 
-    /// <summary>Splits <paramref name="text"/> into parts whose estimated speech fits <see cref="NeuTTSGenerationOptions.MaxNewTokens"/>, and whose prompt plus estimated speech fits <see cref="MaxContextTokens"/>. Splits fall at sentence, then clause, then word boundaries (see <see cref="TextChunker.ChunkText"/>). Text that fits is returned unchanged as one part. So is any text when <see cref="NeuTTSGenerationOptions.SplitLongText"/> is false or the reference prompt alone fills the context.</summary>
+    /// <summary>Splits <paramref name="text"/> into parts whose estimated speech fits <see cref="NeuTTSGenerationOptions.MaxNewTokens"/>, and whose prompt plus estimated speech fits <see cref="MaxContextTokens"/>. Splits fall at sentence, clause, then word boundaries (see <see cref="TextChunker.ChunkText"/>). Text that fits is returned unchanged as one part, as is any text when <see cref="NeuTTSGenerationOptions.SplitLongText"/> is false or the reference prompt alone fills the context.</summary>
     /// <param name="text">Text to split</param>
     /// <param name="options">Merged options with a voice</param>
     internal string[] SplitToFit(string text, NeuTTSGenerationOptions options)
@@ -242,7 +242,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
         if (Fits(whole))
             return [text];
 
-        // Generation reports a reference prompt that leaves no room.
+        // The reference prompt alone may leave no room. Then the text is returned whole.
         var fixedLength = CountTokens(BuildPrompt(codes, referencePhones, ""));
         var budget = Math.Min(MaxContextTokens - fixedLength, maxNewTokens);
         if (budget <= 0)
@@ -701,7 +701,7 @@ public sealed partial class NeuTTS : ITextToSpeech<NeuTTSGenerationOptions>
     public AudioResult Generate(string text, NeuTTSGenerationOptions? options = null, CancellationToken cancellationToken = default) =>
         GenerateDetailed(text, options, cancellationToken).Audio;
 
-    /// <summary>Streams audio in chunks of 25 speech codes (0.5 s). Each chunk is decoded with the codes around it and crossfaded into the next, as the upstream NeuTTS streaming does, so a chunk is returned once six more codes have been generated. Post-processing follows <see cref="NeuTTSGenerationOptions.ApplyPostProcessing"/>. Long text is split as in <see cref="GenerateDetailed"/>, and the parts stream as one continuous signal. The arguments are checked when this is called.</summary>
+    /// <summary>Streams audio in chunks of 25 speech codes (0.5 s). Each chunk is decoded with the surrounding codes and crossfaded into the next, as in upstream NeuTTS streaming. A chunk is returned once six more codes exist. Post-processing follows <see cref="NeuTTSGenerationOptions.ApplyPostProcessing"/>. Long text is split as in <see cref="GenerateDetailed"/>, and the parts stream as one continuous signal. The arguments are checked when this is called.</summary>
     /// <exception cref="ArgumentException">The text is empty</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
     /// <exception cref="InvalidOperationException">The options set no voice, a generated code is out of range, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>

@@ -12,14 +12,14 @@ public sealed record KokoroGenerationOptions
     public string? Voice { get; init; }
 
     /// <summary>
-    /// Speech rate, from 0.5 to 2.0. Some exports take only a whole number, and a fractional
-    /// value is then rejected by the generation call. Default: 1.0.
+    /// Speech rate, from 0.5 to 2.0. Some exports accept only whole numbers and reject
+    /// fractional values at generation time. Default: 1.0.
     /// </summary>
     public float? Speed { get; init; }
 
     /// <summary>
-    /// espeak-ng language used to phonemize the text. Default: the language of <see cref="Voice"/>,
-    /// read from the first letter of its name (see <see cref="KokoroLanguages.FromVoice"/>).
+    /// espeak-ng language for phonemization. Default: the language of <see cref="Voice"/>,
+    /// from its first letter (see <see cref="KokoroLanguages.FromVoice"/>).
     /// </summary>
     public string? Language { get; init; }
 
@@ -44,7 +44,7 @@ public sealed record KokoroGenerationOptions
     /// <exception cref="ArgumentException"><see cref="Voice"/> or <see cref="Language"/> is empty.</exception>
     public void Validate()
     {
-        // Written as a negated range so NaN is rejected too.
+        // The negated range also rejects NaN.
         if (Speed is { } speed && !(speed >= 0.5f && speed <= 2.0f))
             throw new ArgumentOutOfRangeException(nameof(Speed), speed, "Speed must be between 0.5 and 2.0.");
         if (Voice is { Length: 0 })

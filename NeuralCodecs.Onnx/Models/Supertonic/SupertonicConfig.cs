@@ -22,7 +22,7 @@ public sealed record SupertonicConfig
     public int LatentDim { get; init; } = 64;
 
     /// <summary>
-    /// Reads tts.json from a model directory. A directory without one uses the defaults.
+    /// Reads tts.json from a model directory. Uses the defaults if the file is missing.
     /// </summary>
     /// <exception cref="ConfigurationException">tts.json exists but could not be parsed.</exception>
     public static SupertonicConfig LoadFromDirectory(string modelDirectory)

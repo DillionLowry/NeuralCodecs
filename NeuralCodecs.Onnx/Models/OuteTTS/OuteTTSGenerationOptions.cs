@@ -20,14 +20,14 @@ public enum OuteTTSGenerationType
 }
 
 /// <summary>
-/// Per-call OuteTTS settings. A null value uses the model default, shown in
-/// <see cref="OuteTTS.DefaultOptions"/>: temperature 0.4, top-k 40, top-p 0.9, min-p 0.05 and a
-/// repetition penalty of 1.1 over the last 64 tokens, as the OuteTTS model card recommends.
+/// Per-call OuteTTS settings. A null value uses the model default in
+/// <see cref="OuteTTS.DefaultOptions"/>: temperature 0.4, top-k 40, top-p 0.9, min-p 0.05 and
+/// repetition penalty 1.1 over the last 64 tokens, from the OuteTTS model card.
 /// </summary>
 public sealed record OuteTTSGenerationOptions : SamplingOptions
 {
     /// <summary>
-    /// Speaker profile for voice cloning. Default: null, which uses the model's own voice. An
+    /// Speaker profile for voice cloning. Default: null, the model's own voice. An
     /// empty profile, such as <see cref="OuteTTSSpeakerProfile.None"/>, does the same.
     /// </summary>
     public OuteTTSSpeakerProfile? Speaker { get; init; }
@@ -49,7 +49,7 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
 
     /// <summary>
     /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
-    /// dropped after top-k and top-p. Default: 0.05, as the OuteTTS model card recommends. Zero
+    /// dropped after top-k and top-p. Default: 0.05, from the model card. Zero
     /// turns it off.
     /// </summary>
     /// <remarks>

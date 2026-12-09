@@ -27,7 +27,7 @@ public sealed record Maya1GenerationOptions : SamplingOptions
 
     /// <summary>
     /// Whether to stop when the same 7 tokens (one SNAC frame) appear twice in a row, dropping the
-    /// repeat. Any repeat ends generation, including one the speech needed. Default: false.
+    /// repeat. Any repeat ends generation, even one the speech needs. Default: false.
     /// </summary>
     public bool? DetectRepetitionLoops { get; init; }
 

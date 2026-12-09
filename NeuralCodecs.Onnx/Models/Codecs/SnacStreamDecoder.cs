@@ -6,11 +6,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// Decodes SNAC 24 kHz frames in chunks while a model generates them.
 /// </summary>
 /// <remarks>
-/// Each chunk is decoded together with <see cref="ContextFrames"/> frames on each side, the
-/// decoder's receptive field, so the chunks join into the same audio as one decode of every frame,
-/// apart from the decoder's random noise. Decoding each chunk alone left jumps of several times the
-/// signal RMS at every join. The cost is <see cref="ContextFrames"/> frames of extra latency and up
-/// to 2 * <see cref="ContextFrames"/> extra frames decoded per chunk.
+/// Each chunk is decoded with <see cref="ContextFrames"/> frames of context on each side, matching
+/// the decoder's receptive field. Chunks then join into the same audio as one decode of all frames,
+/// apart from the random noise. Decoding chunks alone left jumps of several times the signal RMS at
+/// each join. The cost is <see cref="ContextFrames"/> frames of extra latency and up to
+/// 2 * <see cref="ContextFrames"/> extra frames decoded per chunk.
 /// </remarks>
 internal sealed class SnacStreamDecoder
 {

@@ -15,13 +15,13 @@ namespace NeuralCodecs.Onnx.Models;
 /// and with an encoder model it also encodes 16 kHz audio to codes.
 /// </summary>
 /// <remarks>
-/// The encoder takes 16 kHz audio ( <see cref="NeuCodecEncoder.SampleRate"/>) and the decoder
-/// produces 24 kHz audio ( <see cref="SampleRate"/>), so <see cref="Run"/> returns audio at a
+/// The encoder takes 16 kHz audio (<see cref="NeuCodecEncoder.SampleRate"/>) and the decoder
+/// produces 24 kHz audio (<see cref="SampleRate"/>), so <see cref="Run"/> returns audio at a
 /// different rate than its input. There is no <c>EncodeOrt</c> or <c>DecodeOrt</c>. The encoder
-/// computes its input features on the host, the codes are one small int32 sequence, and the default
-/// int8 decoder runs on CPU, so device-resident values would save no copies worth having. Safe for
-/// concurrent use. Calls share the inference sessions and keep their inputs and outputs per call.
-/// <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
+/// computes features on the host, the codes are a small int32 sequence, and the default int8
+/// decoder runs on CPU, so device-resident values would save little. Safe for concurrent use. Calls
+/// share the inference sessions and keep their inputs and outputs per call. <see cref="Dispose()"/>
+/// waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public class NeuCodec : INeuralCodec<AudioCodes>
 {
@@ -340,7 +340,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Decodes FSQ codes to mono audio waveform (convenience method for single batch).
+    /// Decodes one sequence of FSQ codes to a mono audio waveform.
     /// </summary>
     /// <param name="codes">FSQ codes array with shape [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>

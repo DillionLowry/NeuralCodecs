@@ -12,7 +12,7 @@ public sealed record PiperGenerationOptions
     public long? SpeakerId { get; init; }
 
     /// <summary>
-    /// Duration multiplier, greater than 0. Above 1 speaks more slowly. Default: the voice config's
+    /// Duration multiplier, greater than 0. Above 1 is slower. Default: the voice config's
     /// length_scale, or 1.
     /// </summary>
     public float? LengthScale { get; init; }
@@ -35,8 +35,7 @@ public sealed record PiperGenerationOptions
     };
 
     /// <summary>
-    /// Checks the values that are set. The speaker is checked against the voice when generation
-    /// starts.
+    /// Checks the values that are set. The speaker is checked against the voice at generation start.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
     public void Validate()

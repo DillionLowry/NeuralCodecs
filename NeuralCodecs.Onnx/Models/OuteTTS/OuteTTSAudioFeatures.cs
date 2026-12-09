@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Audio features for OuteTTS voice synthesis. Values are normalized to 0-100 range.
+/// Audio features for OuteTTS voice synthesis. Values are in the 0 to 100 range.
 /// </summary>
 public struct OuteTTSAudioFeatures
 {

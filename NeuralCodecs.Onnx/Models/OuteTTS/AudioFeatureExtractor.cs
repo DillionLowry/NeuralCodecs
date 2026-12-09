@@ -4,9 +4,8 @@ using System.Numerics;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Computes the energy, spectral centroid and pitch of a speaker profile, as the
-/// <c>Features</c> class of outetts 0.4.4 (<c>version/v3/audio_processor.py</c>) does. Each value
-/// is from 0 to 100.
+/// Computes energy, spectral centroid and pitch like the <c>Features</c> class of outetts 0.4.4
+/// (<c>version/v3/audio_processor.py</c>). Each value is from 0 to 100.
 /// </summary>
 internal static class AudioFeatureExtractor
 {
@@ -50,8 +49,8 @@ internal static class AudioFeatureExtractor
     }
 
     /// <summary>
-    /// Magnitude-weighted mean frequency over every bin of the whole signal, as a fraction of
-    /// Nyquist. The bin frequencies are spaced evenly from 0 to Nyquist, also for odd lengths.
+    /// Magnitude-weighted mean frequency as a fraction of Nyquist. Bin frequencies are evenly
+    /// spaced from 0 to Nyquist, also for odd lengths.
     /// </summary>
     private static double SpectralCentroid(ReadOnlySpan<float> audio, int sampleRate)
     {
@@ -97,8 +96,8 @@ internal static class AudioFeatureExtractor
             }
         }
 
-        // Circular convolution of the two chirps. The inverse transform is a forward transform of
-        // the conjugate, and only the magnitude of each output is needed.
+        // Circular convolution of the chirps. The inverse FFT is a forward FFT of the conjugate,
+        // and only output magnitudes are used.
         PowerSpectrum.Fft(aReal, aImaginary);
         PowerSpectrum.Fft(bReal, bImaginary);
         for (int i = 0; i < size; i++)

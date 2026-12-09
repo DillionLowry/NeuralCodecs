@@ -16,10 +16,10 @@ namespace NeuralCodecs.Onnx.Models;
 /// The model has a duration predictor, text encoder, vector estimator, and vocoder.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
-/// keep their own inputs, outputs and random number generator. <see cref="Dispose()"/> waits for
-/// running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An
-/// open stream keeps the sessions alive until it is disposed, and its next chunk throws
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions
+/// and keep their own inputs, outputs and random number generator. <see cref="Dispose()"/> waits
+/// for running calls. Calls that start afterwards throw <see cref="ObjectDisposedException"/>.
+/// An open stream keeps the sessions alive until it is disposed. Its next chunk throws
 /// <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
@@ -231,8 +231,8 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     #region Speech Generation
 
     /// <summary>
-    /// Default generation settings of this model. Unset values in the options passed to a
-    /// generation method are taken from here.
+    /// Default generation settings. Unset values in the options passed to a
+    /// generation method use these.
     /// </summary>
     public SupertonicGenerationOptions DefaultOptions => SupertonicGenerationOptions.ModelDefaults;
 
@@ -558,7 +558,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
 
     /// <summary>
     /// Samples masked Gaussian noise with layout [batch, latentDim, latentLength].
-    /// This matches the reference implementation's value order so seeded output remains unchanged.
+    /// Matches the reference implementation's value order so seeded output stays the same.
     /// </summary>
     private (float[] noisyLatent, int latentDim, int latentLength, float[] latentMask) SampleNoisyLatent(
         float[] duration, int bsz, Random random)

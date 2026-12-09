@@ -39,7 +39,7 @@ internal static class OuteTTSTokenConverter
     private const int NUM_CODEBOOKS = 2;
 
     /// <summary>
-    /// DAC codebook size (1024 codes per codebook based on DAC Speech configuration).
+    /// DAC codebook size: 1024 codes per codebook, from the DAC speech configuration.
     /// </summary>
     private const int CODEBOOK_SIZE = 1024;
 

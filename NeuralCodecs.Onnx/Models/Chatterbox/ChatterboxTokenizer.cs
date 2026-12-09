@@ -5,9 +5,9 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Chatterbox tokenizer implementation supporting both Standard and Turbo models.
-/// Standard: Uses custom BPE with special tokens (vocab ~6561)
-/// Turbo: Uses GPT-2 tokenizer (vocab 50276)
+/// Chatterbox tokenizer for the Standard and Turbo models.
+/// Standard uses a custom BPE with special tokens (vocab ~6561).
+/// Turbo uses the GPT-2 tokenizer (vocab 50276).
 /// </summary>
 public partial class ChatterboxTokenizer
 {
@@ -136,8 +136,8 @@ public partial class ChatterboxTokenizer
     private static partial Regex StandardPreTokenizer();
 
     /// <summary>
-    /// Initializes the tokenizer from tokenizer.json file. Auto-detects whether it's Standard or
-    /// Turbo based on vocabulary size.
+    /// Initializes the tokenizer from tokenizer.json. The family (Standard or Turbo) is detected
+    /// from the vocabulary size.
     /// </summary>
     public ChatterboxTokenizer(string tokenizerJsonPath)
     {

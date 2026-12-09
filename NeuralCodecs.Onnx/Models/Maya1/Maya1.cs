@@ -11,8 +11,8 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Maya1 text-to-speech model on ONNX Runtime GenAI, optimized for minimal CPU-GPU transfers.</summary>
-/// <remarks>Safe for concurrent use. Each call creates its own generator, and the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.</remarks>
+/// <summary>Maya1 text-to-speech model on ONNX Runtime GenAI, with minimal CPU-GPU transfers.</summary>
+/// <remarks>Safe for concurrent use. Each call creates its own generator. The model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and later calls throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until disposed, and its next step throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 {
     private readonly Model _model;
@@ -68,7 +68,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <param name="model">The ONNX Runtime model instance</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder model</param>
     /// <param name="runtimeOptions">ONNX Runtime settings for the SNAC decoder. Unset values use this model's defaults. The SNAC decoder runs on CPU by default</param>
-    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Default true. Ownership passes only when the constructor succeeds. If it throws, the model is not disposed and the caller still owns it</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Default true. Ownership passes only on success. If the constructor throws, the caller still owns the model</param>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is null</exception>
     /// <exception cref="LoadException">Model initialization fails</exception>
     public Maya1(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
@@ -101,7 +101,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <param name="decoder">The SNAC audio decoder instance</param>
     /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Default true</param>
     /// <param name="ownsDecoder">Whether this instance disposes <paramref name="decoder"/>. Default true</param>
-    /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the model nor the decoder is disposed, and the caller still owns both.</remarks>
+    /// <remarks>Ownership passes only on success. If the constructor throws, the caller still owns both the model and the decoder.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="decoder"/> is null</exception>
     /// <exception cref="LoadException">The tokenizer cannot be created from the model</exception>
     public Maya1(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
@@ -154,7 +154,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <param name="text">The text to speak</param>
     /// <param name="description">The voice description or style to apply</param>
     /// <returns>An array of integer tokens representing the formatted prompt</returns>
-    /// <remarks>The prompt uses the special tokens (BOS, SOH, TextEOT, EOH, SOA, CodeStart) that the Maya1 model architecture requires.</remarks>
+    /// <remarks>The prompt uses the special tokens (BOS, SOH, TextEOT, EOH, SOA, CodeStart) that Maya1 requires.</remarks>
     /// <exception cref="ArgumentException"><paramref name="text"/> is null, empty or whitespace, <paramref name="description"/> is null or empty, or <paramref name="description"/> contains a double quote</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public int[] BuildPromptTokens(string text, string description)
@@ -493,7 +493,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
     #region Speech Generation
 
-    /// <summary>Decodes one generated token sequence to audio, as <see cref="Generate"/> does, including the trim of the first 2048 warmup samples.</summary>
+    /// <summary>Decodes one token sequence to audio as <see cref="Generate"/> does, trimming the first 2048 warmup samples.</summary>
     /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or <see cref="GenerateTokens"/></param>
     /// <returns>Audio samples. Empty when the tokens hold no complete 7-token SNAC frame. The stream yields no audio in that case either</returns>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
@@ -591,8 +591,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     }
 
     /// <summary>
-    /// Checks the arguments of a generation call before any work starts, so the streaming call
-    /// reports them when it is called rather than when it is first enumerated.
+    /// Checks generation arguments before any work starts, so streaming calls report errors when
+    /// called rather than when first enumerated.
     /// </summary>
     private Maya1GenerationOptions CheckRequest(string text, Maya1GenerationOptions? options)
     {

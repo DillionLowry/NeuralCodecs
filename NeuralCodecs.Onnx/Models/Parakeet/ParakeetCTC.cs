@@ -14,7 +14,7 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Parakeet CTC automatic speech recognition model. Supports the FastConformer-CTC architecture for speech-to-text. This is an ASR model, not a TTS model.</summary>
+/// <summary>Parakeet CTC speech recognition model with the FastConformer-CTC architecture. ASR only, not TTS.</summary>
 /// <remarks>Safe for concurrent use. Calls share the inference session and keep their own inputs, outputs and run options. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.</remarks>
 public class ParakeetCTC : IAutomaticSpeechRecognition
 {
@@ -25,8 +25,8 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     private readonly ParakeetCTCTokenizer? _tokenizer;
     private readonly LifetimeGuard _lifetime = new(typeof(ParakeetCTC));
 
-    // Set once the tokenizer's blank id has been checked against the model's class count. The
-    // check runs at load when the export has a fixed class count, otherwise after the first run.
+    // Set once the tokenizer's blank id is checked against the model's class count. The check
+    // runs at load for exports with a fixed class count, otherwise after the first run.
     private volatile bool _blankIdChecked;
 
     private const string AudioInputName = "input_features";
@@ -40,9 +40,8 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     public int SampleRate => _config.SampleRate;
 
     /// <summary>
-    /// Default transcription settings of this instance: the model defaults with the options given
-    /// to the constructor on top. Unset values in the options passed to a transcription method are
-    /// taken from here.
+    /// Default transcription settings of this instance: the model defaults overlaid with the
+    /// constructor options. Unset values in per-call options are taken from here.
     /// </summary>
     public ParakeetTranscriptionOptions DefaultOptions { get; }
 
@@ -156,7 +155,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return TranscribeDetailed(audio.ToArray(), _config.SampleRate, null, cancellationToken).Text;
     }
 
-    /// <summary>Transcribes speech and returns the text with the details that <paramref name="options"/> requests: word and token timestamps, confidence scores, the frame alignment, and beam search alternatives.</summary>
+    /// <summary>Transcribes speech and returns the details that <paramref name="options"/> requests: timestamps, confidence scores, frame alignment and beam search alternatives.</summary>
     /// <param name="audioData">Mono samples. Other sample rates are resampled with <see cref="AudioResampler.Resample(float[], int, int)"/>. Empty audio gives an empty transcription</param>
     /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz</param>
     /// <param name="options">Settings of this call. Null uses <see cref="DefaultOptions"/></param>
@@ -216,12 +215,12 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return TranscribeDetailed(LoadAudioFile(audioFilePath), _config.SampleRate, options, cancellationToken);
     }
 
-    /// <summary>Transcribes multiple audio files in batch, synchronously. Files run through the model <see cref="ParakeetTranscriptionOptions.BatchSize"/> at a time, padded as <see cref="ParakeetTranscriptionOptions.PaddingSide"/> and <see cref="ParakeetTranscriptionOptions.PaddingValue"/> specify. Every file is attempted, even after one fails.</summary>
+    /// <summary>Transcribes multiple audio files in batch, synchronously. Files run <see cref="ParakeetTranscriptionOptions.BatchSize"/> at a time, padded per <see cref="ParakeetTranscriptionOptions.PaddingSide"/> and <see cref="ParakeetTranscriptionOptions.PaddingValue"/>. Every file is attempted, even after one fails.</summary>
     /// <param name="audioFilePaths">Paths to audio files</param>
     /// <param name="options">Settings of this call. Null uses <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Checked between files and model runs</param>
     /// <returns>Transcriptions in the order of <paramref name="audioFilePaths"/></returns>
-    /// <exception cref="TranscriptionBatchException">One or more files failed. The exception holds the transcriptions that succeeded and the error for each file that failed</exception>
+    /// <exception cref="TranscriptionBatchException">One or more files failed. Holds the successful transcriptions and the error for each failed file</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string[] TranscribeFiles(string[] audioFilePaths, ParakeetTranscriptionOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -292,7 +291,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
     /// </summary>
     internal readonly record struct Window(int Start, int Length, int KeepFrom, int KeepTo);
 
-    /// <summary>Splits mel frames into windows of <paramref name="windowFrames"/> encoder output frames. Neighboring windows share <paramref name="overlapFrames"/> frames of context on each side, and the kept ranges follow one another without gaps. Zero <paramref name="windowFrames"/>, or audio that fits, gives one window.</summary>
+    /// <summary>Splits mel frames into windows of <paramref name="windowFrames"/> encoder output frames. Neighboring windows share <paramref name="overlapFrames"/> frames of context on each side. Kept ranges follow one another without gaps. Zero <paramref name="windowFrames"/>, or audio that fits, gives one window.</summary>
     internal static List<Window> PlanWindows(int melFrames, int windowFrames, int overlapFrames)
     {
         var total = (melFrames + SubsamplingFactor - 1) / SubsamplingFactor;
@@ -510,8 +509,8 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         return results;
     }
 
-    /// <summary>Runs one batch of mel features through the encoder and returns the logits of each item's valid frames. Items of different lengths are padded to the longest with <see cref="ParakeetTranscriptionOptions.PaddingValue"/>.</summary>
-    /// <remarks>The attention mask is all ones. The Parakeet CTC ONNX export returns NaN logits for every frame of an item whose padded frames are masked out, so padded frames are attended to as ordinary feature frames instead.</remarks>
+    /// <summary>Runs one batch of mel features through the encoder and returns the logits of each item's valid frames. Shorter items are padded to the longest with <see cref="ParakeetTranscriptionOptions.PaddingValue"/>.</summary>
+    /// <remarks>The attention mask is all ones. The ONNX export returns NaN logits for every frame of an item whose padded frames are masked, so padded frames are attended to as ordinary feature frames.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private List<EncoderOutput> RunModel(List<ReadOnlyMemory<float>> batch, ParakeetTranscriptionOptions options, CancellationToken cancellationToken)
     {
@@ -874,7 +873,7 @@ public class ParakeetCTC : IAutomaticSpeechRecognition
         };
     }
 
-    /// <summary>Checks whether <see cref="TranscribeDetailed"/> accepts the audio. The sample rate must be positive, and audio that is not empty must be at least <see cref="ParakeetTranscriptionOptions.MinDuration"/> of <see cref="DefaultOptions"/> long. Other rates are resampled, and long audio is windowed, so there is no upper limit.</summary>
+    /// <summary>Checks whether <see cref="TranscribeDetailed"/> accepts the audio. The sample rate must be positive. Non-empty audio must be at least <see cref="ParakeetTranscriptionOptions.MinDuration"/> of <see cref="DefaultOptions"/> long. Other rates are resampled and long audio is windowed, so there is no upper limit.</summary>
     /// <param name="audioData">Mono samples</param>
     /// <param name="sampleRate">Sample rate of <paramref name="audioData"/> in Hz</param>
     /// <param name="errorMessage">Why the audio is rejected, or empty</param>

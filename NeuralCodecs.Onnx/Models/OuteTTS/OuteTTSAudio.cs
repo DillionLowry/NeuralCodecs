@@ -46,8 +46,8 @@ internal static class OuteTTSAudio
     }
 
     /// <summary>
-    /// Fades the first and last 15 ms in and out linearly, each at most half the audio, as
-    /// <c>apply_fade</c> does. The ramps run from 0 to 1 inclusive, like <c>torch.linspace</c>.
+    /// Fades the first and last 15 ms in and out linearly, each at most half the audio, like
+    /// <c>apply_fade</c>. The ramps run from 0 to 1 inclusive, like <c>torch.linspace</c>.
     /// </summary>
     public static void ApplyFade(Span<float> audio)
     {
