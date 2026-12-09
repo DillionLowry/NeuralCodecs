@@ -4,10 +4,14 @@ namespace NeuralCodecs.Onnx.Models;
 /// A reference voice for NeuTTS: the NeuCodec codes of a short recording and its transcript.
 /// NeuTTS has no built-in voice, so every generation call needs one.
 /// </summary>
+/// <remarks>Two voices are equal when their codes and transcripts are equal.</remarks>
 public sealed record NeuTTSVoice
 {
+    private readonly long[] _codes;
+
     /// <summary>
-    /// Creates a voice from reference codes and the transcript of the audio they encode.
+    /// Creates a voice from reference codes and the transcript of the audio they encode. The codes
+    /// are copied.
     /// </summary>
     /// <exception cref="ArgumentNullException">The codes are null.</exception>
     /// <exception cref="ArgumentException">The codes or the transcript are empty.</exception>
@@ -26,7 +30,7 @@ public sealed record NeuTTSVoice
             }
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        Codes = codes;
+        _codes = (long[])codes.Clone();
         Text = text;
     }
 
@@ -42,8 +46,21 @@ public sealed record NeuTTSVoice
         new(NeuTTS.LoadReferenceCodes(codesFilePath), text);
 
     /// <summary>NeuCodec codes of the reference audio, each from 0 to 65535.</summary>
-    public long[] Codes { get; }
+    public ReadOnlyMemory<long> Codes => _codes;
 
     /// <summary>Transcript of the reference audio.</summary>
     public string Text { get; }
+
+    /// <summary>Compares the codes and transcripts by value.</summary>
+    public bool Equals(NeuTTSVoice? other) =>
+        other is not null && Text == other.Text && _codes.AsSpan().SequenceEqual(other._codes);
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Text);
+        hash.AddBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_codes.AsSpan()));
+        return hash.ToHashCode();
+    }
 }

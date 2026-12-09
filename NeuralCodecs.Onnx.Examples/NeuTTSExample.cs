@@ -472,7 +472,6 @@ namespace NeuralCodecs.Onnx.Examples
         //        Console.WriteLine($"    Codec Model: {info.CodecModelPath}");
         //        Console.WriteLine($"    Sample Rate: {info.SampleRate} Hz");
         //        Console.WriteLine($"    Hop Length: {info.HopLength} samples");
-        //        Console.WriteLine($"    Has Decoder: {info.HasDecoder}");
         //    }
         //    catch (Exception ex)
         //    {

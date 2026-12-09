@@ -15,16 +15,6 @@ internal class NeuTTSPhonemizer : IDisposable
     private readonly int _maxCacheSize;
     private bool _disposed = false;
 
-    public const int SPEECH_REPLACE_TOKEN_ID = 151668;
-
-    public const int SPEECH_GENERATION_START_TOKEN_ID = 151669;
-    public const int SPEECH_GENERATION_END_TOKEN_ID = 151670;
-    public const int TEXT_REPLACE_TOKEN_ID = 151665;
-    public const int TEXT_PROMPT_START_TOKEN_ID = 151666;
-    public const int TEXT_PROMPT_END_TOKEN_ID = 151667;
-    public const int SPEECH_TOKEN_START = 151671;  // <|speech_0|>
-    public const int SPEECH_TOKEN_END = 217206;    // <|speech_65535|>
-
     /// <summary>
     /// Initializes the NeuTTS phonemizer and cache.
     /// </summary>
@@ -93,51 +83,6 @@ internal class NeuTTSPhonemizer : IDisposable
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
             return false;
-        }
-    }
-
-    public static int GetSpecialTokenId(string tokenName)
-    {
-        return tokenName switch
-        {
-            "<|SPEECH_REPLACE|>" => SPEECH_REPLACE_TOKEN_ID,
-            "<|SPEECH_GENERATION_START|>" => SPEECH_GENERATION_START_TOKEN_ID,
-            "<|SPEECH_GENERATION_END|>" => SPEECH_GENERATION_END_TOKEN_ID,
-            "<|TEXT_REPLACE|>" => TEXT_REPLACE_TOKEN_ID,
-            "<|TEXT_PROMPT_START|>" => TEXT_PROMPT_START_TOKEN_ID,
-            "<|TEXT_PROMPT_END|>" => TEXT_PROMPT_END_TOKEN_ID,
-            _ => throw new ArgumentException($"Unknown special token: {tokenName}")
-        };
-    }
-
-    public (int currentSize, int maxSize) GetCacheStats()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        lock (_cacheLock)
-        {
-            return (_phonemizationCache.Count, _maxCacheSize);
-        }
-    }
-
-    /// <summary>
-    /// Pre-warms the cache by phonemizing common phrases.
-    /// </summary>
-    public void WarmCache(IEnumerable<string> phrases, string language = "en-us")
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        foreach (var phrase in phrases)
-            Phonemize(phrase, language);
-    }
-
-    /// <summary>
-    /// Clears the phonemization cache.
-    /// </summary>
-    public void ClearCache()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        lock (_cacheLock)
-        {
-            _phonemizationCache.Clear();
         }
     }
 
