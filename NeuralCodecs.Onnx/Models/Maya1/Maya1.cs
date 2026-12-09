@@ -203,14 +203,15 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// CodeStart) that are required by the Maya1 model architecture.
     /// </remarks>
     /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> or <paramref name="description"/> is null or empty, or
-    /// when <paramref name="description"/> contains a double quote.
+    /// Thrown when <paramref name="text"/> is null, empty or whitespace, when
+    /// <paramref name="description"/> is null or empty, or when <paramref name="description"/>
+    /// contains a double quote.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public int[] BuildPromptTokens(string text, string description)
     {
         using var lifetime = _lifetime.Enter();
-        ArgumentException.ThrowIfNullOrEmpty(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
 
         if (string.IsNullOrEmpty(description))
             throw new ArgumentException("Description cannot be null or empty", nameof(description));
@@ -278,14 +279,14 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// when the last 14 tokens are the same 7 tokens twice, and the repeat is not returned.
     /// </remarks>
     /// <exception cref="ArgumentException">
-    /// The text or description is empty, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
+    /// The text is null, empty or whitespace, the description is invalid, or
+    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
-        var resolved = Resolve(options);
-        RequireSingleSequence(resolved);
+        var resolved = CheckRequest(text, options);
         return GenerateSequences(text, resolved, cancellationToken)[0];
     }
 
@@ -301,10 +302,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// With <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/>, each beam search
     /// result is cut before its first repeated frame after the search, which does not stop it early.
     /// </remarks>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or the description is invalid.</exception>
     public IReadOnlyList<long[]> GenerateTokenSequences(
         string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         return GenerateSequences(text, Resolve(options), cancellationToken);
     }
 
@@ -353,7 +356,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
                 return beamResults;
             }
 
-            var tokenList = new List<long>(OptionChecks.Required(options.MaxNewTokens));
+            var tokenList = new List<long>();
             var loopDetector = options.DetectRepetitionLoops == true ? new Maya1RepetitionDetector() : null;
             int sequenceLength = generator.GetSequence(0).Length;
 
@@ -439,7 +442,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// the best sequence are yielded after generation.
     /// </remarks>
     /// <exception cref="ArgumentException">
-    /// The text or description is empty, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
+    /// The text is null, empty or whitespace, the description is invalid, or
+    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     /// <exception cref="OperationCanceledException">
     /// Thrown when the cancellation token is signaled.
@@ -449,9 +453,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         Maya1GenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        _lifetime.ThrowIfDisposed();
-        var resolved = Resolve(options);
-        RequireSingleSequence(resolved);
+        var resolved = CheckRequest(text, options);
         return GenerateTokensCoreAsync(text, resolved, cancellationToken);
     }
 
@@ -586,14 +588,18 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// the trim of the first 2048 warmup samples.
     /// </summary>
     /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or <see cref="GenerateTokens"/>.</param>
-    /// <returns>Audio samples, empty when the tokens hold no audio.</returns>
+    /// <returns>
+    /// Audio samples, empty when the tokens hold no complete 7-token SNAC frame. The stream yields
+    /// no audio in that case either.
+    /// </returns>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
     {
         using var lifetime = _lifetime.Enter();
         var audioTokens = ExtractAudioTokens(tokens);
-        if (audioTokens.Length == 0)
+        if (audioTokens.Length < SnacTokensPerFrame)
         {
-            Trace.TraceWarning("Maya1 generated no audio tokens.");
+            Trace.TraceWarning(
+                $"Maya1 generated {audioTokens.Length} audio tokens, fewer than one {SnacTokensPerFrame}-token frame.");
             return [];
         }
 
@@ -616,7 +622,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
     /// <param name="cancellationToken">Checked between tokens.</param>
     /// <exception cref="ArgumentException">
-    /// The description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
+    /// The text is null, empty or whitespace, the description is invalid, or
+    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     /// <exception cref="CodecException">The generated tokens cannot be decoded.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -646,7 +653,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
     /// <param name="cancellationToken">A cancellation token to stop generation.</param>
     /// <exception cref="ArgumentException">
-    /// The description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
+    /// The text is null, empty or whitespace, the description is invalid, or
+    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
     /// </exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(
         string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -667,9 +675,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
         await foreach (var token in GenerateTokensCoreAsync(text, options, cancellationToken, outcome).ConfigureAwait(false))
         {
-            if (token == Maya1SpecialTokens.CodeEnd)
-                break;
-
+            // End tokens never reach this loop (GenAiTokens.TryReadNewToken drops them), so only
+            // non-audio tokens need skipping.
             if (token < Maya1TokenConverter.SNAC_MIN_ID || token > Maya1TokenConverter.SNAC_MAX_ID)
                 continue;
 
