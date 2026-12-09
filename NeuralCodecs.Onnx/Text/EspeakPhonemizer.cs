@@ -21,14 +21,8 @@ public sealed class EspeakConfig
     public string? DataPath { get; set; }
 }
 
-/// <summary>
-/// Converts text to IPA phonemes with an in-process espeak-ng, in the format of the Python
-/// <c>phonemizer</c> package with <c>preserve_punctuation=True</c> and <c>with_stress=True</c>.
-/// </summary>
-/// <remarks>
-/// espeak-ng is a process-wide singleton: it is initialized once, by the first phonemizer created,
-/// and every call is serialized. The configuration of later phonemizers is ignored.
-/// </remarks>
+/// <summary>Converts text to IPA phonemes with an in-process espeak-ng, in the format of the Python <c>phonemizer</c> package with <c>preserve_punctuation=True</c> and <c>with_stress=True</c>.</summary>
+/// <remarks>espeak-ng is a process-wide singleton. The first phonemizer created initializes it, every call is serialized, and the configuration of later phonemizers is ignored.</remarks>
 public sealed class EspeakPhonemizer
 {
     private const string Punctuation = ".,!?;:";
@@ -39,14 +33,11 @@ public sealed class EspeakPhonemizer
 
     private readonly IReadOnlyDictionary<string, int>? _vocabulary;
 
-    /// <summary>
-    /// Initializes espeak-ng if needed.
-    /// </summary>
-    /// <param name="config">Library and data locations, or null for the defaults.</param>
-    /// <param name="vocabulary">Optional symbol vocabulary. When set, characters that are not keys of it are
-    /// removed from the output.</param>
-    /// <exception cref="DllNotFoundException">The espeak-ng library was not found.</exception>
-    /// <exception cref="InvalidOperationException">espeak-ng could not be initialized.</exception>
+    /// <summary>Initializes espeak-ng if needed.</summary>
+    /// <param name="config">Library and data locations, or null for the defaults</param>
+    /// <param name="vocabulary">Optional symbol vocabulary. When set, characters that are not keys of it are removed from the output</param>
+    /// <exception cref="DllNotFoundException">The espeak-ng library was not found</exception>
+    /// <exception cref="InvalidOperationException">espeak-ng could not be initialized</exception>
     public EspeakPhonemizer(EspeakConfig? config = null, IReadOnlyDictionary<string, int>? vocabulary = null)
     {
         _vocabulary = vocabulary;
@@ -73,15 +64,12 @@ public sealed class EspeakPhonemizer
         }
     }
 
-    /// <summary>
-    /// Converts text to IPA phonemes. Words are separated by spaces, and the punctuation marks
-    /// <c>. , ! ? ; :</c> are kept, attached to the preceding word.
-    /// </summary>
-    /// <param name="text">Text to phonemize.</param>
-    /// <param name="language">espeak-ng voice name, such as en-us.</param>
-    /// <param name="normalize">Whether to trim the text first.</param>
-    /// <returns>The phonemes, filtered to the vocabulary when one was given.</returns>
-    /// <exception cref="ArgumentException">espeak-ng does not support <paramref name="language"/>.</exception>
+    /// <summary>Converts text to IPA phonemes. Words are separated by spaces. The punctuation marks <c>. , ! ? ; :</c> are kept and attached to the preceding word.</summary>
+    /// <param name="text">Text to phonemize</param>
+    /// <param name="language">espeak-ng voice name, such as en-us</param>
+    /// <param name="normalize">Whether to trim the text first</param>
+    /// <returns>The phonemes, filtered to the vocabulary when one was given</returns>
+    /// <exception cref="ArgumentException">espeak-ng does not support <paramref name="language"/></exception>
     public string Phonemize(string text, string language = "en-us", bool normalize = true)
     {
         ArgumentNullException.ThrowIfNull(text);

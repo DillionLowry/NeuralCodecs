@@ -1,12 +1,13 @@
-﻿using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Exceptions;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace NeuralCodecs.Core.Loading.Cache
 {
     /// <summary>
-    /// Default implementation of the IModelCache interface for managing neural network model caching.
-    /// Manages the local storage and retrieval of downloaded models with validation and cleanup capabilities.
+    /// Default implementation of the IModelCache interface for managing neural network model
+    /// caching. Manages the local storage and retrieval of downloaded models with validation and
+    /// cleanup capabilities.
     /// </summary>
     public class DefaultModelCache : IModelCache
     {
@@ -16,7 +17,9 @@ namespace NeuralCodecs.Core.Loading.Cache
         /// <summary>
         /// Initializes a new instance of the DefaultModelCache class.
         /// </summary>
-        /// <param name="cacheRoot">Optional custom cache directory path. If not specified, uses the default cache location.</param>
+        /// <param name="cacheRoot">
+        /// Optional custom cache directory path. If not specified, uses the default cache location.
+        /// </param>
         public DefaultModelCache(string? cacheRoot = null)
         {
             _cacheRoot = cacheRoot ?? GetDefaultCacheDirectory();
@@ -41,11 +44,11 @@ namespace NeuralCodecs.Core.Loading.Cache
         }
 
         /// <summary>
-        /// Attempts to retrieve a cached model path for the specified model ID and revision.
+        /// Gets the cached model path for a model ID and revision.
         /// </summary>
-        /// <param name="modelId">The unique identifier of the model.</param>
-        /// <param name="revision">The specific revision of the model.</param>
-        /// <returns>The path to the cached model if found and valid; otherwise, null.</returns>
+        /// <param name="modelId">Model identifier</param>
+        /// <param name="revision">Model revision</param>
+        /// <returns>Path to the cached model if found and valid, otherwise null</returns>
         public async Task<string?> GetCachedPath(string modelId, string revision)
         {
             var modelDir = GetModelCacheDir(modelId, revision);
@@ -62,15 +65,15 @@ namespace NeuralCodecs.Core.Loading.Cache
         /// <summary>
         /// Caches a model and its configuration files in the local cache directory.
         /// </summary>
-        /// <param name="modelId">The unique identifier of the model.</param>
-        /// <param name="sourcePath">The source directory containing the model files.</param>
-        /// <param name="revision">The specific revision of the model.</param>
-        /// <param name="targetFileName">The name of the model file to cache.</param>
-        /// <param name="targetConfigFileName">The name of the configuration file to cache.</param>
-        /// <param name="additionalMetadata">Optional additional metadata to store with the cached model.</param>
-        /// <returns>The path to the cached model file.</returns>
-        /// <exception cref="CacheException">Thrown when caching operations fail.</exception>
-        /// <exception cref="FileNotFoundException">Thrown when source files are not found.</exception>
+        /// <param name="modelId">Model identifier</param>
+        /// <param name="sourcePath">Directory containing the model files</param>
+        /// <param name="revision">Model revision</param>
+        /// <param name="targetFileName">Model file name to cache</param>
+        /// <param name="targetConfigFileName">Configuration file name to cache</param>
+        /// <param name="additionalMetadata">Optional metadata to store with the cached model</param>
+        /// <returns>Path to the cached model file</returns>
+        /// <exception cref="CacheException">Caching fails</exception>
+        /// <exception cref="FileNotFoundException">Source files are not found</exception>
         public async Task<string> CacheModel(
             string modelId,
             string sourcePath,
@@ -85,7 +88,6 @@ namespace NeuralCodecs.Core.Loading.Cache
             //await _cacheLock.WaitAsync();
             try
             {
-
                 var dir = new DirectoryInfo(sourcePath);
                 if (!dir.Exists)
                 {
@@ -157,7 +159,9 @@ namespace NeuralCodecs.Core.Loading.Cache
         /// <summary>
         /// Clears the model cache, either completely or for a specific model.
         /// </summary>
-        /// <param name="modelId">Optional model ID to clear specific model cache. If null, clears entire cache.</param>
+        /// <param name="modelId">
+        /// Optional model ID to clear specific model cache. If null, clears entire cache.
+        /// </param>
         /// <exception cref="LoadException">Thrown when cache clearing operations fail.</exception>
         public void ClearCache(string? modelId = null)
         {
@@ -224,6 +228,7 @@ namespace NeuralCodecs.Core.Loading.Cache
                 return false;
             }
         }
+
         private async Task<CacheMetadata?> GetCacheMetadata(string metaPath)
         {
             try
@@ -256,6 +261,7 @@ namespace NeuralCodecs.Core.Loading.Cache
                 return null;
             }
         }
+
         private async Task CreateCacheMetadata(string cacheDir, string modelId, string revision, string filename, string configFilename = "config.json")
         {
             var fileNames = Directory.GetFiles(cacheDir);

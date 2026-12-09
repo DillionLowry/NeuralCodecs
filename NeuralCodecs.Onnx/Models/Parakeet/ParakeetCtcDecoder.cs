@@ -9,17 +9,15 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 internal static class ParakeetCtcDecoder
 {
-    /// <summary>
-    /// Decodes the logits of one utterance.
-    /// </summary>
-    /// <param name="logits">Raw logits, <paramref name="frames"/> rows of <paramref name="vocabSize"/>.</param>
-    /// <param name="frames">Number of valid output frames.</param>
-    /// <param name="vocabSize">Vocabulary size, including the blank.</param>
-    /// <param name="blankId">CTC blank id.</param>
-    /// <param name="tokenizer">Tokenizer that maps ids to text.</param>
-    /// <param name="options">Merged transcription options.</param>
-    /// <param name="frameDuration">Seconds of audio per output frame.</param>
-    /// <param name="duration">Duration of the audio in seconds.</param>
+    /// <summary>Decodes the logits of one utterance.</summary>
+    /// <param name="logits">Raw logits, <paramref name="frames"/> rows of <paramref name="vocabSize"/></param>
+    /// <param name="frames">Number of valid output frames</param>
+    /// <param name="vocabSize">Vocabulary size, including the blank</param>
+    /// <param name="blankId">CTC blank id</param>
+    /// <param name="tokenizer">Tokenizer that maps ids to text</param>
+    /// <param name="options">Merged transcription options</param>
+    /// <param name="frameDuration">Seconds of audio per output frame</param>
+    /// <param name="duration">Duration of the audio in seconds</param>
     public static Transcription Decode(
         ReadOnlySpan<float> logits,
         int frames,
@@ -194,18 +192,13 @@ internal static class ParakeetCtcDecoder
         public double Total => LogAdd(Blank, NonBlank);
     }
 
-    /// <summary>
-    /// CTC prefix beam search without a language model. Hypotheses are returned best first.
-    /// </summary>
-    /// <param name="logProbs">Log probabilities, [frames, vocabSize] row-major.</param>
-    /// <param name="frames">Number of frames to search.</param>
-    /// <param name="vocabSize">Vocabulary size, including the blank.</param>
-    /// <param name="blankId">Index of the CTC blank token.</param>
-    /// <param name="beamWidth">Number of prefixes kept after each frame.</param>
-    /// <param name="lengthPenalty">
-    /// Exponent of the length normalization of the final scores: each score is divided by <c>max(1,
-    /// tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability.
-    /// </param>
+    /// <summary>CTC prefix beam search without a language model. Hypotheses are returned best first.</summary>
+    /// <param name="logProbs">Log probabilities, [frames, vocabSize] row-major</param>
+    /// <param name="frames">Number of frames to search</param>
+    /// <param name="vocabSize">Vocabulary size, including the blank</param>
+    /// <param name="blankId">Index of the CTC blank token</param>
+    /// <param name="beamWidth">Number of prefixes kept after each frame</param>
+    /// <param name="lengthPenalty">Exponent of the length normalization of the final scores. Each score is divided by <c>max(1, tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability</param>
     internal static List<Hypothesis> PrefixBeamSearch(
         float[] logProbs, int frames, int vocabSize, int blankId, int beamWidth, float lengthPenalty)
     {

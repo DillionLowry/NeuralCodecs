@@ -6,11 +6,10 @@ namespace NeuralCodecs.Core.Utils
         /// Audio samples are interleaved (LRLRLR...)
         /// </summary>
         Interleaved,
-        
+
         /// <summary>
         /// Audio samples are deinterleaved (LLL...RRR...)
         /// </summary>
         Deinterleaved
-        
     }
 }

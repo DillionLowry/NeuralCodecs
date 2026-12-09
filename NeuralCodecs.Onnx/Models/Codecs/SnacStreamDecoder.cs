@@ -6,11 +6,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// Decodes SNAC 24 kHz frames in chunks while a model generates them.
 /// </summary>
 /// <remarks>
-/// Each chunk is decoded together with <see cref="ContextFrames"/> frames on each side, which is
-/// the decoder's receptive field, so the chunks join into the same audio as one decode of every
-/// frame (apart from the decoder's random noise). Decoding each chunk alone left jumps of several
-/// times the signal RMS at every join. The cost is <see cref="ContextFrames"/> frames of extra
-/// latency and up to 2 * <see cref="ContextFrames"/> extra frames decoded per chunk.
+/// Each chunk is decoded together with <see cref="ContextFrames"/> frames on each side, the
+/// decoder's receptive field, so the chunks join into the same audio as one decode of every frame,
+/// apart from the decoder's random noise. Decoding each chunk alone left jumps of several times the
+/// signal RMS at every join. The cost is <see cref="ContextFrames"/> frames of extra latency and up
+/// to 2 * <see cref="ContextFrames"/> extra frames decoded per chunk.
 /// </remarks>
 internal sealed class SnacStreamDecoder
 {
@@ -33,7 +33,9 @@ internal sealed class SnacStreamDecoder
         _decoder = decoder;
     }
 
-    /// <summary>Frames added so far.</summary>
+    /// <summary>
+    /// Frames added so far.
+    /// </summary>
     public int Frames => _level0.Count;
 
     /// <summary>
@@ -57,8 +59,8 @@ internal sealed class SnacStreamDecoder
     }
 
     /// <summary>
-    /// Decodes the next <paramref name="chunkFrames"/> frames once the
-    /// <see cref="ContextFrames"/> frames after them have been added.
+    /// Decodes the next <paramref name="chunkFrames"/> frames once the <see cref="ContextFrames"/>
+    /// frames after them have been added.
     /// </summary>
     /// <returns>The chunk's audio, or null when not enough frames have been added yet.</returns>
     public float[]? TryDecodeChunk(int chunkFrames)

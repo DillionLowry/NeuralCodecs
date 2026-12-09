@@ -1,6 +1,6 @@
-using System.Text.Json.Serialization;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
+using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -10,11 +10,15 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 public sealed record SNACConfig
 {
-    /// <summary>Sample rate in Hz of the audio the codec takes and returns.</summary>
+    /// <summary>
+    /// Sample rate in Hz of the audio the codec takes and returns.
+    /// </summary>
     [JsonPropertyName("sampling_rate")]
     public int SampleRate { get; init; } = 44100;
 
-    /// <summary>Entries per codebook. Codes are 0 to this value minus 1.</summary>
+    /// <summary>
+    /// Entries per codebook. Codes are 0 to this value minus 1.
+    /// </summary>
     [JsonPropertyName("codebook_size")]
     public int CodebookSize { get; init; } = 4096;
 
@@ -24,17 +28,27 @@ public sealed record SNACConfig
     [JsonPropertyName("vq_strides")]
     public int[] VQStrides { get; init; } = [8, 4, 2, 1];
 
-    /// <summary>hubertsiuzdak/snac_44khz: four levels.</summary>
+    /// <summary>
+    /// hubertsiuzdak/snac_44khz: four levels.
+    /// </summary>
     public static SNACConfig SNAC44kHz => new();
 
-    /// <summary>hubertsiuzdak/snac_32khz: four levels.</summary>
+    /// <summary>
+    /// hubertsiuzdak/snac_32khz: four levels.
+    /// </summary>
     public static SNACConfig SNAC32kHz => new() { SampleRate = 32000 };
 
-    /// <summary>hubertsiuzdak/snac_24khz: three levels, used by Orpheus and Maya1.</summary>
+    /// <summary>
+    /// hubertsiuzdak/snac_24khz: three levels, used by Orpheus and Maya1.
+    /// </summary>
     public static SNACConfig SNAC24kHz => new() { SampleRate = 24000, VQStrides = [4, 2, 1] };
 
-    /// <summary>Reads a SNAC <c>config.json</c>.</summary>
-    /// <exception cref="ConfigurationException">The file cannot be read or parsed, or its values are invalid.</exception>
+    /// <summary>
+    /// Reads a SNAC <c>config.json</c>.
+    /// </summary>
+    /// <exception cref="ConfigurationException">
+    /// The file cannot be read or parsed, or its values are invalid.
+    /// </exception>
     public static SNACConfig FromFile(string path)
     {
         var config = ModelConfigFile.Read<SNACConfig>(path);
@@ -42,7 +56,9 @@ public sealed record SNACConfig
         return config;
     }
 
-    /// <summary>Checks that every value is usable.</summary>
+    /// <summary>
+    /// Checks that every value is usable.
+    /// </summary>
     /// <exception cref="ConfigurationException">A value is out of range.</exception>
     public void Validate()
     {

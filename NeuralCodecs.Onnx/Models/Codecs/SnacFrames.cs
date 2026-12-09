@@ -8,10 +8,14 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 internal static class SnacFrames
 {
-    /// <summary>Codes (and generated tokens) per frame.</summary>
+    /// <summary>
+    /// Codes (and generated tokens) per frame.
+    /// </summary>
     public const int CodesPerFrame = 7;
 
-    /// <summary>Entries in each SNAC codebook. Valid codes are 0 to 4095.</summary>
+    /// <summary>
+    /// Entries in each SNAC codebook. Valid codes are 0 to 4095.
+    /// </summary>
     public const int CodebookSize = 4096;
 
     /// <summary>

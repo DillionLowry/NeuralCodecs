@@ -10,12 +10,10 @@ namespace NeuralCodecs.Onnx.Sampling
     /// </summary>
     public static class SamplingUtils
     {
-        /// <summary>
-        /// Computes softmax in-place over logits for each batch element.
-        /// </summary>
-        /// <param name="logits">Flat logits array [B*V]. Modified in-place.</param>
-        /// <param name="B">Batch size.</param>
-        /// <param name="V">Vocabulary size.</param>
+        /// <summary>Computes softmax in place over the logits of each batch row.</summary>
+        /// <param name="logits">Flat logits array [B*V], modified in place</param>
+        /// <param name="B">Batch size</param>
+        /// <param name="V">Vocabulary size</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void SoftmaxInPlace(Span<float> logits, int B, int V)
         {
@@ -43,13 +41,11 @@ namespace NeuralCodecs.Onnx.Sampling
             }
         }
 
-        /// <summary>
-        /// Suppresses specified tokens by setting their logits to -1e9.
-        /// </summary>
-        /// <param name="logits">Flat logits array [B*V]. Modified in-place.</param>
-        /// <param name="B">Batch size.</param>
-        /// <param name="V">Vocabulary size.</param>
-        /// <param name="suppressTokens">Token IDs to suppress.</param>
+        /// <summary>Suppresses the given tokens by setting their logits to -1e9.</summary>
+        /// <param name="logits">Flat logits array [B*V], modified in place</param>
+        /// <param name="B">Batch size</param>
+        /// <param name="V">Vocabulary size</param>
+        /// <param name="suppressTokens">Token IDs to suppress</param>
         public static void ApplySuppressTokens(Span<float> logits, int B, int V, int[]? suppressTokens)
         {
             if (suppressTokens == null || suppressTokens.Length == 0) return;
@@ -61,19 +57,14 @@ namespace NeuralCodecs.Onnx.Sampling
             }
         }
 
-        /// <summary>
-        /// Applies repetition penalty to reduce likelihood of repeating tokens.
-        /// </summary>
-        /// <param name="logits">Flat logits array [B*V]. Modified in-place.</param>
-        /// <param name="B">Batch size.</param>
-        /// <param name="V">Vocabulary size.</param>
-        /// <param name="tokenHist">Flat token history [B*T].</param>
-        /// <param name="T">History length per batch.</param>
-        /// <param name="penalty">Repetition penalty (>1 reduces repeats). Exactly 1 is a no-op.</param>
-        /// <remarks>
-        /// Each distinct token in a row's history is penalized once, however often it repeats.
-        /// Tokens outside [0, V) are ignored.
-        /// </remarks>
+        /// <summary>Applies a repetition penalty to reduce the likelihood of repeated tokens.</summary>
+        /// <param name="logits">Flat logits array [B*V], modified in place</param>
+        /// <param name="B">Batch size</param>
+        /// <param name="V">Vocabulary size</param>
+        /// <param name="tokenHist">Flat token history [B*T]</param>
+        /// <param name="T">History length per batch row</param>
+        /// <param name="penalty">Repetition penalty, where values above 1 reduce repeats. Exactly 1 is a no-op</param>
+        /// <remarks>Each distinct token in a row's history is penalized once, however often it repeats. Tokens outside [0, V) are ignored.</remarks>
         public static void ApplyRepetitionPenalty(
             Span<float> logits, int B, int V,
             ReadOnlySpan<long> tokenHist, int T,
@@ -113,18 +104,13 @@ namespace NeuralCodecs.Onnx.Sampling
             }
         }
 
-        /// <summary>
-        /// Applies top-k and then top-p filtering to each row, setting filtered logits to negative infinity.
-        /// </summary>
-        /// <param name="logits">Flat logits array [B*V]. Modified in-place.</param>
-        /// <param name="B">Batch size.</param>
-        /// <param name="V">Vocabulary size.</param>
-        /// <param name="topK">Top-k value (0 to disable). Ties at the k-th value are kept.</param>
-        /// <param name="topP">
-        /// Top-p (nucleus) value (1.0 to disable). Keeps the most likely tokens up to and including the
-        /// one that brings their total probability to <paramref name="topP"/>.
-        /// </param>
-        /// <param name="scratch">Pre-allocated scratch buffers for filtering.</param>
+        /// <summary>Applies top-k, then top-p, filtering to each row. Filtered logits are set to negative infinity.</summary>
+        /// <param name="logits">Flat logits array [B*V], modified in place</param>
+        /// <param name="B">Batch size</param>
+        /// <param name="V">Vocabulary size</param>
+        /// <param name="topK">Top-k value, 0 to disable. Ties at the k-th value are kept</param>
+        /// <param name="topP">Top-p (nucleus) value, 1.0 to disable. Keeps the most likely tokens up to and including the one that brings their total probability to <paramref name="topP"/></param>
+        /// <param name="scratch">Pre-allocated scratch buffers for filtering</param>
         public static void TopKTopPFilterInPlace(
             Span<float> logits, int B, int V,
             int topK, float topP,

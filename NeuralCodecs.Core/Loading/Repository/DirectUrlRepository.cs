@@ -1,13 +1,12 @@
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Utils;
 using System.Net.Http.Headers;
-using System.Text.Json;
 
 namespace NeuralCodecs.Core.Loading.Repository
 {
     /// <summary>
-    /// Implements the model repository interface for direct URL downloads.
-    /// Provides functionality to download models from any direct HTTP URL.
+    /// Implements the model repository interface for direct URL downloads. Provides functionality
+    /// to download models from any direct HTTP URL.
     /// </summary>
     public class DirectUrlRepository : IModelRepository, IDisposable
     {
@@ -19,8 +18,10 @@ namespace NeuralCodecs.Core.Loading.Repository
         /// <summary>
         /// Initializes a new instance of the DirectUrlRepository class.
         /// </summary>
-        /// <param name="supportedDomains">Optional array of domain names this repository supports. 
-        /// If null or empty, all domains are supported.</param>
+        /// <param name="supportedDomains">
+        /// Optional array of domain names this repository supports. If null or empty, all domains
+        /// are supported.
+        /// </param>
         public DirectUrlRepository(string[]? supportedDomains = null)
         {
             _client = CreateHttpClient();
@@ -49,26 +50,26 @@ namespace NeuralCodecs.Core.Loading.Repository
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
                 return false;
-                
-            if (!uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && 
+
+            if (!uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) &&
                 !uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
                 return false;
 
             // If no supported domains are specified, accept all domains
             if (_supportedDomains.Length == 0)
                 return true;
-                
+
             // Check if the URL's domain is in the supported domains list
-            return _supportedDomains.Any(domain => 
+            return _supportedDomains.Any(domain =>
                 uri.Host.Equals(domain, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
-        /// Gets the path to a model file within the repository.
+        /// Gets the path to a model file in the repository.
         /// </summary>
-        /// <param name="url">The URL to the model file.</param>
-        /// <param name="revision">Ignored for this repository type.</param>
-        /// <returns>The filename portion of the URL path.</returns>
+        /// <param name="url">URL of the model file</param>
+        /// <param name="revision">Ignored for this repository type</param>
+        /// <returns>Filename portion of the URL path</returns>
         public Task<string> GetModelPath(string url, string revision)
         {
             if (!CanHandleUrl(url))
@@ -79,21 +80,21 @@ namespace NeuralCodecs.Core.Loading.Repository
             // Extract the filename from the URL
             var uri = new Uri(url);
             var filename = Path.GetFileName(uri.AbsolutePath);
-            
+
             if (string.IsNullOrEmpty(filename))
             {
                 throw new LoadException($"Could not determine filename from URL: {url}");
             }
-            
+
             return Task.FromResult(filename);
         }
 
         /// <summary>
-        /// Retrieves metadata information about a model.
+        /// Retrieves basic model metadata from the URL.
         /// </summary>
-        /// <param name="url">The URL to the model file.</param>
-        /// <param name="revision">Ignored for this repository type.</param>
-        /// <returns>Basic model metadata based on the URL.</returns>
+        /// <param name="url">URL of the model file</param>
+        /// <param name="revision">Ignored for this repository type</param>
+        /// <returns>Basic metadata derived from the URL</returns>
         public async Task<ModelMetadata> GetModelInfo(string url, string revision)
         {
             if (!CanHandleUrl(url))
@@ -143,10 +144,10 @@ namespace NeuralCodecs.Core.Loading.Repository
         /// <summary>
         /// Downloads a model from the repository.
         /// </summary>
-        /// <param name="url">The URL to the model.</param>
-        /// <param name="targetPath">The local path where the model should be saved.</param>
-        /// <param name="progress">A progress reporter for download status.</param>
-        /// <param name="options">Model loading options.</param>
+        /// <param name="url">URL of the model</param>
+        /// <param name="targetPath">Local path to save the model to</param>
+        /// <param name="progress">Reports download status</param>
+        /// <param name="options">Loading options</param>
         public async Task DownloadModel(string url, string targetPath, IProgress<double> progress, ModelLoadOptions options)
         {
             if (!CanHandleUrl(url))
@@ -159,13 +160,13 @@ namespace NeuralCodecs.Core.Loading.Repository
                 var uri = new Uri(url);
                 var filename = Path.GetFileName(uri.AbsolutePath);
                 var modelFilePath = Path.Combine(targetPath, filename);
-                
+
                 // Create target directory
                 Directory.CreateDirectory(targetPath);
-                
+
                 // Download the model file
                 await DownloadFile(url, modelFilePath, progress).ConfigureAwait(false);
-                
+
                 // Try to download a matching config file if requested
                 if (options.HasConfigFile)
                 {
@@ -173,17 +174,17 @@ namespace NeuralCodecs.Core.Loading.Repository
                     var urlDir = url.Substring(0, url.Length - filename.Length);
                     if (urlDir.EndsWith("/"))
                         urlDir = urlDir.Substring(0, urlDir.Length - 1);
-                        
+
                     var configFilename = Path.ChangeExtension(filename, ".json");
                     var configUrl = $"{urlDir}/{configFilename}";
                     var configFilePath = Path.Combine(targetPath, configFilename);
-                    
+
                     if (await DoesFileExist(configUrl).ConfigureAwait(false))
                     {
                         await DownloadFile(configUrl, configFilePath, null).ConfigureAwait(false);
                     }
                 }
-                
+
                 await ValidateDownload(targetPath, filename, options).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -201,7 +202,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 throw new LoadException($"Failed to download model from {url}", ex);
             }
         }
-        
+
         private async Task<bool> DoesFileExist(string url)
         {
             try
@@ -241,7 +242,7 @@ namespace NeuralCodecs.Core.Loading.Repository
 
                 if (progress != null && totalBytes > 0)
                 {
-                    await contentStream.CopyToAsync(fileStream, 
+                    await contentStream.CopyToAsync(fileStream,
                         new Progress<long>(bytesRead => progress.Report((double)bytesRead / totalBytes))).ConfigureAwait(false);
                 }
                 else
@@ -273,7 +274,7 @@ namespace NeuralCodecs.Core.Loading.Repository
         private async Task ValidateDownload(string targetPath, string filename, ModelLoadOptions options)
         {
             var modelPath = Path.Combine(targetPath, filename);
-            
+
             if (!File.Exists(modelPath))
             {
                 throw new LoadException($"Downloaded model file not found at {modelPath}");

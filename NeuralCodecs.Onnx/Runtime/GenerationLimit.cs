@@ -7,18 +7,12 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// </summary>
 internal static class GenerationLimit
 {
-    /// <summary>
-    /// Warns when <paramref name="tokens"/> fill <paramref name="limit"/> without ending in
-    /// <paramref name="stopTokenId"/>.
-    /// </summary>
-    /// <param name="model">Model name for the message.</param>
-    /// <param name="tokens">The generated tokens, without the prompt and without end tokens.</param>
-    /// <param name="limit">The number of tokens the generation could produce after the prompt.</param>
-    /// <param name="stopTokenId">
-    /// A token that ends speech and is kept in <paramref name="tokens"/>, or null if every end
-    /// token is left out.
-    /// </param>
-    /// <returns>True when the limit was reached.</returns>
+    /// <summary>Warns when <paramref name="tokens"/> fill <paramref name="limit"/> without ending in <paramref name="stopTokenId"/>.</summary>
+    /// <param name="model">Model name for the message</param>
+    /// <param name="tokens">Generated tokens, without the prompt and without end tokens</param>
+    /// <param name="limit">Tokens the generation could produce after the prompt</param>
+    /// <param name="stopTokenId">A token that ends speech and is kept in <paramref name="tokens"/>, or null if every end token is left out</param>
+    /// <returns>True when the limit was reached</returns>
     public static bool WarnIfReached(string model, ReadOnlySpan<long> tokens, int limit, long? stopTokenId = null)
     {
         bool reached = tokens.Length >= limit && (tokens.IsEmpty || tokens[^1] != stopTokenId);

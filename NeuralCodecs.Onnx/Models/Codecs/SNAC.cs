@@ -3,7 +3,6 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Collections.ObjectModel;
@@ -12,23 +11,21 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the SNAC (Specialized Neural Audio Codec) model for audio compression and reconstruction.
-/// SNAC uses hierarchical vector quantization: three code levels for the 24 kHz model and four for
-/// the 32 and 44 kHz models. The level count is read from the loaded decoder.
+/// Implements the SNAC (Specialized Neural Audio Codec) model for audio compression and
+/// reconstruction. SNAC uses hierarchical vector quantization, with three code levels for the 24
+/// kHz model and four for the 32 and 44 kHz models. The level count is read from the loaded decoder.
 /// </summary>
 /// <remarks>
-/// <para>
 /// The decoder adds random noise, as upstream SNAC does (the 24 kHz export has four
-/// RandomNormalLike nodes). The noise has no seed, so two decodes of the same codes give
-/// slightly different samples.
-/// </para>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
-/// create their own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls
-/// that start afterwards throw <see cref="ObjectDisposedException"/>.
+/// RandomNormalLike nodes). The noise has no seed, so two decodes of the same codes give slightly
+/// different samples. Safe for concurrent use. Calls share the inference sessions and create their
+/// own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls that start
+/// afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public class SNAC : INeuralCodec<long[][]>
 {
     private readonly SNACConfig _config;
+
     /// <summary>
     /// Gets the configuration the codec was created with.
     /// </summary>
@@ -62,21 +59,22 @@ public class SNAC : INeuralCodec<long[][]>
     private readonly LifetimeGuard _lifetime = new(typeof(SNAC));
 
     /// <summary>
-    /// Initializes a new instance of the SNAC codec with both encoder and decoder.
+    /// Initializes a SNAC codec with both encoder and decoder.
     /// </summary>
     /// <param name="encoderPath">Path to the SNAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
-    /// The export's settings. Null reads the config.json next to the decoder or in its parent
-    /// folder, and without one picks <see cref="SNACConfig.SNAC24kHz"/> for a three-level model and
-    /// <see cref="SNACConfig.SNAC44kHz"/> for a four-level model.
+    /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
+    /// one, <see cref="SNACConfig.SNAC24kHz"/> is picked for a three-level model and <see
+    /// cref="SNACConfig.SNAC44kHz"/> for a four-level model
     /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU
     /// </param>
-    /// <exception cref="ArgumentNullException">A path is null.</exception>
+    /// <exception cref="ArgumentNullException">A path is null</exception>
     /// <exception cref="LoadException">
-    /// A model file is missing, or <paramref name="config"/> has a different number of levels than the model.
+    /// A model file is missing, or <paramref name="config"/> has a different number of levels than
+    /// the model
     /// </exception>
     public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
@@ -85,24 +83,25 @@ public class SNAC : INeuralCodec<long[][]>
     }
 
     /// <summary>
-    /// Initializes a new instance of the SNAC codec with decoder only.
+    /// Initializes a SNAC codec with the decoder only.
     /// </summary>
     /// <remarks>
-    /// Pass a null config by name (<c>config: null</c>): a bare null second argument also matches
+    /// Pass a null config by name ( <c>config: null</c>). A bare null second argument also matches
     /// the encoder and decoder constructor, and C# reports the call as ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
-    /// The export's settings. Null reads the config.json next to the decoder or in its parent
-    /// folder, and without one picks <see cref="SNACConfig.SNAC24kHz"/> for a three-level model and
-    /// <see cref="SNACConfig.SNAC44kHz"/> for a four-level model.
+    /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
+    /// one, <see cref="SNACConfig.SNAC24kHz"/> is picked for a three-level model and <see
+    /// cref="SNACConfig.SNAC44kHz"/> for a four-level model
     /// </param>
     /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
+    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">
-    /// The model file is missing, or <paramref name="config"/> has a different number of levels than the model.
+    /// The model file is missing, or <paramref name="config"/> has a different number of levels
+    /// than the model
     /// </exception>
     public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config)
@@ -169,10 +168,12 @@ public class SNAC : INeuralCodec<long[][]>
     /// <summary>
     /// Encodes audio to host codes, one array per level, coarsest level first.
     /// </summary>
-    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
-    /// <returns>Codes per level, owned by the caller. Each level holds twice as many codes as the one before it.</returns>
-    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
-    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
+    /// <returns>
+    /// Codes per level, owned by the caller. Each level holds twice as many codes as the one before it
+    /// </returns>
+    /// <exception cref="CodecException">The codec was created without an encoder</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
     public long[][] Encode(ReadOnlyMemory<float> audio)
     {
         using var lifetime = _lifetime.Enter();
@@ -186,13 +187,15 @@ public class SNAC : INeuralCodec<long[][]>
     /// <summary>
     /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.
     /// </summary>
-    /// <param name="codes">One array per level, coarsest level first.</param>
-    /// <returns>The decoded audio at <see cref="SampleRate"/>, covering whole frames.</returns>
-    /// <remarks>The decoder adds unseeded random noise, so repeated decodes of the same codes differ slightly.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <param name="codes">One array per level, coarsest level first</param>
+    /// <returns>The decoded audio at <see cref="SampleRate"/>, covering whole frames</returns>
+    /// <remarks>
+    /// The decoder adds unseeded random noise, so repeated decodes of the same codes differ slightly.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="codes"/> does not hold one non-empty array per level, or a code is outside
-    /// 0 to <see cref="SNACConfig.CodebookSize"/> minus 1.
+    /// <paramref name="codes"/> does not hold one non-empty array per level, or a code is outside 0
+    /// to <see cref="SNACConfig.CodebookSize"/> minus 1
     /// </exception>
     public AudioResult Decode(long[][] codes)
     {
@@ -222,15 +225,15 @@ public class SNAC : INeuralCodec<long[][]>
     }
 
     /// <summary>
-    /// Encodes audio and keeps the codes in the session's output memory: on CUDA they stay in
+    /// Encodes audio and keeps the codes in the session's output memory. On CUDA they stay in
     /// device memory and can be passed straight to <see cref="DecodeOrt"/>.
     /// </summary>
-    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
     /// <returns>
-    /// OrtValue collection containing one entry per SNAC code level. The caller disposes it.
+    /// OrtValue collection with one entry per SNAC code level. The caller disposes it
     /// </returns>
-    /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
-    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <exception cref="CodecException">The encoder is not initialized</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
@@ -241,13 +244,17 @@ public class SNAC : INeuralCodec<long[][]>
     /// <summary>
     /// Decodes the code levels produced by <see cref="EncodeOrt"/>, in host or device memory.
     /// </summary>
-    /// <param name="codes">OrtValue collection containing one entry per SNAC code level. They are not disposed.</param>
-    /// <returns>Reconstructed audio waveform as float array</returns>
+    /// <param name="codes">
+    /// OrtValue collection with one entry per SNAC code level. They are not disposed
+    /// </param>
+    /// <returns>Reconstructed audio waveform as a float array</returns>
     /// <remarks>
-    /// The decoder adds unseeded random noise, so repeated decodes of the same codes differ slightly.
-    /// Code values are not checked here because they can be in device memory.
+    /// The decoder adds unseeded random noise, so repeated decodes of the same codes differ
+    /// slightly. Code values are not checked here because they can be in device memory.
     /// </remarks>
-    /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold one value per code level.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="codes"/> is null or does not hold one value per code level
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
@@ -315,12 +322,11 @@ public class SNAC : INeuralCodec<long[][]>
 
     /// <summary>
     /// Encodes audio into managed tensors, one per hierarchical level. The tensors own their data,
-    /// so they stay valid independently of the model. Consider using <see cref="EncodeOrt"/> to avoid
-    /// the copies.
+    /// so they stay valid independently of the model. Consider <see cref="EncodeOrt"/> to avoid the copies.
     /// </summary>
-    /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>List of encoded representations at different hierarchical levels</returns>
-    /// <exception cref="CodecException">Thrown when encoding fails</exception>
+    /// <param name="audio">Audio waveform as a float array</param>
+    /// <returns>List of encoded representations at each hierarchical level</returns>
+    /// <exception cref="CodecException">Encoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal List<Tensor<long>> EncodeAudio(float[] audio)
     {
@@ -352,12 +358,12 @@ public class SNAC : INeuralCodec<long[][]>
     }
 
     /// <summary>
-    /// Decodes audio from the code levels in tensors. Consider using <see cref="DecodeOrt"/>
-    /// with the output of <see cref="EncodeOrt"/> to avoid copies.
+    /// Decodes audio from the code levels in tensors. Consider <see cref="DecodeOrt"/> with the
+    /// output of <see cref="EncodeOrt"/> to avoid copies.
     /// </summary>
     /// <param name="codes">List of encoded representations from the encoder</param>
     /// <returns>Reconstructed audio waveform</returns>
-    /// <exception cref="CodecException">Thrown when decoding fails</exception>
+    /// <exception cref="CodecException">Decoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IEnumerable<float> DecodeAudio(List<Tensor<long>> codes)
     {
@@ -422,9 +428,9 @@ public class SNAC : INeuralCodec<long[][]>
     /// Encodes audio and returns the encoder outputs as named values for code that uses the <see
     /// cref="NamedOnnxValue"/> API. The caller disposes them.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
-    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
+    /// <exception cref="CodecException">The codec was created without an encoder</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IDisposableReadOnlyCollection<DisposableNamedOnnxValue> EncodeAudioOnnx(float[] audio)
     {

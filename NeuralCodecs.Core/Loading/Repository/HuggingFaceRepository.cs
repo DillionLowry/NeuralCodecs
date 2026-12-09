@@ -1,12 +1,12 @@
-﻿using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Utils;
 using System.Text.Json;
 
 namespace NeuralCodecs.Core.Loading.Repository
 {
     /// <summary>
-    /// Implements the model repository interface for the Hugging Face model hub.
-    /// Provides functionality to download and manage machine learning models from huggingface.co.
+    /// Implements the model repository interface for the Hugging Face model hub. Provides
+    /// functionality to download and manage machine learning models from huggingface.co.
     /// </summary>
     public class HuggingFaceRepository : IModelRepository, IDisposable
     {
@@ -45,12 +45,12 @@ namespace NeuralCodecs.Core.Loading.Repository
         }
 
         /// <summary>
-        /// Retrieves the path of the main model file from the specified repository.
+        /// Retrieves the path of the main model file in a repository.
         /// </summary>
-        /// <param name="modelId">The Hugging Face model identifier.</param>
-        /// <param name="revision">The repository revision or branch name.</param>
-        /// <returns>The path to the main model file within the repository.</returns>
-        /// <exception cref="LoadException">Thrown when the model file cannot be found or accessed.</exception>
+        /// <param name="modelId">Hugging Face model identifier</param>
+        /// <param name="revision">Repository revision or branch</param>
+        /// <returns>Path to the main model file</returns>
+        /// <exception cref="LoadException">The model file cannot be found or accessed</exception>
         public async Task<string> GetModelPath(string modelId, string revision)
         {
             try
@@ -73,12 +73,12 @@ namespace NeuralCodecs.Core.Loading.Repository
         }
 
         /// <summary>
-        /// Retrieves metadata information about a model from the repository.
+        /// Retrieves metadata for a model in the repository.
         /// </summary>
-        /// <param name="modelId">The Hugging Face model identifier.</param>
-        /// <param name="revision">The repository revision or branch name. Defaults to "main".</param>
-        /// <returns>A ModelMetadata object containing information about the model.</returns>
-        /// <exception cref="LoadException">Thrown when the model information cannot be retrieved.</exception>
+        /// <param name="modelId">Hugging Face model identifier</param>
+        /// <param name="revision">Repository revision or branch, default main</param>
+        /// <returns>Model metadata</returns>
+        /// <exception cref="LoadException">The model information cannot be retrieved</exception>
         public async Task<ModelMetadata> GetModelInfo(string modelId, string? revision = "main")
         {
             try
@@ -130,11 +130,11 @@ namespace NeuralCodecs.Core.Loading.Repository
         /// <summary>
         /// Downloads a model and its associated files from the repository.
         /// </summary>
-        /// <param name="modelId">The Hugging Face model identifier.</param>
-        /// <param name="targetPath">The local directory path where the model should be downloaded.</param>
-        /// <param name="progress">An IProgress object to report download progress.</param>
-        /// <param name="options">Model loading options including revision/tag.</param>
-        /// <exception cref="LoadException">Thrown when the download fails or validation errors occur.</exception>
+        /// <param name="modelId">Hugging Face model identifier</param>
+        /// <param name="targetPath">Local directory to download into</param>
+        /// <param name="progress">Reports download progress</param>
+        /// <param name="options">Loading options, including revision or tag</param>
+        /// <exception cref="LoadException">The download fails or validation errors occur</exception>
         public async Task DownloadModel(string modelId, string targetPath, IProgress<double> progress, ModelLoadOptions options)
         {
             try
@@ -279,6 +279,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 throw new LoadException($"Failed to move downloaded file {file.Path}", ex);
             }
         }
+
         private async Task ValidateDownload(string targetDir, List<RepositoryFile> expectedFiles, ModelLoadOptions options)
         {
             // Verify all required files exist
@@ -341,7 +342,6 @@ namespace NeuralCodecs.Core.Loading.Repository
             }
         }
 
-
         protected virtual void Dispose(bool disposing)
         {
             if (!disposedValue)
@@ -353,7 +353,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 disposedValue = true;
             }
         }
-        
+
         public void Dispose()
         {
             Dispose(disposing: true);

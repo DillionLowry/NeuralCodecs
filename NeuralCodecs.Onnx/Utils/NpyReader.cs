@@ -62,12 +62,9 @@ internal static class NpyReader
         return new NpyArray(parsed.Shape, parsed.Data);
     }
 
-    /// <summary>
-    /// Reads every .npy entry of an .npz archive. Keys are the entry paths without the .npy extension,
-    /// which is how <c>numpy.load</c> names them. Entries of other types are skipped.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The archive or one of its .npy entries is malformed.</exception>
-    /// <exception cref="NotSupportedException">An entry's dtype is not float32 or float64.</exception>
+    /// <summary>Reads every .npy entry of an .npz archive. Keys are the entry paths without the .npy extension, as <c>numpy.load</c> names them. Entries of other types are skipped.</summary>
+    /// <exception cref="InvalidDataException">The archive or one of its .npy entries is malformed</exception>
+    /// <exception cref="NotSupportedException">An entry's dtype is not float32 or float64</exception>
     public static Dictionary<string, NpyArray> ReadNpz(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);

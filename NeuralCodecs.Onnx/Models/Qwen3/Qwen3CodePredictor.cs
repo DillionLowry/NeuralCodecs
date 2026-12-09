@@ -7,20 +7,8 @@ using System.Globalization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Runs the Qwen3 code predictor graph, <c>code_predictor.onnx</c>, which predicts and samples the
-/// residual codes of one frame per row in a single call and returns the next talker input
-/// embedding of each row.
-/// </summary>
-/// <remarks>
-/// The graph samples the same way as <see cref="Sampling.SamplingUtils.SampleNextToken"/> without
-/// penalties, using uniforms drawn here from each row's <see cref="Random"/>. Uniforms are drawn
-/// only when the row samples, like the host sampler. Each row has its own sampling settings.
-/// On CUDA the session replays a captured CUDA graph per batch size, which needs every input and
-/// output in fixed GPU buffers. Inputs are copied into them with <see cref="OrtDeviceCopy"/>.
-/// Without it, or on CPU, the graph runs with host tensors. Buffers only grow, like those of
-/// <see cref="Qwen3StaticTalker"/>.
-/// </remarks>
+/// <summary>Runs the Qwen3 code predictor graph, <c>code_predictor.onnx</c>. It predicts and samples the residual codes of one frame per row in a single call, and returns the next talker input embedding of each row.</summary>
+/// <remarks>The graph samples the same way as <see cref="Sampling.SamplingUtils.SampleNextToken"/> without penalties, using uniforms drawn here from each row's <see cref="Random"/>. Uniforms are drawn only when the row samples, like the host sampler. Each row has its own sampling settings. On CUDA the session replays a captured CUDA graph per batch size, which needs every input and output in fixed GPU buffers. Inputs are copied into them with <see cref="OrtDeviceCopy"/>. Without that, or on CPU, the graph runs with host tensors. Buffers only grow, like those of <see cref="Qwen3StaticTalker"/>.</remarks>
 internal sealed class Qwen3CodePredictor : IDisposable
 {
     private const int Hidden = 0, FirstCode = 1, Text = 2, DoSample = 3, Temperature = 4, TopK = 5, TopP = 6, Uniforms = 7;
@@ -76,15 +64,12 @@ internal sealed class Qwen3CodePredictor : IDisposable
     /// <summary>Gets the largest number of rows the graph accepts, or <see cref="int.MaxValue"/> when the batch is dynamic.</summary>
     public int MaxBatch { get; }
 
-    /// <summary>
-    /// Opens the code predictor graph. On CUDA with <see cref="OrtDeviceCopy"/> it captures CUDA
-    /// graphs when <paramref name="talkerOnGpu"/> is true.
-    /// </summary>
-    /// <param name="path">The code predictor graph file.</param>
-    /// <param name="runtimeOptions">Resolved runtime options.</param>
-    /// <param name="talkerOnGpu">Whether the talker session runs on CUDA.</param>
-    /// <param name="hiddenSize">Hidden size of the talker.</param>
-    /// <param name="groups">Codes per frame.</param>
+    /// <summary>Opens the code predictor graph. On CUDA with <see cref="OrtDeviceCopy"/> it captures CUDA graphs when <paramref name="talkerOnGpu"/> is true.</summary>
+    /// <param name="path">The code predictor graph file</param>
+    /// <param name="runtimeOptions">Resolved runtime options</param>
+    /// <param name="talkerOnGpu">Whether the talker session runs on CUDA</param>
+    /// <param name="hiddenSize">Hidden size of the talker</param>
+    /// <param name="groups">Codes per frame</param>
     public static Qwen3CodePredictor Open(
         string path, OnnxRuntimeOptions runtimeOptions, bool talkerOnGpu, int hiddenSize, int groups)
     {
@@ -186,14 +171,9 @@ internal sealed class Qwen3CodePredictor : IDisposable
         }
     }
 
-    /// <summary>
-    /// Predicts the codes of the first <paramref name="rows"/> rows from the inputs set with
-    /// <see cref="SetRow"/>. Returns the next talker input embeddings [rows, 1, H], in GPU memory
-    /// when <see cref="UsesCudaGraph"/> is true and in host memory otherwise. They stay valid until
-    /// the next call. <see cref="Codes"/> then returns each row's codes.
-    /// </summary>
-    /// <param name="rows">Rows to run.</param>
-    /// <param name="gate">Held exclusively while the run's graph may be captured.</param>
+    /// <summary>Predicts the codes of the first <paramref name="rows"/> rows from the inputs set with <see cref="SetRow"/>. Returns the next talker input embeddings [rows, 1, H], in GPU memory when <see cref="UsesCudaGraph"/> is true and in host memory otherwise. They stay valid until the next call. <see cref="Codes"/> then returns each row's codes.</summary>
+    /// <param name="rows">Rows to run</param>
+    /// <param name="gate">Held exclusively while the run's graph may be captured</param>
     public OrtValue Run(int rows, CudaGraphCaptureGate gate)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);

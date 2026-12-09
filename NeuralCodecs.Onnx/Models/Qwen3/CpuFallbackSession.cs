@@ -6,11 +6,7 @@ using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// A session that reopens its model on CPU, for the rest of its lifetime, the first time a run on
-/// the GPU fails because the GPU is out of memory. The Qwen3 codec decoder uses it because its
-/// memory use grows with the length of the audio.
-/// </summary>
+/// <summary>A session that reopens its model on CPU for the rest of its lifetime, the first time a run on the GPU fails because the GPU is out of memory. The Qwen3 codec decoder uses it because its memory use grows with the length of the audio.</summary>
 /// <remarks>Safe for concurrent runs. Concurrent failures create the CPU session once.</remarks>
 internal sealed class CpuFallbackSession : IDisposable
 {

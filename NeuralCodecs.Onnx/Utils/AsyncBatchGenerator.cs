@@ -58,12 +58,10 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         _semaphore = new SemaphoreSlim(maxBatchSize, maxBatchSize);
     }
 
-    /// <summary>
-    /// Generates output for a batch of inputs asynchronously.
-    /// </summary>
-    /// <param name="inputs">Array of input prompts.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Array of batch generation results in the same order as inputs.</returns>
+    /// <summary>Generates output for a batch of inputs asynchronously.</summary>
+    /// <param name="inputs">Input prompts</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Batch results, in the same order as the inputs</returns>
     public async Task<BatchGenerationResult<TOutput>[]> GenerateBatchAsync(
         TInput[] inputs,
         CancellationToken cancellationToken = default)
@@ -123,13 +121,11 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Generates output for a single input. Must be implemented by derived classes.
-    /// </summary>
-    /// <param name="input">The input prompt.</param>
-    /// <param name="id">Request ID for tracking.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Generated output.</returns>
+    /// <summary>Generates output for a single input. Derived classes must implement it.</summary>
+    /// <param name="input">Input prompt</param>
+    /// <param name="id">Request ID for tracking</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Generated output</returns>
     protected abstract Task<TOutput> GenerateSingleAsync(TInput input, int id, CancellationToken cancellationToken);
 
     /// <summary>

@@ -1,24 +1,14 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Repetition penalty logits processor for Chatterbox models. Implements the same logic as transformers.generation.logits_process.RepetitionPenaltyLogitsProcessor
-///
-/// Applies a penalty to tokens that have already been generated to reduce repetition. If a token's
-/// score is negative, it's multiplied by the penalty (making it more negative). If positive, it's
-/// divided by the penalty (making it smaller).
-/// </summary>
+/// <summary>Repetition penalty logits processor for Chatterbox models, with the same logic as transformers' <c>RepetitionPenaltyLogitsProcessor</c>.</summary>
+/// <remarks>Applies a penalty to tokens that were already generated, to reduce repetition. A negative score is multiplied by the penalty, which makes it more negative. A positive score is divided by the penalty, which makes it smaller.</remarks>
 internal class RepetitionPenaltyLogitsProcessor
 {
     private readonly float _penalty;
 
-    /// <summary>
-    /// Initializes a new instance of RepetitionPenaltyLogitsProcessor.
-    /// </summary>
-    /// <param name="penalty">
-    /// Repetition penalty value (must be &gt; 0). Values &gt; 1.0 discourage repetition, values
-    /// &lt; 1.0 encourage it, 1.0 has no effect.
-    /// </param>
-    /// <exception cref="ArgumentException">Thrown when penalty is not a positive value</exception>
+    /// <summary>Initializes a new RepetitionPenaltyLogitsProcessor.</summary>
+    /// <param name="penalty">Repetition penalty, which must be above 0. Values above 1.0 discourage repetition, values below 1.0 encourage it, and 1.0 has no effect</param>
+    /// <exception cref="ArgumentException">The penalty is not a positive value</exception>
     public RepetitionPenaltyLogitsProcessor(float penalty)
     {
         if (penalty <= 0)
@@ -28,12 +18,10 @@ internal class RepetitionPenaltyLogitsProcessor
         _penalty = penalty;
     }
 
-    /// <summary>
-    /// Applies repetition penalty to logits based on previously generated tokens.
-    /// </summary>
-    /// <param name="inputIds">Previously generated token IDs [batch_size, sequence_length]</param>
-    /// <param name="scores">Current logits/scores [batch_size, vocabulary_size]</param>
-    /// <returns>Modified logits with repetition penalty applied</returns>
+    /// <summary>Applies the repetition penalty to logits based on previously generated tokens.</summary>
+    /// <param name="inputIds">Previously generated token IDs, shape [batch_size, sequence_length]</param>
+    /// <param name="scores">Logits or scores, shape [batch_size, vocabulary_size]</param>
+    /// <returns>Logits with the repetition penalty applied</returns>
     public float[,] ProcessLogits(long[,] inputIds, float[,] scores)
     {
         var batchSize = inputIds.GetLength(0);
@@ -77,12 +65,10 @@ internal class RepetitionPenaltyLogitsProcessor
         return processedScores;
     }
 
-    /// <summary>
-    /// Applies repetition penalty to logits based on previously generated tokens (1D version).
-    /// </summary>
-    /// <param name="inputIds">Previously generated token IDs [sequence_length]</param>
-    /// <param name="scores">Current logits/scores [vocabulary_size]</param>
-    /// <returns>Modified logits with repetition penalty applied</returns>
+    /// <summary>Applies the repetition penalty to logits based on previously generated tokens, for a single sequence.</summary>
+    /// <param name="inputIds">Previously generated token IDs, shape [sequence_length]</param>
+    /// <param name="scores">Logits or scores, shape [vocabulary_size]</param>
+    /// <returns>Logits with the repetition penalty applied</returns>
     public float[] ProcessLogits(long[] inputIds, float[] scores)
     {
         var vocabSize = scores.Length;
@@ -115,12 +101,9 @@ internal class RepetitionPenaltyLogitsProcessor
     // Marks tokens already penalized in the current Apply call. All entries are false between calls.
     private bool[] _seen = [];
 
-    /// <summary>
-    /// Applies repetition penalty in place. Each distinct token is penalized once. Reuses one
-    /// buffer between calls, so an instance must not be shared between threads.
-    /// </summary>
-    /// <param name="inputIds">Previously generated token IDs.</param>
-    /// <param name="scores">Logits of one sequence, modified in place.</param>
+    /// <summary>Applies the repetition penalty in place. Each distinct token is penalized once. Reuses one buffer between calls, so an instance must not be shared between threads.</summary>
+    /// <param name="inputIds">Previously generated token IDs</param>
+    /// <param name="scores">Logits of one sequence, modified in place</param>
     public void Apply(ReadOnlySpan<long> inputIds, Span<float> scores)
     {
         var vocabSize = scores.Length;

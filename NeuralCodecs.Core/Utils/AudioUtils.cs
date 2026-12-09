@@ -1,15 +1,15 @@
-﻿namespace NeuralCodecs.Core.Utils
+namespace NeuralCodecs.Core.Utils
 {
     public static class AudioUtils
     {
         /// <summary>
-        /// Converts 16 or 32-bit PCM byte array to float array
+        /// Converts 16 or 32-bit PCM bytes to normalized floats.
         /// </summary>
-        /// <param name="audioData">The PCM audio data as a byte array</param>
-        /// <param name="bitDepth">The bit depth of the audio (16 or 32)</param>
-        /// <param name="totalSamples">Total number of samples in the audio data</param>
-        /// <param name="channels">Number of audio channels</param>
-        /// <returns>Audio data as a normalized float array</returns>
+        /// <param name="audioData">PCM bytes</param>
+        /// <param name="bitDepth">16 or 32</param>
+        /// <param name="totalSamples">Total sample count</param>
+        /// <param name="channels">Channel count</param>
+        /// <returns>Normalized float samples</returns>
         public static float[] AudioBytesToFloatArray(byte[] audioData, int bitDepth, long totalSamples, int channels)
         {
             var result = new float[totalSamples];
@@ -37,11 +37,11 @@
         }
 
         /// <summary>
-        /// Converts multi-channel audio to mono by averaging channels
+        /// Converts multi-channel audio to mono by averaging channels.
         /// </summary>
-        /// <param name="input">Multi-channel audio data</param>
-        /// <param name="channels">Number of channels in the input audio</param>
-        /// <returns>Mono audio data with averaged channels</returns>
+        /// <param name="input">Multi-channel audio</param>
+        /// <param name="channels">Channel count</param>
+        /// <returns>Mono audio</returns>
         public static float[] ConvertToMono(float[] input, int channels)
         {
             var monoLength = input.Length / channels;
@@ -62,11 +62,11 @@
         }
 
         /// <summary>
-        /// Converts a list of multi-channel audio samples to mono
+        /// Converts a multi-channel sample list to mono by averaging channels.
         /// </summary>
-        /// <param name="input">Multi-channel audio data as a list</param>
-        /// <param name="channels">Number of channels in the input audio</param>
-        /// <returns>Mono audio data with averaged channels as a list</returns>
+        /// <param name="input">Multi-channel samples</param>
+        /// <param name="channels">Channel count</param>
+        /// <returns>Mono samples as a list</returns>
         public static List<float> ConvertToMono(List<float> input, int channels)
         {
             var monoBuffer = new List<float>(input.Count / channels);
@@ -83,10 +83,10 @@
         }
 
         /// <summary>
-        /// Converts deinterleaved stereo audio to interleaved format (LRLRLRLR...)
+        /// Converts deinterleaved stereo (LLL...RRR...) to interleaved (LRLR...).
         /// </summary>
-        /// <param name="deinterleavedData">Deinterleaved stereo audio data (left channel followed by right channel)</param>
-        /// <returns>Interleaved stereo audio data in LRLRLR format</returns>
+        /// <param name="deinterleavedData">Left channel followed by right channel</param>
+        /// <returns>Interleaved stereo data</returns>
         public static float[] DeinterleaveToInterleave(float[] deinterleavedData)
         {
             var samplesPerChannel = deinterleavedData.Length / 2;
@@ -102,10 +102,10 @@
         }
 
         /// <summary>
-        /// Deinterleaves a WAV file's bytes to arrange channels sequentially
+        /// Deinterleaves a WAV file's bytes so each channel is stored sequentially.
         /// </summary>
-        /// <param name="inputFilePath">Path to the stereo audio file</param>
-        /// <returns>Deinterleaved byte array</returns>
+        /// <param name="inputFilePath">Path to the stereo file</param>
+        /// <returns>Deinterleaved bytes</returns>
         public static byte[] DeinterleaveWavFile(string inputFilePath)
         {
             using var reader = NAudioUtils.CreateReader(inputFilePath);
@@ -162,13 +162,13 @@
         }
 
         /// <summary>
-        /// Converts float array to PCM byte array with specified bit depth
+        /// Converts normalized floats to PCM bytes at the given bit depth.
         /// </summary>
-        /// <param name="audioData">Audio data as normalized float array</param>
-        /// <param name="bitDepth">Target bit depth (16 or 32)</param>
-        /// <param name="channels">Number of audio channels</param>
-        /// <returns>PCM audio data as byte array</returns>
-        /// <exception cref="ArgumentException">Thrown when bit depth is not 16 or 32</exception>
+        /// <param name="audioData">Normalized float samples</param>
+        /// <param name="bitDepth">16 or 32</param>
+        /// <param name="channels">Channel count</param>
+        /// <returns>PCM bytes</returns>
+        /// <exception cref="ArgumentException">Bit depth is not 16 or 32</exception>
         public static byte[] FloatArrayToAudioBytes(float[] audioData, int bitDepth, int channels)
         {
             if (bitDepth is not 16 and not 32)
@@ -197,10 +197,10 @@
         }
 
         /// <summary>
-        /// Converts interleaved stereo audio to deinterleaved format (LLLLL...RRRRR...)
+        /// Converts interleaved stereo (LRLR...) to deinterleaved (LLL...RRR...).
         /// </summary>
-        /// <param name="interleavedData">Interleaved stereo audio data in LRLRLR format</param>
-        /// <returns>Deinterleaved stereo audio data (left channel followed by right channel)</returns>
+        /// <param name="interleavedData">Interleaved stereo data</param>
+        /// <returns>Deinterleaved stereo data</returns>
         public static float[] InterleaveToDeinterleave(float[] interleavedData)
         {
             var samplesPerChannel = interleavedData.Length / 2;
@@ -216,10 +216,10 @@
         }
 
         /// <summary>
-        /// Converts interleaved audio data to a 2D array format for processing
+        /// Converts interleaved audio to a 2D array indexed by channel, then sample.
         /// </summary>
         /// <param name="interleavedData">Interleaved audio data</param>
-        /// <returns>2D array where first dimension represents channels and second represents samples</returns>
+        /// <returns>2D array of channels and samples</returns>
         public static float[,] InterleaveToDeinterleave2d(float[] interleavedData)
         {
             var samplesPerChannel = interleavedData.Length;
@@ -235,14 +235,14 @@
         }
 
         /// <summary>
-        /// Applies layer normalization to the input array across the channel dimension.
+        /// Applies layer normalization across the channel dimension.
         /// </summary>
-        /// <param name="input">Input array to normalize.</param>
-        /// <param name="channels">Number of channels in the input.</param>
-        /// <param name="weight">Optional scaling factors for each channel.</param>
-        /// <param name="bias">Optional bias terms for each channel.</param>
-        /// <returns>Normalized array with the same shape as the input.</returns>
-        /// <exception cref="ArgumentException">Thrown when input length is not divisible by the number of channels.</exception>
+        /// <param name="input">Input array</param>
+        /// <param name="channels">Channel count</param>
+        /// <param name="weight">Optional per-channel scale</param>
+        /// <param name="bias">Optional per-channel bias</param>
+        /// <returns>Normalized array with the input shape</returns>
+        /// <exception cref="ArgumentException">Input length is not divisible by channels</exception>
         public static float[] LayerNorm(float[] input, int channels, float[]? weight = null, float[]? bias = null)
         {
             if (input.Length % channels != 0)
@@ -279,11 +279,11 @@
         }
 
         /// <summary>
-        /// Applies statistical normalization to standardize the input array.
+        /// Standardizes the input to zero mean and unit variance.
         /// </summary>
-        /// <param name="input">Array to normalize.</param>
-        /// <param name="epsilon">Small constant for numerical stability. Defaults to 1e-5.</param>
-        /// <returns>Normalized array with zero mean and unit variance.</returns>
+        /// <param name="input">Array to normalize</param>
+        /// <param name="epsilon">Stability constant, default 1e-5</param>
+        /// <returns>Normalized array</returns>
         public static float[] Normalize(float[] input, float epsilon = 1e-5f)
         {
             float mean = 0;
@@ -317,15 +317,12 @@
         }
 
         /// <summary>
-        /// Performs linear interpolation resampling
+        /// Linear interpolation resampling. Lower quality than WDL.
         /// </summary>
-        /// <param name="input">Input audio data to resample</param>
-        /// <param name="sourceSampleRate">Original sample rate in Hz</param>
-        /// <param name="targetSampleRate">Target sample rate in Hz</param>
-        /// <returns>Resampled audio data</returns>
-        /// <remarks>
-        /// This is a simpler but lower quality resampler than WDL
-        /// </remarks>
+        /// <param name="input">Input audio</param>
+        /// <param name="sourceSampleRate">Source rate in Hz</param>
+        /// <param name="targetSampleRate">Target rate in Hz</param>
+        /// <returns>Resampled audio</returns>
         public static float[] ResampleLinear(float[] input, int sourceSampleRate, int targetSampleRate)
         {
             var ratio = (double)targetSampleRate / sourceSampleRate;
@@ -353,12 +350,12 @@
         }
 
         /// <summary>
-        /// Reshapes a flat array into a new shape while preserving the total number of elements.
+        /// Reshapes an array while keeping the element count.
         /// </summary>
-        /// <param name="input">Input array to reshape.</param>
-        /// <param name="shape">Target shape dimensions.</param>
-        /// <returns>Array with the same data in the new shape.</returns>
-        /// <exception cref="ArgumentException">Thrown when the new shape's total size doesn't match the input length.</exception>
+        /// <param name="input">Array to reshape</param>
+        /// <param name="shape">Target dimensions</param>
+        /// <returns>Array with the new shape</returns>
+        /// <exception cref="ArgumentException">New shape size does not match the input length</exception>
         public static float[] Reshape(float[] input, params int[] shape)
         {
             int totalSize = 1;

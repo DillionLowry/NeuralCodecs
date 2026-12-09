@@ -6,12 +6,18 @@ namespace NeuralCodecs.Core.Configuration;
 /// </summary>
 public enum ModelPrecision
 {
-    /// <summary>32-bit floating point weights.</summary>
+    /// <summary>
+    /// 32-bit floating point weights.
+    /// </summary>
     Fp32,
 
-    /// <summary>16-bit floating point weights.</summary>
+    /// <summary>
+    /// 16-bit floating point weights.
+    /// </summary>
     Fp16,
 
-    /// <summary>8-bit integer quantized weights.</summary>
+    /// <summary>
+    /// 8-bit integer quantized weights.
+    /// </summary>
     Int8
 }

@@ -3,15 +3,8 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// One allocation of <see cref="Rows"/> rows in host or device memory, with tensors over its first
-/// rows or over a single row. The tensors do not own the memory, so dispose them before the buffer.
-/// </summary>
-/// <remarks>
-/// Rows are contiguous, so the first n rows of a [rows, ...] tensor form a valid [n, ...] tensor.
-/// A tensor over the same memory keeps its address, which lets a captured CUDA graph or an I/O
-/// binding stay valid for every batch size up to <see cref="Rows"/>.
-/// </remarks>
+/// <summary>One allocation of <see cref="Rows"/> rows in host or device memory, with tensors over its first rows or over a single row. The tensors do not own the memory, so dispose them before the buffer.</summary>
+/// <remarks>Rows are contiguous, so the first n rows of a [rows, ...] tensor form a valid [n, ...] tensor. A tensor over the same memory keeps its address, which lets a captured CUDA graph or an I/O binding stay valid for every batch size up to <see cref="Rows"/>.</remarks>
 internal sealed class RowBuffer : IDisposable
 {
     private readonly OrtValue _memory;
@@ -21,11 +14,11 @@ internal sealed class RowBuffer : IDisposable
     private readonly long _rowBytes;
 
     /// <summary>Allocates a buffer of equally shaped rows.</summary>
-    /// <param name="allocator">Allocator of the memory, such as a session's CUDA allocator or the CPU allocator.</param>
-    /// <param name="type">Element type.</param>
-    /// <param name="rows">Number of rows.</param>
-    /// <param name="rowShape">Shape of one row, without the row dimension.</param>
-    /// <exception cref="NotSupportedException">The buffer would be larger than <see cref="MaxBytes"/>.</exception>
+    /// <param name="allocator">Allocator of the memory, such as a session's CUDA allocator or the CPU allocator</param>
+    /// <param name="type">Element type</param>
+    /// <param name="rows">Number of rows</param>
+    /// <param name="rowShape">Shape of one row, without the row dimension</param>
+    /// <exception cref="NotSupportedException">The buffer would be larger than <see cref="MaxBytes"/></exception>
     public RowBuffer(OrtAllocator allocator, TensorElementType type, int rows, params long[] rowShape)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);

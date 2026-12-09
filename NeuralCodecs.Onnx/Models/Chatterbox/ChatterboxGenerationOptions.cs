@@ -2,15 +2,8 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Chatterbox settings. A null value uses the model default, shown in
-/// <see cref="Chatterbox.DefaultOptions"/>. Standard decodes greedily, as the reference ONNX
-/// script does, with temperature 0.8, top-k 50, top-p 0.9 and repetition penalty 1.2 for
-/// sampling. Turbo samples with temperature 0.8, top-k 1000, top-p 0.95, repetition penalty 1.2
-/// and 2 decoder steps, and normalizes the reference voice to -27 LUFS.
-/// <see cref="SamplingOptions.Seed"/> fixes the speech tokens. The audio still differs between
-/// runs, because the decoder exports draw unseeded noise.
-/// </summary>
+/// <summary>Per-call Chatterbox settings. A null value uses the model default, shown in <see cref="Chatterbox.DefaultOptions"/>.</summary>
+/// <remarks>Standard decodes greedily, as the reference ONNX script does, and samples with temperature 0.8, top-k 50, top-p 0.9 and repetition penalty 1.2. Turbo samples with temperature 0.8, top-k 1000, top-p 0.95, repetition penalty 1.2, and 2 decoder steps, and normalizes the reference voice to -27 LUFS. <see cref="SamplingOptions.Seed"/> fixes the speech tokens. The audio still differs between runs, because the decoder exports draw unseeded noise.</remarks>
 public sealed record ChatterboxGenerationOptions : SamplingOptions
 {
     /// <summary>
@@ -19,12 +12,7 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
     /// </summary>
     public string? TargetVoicePath { get; init; }
 
-    /// <summary>
-    /// Most speech tokens to generate. Default: 2048. Standard allows at most 4100 (its speech
-    /// position table). In both models the voice conditioning, the prompt and MaxNewTokens must
-    /// fit the language model's positions, or generation is rejected with <see
-    /// cref="ArgumentException"/> before it starts.
-    /// </summary>
+    /// <summary>Most speech tokens to generate. Default 2048. Standard allows at most 4100, its speech position table. In both models the voice conditioning, the prompt and MaxNewTokens must fit the language model's positions, or generation is rejected with <see cref="ArgumentException"/> before it starts.</summary>
     public int? MaxNewTokens { get; init; }
 
     /// <summary>

@@ -55,18 +55,12 @@ public sealed record NeuCodecConfig
     [JsonPropertyName("max_code")]
     public int MaxCode { get; init; } = 65535;
 
-    /// <summary>
-    /// Returns whether <paramref name="codes"/> is non-empty and every code is between
-    /// <see cref="MinCode"/> and <see cref="MaxCode"/>.
-    /// </summary>
+    /// <summary>Returns whether <paramref name="codes"/> is non-empty and every code is between <see cref="MinCode"/> and <see cref="MaxCode"/>.</summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if all codes are valid</returns>
     public bool ValidateCodes(int[] codes) => codes is not null && ValidateCodes(codes.AsSpan());
 
-    /// <summary>
-    /// Returns whether <paramref name="codes"/> is non-empty and every code is between
-    /// <see cref="MinCode"/> and <see cref="MaxCode"/>.
-    /// </summary>
+    /// <summary>Returns whether <paramref name="codes"/> is non-empty and every code is between <see cref="MinCode"/> and <see cref="MaxCode"/>.</summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if all codes are valid</returns>
     public bool ValidateCodes(long[] codes) => codes is not null && ValidateCodes(codes.AsSpan());
@@ -145,11 +139,7 @@ public sealed record NeuCodecConfig
     // FSQ levels [4,4,4,4,4,4,4,4] give 4^8 = 65536 codes.
     private const int MaxSupportedCode = 65535;
 
-    /// <summary>
-    /// Returns the number of samples the published NeuCodec ONNX decoders produce for
-    /// <paramref name="codeLength"/> codes: (codes - 1) * <see cref="HopLength"/>, and none for a
-    /// single code.
-    /// </summary>
+    /// <summary>Returns the number of samples the published NeuCodec ONNX decoders produce for <paramref name="codeLength"/> codes: (codes - 1) * <see cref="HopLength"/>, or none for a single code.</summary>
     /// <param name="codeLength">Number of FSQ codes</param>
     /// <returns>Audio length in samples</returns>
     public int CalculateAudioLength(int codeLength)

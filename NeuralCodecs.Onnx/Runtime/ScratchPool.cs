@@ -2,18 +2,9 @@ using System.Collections.Concurrent;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Hands out reusable per-call scratch objects, such as buffers or I/O bindings, so concurrent
-/// calls never share one.
-/// </summary>
-/// <remarks>
-/// One item is cached in a single slot. A lone caller takes and returns it with one interlocked
-/// operation each and allocates nothing after the first call. Concurrent callers create extra items,
-/// and up to <c>maxRetained</c> of them are kept for later calls. Items that implement
-/// <see cref="IDisposable"/> are disposed when they are dropped or when the pool is disposed.
-/// Callers must overwrite whatever they read from an item, because items are not cleared.
-/// </remarks>
-/// <typeparam name="T">The scratch type.</typeparam>
+/// <summary>Hands out reusable per-call scratch objects, such as buffers or I/O bindings, so concurrent calls never share one.</summary>
+/// <remarks>One item is cached in a single slot. A lone caller takes and returns it with one interlocked operation each and allocates nothing after the first call. Concurrent callers create extra items, and up to <c>maxRetained</c> of them are kept for later calls. Items that implement <see cref="IDisposable"/> are disposed when dropped or when the pool is disposed. Callers must overwrite whatever they read from an item, because items are not cleared.</remarks>
+/// <typeparam name="T">Scratch type</typeparam>
 internal sealed class ScratchPool<T> : IDisposable where T : class
 {
     private readonly Func<T> _factory;

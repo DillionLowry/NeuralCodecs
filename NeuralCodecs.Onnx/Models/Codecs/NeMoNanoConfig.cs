@@ -9,22 +9,34 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 public sealed record NeMoNanoConfig
 {
-    /// <summary>Sample rate in Hz. All published variants use 22050.</summary>
+    /// <summary>
+    /// Sample rate in Hz. All published variants use 22050.
+    /// </summary>
     public int SampleRate { get; init; } = 22050;
 
-    /// <summary>Code frames per second: 12.5, or about 21.5 for the 1.89 kbps variant.</summary>
+    /// <summary>
+    /// Code frames per second: 12.5, or about 21.5 for the 1.89 kbps variant.
+    /// </summary>
     public float FrameRate { get; init; } = 12.5f;
 
-    /// <summary>Audio samples per code frame: 1764, or 1024 for the 1.89 kbps variant.</summary>
+    /// <summary>
+    /// Audio samples per code frame: 1764, or 1024 for the 1.89 kbps variant.
+    /// </summary>
     public int SamplesPerFrame { get; init; } = 1764;
 
-    /// <summary>Number of codebooks: 4 (0.6 kbps), 13 (1.78 kbps) or 8 (1.89 kbps).</summary>
+    /// <summary>
+    /// Number of codebooks: 4 (0.6 kbps), 13 (1.78 kbps) or 8 (1.89 kbps).
+    /// </summary>
     public int NumCodebooks { get; init; } = 4;
 
-    /// <summary>Entries per codebook, the product of <see cref="FSQLevels"/>.</summary>
+    /// <summary>
+    /// Entries per codebook, the product of <see cref="FSQLevels"/>.
+    /// </summary>
     public int CodebookSize { get; init; } = 4032;
 
-    /// <summary>Finite scalar quantization levels of each codebook.</summary>
+    /// <summary>
+    /// Finite scalar quantization levels of each codebook.
+    /// </summary>
     public int[] FSQLevels { get; init; } = [9, 8, 8, 7];
 
     /// <summary>
@@ -33,7 +45,9 @@ public sealed record NeMoNanoConfig
     /// </summary>
     public static NeMoNanoConfig NeMoNano0_6Kbps => new();
 
-    /// <summary>nvidia/nemo-nano-codec-22khz-1.78kbps-12.5fps, for general use.</summary>
+    /// <summary>
+    /// nvidia/nemo-nano-codec-22khz-1.78kbps-12.5fps, for general use.
+    /// </summary>
     public static NeMoNanoConfig NeMoNano1_78Kbps => new()
     {
         NumCodebooks = 13,
@@ -41,7 +55,9 @@ public sealed record NeMoNanoConfig
         FSQLevels = [8, 7, 6, 6]
     };
 
-    /// <summary>nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps, used by Magpie TTS.</summary>
+    /// <summary>
+    /// nvidia/nemo-nano-codec-22khz-1.89kbps-21.5fps, used by Magpie TTS.
+    /// </summary>
     public static NeMoNanoConfig NeMoNano1_89Kbps => new()
     {
         FrameRate = 21.533203125f,

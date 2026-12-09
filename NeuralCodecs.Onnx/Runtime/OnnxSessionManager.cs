@@ -8,16 +8,8 @@ using System.Linq;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Manages ONNX Runtime inference sessions with standardized configuration.
-/// Provides utilities for session creation, execution provider setup, and resource management.
-/// </summary>
-/// <remarks>
-/// All sessions created by this manager use the same <see cref="OnnxRuntimeOptions"/>. If you need
-/// different options per session, create separate OnnxSessionManager instances.
-///
-/// All sessions created through this manager are tracked and disposed when the manager is disposed.
-/// </remarks>
+/// <summary>Manages ONNX Runtime inference sessions with standardized configuration, including session creation, execution provider setup, and resource management.</summary>
+/// <remarks>All sessions from this manager use the same <see cref="OnnxRuntimeOptions"/>. For different options per session, create separate OnnxSessionManager instances. Every session is tracked and disposed with the manager.</remarks>
 public sealed class OnnxSessionManager : IDisposable
 {
     private static readonly OnnxRuntimeOptions BaseDefaults = new()
@@ -48,12 +40,10 @@ public sealed class OnnxSessionManager : IDisposable
     /// <summary>Gets the resolved runtime options.</summary>
     public OnnxRuntimeOptions Options => _options;
 
-    /// <summary>
-    /// Creates an inference session from the specified model file.
-    /// </summary>
+    /// <summary>Creates an inference session from a model file.</summary>
     /// <param name="modelPath">Path to the ONNX model file</param>
     /// <returns>Created inference session</returns>
-    /// <exception cref="LoadException">Thrown when model loading fails</exception>
+    /// <exception cref="LoadException">Model loading fails</exception>
     public InferenceSession CreateSession(string modelPath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

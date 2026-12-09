@@ -1,5 +1,4 @@
-﻿using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
+using NAudio.Wave;
 using NeuralCodecs.Core.Audio;
 
 namespace NeuralCodecs.Core.Utils;
@@ -10,14 +9,14 @@ internal static class NAudioUtils
     private static Func<string, WaveFileReader> _readerFactory = path => new WaveFileReader(path);
 
     /// <summary>
-    /// Loads audio from a file and converts it to float array format
+    /// Loads audio from a file as a float array.
     /// </summary>
     /// <param name="path">Path to the audio file</param>
-    /// <param name="targetSampleRate">Desired sample rate, will resample if needed</param>
-    /// <param name="format">Format of the output data (interleaved or deinterleaved)</param>
-    /// <param name="mono">Whether to convert to mono (single channel)</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
-    /// <returns>Audio data as float array with values from -1.0 to 1.0</returns>
+    /// <param name="targetSampleRate">Target sample rate, resampling if needed</param>
+    /// <param name="format">Interleaved or deinterleaved output</param>
+    /// <param name="mono">Convert to mono</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
+    /// <returns>Float samples in the range -1.0 to 1.0</returns>
     public static float[] LoadAudio(string path, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Deinterleaved, bool mono = true, int bitDepth = 16)
     {
@@ -31,13 +30,13 @@ internal static class NAudioUtils
     }
 
     /// <summary>
-    /// Loads stereo audio from a file into a float array
+    /// Loads stereo audio from a file as a float array.
     /// </summary>
     /// <param name="path">Path to the audio file</param>
-    /// <param name="targetSampleRate">Desired sample rate</param>
-    /// <param name="format">Format of the output data (interleaved or deinterleaved)</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
-    /// <returns>Stereo audio data as float array</returns>
+    /// <param name="targetSampleRate">Target sample rate</param>
+    /// <param name="format">Interleaved or deinterleaved output</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
+    /// <returns>Stereo float samples</returns>
     public static float[] LoadStereoAudio(string path, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Interleaved, int bitDepth = 16)
     {
@@ -51,12 +50,12 @@ internal static class NAudioUtils
     }
 
     /// <summary>
-    /// Loads stereo audio in deinterleaved format to a multidimensional array [channel, sample]
+    /// Loads stereo audio in deinterleaved form as a [channel, sample] array.
     /// </summary>
     /// <param name="filePath">Path to the audio file</param>
-    /// <param name="targetSampleRate">Desired sample rate</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
-    /// <returns>Stereo audio as [2, samples] float array</returns>
+    /// <param name="targetSampleRate">Target sample rate</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
+    /// <returns>Stereo audio as a [2, samples] float array</returns>
     public static float[,] LoadStereoAudioMultidimensional(string filePath, int targetSampleRate, int bitDepth = 16)
     {
         if (bitDepth is not 16 and not 32)
@@ -125,14 +124,14 @@ internal static class NAudioUtils
     }
 
     /// <summary>
-    /// Saves audio data to a WAV file
+    /// Saves audio data to a WAV file.
     /// </summary>
     /// <param name="path">Output file path</param>
-    /// <param name="buffer">Audio data as float array</param>
+    /// <param name="buffer">Float audio samples</param>
     /// <param name="sampleRate">Sample rate in Hz</param>
-    /// <param name="channels">Number of channels</param>
-    /// <param name="format">Format of the input data (interleaved or deinterleaved)</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
+    /// <param name="channels">Channel count</param>
+    /// <param name="format">Interleaved or deinterleaved input</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
     public static void SaveAudio(string path, float[] buffer, int sampleRate, int channels,
         AudioInterleaving format = AudioInterleaving.Interleaved, int bitDepth = 16)
     {

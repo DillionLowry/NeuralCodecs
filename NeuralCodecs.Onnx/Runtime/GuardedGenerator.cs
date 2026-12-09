@@ -2,16 +2,8 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// A GenAI generator for streaming code that runs between yields, where the owner's
-/// <see cref="LifetimeGuard"/> cannot be held for the whole call.
-/// </summary>
-/// <remarks>
-/// The generator holds a <see cref="LifetimeGuard.Lease"/>, so the owner's model stays alive until
-/// the generator is disposed, even when the owner is disposed first. Appending and each model step
-/// throw <see cref="ObjectDisposedException"/> once the owner has been disposed. The owner must
-/// dispose with <see cref="LifetimeGuard.TryDispose(Action)"/>.
-/// </remarks>
+/// <summary>A GenAI generator for streaming code that runs between yields, where the owner's <see cref="LifetimeGuard"/> cannot be held for the whole call.</summary>
+/// <remarks>The generator holds a <see cref="LifetimeGuard.Lease"/>, so the owner's model stays alive until the generator is disposed, even if the owner is disposed first. Appending and each model step throw <see cref="ObjectDisposedException"/> once the owner is disposed. The owner must dispose with <see cref="LifetimeGuard.TryDispose(Action)"/>.</remarks>
 internal sealed class GuardedGenerator : IDisposable
 {
     private readonly LifetimeGuard _lifetime;

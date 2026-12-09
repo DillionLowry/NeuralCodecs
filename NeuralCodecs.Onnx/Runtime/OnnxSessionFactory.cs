@@ -24,14 +24,8 @@ public static class OnnxSessionFactory
     /// <summary>Gets whether the loaded ONNX Runtime includes the CUDA provider.</summary>
     public static bool IsCudaAvailable => OrtEnv.Instance().GetAvailableProviders().Contains(CudaProvider);
 
-    /// <summary>
-    /// Raised when a session that was asked to run on CUDA runs on CPU instead, either when it is
-    /// created or, for the Qwen3 codec decoders, after the GPU runs out of memory. The sender is
-    /// null. Handlers run on the thread that creates or runs the session.
-    /// </summary>
-    /// <remarks>
-    /// A trace warning is written as well. An exception thrown by a handler is traced and swallowed. Sessions created by ONNX Runtime GenAI do not raise it.
-    /// </remarks>
+    /// <summary>Raised when a session that asked for CUDA runs on CPU instead, either when it is created or, for the Qwen3 codec decoders, after the GPU runs out of memory. The sender is null, and handlers run on the thread that creates or runs the session.</summary>
+    /// <remarks>A trace warning is also written. Exceptions thrown by a handler are traced and swallowed. Sessions created by ONNX Runtime GenAI do not raise this event.</remarks>
     public static event EventHandler<CpuFallbackEventArgs>? CpuFallback;
 
     internal static void RaiseCpuFallback(string modelPath, DeviceConfiguration requestedDevice, CpuFallbackReason reason, string message)
@@ -109,12 +103,8 @@ public static class OnnxSessionFactory
         return Record(new InferenceSession(modelPath, cpuOptions), DeviceConfiguration.CPU);
     }
 
-    /// <summary>
-    /// Gets the device a session created by this factory runs on. This is CPU when a CUDA request
-    /// fell back, so I/O-bound outputs should be placed with it rather than with the requested device.
-    /// </summary>
-    /// <returns>The device, or null for a session that uses <see cref="OnnxRuntimeOptions.ExecutionProviderName"/>
-    /// or was not created by this factory. Bind outputs of such sessions to CPU memory.</returns>
+    /// <summary>Gets the device a session from this factory runs on. This is CPU when a CUDA request fell back, so I/O-bound outputs should be placed with it rather than with the requested device.</summary>
+    /// <returns>The device, or null for a session that uses <see cref="OnnxRuntimeOptions.ExecutionProviderName"/> or was not created by this factory. Bind outputs of such sessions to CPU memory</returns>
     public static DeviceConfiguration? GetDevice(InferenceSession session)
     {
         ArgumentNullException.ThrowIfNull(session);

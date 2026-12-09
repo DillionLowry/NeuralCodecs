@@ -16,15 +16,8 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// OuteTTS text-to-speech model based on OuteAI/Llama-OuteTTS-1.0-1B. It uses DAC (Descript Audio
-/// Codec) for audio generation and supports voice cloning through speaker profiles.
-/// </summary>
-/// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Each call creates its own generators, and
-/// the model, tokenizer and DAC decoder are shared. <see cref="Dispose()"/> waits for running calls,
-/// and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>OuteTTS text-to-speech model based on OuteAI/Llama-OuteTTS-1.0-1B. It uses a DAC codec for audio and supports voice cloning with speaker profiles.</summary>
+/// <remarks>Safe for concurrent use. Each call creates its own generators, and the model, tokenizer and DAC decoder are shared. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.</remarks>
 public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 {
     private readonly Model _model;
@@ -47,31 +40,20 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
     /// <inheritdoc/>
     public int SampleRate => _dac.SampleRate;
 
-    /// <summary>
-    /// Initializes the OuteTTS model with decoder only (for generation without voice cloning).
-    /// </summary>
+    /// <summary>Initializes the OuteTTS model with a decoder only. Voice cloning is not available.</summary>
     /// <param name="modelPath">Path to the OuteTTS ONNX model directory</param>
     /// <param name="dacDecoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the DAC run on CPU by default.
-    /// </param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. The language model and the DAC run on CPU by default</param>
     public OuteTTS(string modelPath, string dacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
         : this(modelPath, null, dacDecoderPath, runtimeOptions)
     {
     }
 
-    /// <summary>
-    /// Initializes the OuteTTS model with encoder and decoder (for voice cloning).
-    /// </summary>
+    /// <summary>Initializes the OuteTTS model with an encoder and a decoder, for voice cloning.</summary>
     /// <param name="modelPath">Path to the OuteTTS ONNX model directory</param>
-    /// <param name="dacEncoderPath">
-    /// Path to the DAC encoder ONNX model. Needed only by <see cref="CreateSpeakerProfile"/>.
-    /// Speaking with an existing profile needs no encoder.
-    /// </param>
+    /// <param name="dacEncoderPath">Path to the DAC encoder ONNX model. Only <see cref="CreateSpeakerProfile"/> needs it. Speaking with an existing profile does not</param>
     /// <param name="dacDecoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the DAC run on CPU by default.
-    /// </param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. The language model and the DAC run on CPU by default</param>
     public OuteTTS(string modelPath, string? dacEncoderPath, string dacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -113,16 +95,11 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
     #region Prompt Formatting
 
-    /// <summary>
-    /// Formats a text prompt for OuteTTS generation. OuteTTS v1 format:
-    /// &lt;|im_start|&gt;\n&lt;|text_start|&gt;{text}&lt;|text_end|&gt;\n&lt;|audio_start|&gt;\n
-    /// When a speaker profile is provided, it includes speaker codes for voice cloning. OuteTTS
-    /// 1.0 prompts have no language field, and the model takes the language from the text.
-    /// </summary>
-    /// <param name="text">Text to speak (normalized, readable text without newlines recommended)</param>
-    /// <param name="speaker">Speaker profile for voice cloning - optional</param>
+    /// <summary>Formats a text prompt in the OuteTTS v1 layout. With a speaker profile, the prompt includes the speaker codes for voice cloning. OuteTTS 1.0 prompts have no language field, because the model takes the language from the text.</summary>
+    /// <param name="text">Text to speak. Normalized, readable text without newlines is recommended</param>
+    /// <param name="speaker">Speaker profile for voice cloning. Optional</param>
     /// <returns>Formatted prompt string</returns>
-    /// <exception cref="ArgumentException">The profile fails <see cref="OuteTTSSpeakerProfile.Validate"/>.</exception>
+    /// <exception cref="ArgumentException">The profile fails <see cref="OuteTTSSpeakerProfile.Validate"/></exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string FormatPrompt(string text, OuteTTSSpeakerProfile? speaker = null)
     {
@@ -174,20 +151,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
     #region Token Generation - Primary API
 
-    /// <summary>
-    /// Generates audio tokens from text using the OuteTTS model.
-    /// </summary>
+    /// <summary>Generates audio tokens from text using the OuteTTS model.</summary>
     /// <param name="text">Text to speak</param>
-    /// <param name="options">
-    /// Generation options. Unset values use <see cref="DefaultOptions"/>. The voice is
-    /// <see cref="OuteTTSGenerationOptions.Speaker"/>.
-    /// </param>
-    /// <param name="cancellationToken">Checked before the prompt run and between tokens.</param>
-    /// <returns>ReadOnlyMemory containing generated tokens</returns>
-    /// <exception cref="ArgumentException">
-    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1, the speaker profile is
-    /// invalid, or the prompt fills the model's context.
-    /// </exception>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>. The voice is <see cref="OuteTTSGenerationOptions.Speaker"/></param>
+    /// <param name="cancellationToken">Checked before the prompt run and between tokens</param>
+    /// <returns>Generated tokens</returns>
+    /// <exception cref="ArgumentException">The <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1, the speaker profile is invalid, or the prompt fills the context</exception>
     public ReadOnlyMemory<long> GenerateTokens(
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -197,13 +166,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return GenerateSequences(text, resolved, cancellationToken)[0];
     }
 
-    /// <summary>
-    /// Generates <see cref="BeamSearchOptions.NumReturnSequences"/> candidate token sequences, best
-    /// first, with <see cref="OuteTTSGenerationOptions.Beams"/>, which needs <see
-    /// cref="OuteTTSGenerationOptions.MinP"/> and <see
-    /// cref="OuteTTSGenerationOptions.RepetitionPenaltyRange"/> set to 0. Without beam search it
-    /// returns one sequence. Decode a sequence with <see cref="DecodeAudioTokens"/>.
-    /// </summary>
+    /// <summary>Generates <see cref="BeamSearchOptions.NumReturnSequences"/> candidate token sequences, best first, with <see cref="OuteTTSGenerationOptions.Beams"/>. Beam search needs <see cref="OuteTTSGenerationOptions.MinP"/> and <see cref="OuteTTSGenerationOptions.RepetitionPenaltyRange"/> set to 0. Without beam search it returns one sequence. Decode a sequence with <see cref="DecodeAudioTokens"/>.</summary>
     /// <inheritdoc cref="GenerateTokens" path="/param"/>
     public IReadOnlyList<ReadOnlyMemory<long>> GenerateTokenSequences(
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -287,16 +250,11 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return [.. tokens];
     }
 
-    /// <summary>
-    /// Generation loop that samples each token in C# with <see cref="OuteTTSSampler"/>, so min-p
-    /// and the windowed repetition penalty apply. Each step reads the logits, picks a token, and
-    /// appends it, which runs the model for the next step. End tokens cannot be picked until
-    /// <see cref="OuteTTSGenerationOptions.MinNewTokens"/> tokens exist.
-    /// </summary>
-    /// <param name="generator">Generator with the prompt appended.</param>
-    /// <param name="options">Merged options.</param>
-    /// <param name="maxLength">Sequence length, prompt included, at which generation stops.</param>
-    /// <param name="cancellationToken">Checked between tokens.</param>
+    /// <summary>Generation loop that samples each token in C# with <see cref="OuteTTSSampler"/>, so min-p and the windowed repetition penalty apply. End tokens cannot be picked until <see cref="OuteTTSGenerationOptions.MinNewTokens"/> tokens exist.</summary>
+    /// <param name="generator">Generator with the prompt appended</param>
+    /// <param name="options">Merged options</param>
+    /// <param name="maxLength">Sequence length, prompt included, at which generation stops</param>
+    /// <param name="cancellationToken">Checked between tokens</param>
     private ReadOnlyMemory<long> GenerateTokensWithSampler(
         Generator generator, OuteTTSGenerationOptions options, int maxLength, CancellationToken cancellationToken)
     {
@@ -418,18 +376,12 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
     #region Speech Generation
 
-    /// <summary>
-    /// Generates speech in the voice of <see cref="OuteTTSGenerationOptions.Speaker"/>. An empty
-    /// profile, such as <see cref="OuteTTSSpeakerProfile.None"/>, uses the model's own voice. <see
-    /// cref="OuteTTSGenerationOptions.GenerationType"/> selects regular, chunked or batch generation.
-    /// </summary>
+    /// <summary>Generates speech in the voice of <see cref="OuteTTSGenerationOptions.Speaker"/>. An empty profile, such as <see cref="OuteTTSSpeakerProfile.None"/>, uses the model's own voice. <see cref="OuteTTSGenerationOptions.GenerationType"/> selects regular, chunked or batch generation.</summary>
     /// <param name="text">Text to speak</param>
-    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
-    /// <param name="cancellationToken">Checked between chunks and tokens.</param>
-    /// <exception cref="ArgumentException">
-    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1, or the speaker profile is invalid.
-    /// </exception>
-    /// <exception cref="CodecException">No audio was generated, or decoding failed.</exception>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
+    /// <param name="cancellationToken">Checked between chunks and tokens</param>
+    /// <exception cref="ArgumentException"><see cref="BeamSearchOptions.NumReturnSequences"/> is above 1, or the speaker profile is invalid</exception>
+    /// <exception cref="CodecException">No audio was generated, or decoding failed</exception>
     public AudioResult Generate(string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         // Held while the batch path waits for its chunks, so Dispose waits for them too.
@@ -487,11 +439,7 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
             cancellationToken);
     }
 
-    /// <summary>
-    /// Splits the text into sentence groups and generates up to
-    /// <see cref="OuteTTSGenerationOptions.MaxBatchSize"/> of them at the same time, as <see
-    /// cref="OuteTTSGenerationType.Batch"/> does, without blocking the calling thread.
-    /// </summary>
+    /// <summary>Splits the text into sentence groups and generates up to <see cref="OuteTTSGenerationOptions.MaxBatchSize"/> of them at once, as <see cref="OuteTTSGenerationType.Batch"/> does, without blocking the calling thread.</summary>
     /// <inheritdoc cref="Generate" path="/param"/>
     public async Task<AudioResult> GenerateBatchedAsync(
         string text, OuteTTSGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -501,15 +449,10 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return await GenerateBatchedCoreAsync(text, resolved, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Decodes the audio tokens of a generated sequence to audio.
-    /// </summary>
-    /// <param name="tokens">Tokens from <see cref="GenerateTokens"/> or <see cref="GenerateTokenSequences"/>.</param>
-    /// <param name="applyPostProcessing">
-    /// Whether to fade and normalize the audio as <see cref="Generate"/> does by default. See
-    /// <see cref="OuteTTSGenerationOptions.ApplyPostProcessing"/>.
-    /// </param>
-    /// <exception cref="CodecException">The tokens hold no audio frame, or decoding failed.</exception>
+    /// <summary>Decodes the audio tokens of a generated sequence to audio.</summary>
+    /// <param name="tokens">Tokens from <see cref="GenerateTokens"/> or <see cref="GenerateTokenSequences"/></param>
+    /// <param name="applyPostProcessing">Whether to fade and normalize the audio, as <see cref="Generate"/> does by default. See <see cref="OuteTTSGenerationOptions.ApplyPostProcessing"/></param>
+    /// <exception cref="CodecException">The tokens hold no audio frame, or decoding failed</exception>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens, bool applyPostProcessing = true)
     {
         using var lifetime = _lifetime.Enter();
@@ -605,19 +548,14 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
 
     #region Speaker Profiles
 
-    /// <summary>
-    /// Creates a speaker profile for voice cloning from reference audio and the time of each word
-    /// in it, as <c>create_speaker</c> of outetts does with its Whisper transcription. The word
-    /// times can come from any speech recognizer or aligner, such as the words of a Parakeet
-    /// transcription with timestamps.
-    /// </summary>
-    /// <param name="audio">Mono samples of one speaker, at most 20 s. Up to 15 s works best.</param>
-    /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
-    /// <param name="words">The words spoken in the audio, in order.</param>
-    /// <param name="transcript">The transcript. Null joins the words with spaces.</param>
-    /// <param name="cancellationToken">Checked between encoder windows and words.</param>
-    /// <exception cref="CodecException">The model was created without a DAC encoder.</exception>
-    /// <exception cref="ArgumentException">The audio or a word time is invalid.</exception>
+    /// <summary>Creates a speaker profile for voice cloning from reference audio and the time of each word in it. This matches <c>create_speaker</c> in outetts, which uses a Whisper transcription. Word times can come from any speech recognizer or aligner, such as the timestamped words of a Parakeet transcription.</summary>
+    /// <param name="audio">Mono samples of one speaker, at most 20 s. Up to 15 s works best</param>
+    /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz</param>
+    /// <param name="words">The words spoken in the audio, in order</param>
+    /// <param name="transcript">The transcript. Null joins the words with spaces</param>
+    /// <param name="cancellationToken">Checked between encoder windows and words</param>
+    /// <exception cref="CodecException">The model was created without a DAC encoder</exception>
+    /// <exception cref="ArgumentException">The audio or a word time is invalid</exception>
     public OuteTTSSpeakerProfile CreateSpeakerProfile(
         ReadOnlyMemory<float> audio,
         int sampleRate,
@@ -642,14 +580,11 @@ public class OuteTTS : ITextToSpeech<OuteTTSGenerationOptions>
         return SpeakerProfileBuilder.Build(audio, words, transcript, _dac.Encode, cancellationToken);
     }
 
-    /// <summary>
-    /// Reads an audio file and creates a speaker profile from it. See <see
-    /// cref="CreateSpeakerProfile"/>.
-    /// </summary>
-    /// <param name="audioPath">A WAV file, or another format <see cref="AudioFile.Load"/> reads.</param>
-    /// <param name="words">The words spoken in the audio, in order.</param>
-    /// <param name="transcript">The transcript. Null joins the words with spaces.</param>
-    /// <param name="cancellationToken">Checked between encoder windows and words.</param>
+    /// <summary>Reads an audio file and creates a speaker profile from it. See <see cref="CreateSpeakerProfile"/>.</summary>
+    /// <param name="audioPath">A WAV file, or another format that <see cref="AudioFile.Load"/> reads</param>
+    /// <param name="words">The words spoken in the audio, in order</param>
+    /// <param name="transcript">The transcript. Null joins the words with spaces</param>
+    /// <param name="cancellationToken">Checked between encoder windows and words</param>
     public Task<OuteTTSSpeakerProfile> CreateSpeakerProfileAsync(
         string audioPath,
         IReadOnlyList<OuteTTSSpeakerWord> words,

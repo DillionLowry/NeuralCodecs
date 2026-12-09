@@ -18,12 +18,10 @@ namespace NeuralCodecs.Onnx.Text
             _inner = inner;
         }
 
-        /// <summary>
-        /// Initializes a BPE tokenizer from separate vocab and merges files.
-        /// </summary>
-        /// <param name="vocabPath">Path to vocabulary file.</param>
-        /// <param name="mergesPath">Path to merges file.</param>
-        /// <param name="tokenizerConfigPath">Optional path to tokenizer configuration JSON.</param>
+        /// <summary>Initializes a BPE tokenizer from separate vocab and merges files.</summary>
+        /// <param name="vocabPath">Path to the vocabulary file</param>
+        /// <param name="mergesPath">Path to the merges file</param>
+        /// <param name="tokenizerConfigPath">Optional path to the tokenizer configuration JSON</param>
         public BpeTokenizer(string vocabPath, string mergesPath, string? tokenizerConfigPath = null)
             : this(CreateInner(new TokenizerConfig { VocabPath = vocabPath, MergesPath = mergesPath, TokenizerConfigPath = tokenizerConfigPath }))
         {
@@ -109,12 +107,10 @@ namespace NeuralCodecs.Onnx.Text
             return _inner.EncodeToIds(text);
         }
 
-        /// <summary>
-        /// Encodes the input text and returns detailed token information.
-        /// </summary>
-        /// <param name="text">The text to encode.</param>
-        /// <param name="normalizedText">The normalized text after processing.</param>
-        /// <returns>A list of encoded tokens with their IDs and values.</returns>
+        /// <summary>Encodes text and returns detailed token information.</summary>
+        /// <param name="text">Text to encode</param>
+        /// <param name="normalizedText">Text after normalization</param>
+        /// <returns>Encoded tokens with their IDs and values</returns>
         public IReadOnlyList<EncodedToken> EncodeToTokens(string text, out string? normalizedText)
         {
             return _inner.EncodeToTokens(text, out normalizedText);

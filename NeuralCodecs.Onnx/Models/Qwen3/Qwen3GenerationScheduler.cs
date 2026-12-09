@@ -1,18 +1,7 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Runs the talker for every caller of one model on a single worker, which batches the queued
-/// sequences together.
-/// </summary>
-/// <remarks>
-/// The talker owns one set of KV buffers and CUDA graphs, so only one generation loop can run at a
-/// time. Callers submit jobs from any thread. The worker takes the oldest jobs, as many as the batch
-/// size and the KV buffers allow, and runs them in one loop. Jobs that arrive during a loop wait for
-/// the next one. Jobs run in submission order, and the jobs of one <see cref="Submit"/> call stay
-/// adjacent in the queue.
-/// The worker is one thread for the life of the scheduler. The CUDA provider keeps captured CUDA
-/// graphs per thread, so a new thread would capture them again on its first loop.
-/// </remarks>
+/// <summary>Runs the talker for every caller of one model on a single worker, which batches the queued sequences together.</summary>
+/// <remarks>The talker owns one set of KV buffers and CUDA graphs, so only one generation loop can run at a time. Callers submit jobs from any thread. The worker takes the oldest jobs, as many as the batch size and the KV buffers allow, and runs them in one loop. Jobs that arrive during a loop wait for the next one. Jobs run in submission order, and the jobs of one <see cref="Submit"/> call stay adjacent in the queue. The worker is one thread for the life of the scheduler, because the CUDA provider keeps captured CUDA graphs per thread and a new thread would capture them again on its first loop.</remarks>
 internal sealed class Qwen3GenerationScheduler : IDisposable
 {
     private readonly Qwen3Talker _talker;

@@ -8,23 +8,8 @@ using System.Globalization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Runs the Qwen3 talker graph, <c>talker.onnx</c>, with a fixed-capacity KV cache for one or more
-/// sequences. Static refers to that cache, which is allocated once and written in place.
-/// </summary>
-/// <remarks>
-/// Each layer's key and value buffer [rows, KV, capacity, D] is bound as both past input and
-/// present output, and the GroupQueryAttention operator writes each new position in place.
-/// Positions are cache indices. <see cref="Prefill"/> runs one row's prompt through tensors over
-/// that row, so rows can have prompts of different lengths. <see cref="Step"/> runs the first n
-/// rows together, each at its own position.
-/// <para>
-/// On CUDA with <see cref="OrtDeviceCopy"/>, decode steps read and write fixed GPU buffers and
-/// replay a captured CUDA graph, one per batch size. The buffers only grow, so the graphs stay
-/// valid until a request needs more rows or positions than any before. Otherwise, on CPU or when
-/// CUDA graphs are unavailable, every call runs normally with the cache in the session's memory.
-/// </para>
-/// </remarks>
+/// <summary>Runs the Qwen3 talker graph, <c>talker.onnx</c>, with a fixed-capacity KV cache for one or more sequences. Static refers to that cache, which is allocated once and written in place.</summary>
+/// <remarks>Each layer's key and value buffer [rows, KV, capacity, D] is bound as both past input and present output, and the GroupQueryAttention operator writes each new position in place. Positions are cache indices. <see cref="Prefill"/> runs one row's prompt through tensors over that row, so rows can have prompts of different lengths. <see cref="Step"/> runs the first n rows together, each at its own position. On CUDA with <see cref="OrtDeviceCopy"/>, decode steps read and write fixed GPU buffers and replay a captured CUDA graph, one per batch size. The buffers only grow, so the graphs stay valid until a request needs more rows or positions than any before. On CPU, or when CUDA graphs are unavailable, every call runs normally with the cache in the session's memory.</remarks>
 internal sealed class Qwen3StaticTalker : IDisposable
 {
     private const string EmbedsInput = "inputs_embeds";
@@ -133,19 +118,13 @@ internal sealed class Qwen3StaticTalker : IDisposable
     /// <summary>Gets the hidden state [H] of a row from the last <see cref="Prefill"/> or <see cref="Step"/>.</summary>
     public ReadOnlySpan<float> Hidden(int row) => _hiddenHostAll!.GetTensorDataAsSpan<float>().Slice(row * _hiddenSize, _hiddenSize);
 
-    /// <summary>
-    /// Opens the talker graph.
-    /// </summary>
-    /// <remarks>
-    /// On CUDA with <see cref="OrtDeviceCopy"/> the session captures CUDA graphs. If that session
-    /// cannot be created on CUDA, the talker runs without CUDA graphs.
-    /// </remarks>
-    /// <param name="path">The talker graph file.</param>
-    /// <param name="runtimeOptions">Resolved runtime options.</param>
-    /// <param name="hiddenSize">Hidden size of the talker.</param>
-    /// <param name="vocabulary">Codec vocabulary size of the talker's logits.</param>
-    /// <param name="maxPositions">Largest KV capacity the graph's rotary tables cover.</param>
-    /// <param name="maxBatch">Largest batch of graphs with a batch dimension.</param>
+    /// <summary>Opens the talker graph. On CUDA with <see cref="OrtDeviceCopy"/> the session captures CUDA graphs. If that session cannot be created on CUDA, the talker runs without CUDA graphs.</summary>
+    /// <param name="path">The talker graph file</param>
+    /// <param name="runtimeOptions">Resolved runtime options</param>
+    /// <param name="hiddenSize">Hidden size of the talker</param>
+    /// <param name="vocabulary">Codec vocabulary size of the talker's logits</param>
+    /// <param name="maxPositions">Largest KV capacity the graph's rotary tables cover</param>
+    /// <param name="maxBatch">Largest batch of graphs with a batch dimension</param>
     public static Qwen3StaticTalker Open(
         string path, OnnxRuntimeOptions runtimeOptions, int hiddenSize, int vocabulary, int maxPositions, int maxBatch)
     {
@@ -182,15 +161,9 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
     };
 
-    /// <summary>
-    /// Makes room for <paramref name="rows"/> rows of <paramref name="positions"/> cache positions.
-    /// Growing reallocates the buffers, and with CUDA graphs moves decode steps to new graphs. The
-    /// buffers keep the larger of the old and new rows and positions, unless that does not fit.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="rows"/> exceeds <see cref="MaxBatch"/> or <see cref="RowsThatFit"/>.
-    /// </exception>
-    /// <exception cref="NotSupportedException">The rotary tables of the graph are shorter than <paramref name="positions"/>.</exception>
+    /// <summary>Makes room for <paramref name="rows"/> rows of <paramref name="positions"/> cache positions. Growing reallocates the buffers, and with CUDA graphs moves decode steps to new graphs. The buffers keep the larger of the old and new rows and positions, unless that does not fit.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="rows"/> exceeds <see cref="MaxBatch"/> or <see cref="RowsThatFit"/></exception>
+    /// <exception cref="NotSupportedException">The rotary tables of the graph are shorter than <paramref name="positions"/></exception>
     public void Reserve(int rows, int positions)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
@@ -288,14 +261,10 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
     }
 
-    /// <summary>
-    /// Runs one decode step for the first <paramref name="rows"/> rows, with the embeddings
-    /// [rows, 1, H] in host or GPU memory, at the positions in <see cref="Positions"/>. Afterwards
-    /// <see cref="Logits"/> and <see cref="Hidden"/> return each row's output.
-    /// </summary>
-    /// <param name="rows">Rows to run.</param>
-    /// <param name="embeddings">Input embeddings [rows, 1, H].</param>
-    /// <param name="gate">Held exclusively while the step's graph may be captured.</param>
+    /// <summary>Runs one decode step for the first <paramref name="rows"/> rows, with embeddings [rows, 1, H] in host or GPU memory, at the positions in <see cref="Positions"/>. Afterwards <see cref="Logits"/> and <see cref="Hidden"/> return each row's output.</summary>
+    /// <param name="rows">Rows to run</param>
+    /// <param name="embeddings">Input embeddings [rows, 1, H]</param>
+    /// <param name="gate">Held exclusively while the step's graph may be captured</param>
     public void Step(int rows, OrtValue embeddings, CudaGraphCaptureGate gate)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);

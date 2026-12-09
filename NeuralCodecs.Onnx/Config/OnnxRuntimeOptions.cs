@@ -3,13 +3,8 @@ using NeuralCodecs.Core.Configuration;
 
 namespace NeuralCodecs.Onnx.Config;
 
-/// <summary>
-/// Per-instance ONNX Runtime settings shared by every model.
-/// </summary>
-/// <remarks>
-/// A null property inherits the model's tuned default. For GenAI models, that default is the value
-/// in genai_config.json. A CUDA request falls back to CPU when CUDA cannot be used.
-/// </remarks>
+/// <summary>Per-instance ONNX Runtime settings shared by every model.</summary>
+/// <remarks>A null property inherits the model's default. For GenAI models, that default comes from genai_config.json. A CUDA request falls back to CPU when CUDA is unavailable.</remarks>
 public sealed record OnnxRuntimeOptions
 {
     /// <summary>
@@ -17,14 +12,8 @@ public sealed record OnnxRuntimeOptions
     /// </summary>
     public DeviceConfiguration? Device { get; init; }
 
-    /// <summary>
-    /// Threads used within an operator. 0 lets ONNX Runtime choose.
-    /// </summary>
-    /// <remarks>
-    /// Each session has its own pool of this size, and ONNX Runtime's default uses every physical
-    /// core. When several threads call CPU models at once, set it to about the core count divided by
-    /// the number of callers, or use <see cref="UseGlobalThreadPool"/>.
-    /// </remarks>
+    /// <summary>Threads used within an operator. 0 lets ONNX Runtime choose.</summary>
+    /// <remarks>Each session has its own pool of this size. The default uses every physical core, so when several threads call CPU models at once, set it to about the core count divided by the number of callers, or use <see cref="UseGlobalThreadPool"/>.</remarks>
     public int? IntraOpNumThreads { get; init; }
 
     /// <summary>
@@ -52,30 +41,12 @@ public sealed record OnnxRuntimeOptions
     /// </summary>
     public bool? EnableCpuMemArena { get; init; }
 
-    /// <summary>
-    /// Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables
-    /// spinning for sessions created by <see
-    /// cref="global::NeuralCodecs.Onnx.Runtime.OnnxSessionFactory"/>, unlike ONNX Runtime's own
-    /// default. For GenAI models, null keeps the genai_config.json value.
-    /// </summary>
-    /// <remarks>
-    /// Every session has its own thread pool, and spinning threads keep cores busy after each run.
-    /// In a model with several sessions they slow the next session down. Measured with spinning
-    /// disabled: Chatterbox on CUDA ran 5x faster (38 s to 7.7 s), and Supertonic on CPU 24x faster
-    /// (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.
-    /// </remarks>
+    /// <summary>Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables spinning for sessions created by <see cref="global::NeuralCodecs.Onnx.Runtime.OnnxSessionFactory"/>, unlike the ONNX Runtime default. For GenAI models, null keeps the genai_config.json value.</summary>
+    /// <remarks>Each session has its own thread pool, and spinning threads keep cores busy after each run, which slows the next session in a multi-session model. Measured with spinning disabled, Chatterbox on CUDA ran 5x faster (38 s to 7.7 s) and Supertonic on CPU ran 24x faster (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.</remarks>
     public bool? AllowSpinning { get; init; }
 
-    /// <summary>
-    /// Runs CPU work on the shared pools of <see cref="Runtime.OrtGlobalThreadPool"/> instead of
-    /// per-session pools. <see cref="IntraOpNumThreads"/> and <see cref="InterOpNumThreads"/> are
-    /// then ignored. Requires <see cref="Runtime.OrtGlobalThreadPool.Initialize"/> before the model
-    /// loads. GenAI models do not support it.
-    /// </summary>
-    /// <remarks>
-    /// Use it when several threads call CPU models at once, so the total thread count stays at the
-    /// pool size. With per-session pools, lower <see cref="IntraOpNumThreads"/> instead.
-    /// </remarks>
+    /// <summary>Runs CPU work on the shared pools of <see cref="Runtime.OrtGlobalThreadPool"/> instead of per-session pools. <see cref="IntraOpNumThreads"/> and <see cref="InterOpNumThreads"/> are then ignored. Requires <see cref="Runtime.OrtGlobalThreadPool.Initialize"/> before the model loads. GenAI models do not support it.</summary>
+    /// <remarks>Use it when several threads call CPU models at once, so the total thread count stays at the pool size. With per-session pools, lower <see cref="IntraOpNumThreads"/> instead.</remarks>
     public bool? UseGlobalThreadPool { get; init; }
 
     /// <summary>

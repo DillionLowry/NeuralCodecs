@@ -6,6 +6,7 @@ namespace NeuralCodecs.Core.Interfaces
     {
         WaveFormat WaveFormat { get; }
         long Length { get; }
+
         int Read(byte[] buffer, int offset, int count);
     }
 }

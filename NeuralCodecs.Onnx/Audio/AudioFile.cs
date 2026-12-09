@@ -21,28 +21,19 @@ public enum WavSampleFormat
     Float32
 }
 
-/// <summary>
-/// Reads and writes audio files for the models in this library.
-/// </summary>
-/// <remarks>
-/// The WAV reader and writer are self-contained and behave the same on every platform. <see
-/// cref="Load"/> uses NAudio, so it also reads the compressed formats NAudio supports on the
-/// current platform.
-/// </remarks>
+/// <summary>Reads and writes audio files for the models in this library.</summary>
+/// <remarks>The WAV reader and writer are self-contained and behave the same on every platform. <see cref="Load"/> uses NAudio, so it also reads the compressed formats NAudio supports on the current platform.</remarks>
 public static class AudioFile
 {
     private const ushort FormatPcm = 1;
     private const ushort FormatIeeeFloat = 3;
     private const ushort FormatExtensible = 0xFFFE;
 
-    /// <summary>
-    /// Reads a WAV file. 8, 16, 24 and 32-bit PCM and 32-bit float are supported, including
-    /// WAVE_FORMAT_EXTENSIBLE headers.
-    /// </summary>
-    /// <param name="path">Path to the WAV file.</param>
-    /// <returns>Interleaved samples in [-1, 1], the sample rate, and the channel count.</returns>
-    /// <exception cref="InvalidDataException">The file is not a readable WAV file.</exception>
-    /// <exception cref="NotSupportedException">The sample format is not supported.</exception>
+    /// <summary>Reads a WAV file. Supports 8, 16, 24 and 32-bit PCM and 32-bit float, including WAVE_FORMAT_EXTENSIBLE headers.</summary>
+    /// <param name="path">Path to the WAV file</param>
+    /// <returns>Interleaved samples in [-1, 1], the sample rate, and the channel count</returns>
+    /// <exception cref="InvalidDataException">The file is not a readable WAV file</exception>
+    /// <exception cref="NotSupportedException">The sample format is not supported</exception>
     public static (float[] Samples, int SampleRate, int Channels) ReadWav(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -122,28 +113,22 @@ public static class AudioFile
         return (mono, sampleRate);
     }
 
-    /// <summary>
-    /// Reads a WAV file as mono and resamples it with <see cref="AudioResampler.Resample(float[], int, int)"/>.
-    /// </summary>
-    /// <param name="path">Path to the WAV file.</param>
-    /// <param name="targetSampleRate">Output sample rate in Hz.</param>
-    /// <returns>Mono samples at <paramref name="targetSampleRate"/>.</returns>
+    /// <summary>Reads a WAV file as mono and resamples it with <see cref="AudioResampler.Resample(float[], int, int)"/>.</summary>
+    /// <param name="path">Path to the WAV file</param>
+    /// <param name="targetSampleRate">Output sample rate in Hz</param>
+    /// <returns>Mono samples at <paramref name="targetSampleRate"/></returns>
     public static float[] ReadWavMono(string path, int targetSampleRate)
     {
         var (samples, sampleRate) = ReadWavMono(path);
         return AudioResampler.Resample(samples, sampleRate, targetSampleRate);
     }
 
-    /// <summary>
-    /// Writes a WAV file.
-    /// </summary>
-    /// <param name="path">Output path. An existing file is replaced.</param>
-    /// <param name="samples">Interleaved samples, nominally in [-1, 1].</param>
-    /// <param name="sampleRate">Sample rate in Hz.</param>
-    /// <param name="format">
-    /// Sample encoding. <see cref="WavSampleFormat.Pcm16"/> clamps to [-1, 1].
-    /// </param>
-    /// <param name="channels">Channel count of <paramref name="samples"/>.</param>
+    /// <summary>Writes a WAV file.</summary>
+    /// <param name="path">Output path. An existing file is replaced</param>
+    /// <param name="samples">Interleaved samples, nominally in [-1, 1]</param>
+    /// <param name="sampleRate">Sample rate in Hz</param>
+    /// <param name="format">Sample encoding. <see cref="WavSampleFormat.Pcm16"/> clamps to [-1, 1]</param>
+    /// <param name="channels">Channel count of <paramref name="samples"/></param>
     public static void WriteWav(
         string path,
         ReadOnlySpan<float> samples,
@@ -192,14 +177,10 @@ public static class AudioFile
         File.WriteAllBytes(path, buffer);
     }
 
-    /// <summary>
-    /// Loads any audio file NAudio can read on this platform as mono at <paramref
-    /// name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with <see
-    /// cref="AudioResampler.Resample(float[], int, int)"/>.
-    /// </summary>
-    /// <param name="path">Path to the audio file.</param>
-    /// <param name="targetSampleRate">Output sample rate in Hz.</param>
-    /// <returns>Mono samples at <paramref name="targetSampleRate"/>.</returns>
+    /// <summary>Loads any audio file NAudio can read on this platform as mono at <paramref name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with <see cref="AudioResampler.Resample(float[], int, int)"/>.</summary>
+    /// <param name="path">Path to the audio file</param>
+    /// <param name="targetSampleRate">Output sample rate in Hz</param>
+    /// <returns>Mono samples at <paramref name="targetSampleRate"/></returns>
     public static float[] Load(string path, int targetSampleRate)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -219,25 +200,21 @@ public static class AudioFile
         return AudioResampler.Resample([.. samples], provider.WaveFormat.SampleRate, targetSampleRate);
     }
 
-    /// <summary>
-    /// Loads an audio file on the thread pool. See <see cref="Load"/>.
-    /// </summary>
-    /// <param name="path">Path to the audio file.</param>
-    /// <param name="targetSampleRate">Output sample rate in Hz.</param>
-    /// <param name="cancellationToken">Cancels the load before it starts.</param>
-    /// <returns>Mono samples at <paramref name="targetSampleRate"/>.</returns>
+    /// <summary>Loads an audio file on the thread pool. See <see cref="Load"/>.</summary>
+    /// <param name="path">Path to the audio file</param>
+    /// <param name="targetSampleRate">Output sample rate in Hz</param>
+    /// <param name="cancellationToken">Cancels the load before it starts</param>
+    /// <returns>Mono samples at <paramref name="targetSampleRate"/></returns>
     public static Task<float[]> LoadAsync(string path, int targetSampleRate, CancellationToken cancellationToken = default) =>
         Task.Run(() => Load(path, targetSampleRate), cancellationToken);
 
-    /// <summary>
-    /// Writes a WAV file on the thread pool. See <see cref="WriteWav"/>.
-    /// </summary>
-    /// <param name="path">Output path. An existing file is replaced.</param>
-    /// <param name="samples">Interleaved samples.</param>
-    /// <param name="sampleRate">Sample rate in Hz.</param>
-    /// <param name="format">Sample encoding.</param>
-    /// <param name="channels">Channel count of <paramref name="samples"/>.</param>
-    /// <param name="cancellationToken">Cancels the write before it starts.</param>
+    /// <summary>Writes a WAV file on the thread pool. See <see cref="WriteWav"/>.</summary>
+    /// <param name="path">Output path. An existing file is replaced</param>
+    /// <param name="samples">Interleaved samples</param>
+    /// <param name="sampleRate">Sample rate in Hz</param>
+    /// <param name="format">Sample encoding</param>
+    /// <param name="channels">Channel count of <paramref name="samples"/></param>
+    /// <param name="cancellationToken">Cancels the write before it starts</param>
     public static Task WriteWavAsync(
         string path,
         float[] samples,

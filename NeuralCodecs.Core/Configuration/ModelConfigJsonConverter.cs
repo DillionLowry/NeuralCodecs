@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Core.Configuration
@@ -10,12 +10,12 @@ namespace NeuralCodecs.Core.Configuration
     public class ModelConfigJsonConverter<TModelConfig> : JsonConverter<TModelConfig> where TModelConfig : IModelConfig
     {
         /// <summary>
-        /// Reads and converts the JSON to an instance of TModelConfig.
+        /// Reads JSON and converts it to a TModelConfig instance.
         /// </summary>
-        /// <param name="reader">The reader to read JSON from.</param>
-        /// <param name="typeToConvert">The type of object to convert.</param>
-        /// <param name="options">Options to control the behavior during parsing.</param>
-        /// <returns>The converted TModelConfig value.</returns>
+        /// <param name="reader">Reader to read JSON from</param>
+        /// <param name="typeToConvert">Type to convert</param>
+        /// <param name="options">Parsing options</param>
+        /// <returns>The converted TModelConfig value</returns>
         public override TModelConfig? Read(
             ref Utf8JsonReader reader,
             Type typeToConvert,
@@ -40,11 +40,11 @@ namespace NeuralCodecs.Core.Configuration
         }
 
         /// <summary>
-        /// Writes a specified value as JSON.
+        /// Writes a value as JSON.
         /// </summary>
-        /// <param name="writer">The writer to write JSON to.</param>
-        /// <param name="value">The value to convert to JSON.</param>
-        /// <param name="options">Options to control serialization behavior.</param>
+        /// <param name="writer">Writer to write JSON to</param>
+        /// <param name="value">Value to convert</param>
+        /// <param name="options">Serialization options</param>
         public override void Write(
             Utf8JsonWriter writer,
             TModelConfig value,

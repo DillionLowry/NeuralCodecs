@@ -9,8 +9,8 @@ using NeuralCodecs.Onnx.Runtime;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// The encoder and decoder sessions of an ONNX codec, created with one set of runtime options.
-/// The encoder is optional, so a decoder-only codec has none.
+/// The encoder and decoder sessions of an ONNX codec, created with one set of runtime options. The
+/// encoder is optional, so a decoder-only codec has none.
 /// </summary>
 internal sealed class CodecSessions : IDisposable
 {
@@ -30,18 +30,22 @@ internal sealed class CodecSessions : IDisposable
 
     public InferenceSession Decoder { get; }
 
-    /// <summary>CPU memory for outputs that are copied to managed arrays.</summary>
+    /// <summary>
+    /// CPU memory for outputs that are copied to managed arrays.
+    /// </summary>
     public OrtMemoryInfo CpuMemory { get; }
 
     /// <summary>
     /// Creates the sessions. Pass a null <paramref name="encoderPath"/> for a decoder-only codec.
     /// </summary>
-    /// <param name="codecName">Name used in exception messages, such as "DAC".</param>
-    /// <param name="encoderPath">Encoder model file, or null for none.</param>
-    /// <param name="decoderPath">Decoder model file.</param>
-    /// <param name="runtimeOptions">Caller runtime options. Unset values use the session manager defaults.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
-    /// <exception cref="LoadException">A model file is missing or a session cannot be created.</exception>
+    /// <param name="codecName">Name used in exception messages, such as "DAC"</param>
+    /// <param name="encoderPath">Encoder model file, or null for none</param>
+    /// <param name="decoderPath">Decoder model file</param>
+    /// <param name="runtimeOptions">
+    /// Caller runtime options. Unset values use the session manager defaults
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
+    /// <exception cref="LoadException">A model file is missing or a session cannot be created</exception>
     public static CodecSessions Create(
         string codecName, string? encoderPath, string decoderPath, OnnxRuntimeOptions? runtimeOptions)
     {
@@ -170,8 +174,8 @@ internal sealed class CodecSessions : IDisposable
         OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, codes.Data.AsMemory(), [1, codes.Codebooks, codes.Frames]);
 
     /// <summary>
-    /// Checks that <paramref name="codes"/> has at least one frame and, when <paramref name="expectedCodebooks"/>
-    /// is set, that many codebooks.
+    /// Checks that <paramref name="codes"/> has at least one frame and, when <paramref
+    /// name="expectedCodebooks"/> is set, that many codebooks.
     /// </summary>
     public void CheckCodes(AudioCodes codes, int? expectedCodebooks, string paramName)
     {
@@ -187,7 +191,8 @@ internal sealed class CodecSessions : IDisposable
     }
 
     /// <summary>
-    /// Wraps read-only audio as ORT input memory. ORT only reads model inputs, so the samples are not modified.
+    /// Wraps read-only audio as ORT input memory. ORT only reads model inputs, so the samples are
+    /// not modified.
     /// </summary>
     public static Memory<float> AsInput(ReadOnlyMemory<float> audio) =>
         System.Runtime.InteropServices.MemoryMarshal.AsMemory(audio);

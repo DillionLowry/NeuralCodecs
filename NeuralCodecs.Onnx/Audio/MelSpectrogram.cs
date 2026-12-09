@@ -160,12 +160,10 @@ namespace NeuralCodecs.Onnx.Audio
             return frameCount;
         }
 
-        /// <summary>
-        /// Returns the number of mel frames for a signal of <paramref name="sampleCount"/> samples.
-        /// </summary>
-        /// <param name="sampleCount">Total number of input samples.</param>
-        /// <param name="config">Configuration parameters.</param>
-        /// <returns>Number of mel spectrogram frames.</returns>
+        /// <summary>Returns the number of mel frames for a signal of <paramref name="sampleCount"/> samples.</summary>
+        /// <param name="sampleCount">Total input sample count</param>
+        /// <param name="config">Configuration parameters</param>
+        /// <returns>Number of mel spectrogram frames</returns>
         public static int FrameCount(int sampleCount, Config config)
         {
             if (sampleCount == 0 || config.NFft == 0) return 0;

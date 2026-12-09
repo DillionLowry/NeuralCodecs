@@ -1,13 +1,8 @@
 ﻿using NeuralCodecs.Core.Loading;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Core.Utils
 {
-     static class ModelFileTypeExtensions
+    internal static class ModelFileTypeExtensions
     {
         /// <summary>
         /// Gets the default extension for a given model file type
@@ -37,8 +32,8 @@ namespace NeuralCodecs.Core.Utils
             {
                 yield return fileType.GetDefaultExtension();
             }
-            
         }
+
         public static string GetFileTypeDescription(this ModelFileType fileType)
         {
             return fileType switch
@@ -58,6 +53,4 @@ namespace NeuralCodecs.Core.Utils
             };
         }
     }
-
 }
-

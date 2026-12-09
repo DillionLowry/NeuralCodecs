@@ -51,7 +51,6 @@
         [Obsolete("Use Failure() instead.")]
         public static OperationResult<T> FromError(Exception ex) =>
             new() { IsSuccess = false, Error = ex, Message = $"{ex.Message} {ex.InnerException?.Message}" };
-
     }
 
     public record OperationResult : OperationResult<string>

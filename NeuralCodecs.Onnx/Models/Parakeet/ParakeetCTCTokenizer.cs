@@ -167,10 +167,8 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
         return text;
     }
 
-    /// <summary>
-    /// Decodes token IDs from an array to text.
-    /// </summary>
-    /// <param name="tokenIds">Array of token IDs</param>
+    /// <summary>Decodes token IDs to text.</summary>
+    /// <param name="tokenIds">Token IDs</param>
     /// <param name="skipSpecialTokens">Whether to skip special tokens</param>
     /// <returns>Decoded text</returns>
     public string Decode(int[] tokenIds, bool skipSpecialTokens = true)

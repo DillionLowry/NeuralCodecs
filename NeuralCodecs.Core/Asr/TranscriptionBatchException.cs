@@ -3,9 +3,9 @@ namespace NeuralCodecs.Core.Asr;
 /// <summary>
 /// One file in a batch transcription that failed.
 /// </summary>
-/// <param name="Index">Position of the file in the batch.</param>
-/// <param name="Path">Path of the file.</param>
-/// <param name="Error">The exception the file raised.</param>
+/// <param name="Index">Position of the file in the batch</param>
+/// <param name="Path">Path of the file</param>
+/// <param name="Error">Exception the file raised</param>
 public sealed record TranscriptionFailure(int Index, string Path, Exception Error);
 
 /// <summary>
@@ -30,8 +30,8 @@ public sealed class TranscriptionBatchException : AggregateException
     }
 
     /// <summary>
-    /// One entry per input file, in input order. Null where the file failed. The details each
-    /// entry carries depend on the options of the call.
+    /// One entry per input file, in input order. Null where the file failed. The details each entry
+    /// carries depend on the options of the call.
     /// </summary>
     public IReadOnlyList<Transcription?> Results { get; }
 

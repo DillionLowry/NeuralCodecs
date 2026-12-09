@@ -13,24 +13,18 @@ namespace NeuralCodecs.Onnx.Runtime
         /// <summary>Default CPU allocator for ORT tensor allocation.</summary>
         public static readonly OrtAllocator CpuAllocator = OrtAllocator.DefaultInstance;
 
-        /// <summary>
-        /// Creates an OrtValue from a float array with specified shape.
-        /// Pins the managed array for the lifetime of the OrtValue.
-        /// </summary>
-        /// <param name="data">Float array to wrap.</param>
-        /// <param name="shape">Tensor shape.</param>
-        /// <returns>OrtValue wrapping the array.</returns>
+        /// <summary>Creates an OrtValue from a float array with the given shape. Pins the managed array for the lifetime of the OrtValue.</summary>
+        /// <param name="data">Float array to wrap</param>
+        /// <param name="shape">Tensor shape</param>
+        /// <returns>OrtValue wrapping the array</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue FromFloat(float[] data, long[] shape)
             => OrtValue.CreateTensorValueFromMemory(data, shape);
 
-        /// <summary>
-        /// Creates an OrtValue from a long array with specified shape.
-        /// Pins the managed array for the lifetime of the OrtValue.
-        /// </summary>
-        /// <param name="data">Long array to wrap.</param>
-        /// <param name="shape">Tensor shape.</param>
-        /// <returns>OrtValue wrapping the array.</returns>
+        /// <summary>Creates an OrtValue from a long array with the given shape. Pins the managed array for the lifetime of the OrtValue.</summary>
+        /// <param name="data">Long array to wrap</param>
+        /// <param name="shape">Tensor shape</param>
+        /// <returns>OrtValue wrapping the array</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue FromLong(long[] data, long[] shape)
             => OrtValue.CreateTensorValueFromMemory(data, shape);
@@ -44,12 +38,9 @@ namespace NeuralCodecs.Onnx.Runtime
         public static OrtValue FromLong1D(long[] data)
             => OrtValue.CreateTensorValueFromMemory(data, [data.Length]);
 
-        /// <summary>
-        /// Creates a scalar OrtValue containing a single long value.
-        /// Allocates on the ORT side for this scalar.
-        /// </summary>
-        /// <param name="value">Scalar value.</param>
-        /// <returns>Scalar OrtValue [1].</returns>
+        /// <summary>Creates a scalar OrtValue holding one long value. Allocates on the ORT side.</summary>
+        /// <param name="value">Scalar value</param>
+        /// <returns>Scalar OrtValue with shape [1]</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue ScalarLong(long value)
         {
@@ -86,12 +77,9 @@ namespace NeuralCodecs.Onnx.Runtime
         public static OrtValue AllocInt(long[] shape)
             => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int32, shape);
 
-        /// <summary>
-        /// Gets tensor shape, disposing the type-info wrapper immediately.
-        /// Prefer calling this once and caching rather than repeatedly.
-        /// </summary>
-        /// <param name="v">OrtValue tensor.</param>
-        /// <returns>Shape array.</returns>
+        /// <summary>Gets the tensor shape. Disposes the type-info wrapper immediately. Call once and cache the result.</summary>
+        /// <param name="v">OrtValue tensor</param>
+        /// <returns>Shape array</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static long[] GetShape(OrtValue v)
         {
@@ -99,12 +87,9 @@ namespace NeuralCodecs.Onnx.Runtime
             return info.Shape;
         }
 
-        /// <summary>
-        /// Gets 2D tensor dimensions (d0, d1) and disposes type-info in one call.
-        /// Prefer calling once and caching rather than repeatedly.
-        /// </summary>
-        /// <param name="v">2D OrtValue.</param>
-        /// <returns>Dimensions (d0, d1).</returns>
+        /// <summary>Gets the 2D tensor dimensions and disposes the type-info in one call. Call once and cache the result.</summary>
+        /// <param name="v">2D OrtValue</param>
+        /// <returns>Dimensions (d0, d1)</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static (long d0, long d1) Shape2D(OrtValue v)
         {
@@ -158,12 +143,9 @@ namespace NeuralCodecs.Onnx.Runtime
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Span<long> MutableLongSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<long>();
 
-        /// <summary>
-        /// Copies float data from OrtValue to a new managed array.
-        /// Use this method only when a float[] is needed. Prefer span methods otherwise.
-        /// </summary>
-        /// <param name="v">OrtValue.</param>
-        /// <returns>New float array with copied data.</returns>
+        /// <summary>Copies float data from an OrtValue to a new managed array. Use only when a float[] is needed. Prefer span methods otherwise.</summary>
+        /// <param name="v">OrtValue</param>
+        /// <returns>New float array with the copied data</returns>
         public static float[] CopyFloatData(OrtValue v)
         {
             var span = v.GetTensorDataAsSpan<float>();
@@ -245,12 +227,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
-        /// <summary>
-        /// Concatenates [B, S, D] float OrtValues along axis 1 into a new ORT-allocated value. For
-        /// N ≤ 16 uses stackalloc to avoid heap allocation of the metadata array. The caller is
-        /// responsible for disposing the returned OrtValue.
-        /// </summary>
-        /// <exception cref="ArgumentException">A part is not rank 3, or its batch or width differs from the first part.</exception>
+        /// <summary>Concatenates [B, S, D] float OrtValues along axis 1 into a new ORT-allocated value. Up to 16 parts use stackalloc to avoid a heap allocation for the metadata array. The caller disposes the returned OrtValue.</summary>
+        /// <exception cref="ArgumentException">A part is not rank 3, or its batch or width differs from the first part</exception>
         public static OrtValue ConcatSeq(ReadOnlySpan<OrtValue> parts)
         {
             if (parts.Length == 1) return CloneFloat(parts[0]);
