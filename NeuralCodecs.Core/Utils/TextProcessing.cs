@@ -1,10 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Core.Utils
 {
@@ -22,7 +17,7 @@ namespace NeuralCodecs.Core.Utils
         private static readonly Regex OrdinalNumberPattern = new Regex(@"\b(\d+)(st|nd|rd|th)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex CurrencyPattern = new Regex(@"\$\s*(\d+(\.\d+)?)", RegexOptions.Compiled);
         private static readonly Regex PhoneNumberPattern = new Regex(@"\b(\+?\d{1,3}[- ]?)?\(?\d{3}\)?[- ]?\d{3}[- ]?\d{4}\b", RegexOptions.Compiled);
-        
+
         private static readonly Dictionary<string, string> CommonAbbreviations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "Dr.", "Doctor" },
@@ -63,14 +58,14 @@ namespace NeuralCodecs.Core.Utils
         private readonly int _maxCacheSize;
 
         /// <summary>
-        /// Initializes a new instance of the TextProcessing class.
+        /// Initializes a new TextProcessing instance.
         /// </summary>
-        /// <param name="useSmartNumberFormatting">Whether to apply smart number formatting</param>
-        /// <param name="expandAbbreviations">Whether to expand common abbreviations</param>
-        /// <param name="processUrls">Whether to process URLs and emails</param>
-        /// <param name="useSsmlFormatting">Whether to format output with SSML tags</param>
-        /// <param name="customPronunciationDictionary">Optional custom pronunciation dictionary</param>
-        /// <param name="maxCacheSize">Maximum number of items to cache for performance</param>
+        /// <param name="useSmartNumberFormatting">Apply smart number formatting</param>
+        /// <param name="expandAbbreviations">Expand common abbreviations</param>
+        /// <param name="processUrls">Process URLs and emails</param>
+        /// <param name="useSsmlFormatting">Format output with SSML tags</param>
+        /// <param name="customPronunciationDictionary">Optional custom pronunciations</param>
+        /// <param name="maxCacheSize">Maximum cached items</param>
         public TextProcessing(
             bool useSmartNumberFormatting = true,
             bool expandAbbreviations = true,
@@ -91,8 +86,8 @@ namespace NeuralCodecs.Core.Utils
         /// <summary>
         /// Adds a custom pronunciation for a word.
         /// </summary>
-        /// <param name="word">The word to customize</param>
-        /// <param name="pronunciation">The desired pronunciation</param>
+        /// <param name="word">Word to customize</param>
+        /// <param name="pronunciation">Desired pronunciation</param>
         public void AddCustomPronunciation(string word, string pronunciation)
         {
             if (string.IsNullOrWhiteSpace(word) || string.IsNullOrWhiteSpace(pronunciation))
@@ -127,9 +122,9 @@ namespace NeuralCodecs.Core.Utils
         }
 
         /// <summary>
-        /// Process text for optimal TTS output.
+        /// Processes text for TTS output.
         /// </summary>
-        /// <param name="text">The input text</param>
+        /// <param name="text">Input text</param>
         /// <returns>Processed text</returns>
         public string Process(string text)
         {
@@ -168,36 +163,36 @@ namespace NeuralCodecs.Core.Utils
                 result = UrlPattern.Replace(result, match =>
                 {
                     var url = match.Value;
-                    
+
                     // Describe URLs rather than speaking them character by character
                     if (url.Contains("http"))
                     {
-                        return UseSsmlFormatting ? 
-                            $"<say-as interpret-as=\"verbatim\">website link</say-as>" : 
+                        return UseSsmlFormatting ?
+                            $"<say-as interpret-as=\"verbatim\">website link</say-as>" :
                             "website link";
                     }
                     else
                     {
-                        return UseSsmlFormatting ? 
-                            $"<say-as interpret-as=\"verbatim\">web address</say-as>" : 
+                        return UseSsmlFormatting ?
+                            $"<say-as interpret-as=\"verbatim\">web address</say-as>" :
                             "web address";
                     }
                 });
 
                 // Handle emails
-                result = EmailPattern.Replace(result, match => 
+                result = EmailPattern.Replace(result, match =>
                 {
-                    return UseSsmlFormatting ? 
-                        $"<say-as interpret-as=\"verbatim\">email address</say-as>" : 
+                    return UseSsmlFormatting ?
+                        $"<say-as interpret-as=\"verbatim\">email address</say-as>" :
                         "email address";
                 });
 
                 // Handle phone numbers
-                result = PhoneNumberPattern.Replace(result, match => 
+                result = PhoneNumberPattern.Replace(result, match =>
                 {
                     var phoneNumber = match.Value;
-                    return UseSsmlFormatting ? 
-                        $"<say-as interpret-as=\"telephone\">{phoneNumber}</say-as>" : 
+                    return UseSsmlFormatting ?
+                        $"<say-as interpret-as=\"telephone\">{phoneNumber}</say-as>" :
                         FormatPhoneNumber(phoneNumber);
                 });
             }
@@ -210,13 +205,13 @@ namespace NeuralCodecs.Core.Utils
                     var parts = match.Value.Split(new[] { '/', '-' });
                     if (parts.Length == 3)
                     {
-                        if (int.TryParse(parts[0], out int day) && 
-                            int.TryParse(parts[1], out int month) && 
+                        if (int.TryParse(parts[0], out int day) &&
+                            int.TryParse(parts[1], out int month) &&
                             int.TryParse(parts[2], out int year))
                         {
                             var dateStr = $"{day} {GetMonthName(month)} {year}";
-                            return UseSsmlFormatting ? 
-                                $"<say-as interpret-as=\"date\" format=\"dmy\">{day}/{month}/{year}</say-as>" : 
+                            return UseSsmlFormatting ?
+                                $"<say-as interpret-as=\"date\" format=\"dmy\">{day}/{month}/{year}</say-as>" :
                                 dateStr;
                         }
                     }
@@ -229,7 +224,7 @@ namespace NeuralCodecs.Core.Utils
                     var parts = match.Value.Split(':');
                     var hour = parts[0];
                     var minutePart = parts[1];
-                    
+
                     string minute, suffix = "";
                     if (minutePart.Contains(" "))
                     {
@@ -260,20 +255,20 @@ namespace NeuralCodecs.Core.Utils
                 {
                     if (decimal.TryParse(match.Groups[1].Value, out decimal amount))
                     {
-                        return UseSsmlFormatting ? 
-                            $"<say-as interpret-as=\"currency\">USD {amount}</say-as>" : 
+                        return UseSsmlFormatting ?
+                            $"<say-as interpret-as=\"currency\">USD {amount}</say-as>" :
                             $"{ConvertCurrencyToWords(amount)} dollars";
                     }
                     return match.Value;
                 });
-                
+
                 // Handle ordinal numbers (1st, 2nd, 3rd, etc.)
                 result = OrdinalNumberPattern.Replace(result, match =>
                 {
                     if (int.TryParse(match.Groups[1].Value, out int number))
                     {
-                        return UseSsmlFormatting ? 
-                            $"<say-as interpret-as=\"ordinal\">{number}</say-as>" : 
+                        return UseSsmlFormatting ?
+                            $"<say-as interpret-as=\"ordinal\">{number}</say-as>" :
                             ConvertToOrdinalWords(number);
                     }
                     return match.Value;
@@ -287,7 +282,7 @@ namespace NeuralCodecs.Core.Utils
                     {
                         return match.Value;
                     }
-                    
+
                     if (decimal.TryParse(match.Value, out decimal number))
                     {
                         if (UseSsmlFormatting)
@@ -324,10 +319,10 @@ namespace NeuralCodecs.Core.Utils
                     var keyToRemove = _cache.Keys.First();
                     _cache.Remove(keyToRemove);
                 }
-                
+
                 _cache[text] = result;
             }
-            
+
             return result;
         }
 
@@ -337,33 +332,33 @@ namespace NeuralCodecs.Core.Utils
         private bool IsPartOfAlreadyProcessedPattern(string value, string originalText, int position)
         {
             // Check if the number is part of a date
-            if (DatePattern.IsMatch(originalText.Substring(Math.Max(0, position - 5), 
+            if (DatePattern.IsMatch(originalText.Substring(Math.Max(0, position - 5),
                 Math.Min(15, originalText.Length - Math.Max(0, position - 5)))))
             {
                 return true;
             }
-            
+
             // Check if the number is part of a time
-            if (TimePattern.IsMatch(originalText.Substring(Math.Max(0, position - 3), 
+            if (TimePattern.IsMatch(originalText.Substring(Math.Max(0, position - 3),
                 Math.Min(10, originalText.Length - Math.Max(0, position - 3)))))
             {
                 return true;
             }
-            
+
             // Check if the number is part of currency
-            if (CurrencyPattern.IsMatch(originalText.Substring(Math.Max(0, position - 2), 
+            if (CurrencyPattern.IsMatch(originalText.Substring(Math.Max(0, position - 2),
                 Math.Min(value.Length + 3, originalText.Length - Math.Max(0, position - 2)))))
             {
                 return true;
             }
-            
+
             // Check if the number is an ordinal
-            if (OrdinalNumberPattern.IsMatch(originalText.Substring(Math.Max(0, position), 
+            if (OrdinalNumberPattern.IsMatch(originalText.Substring(Math.Max(0, position),
                 Math.Min(value.Length + 3, originalText.Length - position))))
             {
                 return true;
             }
-            
+
             return false;
         }
 
@@ -374,7 +369,7 @@ namespace NeuralCodecs.Core.Utils
         {
             // Strip non-digit characters
             var digits = new string(phoneNumber.Where(char.IsDigit).ToArray());
-            
+
             // Format based on digit count
             if (digits.Length == 10)
             {
@@ -384,14 +379,14 @@ namespace NeuralCodecs.Core.Utils
             {
                 return $"1 {digits.Substring(1, 3)} {digits.Substring(4, 3)} {digits.Substring(7)}";
             }
-            
+
             // Default: separate into pairs for better pronunciation
             return string.Join(" ", Enumerable.Range(0, digits.Length / 2)
                 .Select(i => digits.Substring(i * 2, Math.Min(2, digits.Length - i * 2))));
         }
 
         /// <summary>
-        /// Detect natural pauses in text for realistic breathing and phrasing.
+        /// Detects natural pauses in text for breathing and phrasing.
         /// </summary>
         /// <param name="text">Input text</param>
         /// <returns>Text with breathing markers inserted</returns>
@@ -406,34 +401,34 @@ namespace NeuralCodecs.Core.Utils
             {
                 // Use SSML break tags for breathing markers
                 result = Regex.Replace(result, @"([.!?])\s+", "$1 <break time=\"500ms\"/> ");
-                
+
                 // For long sentences without punctuation, add breathing markers
-                result = Regex.Replace(result, @"([^.!?]{60,}?)(\s+and|\s+but|\s+or|\s+because|\s+however|\s+therefore)", 
+                result = Regex.Replace(result, @"([^.!?]{60,}?)(\s+and|\s+but|\s+or|\s+because|\s+however|\s+therefore)",
                     "$1 <break time=\"300ms\"/>$2");
-                
+
                 // Add commas for natural pause points
-                result = Regex.Replace(result, @"(\w+)(\s+and|\s+but|\s+or|\s+nor|\s+yet|\s+so)(\s+)", 
+                result = Regex.Replace(result, @"(\w+)(\s+and|\s+but|\s+or|\s+nor|\s+yet|\s+so)(\s+)",
                     "$1, <break time=\"200ms\"/>$2$3");
             }
             else
             {
                 // Add traditional breathing markers
                 result = Regex.Replace(result, @"([.!?])\s+", "$1 <breath> ");
-                
+
                 // For long sentences without punctuation, add breathing markers
-                result = Regex.Replace(result, @"([^.!?]{60,}?)(\s+and|\s+but|\s+or|\s+because|\s+however|\s+therefore)", 
+                result = Regex.Replace(result, @"([^.!?]{60,}?)(\s+and|\s+but|\s+or|\s+because|\s+however|\s+therefore)",
                     "$1 <breath>$2");
-                
+
                 // Add commas for natural pause points in long segments
-                result = Regex.Replace(result, @"([^,]{40,})(\s+and|\s+but|\s+or|\s+nor|\s+yet|\s+so)(\s+)", 
+                result = Regex.Replace(result, @"([^,]{40,})(\s+and|\s+but|\s+or|\s+nor|\s+yet|\s+so)(\s+)",
                     "$1,$2$3");
             }
-            
+
             return result;
         }
 
         /// <summary>
-        /// Normalizes text for better speech synthesis.
+        /// Normalizes text for speech synthesis.
         /// </summary>
         /// <param name="text">Input text</param>
         /// <returns>Normalized text</returns>
@@ -447,10 +442,10 @@ namespace NeuralCodecs.Core.Utils
         }
 
         /// <summary>
-        /// Adds natural pauses to text for more realistic speech.
+        /// Adds natural pauses to text.
         /// </summary>
         /// <param name="text">Input text</param>
-        /// <returns>Text with natural pause markers</returns>
+        /// <returns>Text with pause markers</returns>
         public string AddNaturalPauses(string text)
         {
             if (string.IsNullOrEmpty(text))
@@ -460,7 +455,7 @@ namespace NeuralCodecs.Core.Utils
         }
 
         /// <summary>
-        /// Expands dates into a format more suitable for speech synthesis.
+        /// Expands dates into a form suited to speech synthesis.
         /// </summary>
         /// <param name="text">Input text</param>
         /// <returns>Text with expanded dates</returns>
@@ -475,8 +470,8 @@ namespace NeuralCodecs.Core.Utils
                 var parts = match.Value.Split(new[] { '/', '-' });
                 if (parts.Length == 3)
                 {
-                    if (int.TryParse(parts[0], out int day) && 
-                        int.TryParse(parts[1], out int month) && 
+                    if (int.TryParse(parts[0], out int day) &&
+                        int.TryParse(parts[1], out int month) &&
                         int.TryParse(parts[2], out int year))
                     {
                         return UseSsmlFormatting ?
@@ -487,48 +482,48 @@ namespace NeuralCodecs.Core.Utils
                 return match.Value;
             });
         }
-        
+
         /// <summary>
-        /// Converts text to SSML format for improved speech synthesis control.
+        /// Converts text to SSML for finer speech control.
         /// </summary>
         /// <param name="text">Input text</param>
-        /// <param name="voiceName">Optional voice name to use</param>
-        /// <param name="rate">Optional speech rate (default: medium)</param>
-        /// <param name="pitch">Optional pitch adjustment (default: medium)</param>
+        /// <param name="voiceName">Optional voice name</param>
+        /// <param name="rate">Optional speech rate, default medium</param>
+        /// <param name="pitch">Optional pitch, default medium</param>
         /// <returns>Text wrapped in SSML markup</returns>
         public string ConvertToSsml(string text, string? voiceName = null, string rate = "medium", string pitch = "medium")
         {
             if (string.IsNullOrEmpty(text))
                 return string.Empty;
-                
+
             // Process the text with SSML formatting enabled
             bool previousSsmlSetting = UseSsmlFormatting;
             try
             {
                 // Force SSML formatting temporarily if needed
                 UseSsmlFormatting = true;
-                
+
                 string processedText = Process(text);
                 StringBuilder ssml = new StringBuilder();
-                
+
                 ssml.AppendLine("<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"en-US\">");
-                
+
                 if (!string.IsNullOrEmpty(voiceName))
                 {
                     ssml.AppendLine($"<voice name=\"{voiceName}\">");
                 }
-                
+
                 ssml.AppendLine($"<prosody rate=\"{rate}\" pitch=\"{pitch}\">");
                 ssml.AppendLine(processedText);
                 ssml.AppendLine("</prosody>");
-                
+
                 if (!string.IsNullOrEmpty(voiceName))
                 {
                     ssml.AppendLine("</voice>");
                 }
-                
+
                 ssml.AppendLine("</speak>");
-                
+
                 return ssml.ToString();
             }
             finally
@@ -542,7 +537,7 @@ namespace NeuralCodecs.Core.Utils
         /// Applies emotion to text using SSML markup.
         /// </summary>
         /// <param name="text">Input text</param>
-        /// <param name="emotion">Emotion to apply (happy, sad, angry, excited)</param>
+        /// <param name="emotion">Emotion: happy, sad, angry, or excited</param>
         /// <returns>Text with emotion markup</returns>
         public string ApplyEmotion(string text, string emotion)
         {
@@ -553,7 +548,7 @@ namespace NeuralCodecs.Core.Utils
             string rate = "medium";
             string pitch = "medium";
             string volume = "medium";
-            
+
             switch (emotion.ToLowerInvariant())
             {
                 case "happy":
@@ -561,28 +556,31 @@ namespace NeuralCodecs.Core.Utils
                     pitch = "high";
                     volume = "loud";
                     break;
+
                 case "sad":
                     rate = "slow";
                     pitch = "low";
                     volume = "soft";
                     break;
+
                 case "angry":
                     rate = "fast";
                     pitch = "low";
                     volume = "loud";
                     break;
+
                 case "excited":
                     rate = "fast";
                     pitch = "high";
                     volume = "loud";
                     break;
             }
-            
+
             if (UseSsmlFormatting)
             {
                 return $"<prosody rate=\"{rate}\" pitch=\"{pitch}\" volume=\"{volume}\">{text}</prosody>";
             }
-            
+
             // If SSML is not enabled, just return the text
             return text;
         }
@@ -610,12 +608,12 @@ namespace NeuralCodecs.Core.Utils
         private string ConvertToOrdinalWords(int number)
         {
             string word = ConvertToWords(number);
-            
+
             if (number % 100 >= 11 && number % 100 <= 13)
             {
                 return word + "th";
             }
-            
+
             switch (number % 10)
             {
                 case 1: return word + "st";
@@ -624,29 +622,29 @@ namespace NeuralCodecs.Core.Utils
                 default: return word + "th";
             }
         }
-        
+
         private string ConvertCurrencyToWords(decimal amount)
         {
             int dollars = (int)Math.Floor(amount);
             int cents = (int)Math.Round((amount - dollars) * 100);
-            
+
             string result = ConvertToWords(dollars);
-            
+
             if (cents > 0)
             {
                 result += $" and {cents} cent" + (cents != 1 ? "s" : "");
             }
-            
+
             return result;
         }
-        
+
         private string ConvertDecimalToWords(decimal number)
         {
             int integerPart = (int)Math.Floor(number);
             int decimalPart = (int)Math.Round((number - integerPart) * 100);
-            
+
             string result = ConvertToWords(integerPart);
-            
+
             if (decimalPart > 0)
             {
                 result += $" point";
@@ -655,10 +653,10 @@ namespace NeuralCodecs.Core.Utils
                     result += $" {DigitToWord(digit - '0')}";
                 }
             }
-            
+
             return result;
         }
-        
+
         private string DigitToWord(int digit)
         {
             return digit switch

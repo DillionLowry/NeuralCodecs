@@ -71,12 +71,7 @@ public sealed record ChatterboxConfig
     /// </summary>
     public int TextPositionEmbeddings { get; init; }
 
-    /// <summary>
-    /// Rows of the learned speech position table in Standard's embed_tokens export (4100, upstream
-    /// max_speech_tokens + 4). Generated token i is embedded at position i, so
-    /// <see cref="ChatterboxGenerationOptions.MaxNewTokens"/> cannot exceed it. 0 when the export
-    /// has no such table (Turbo).
-    /// </summary>
+    /// <summary>Rows of the learned speech position table in Standard's embed_tokens export (4100, upstream max_speech_tokens + 4). Generated token i is embedded at position i, so <see cref="ChatterboxGenerationOptions.MaxNewTokens"/> cannot exceed it. 0 when the export has no such table, as in Turbo.</summary>
     public int SpeechPositionEmbeddings { get; init; }
 
     /// <summary>Token that starts the speech tokens.</summary>

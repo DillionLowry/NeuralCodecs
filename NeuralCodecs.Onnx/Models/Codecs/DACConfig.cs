@@ -1,6 +1,6 @@
-using System.Text.Json.Serialization;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
+using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -10,19 +10,27 @@ namespace NeuralCodecs.Onnx.Models;
 /// </summary>
 public sealed record DACConfig
 {
-    /// <summary>Sample rate in Hz of the audio the codec takes and returns.</summary>
+    /// <summary>
+    /// Sample rate in Hz of the audio the codec takes and returns.
+    /// </summary>
     [JsonPropertyName("sampling_rate")]
     public int SampleRate { get; init; } = 16000;
 
-    /// <summary>Encoder strides. Their product is <see cref="HopLength"/>.</summary>
+    /// <summary>
+    /// Encoder strides. Their product is <see cref="HopLength"/>.
+    /// </summary>
     [JsonPropertyName("downsampling_ratios")]
     public int[] DownsamplingRatios { get; init; } = [2, 4, 5, 8];
 
-    /// <summary>Number of codebooks, which is the code row count.</summary>
+    /// <summary>
+    /// Number of codebooks, which is the code row count.
+    /// </summary>
     [JsonPropertyName("n_codebooks")]
     public int NumCodebooks { get; init; } = 12;
 
-    /// <summary>Entries per codebook. Codes are 0 to this value minus 1.</summary>
+    /// <summary>
+    /// Entries per codebook. Codes are 0 to this value minus 1.
+    /// </summary>
     [JsonPropertyName("codebook_size")]
     public int CodebookSize { get; init; } = 1024;
 
@@ -35,11 +43,13 @@ public sealed record DACConfig
 
     /// <summary>
     /// Returns the number of samples the decoder produces for <paramref name="frames"/> code frames.
-    /// The Hugging Face decoder loses one sample at each odd upsampling stride, and later strides
-    /// multiply that loss. Strides [8, 5, 4, 2] give frames * 320 - 8, and [8, 8, 4, 2] give
-    /// frames * 512.
     /// </summary>
-    /// <param name="frames">Number of code frames.</param>
+    /// <remarks>
+    /// The Hugging Face decoder loses one sample at each odd upsampling stride, and later strides
+    /// multiply that loss. Strides [8, 5, 4, 2] give frames * 320 - 8, and [8, 8, 4, 2] give frames
+    /// * 512.
+    /// </remarks>
+    /// <param name="frames">Number of code frames</param>
     public int DecodedLength(int frames)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(frames);
@@ -55,20 +65,32 @@ public sealed record DACConfig
         return length;
     }
 
-    /// <summary>descript/dac_16khz: 12 codebooks.</summary>
+    /// <summary>
+    /// descript/dac_16khz: 12 codebooks.
+    /// </summary>
     public static DACConfig DAC16kHz => new();
 
-    /// <summary>descript/dac_24khz: 32 codebooks.</summary>
+    /// <summary>
+    /// descript/dac_24khz: 32 codebooks.
+    /// </summary>
     public static DACConfig DAC24kHz => new() { SampleRate = 24000, NumCodebooks = 32 };
 
-    /// <summary>descript/dac_44khz: 9 codebooks and strides [2, 4, 8, 8].</summary>
+    /// <summary>
+    /// descript/dac_44khz: 9 codebooks and strides [2, 4, 8, 8].
+    /// </summary>
     public static DACConfig DAC44kHz => new() { SampleRate = 44100, NumCodebooks = 9, DownsamplingRatios = [2, 4, 8, 8] };
 
-    /// <summary>OuteAI/DAC-speech-v1.0, the 24 kHz, 2-codebook codec used by OuteTTS.</summary>
+    /// <summary>
+    /// OuteAI/DAC-speech-v1.0, the 24 kHz, 2-codebook codec used by OuteTTS.
+    /// </summary>
     public static DACConfig DACSpeech => new() { SampleRate = 24000, NumCodebooks = 2 };
 
-    /// <summary>Reads a Hugging Face DAC <c>config.json</c>.</summary>
-    /// <exception cref="ConfigurationException">The file cannot be read or parsed, or its values are invalid.</exception>
+    /// <summary>
+    /// Reads a Hugging Face DAC <c>config.json</c>.
+    /// </summary>
+    /// <exception cref="ConfigurationException">
+    /// The file cannot be read or parsed, or its values are invalid.
+    /// </exception>
     public static DACConfig FromFile(string path)
     {
         var config = ModelConfigFile.Read<DACConfig>(path);
@@ -76,7 +98,9 @@ public sealed record DACConfig
         return config;
     }
 
-    /// <summary>Checks that every value is usable.</summary>
+    /// <summary>
+    /// Checks that every value is usable.
+    /// </summary>
     /// <exception cref="ConfigurationException">A value is out of range.</exception>
     public void Validate()
     {

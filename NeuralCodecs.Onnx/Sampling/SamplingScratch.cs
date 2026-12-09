@@ -55,12 +55,9 @@ namespace NeuralCodecs.Onnx.Sampling
             }
         }
 
-        /// <summary>
-        /// Returns the pre-allocated token result buffer, growing if needed.
-        /// No allocation occurs when batch ≤ current capacity.
-        /// </summary>
-        /// <param name="batch">Required batch size.</param>
-        /// <returns>Long array of at least batch size.</returns>
+        /// <summary>Returns the pre-allocated token result buffer, growing it if needed. No allocation happens when the batch fits the current capacity.</summary>
+        /// <param name="batch">Required batch size</param>
+        /// <returns>Long array of at least the batch size</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public long[] EnsureTokenResult(int batch)
         {

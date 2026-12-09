@@ -3,12 +3,10 @@ using System.Text;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Name, shape and element type of one model input or output. A dimension of -1 is dynamic.
-/// </summary>
-/// <param name="Name">Tensor name in the ONNX graph.</param>
-/// <param name="Shape">Dimensions. A value of -1 marks a dynamic dimension.</param>
-/// <param name="ElementType">.NET name of the element type, such as <c>Single</c> or <c>Int64</c>.</param>
+/// <summary>Name, shape and element type of one model input or output. A dimension of -1 is dynamic.</summary>
+/// <param name="Name">Tensor name in the ONNX graph</param>
+/// <param name="Shape">Dimensions. -1 marks a dynamic dimension</param>
+/// <param name="ElementType">.NET element type name, such as <c>Single</c> or <c>Int64</c></param>
 public sealed record TensorInfo(string Name, IReadOnlyList<int> Shape, string ElementType)
 {
     /// <inheritdoc />

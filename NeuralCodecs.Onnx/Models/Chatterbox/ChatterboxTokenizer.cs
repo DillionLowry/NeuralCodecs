@@ -283,15 +283,8 @@ public partial class ChatterboxTokenizer
     /// </summary>
     public static string NormalizeText(string text) => NormalizeText(text, TokenizerType.Standard);
 
-    /// <summary>
-    /// Normalizes text with the punc_norm rules of the given model: tts.py for Standard and
-    /// tts_turbo.py for Turbo. <see cref="Encode"/> applies the rules of this tokenizer's type.
-    /// </summary>
-    /// <remarks>
-    /// Capitalizes the first character, collapses whitespace runs to single spaces and trims the
-    /// ends, replaces uncommon punctuation, and appends a period when the text does not end with
-    /// one of . ! ? - ,
-    /// </remarks>
+    /// <summary>Normalizes text with the punc_norm rules of the given model: tts.py for Standard and tts_turbo.py for Turbo. <see cref="Encode"/> applies the rules of this tokenizer's type.</summary>
+    /// <remarks>Capitalizes the first character, collapses whitespace runs to single spaces and trims the ends, replaces uncommon punctuation, and appends a period when the text does not end with one of . ! ? - ,</remarks>
     public static string NormalizeText(string text, TokenizerType type)
     {
         if (string.IsNullOrEmpty(text))

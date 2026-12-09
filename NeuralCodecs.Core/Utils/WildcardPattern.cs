@@ -1,4 +1,3 @@
-using System;
 using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Core.Utils
@@ -17,12 +16,12 @@ namespace NeuralCodecs.Core.Utils
         public WildcardPattern(string pattern)
         {
             pattern = pattern ?? throw new ArgumentNullException(nameof(pattern));
-            
+
             // Convert wildcard pattern to regex
             string regexPattern = "^" + Regex.Escape(pattern)
                 .Replace("\\*", ".*")
                 .Replace("\\?", ".") + "$";
-                
+
             _regex = new Regex(regexPattern, RegexOptions.IgnoreCase);
         }
 
@@ -35,7 +34,7 @@ namespace NeuralCodecs.Core.Utils
         {
             if (input == null)
                 return false;
-                
+
             return _regex.IsMatch(input);
         }
     }

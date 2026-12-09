@@ -158,11 +158,9 @@ namespace NeuralCodecs.Orpheus
             return result;
         }
         
-        /// <summary>
-        /// Adjusts the volume of audio data.
-        /// </summary>
+        /// <summary>Adjusts the volume of audio data.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <param name="volumeFactor">Volume factor (1.0 = no change)</param>
+        /// <param name="volumeFactor">Volume factor, 1.0 is no change</param>
         /// <returns>Volume-adjusted audio data</returns>
         public byte[] AdjustVolume(byte[] audioData, float volumeFactor)
         {
@@ -191,11 +189,9 @@ namespace NeuralCodecs.Orpheus
             return result;
         }
         
-        /// <summary>
-        /// Adjusts the pitch of audio data.
-        /// </summary>
+        /// <summary>Shifts the pitch of audio data.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <param name="pitchFactor">Pitch factor (1.0 = no change)</param>
+        /// <param name="pitchFactor">Pitch factor, 1.0 is no change</param>
         /// <returns>Pitch-shifted audio data</returns>
         public byte[] AdjustPitch(byte[] audioData, float pitchFactor)
         {
@@ -222,11 +218,9 @@ namespace NeuralCodecs.Orpheus
             return ConvertToByteArray(outputSamples, samplesRead);
         }
         
-        /// <summary>
-        /// Adjusts the speech rate without affecting pitch.
-        /// </summary>
+        /// <summary>Adjusts speech rate without changing pitch.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <param name="rateRatio">Rate ratio (1.0 = no change)</param>
+        /// <param name="rateRatio">Rate ratio, 1.0 is no change</param>
         /// <returns>Rate-adjusted audio data</returns>
         public byte[] AdjustSpeechRate(byte[] audioData, float rateRatio)
         {
@@ -283,12 +277,9 @@ namespace NeuralCodecs.Orpheus
             }
         }
         
-        /// <summary>
-        /// Reads an audio file, averages its channels to mono, and resamples it with
-        /// <see cref="NeuralCodecs.Core.Audio.AudioResampler.Resample(float[], int, int)"/>.
-        /// </summary>
+        /// <summary>Reads an audio file, averages channels to mono, and resamples with <see cref="NeuralCodecs.Core.Audio.AudioResampler.Resample(float[], int, int)"/>.</summary>
         /// <param name="path">Path to an audio file NAudio can read</param>
-        /// <param name="targetSampleRate">Output sample rate in Hz</param>
+        /// <param name="targetSampleRate">Output rate in Hz</param>
         /// <returns>Mono samples at <paramref name="targetSampleRate"/></returns>
         private static float[] LoadMonoAudio(string path, int targetSampleRate)
         {
@@ -307,13 +298,11 @@ namespace NeuralCodecs.Orpheus
             return NeuralCodecs.Core.Audio.AudioResampler.Resample(mono, sourceRate, targetSampleRate);
         }
 
-        /// <summary>
-        /// Mixes the TTS audio with background music.
-        /// </summary>
-        /// <param name="speechProvider">TTS speech audio provider</param>
-        /// <param name="musicPath">Path to background music file</param>
-        /// <param name="musicVolume">Volume of the music (0.0 to 1.0)</param>
-        /// <returns>Mixed audio with speech and music</returns>
+        /// <summary>Mixes TTS audio with background music.</summary>
+        /// <param name="speechProvider">TTS speech audio</param>
+        /// <param name="musicPath">Path to the music file</param>
+        /// <param name="musicVolume">Music volume, 0.0 to 1.0</param>
+        /// <returns>Mixed speech and music</returns>
         public byte[] AddBackgroundMusic(byte[] audioData, string musicPath, float musicVolume)
         {
             if (audioData == null || audioData.Length < 2)
@@ -358,12 +347,10 @@ namespace NeuralCodecs.Orpheus
             return audioData;
         }
         
-        /// <summary>
-        /// Applies a specific audio effect to the speech.
-        /// </summary>
+        /// <summary>Applies one audio effect to the speech.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <param name="effect">The effect to apply</param>
-        /// <returns>Audio with effect applied</returns>
+        /// <param name="effect">Effect to apply</param>
+        /// <returns>Audio with the effect applied</returns>
         public byte[] ApplyAudioEffect(byte[] audioData, string effect)
         {
             if (audioData == null || audioData.Length == 0)
@@ -383,11 +370,9 @@ namespace NeuralCodecs.Orpheus
             };
         }
         
-        /// <summary>
-        /// Applies an echo effect to the audio.
-        /// </summary>
+        /// <summary>Applies an echo effect.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <returns>Audio with echo effect</returns>
+        /// <returns>Audio with echo</returns>
         private byte[] ApplyEchoEffect(byte[] audioData)
         {
             if (audioData == null || audioData.Length < 4)
@@ -417,11 +402,9 @@ namespace NeuralCodecs.Orpheus
             return result;
         }
         
-        /// <summary>
-        /// Applies a reverb effect to the audio.
-        /// </summary>
+        /// <summary>Applies a reverb effect.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <returns>Audio with reverb effect</returns>
+        /// <returns>Audio with reverb</returns>
         private byte[] ApplyReverbEffect(byte[] audioData)
         {
             if (audioData == null || audioData.Length < 4)
@@ -458,9 +441,7 @@ namespace NeuralCodecs.Orpheus
             return result;
         }
         
-        /// <summary>
-        /// Applies a telephone effect (narrow band) to the audio.
-        /// </summary>
+        /// <summary>Applies a narrow band telephone effect.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
         /// <returns>Audio with telephone effect</returns>
         private byte[] ApplyTelephoneEffect(byte[] audioData)
@@ -493,9 +474,7 @@ namespace NeuralCodecs.Orpheus
             return ConvertToByteArray(filtered, filtered.Length);
         }
         
-        /// <summary>
-        /// Applies a radio effect to the audio.
-        /// </summary>
+        /// <summary>Applies a radio effect.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
         /// <returns>Audio with radio effect</returns>
         private byte[] ApplyRadioEffect(byte[] audioData)
@@ -532,13 +511,11 @@ namespace NeuralCodecs.Orpheus
             return ConvertToByteArray(filtered, filtered.Length);
         }
         
-        /// <summary>
-        /// Mixes two audio streams with specified volume for the second stream.
-        /// </summary>
-        /// <param name="primary">Primary audio data (speech)</param>
-        /// <param name="secondary">Secondary audio data (music)</param>
-        /// <param name="secondaryVolume">Volume for secondary audio</param>
-        /// <returns>Mixed audio data</returns>
+        /// <summary>Mixes two audio streams, applying volume to the second.</summary>
+        /// <param name="primary">Primary audio (speech)</param>
+        /// <param name="secondary">Secondary audio (music)</param>
+        /// <param name="secondaryVolume">Volume of the secondary audio</param>
+        /// <returns>Mixed audio</returns>
         private byte[] MixAudio(byte[] primary, byte[] secondary, float secondaryVolume)
         {
             if (primary == null || primary.Length == 0)
@@ -581,11 +558,9 @@ namespace NeuralCodecs.Orpheus
             return result;
         }
         
-        /// <summary>
-        /// Converts PCM byte array to float array for processing.
-        /// </summary>
+        /// <summary>Converts PCM bytes to floats.</summary>
         /// <param name="audioData">Raw PCM audio data</param>
-        /// <returns>Float samples array</returns>
+        /// <returns>Float samples</returns>
         private float[] ConvertToFloatSamples(byte[] audioData)
         {
             if (audioData == null || audioData.Length < 2)
@@ -604,9 +579,7 @@ namespace NeuralCodecs.Orpheus
             return result;
         }
         
-        /// <summary>
-        /// Converts float array back to PCM byte array.
-        /// </summary>
+        /// <summary>Converts floats back to PCM bytes.</summary>
         /// <param name="samples">Float samples</param>
         /// <param name="length">Number of samples to convert</param>
         /// <returns>Raw PCM audio data</returns>
@@ -666,12 +639,10 @@ namespace NeuralCodecs.Orpheus
             }
         }
         
-        /// <summary>
-        /// Applies a simple reverb effect to the audio.
-        /// </summary>
-        /// <param name="source">Input audio sample provider</param>
-        /// <param name="reverbAmount">Reverb amount from 0.0 to 1.0</param>
-        /// <returns>Audio with reverb effect applied</returns>
+        /// <summary>Applies a simple reverb effect.</summary>
+        /// <param name="source">Input sample provider</param>
+        /// <param name="reverbAmount">Reverb amount, 0.0 to 1.0</param>
+        /// <returns>Audio with reverb</returns>
         private ISampleProvider ApplyReverbEffect(ISampleProvider source, float reverbAmount)
         {
             // A very simple implementation of reverb using delay and feedback
@@ -691,13 +662,11 @@ namespace NeuralCodecs.Orpheus
             return mixer;
         }
         
-        /// <summary>
-        /// Mixes the TTS audio with background music.
-        /// </summary>
-        /// <param name="speechProvider">TTS speech audio provider</param>
-        /// <param name="musicPath">Path to background music file</param>
-        /// <param name="musicVolume">Volume of the music (0.0 to 1.0)</param>
-        /// <returns>Mixed audio with speech and music</returns>
+        /// <summary>Mixes TTS audio with background music.</summary>
+        /// <param name="speechProvider">TTS speech audio</param>
+        /// <param name="musicPath">Path to the music file</param>
+        /// <param name="musicVolume">Music volume, 0.0 to 1.0</param>
+        /// <returns>Mixed speech and music</returns>
         private ISampleProvider MixWithBackgroundMusic(ISampleProvider speechProvider, string musicPath, 
             float musicVolume)
         {
@@ -786,12 +755,10 @@ namespace NeuralCodecs.Orpheus
         private readonly float[] _delayBuffer;
         private int _delayPosition;
         
-        /// <summary>
-        /// Initializes a new instance of the DelayFeedbackSampleProvider class.
-        /// </summary>
-        /// <param name="source">The source sample provider</param>
-        /// <param name="delayMilliseconds">Delay time in milliseconds</param>
-        /// <param name="feedback">Feedback coefficient (0.0 to 1.0)</param>
+        /// <summary>Creates a delay effect with feedback.</summary>
+        /// <param name="source">Source sample provider</param>
+        /// <param name="delayMilliseconds">Delay in milliseconds</param>
+        /// <param name="feedback">Feedback, 0.0 to 1.0</param>
         public DelayFeedbackSampleProvider(ISampleProvider source, float delayMilliseconds, float feedback)
         {
             _source = source ?? throw new ArgumentNullException(nameof(source));

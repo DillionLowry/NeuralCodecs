@@ -2,16 +2,8 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Qwen3-TTS settings. A null value uses the model default, shown in
-/// <see cref="Qwen3TTS.DefaultOptions"/>: temperature 0.9, top-k 50, top-p 1, repetition
-/// penalty 1.05 and sampling on, for the talker and the sub-talker alike.
-/// </summary>
-/// <remarks>
-/// The voice comes from one of <see cref="Speaker"/> (CustomVoice models), <see cref="Instruct"/>
-/// (VoiceDesign and CustomVoice models) or <see cref="Voice"/> (Base models). Options the loaded
-/// model type cannot honor are rejected when generation starts.
-/// </remarks>
+/// <summary>Per-call Qwen3-TTS settings. A null value uses the model default, shown in <see cref="Qwen3TTS.DefaultOptions"/>: temperature 0.9, top-k 50, top-p 1, repetition penalty 1.05, and sampling on, for the talker and the sub-talker alike.</summary>
+/// <remarks>The voice comes from one of <see cref="Speaker"/> (CustomVoice models), <see cref="Instruct"/> (VoiceDesign and CustomVoice models) or <see cref="Voice"/> (Base models). Options the loaded model type cannot honor are rejected when generation starts.</remarks>
 public sealed record Qwen3GenerationOptions : SamplingOptions
 {
     /// <summary>

@@ -1,11 +1,6 @@
 namespace NeuralCodecs.Onnx.Audio;
 
-/// <summary>
-/// Integrated loudness of mono audio per ITU-R BS.1770-4, computed the way pyloudnorm's
-/// <c>Meter</c> does: K-weighting (a 1.5 kHz high shelf and a 38 Hz high pass), 400 ms blocks with
-/// 75% overlap, an absolute gate at
-/// -70 LUFS and a relative gate 10 LU below the ungated level.
-/// </summary>
+/// <summary>Integrated loudness of mono audio per ITU-R BS.1770-4, computed as pyloudnorm's <c>Meter</c> does. Uses K-weighting (a 1.5 kHz high shelf and a 38 Hz high pass), 400 ms blocks with 75% overlap, an absolute gate at -70 LUFS, and a relative gate 10 LU below the ungated level.</summary>
 public static class Loudness
 {
     private const double BlockSeconds = 0.4;
@@ -13,12 +8,9 @@ public static class Loudness
     private const double AbsoluteGate = -70.0;
     private const double RelativeGate = -10.0;
 
-    /// <summary>
-    /// Measures integrated loudness in LUFS. Returns negative infinity for audio shorter than one
-    /// 400 ms block or quieter than the absolute gate.
-    /// </summary>
-    /// <param name="samples">Mono samples.</param>
-    /// <param name="sampleRate">Sample rate in Hz.</param>
+    /// <summary>Measures integrated loudness in LUFS. Returns negative infinity for audio shorter than one 400 ms block or quieter than the absolute gate.</summary>
+    /// <param name="samples">Mono samples</param>
+    /// <param name="sampleRate">Sample rate in Hz</param>
     public static double IntegratedLoudness(ReadOnlySpan<float> samples, int sampleRate)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
@@ -52,14 +44,11 @@ public static class Loudness
         return gated.Length == 0 ? double.NegativeInfinity : ToLufs(gated.Average());
     }
 
-    /// <summary>
-    /// Scales audio in place so its integrated loudness is <paramref name="targetLufs"/>. Audio
-    /// whose loudness cannot be measured (too short or silent) is left unchanged.
-    /// </summary>
-    /// <param name="samples">Mono samples, scaled in place.</param>
-    /// <param name="sampleRate">Sample rate in Hz.</param>
-    /// <param name="targetLufs">Target integrated loudness in LUFS.</param>
-    /// <returns>The linear gain that was applied, or 1 when the audio was left unchanged.</returns>
+    /// <summary>Scales audio in place so its integrated loudness is <paramref name="targetLufs"/>. Audio whose loudness cannot be measured, such as audio that is too short or silent, is left unchanged.</summary>
+    /// <param name="samples">Mono samples, scaled in place</param>
+    /// <param name="sampleRate">Sample rate in Hz</param>
+    /// <param name="targetLufs">Target integrated loudness in LUFS</param>
+    /// <returns>The linear gain applied, or 1 when the audio was left unchanged</returns>
     public static float Normalize(Span<float> samples, int sampleRate, double targetLufs)
     {
         var loudness = IntegratedLoudness(samples, sampleRate);

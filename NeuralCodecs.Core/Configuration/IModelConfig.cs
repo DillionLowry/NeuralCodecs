@@ -29,5 +29,10 @@ namespace NeuralCodecs.Core.Configuration
         /// Gets or sets additional metadata associated with the model.
         /// </summary>
         IDictionary<string, string> Metadata { get; set; }
+
+        /// <summary>
+        /// Gets or sets the default model path (usually a HuggingFace repository identifier).
+        /// </summary>
+        string? ModelPath { get; set; }
     }
 }

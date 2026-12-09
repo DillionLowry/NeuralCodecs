@@ -1,23 +1,27 @@
 namespace NeuralCodecs.Core;
 
 /// <summary>
-/// Discrete codec codes laid out as one grid of [codebooks, frames].
+/// Discrete codec codes as one [codebooks, frames] grid.
 /// </summary>
 /// <remarks>
-/// <see cref="Data"/> is row-major: codebook <c>q</c> occupies <c>Data[q * Frames .. (q + 1) * Frames]</c>.
-/// A codec with a single codebook, such as NeuCodec, has <see cref="Codebooks"/> = 1.
+/// <see cref="Data"/> is row-major: codebook <c>q</c> occupies <c>Data[q * Frames .. (q + 1) *
+/// Frames]</c>. A single-codebook codec such as NeuCodec sets <see cref="Codebooks"/> to 1.
 /// </remarks>
 public sealed class AudioCodes
 {
     /// <summary>
     /// Wraps <paramref name="data"/> without copying it.
     /// </summary>
-    /// <param name="data">Codes in row-major [codebooks, frames] order.</param>
-    /// <param name="codebooks">Number of codebooks, at least 1.</param>
-    /// <param name="frames">Number of frames, at least 0.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="data"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="codebooks"/> is below 1 or <paramref name="frames"/> is negative.</exception>
-    /// <exception cref="ArgumentException"><paramref name="data"/> does not hold <paramref name="codebooks"/> times <paramref name="frames"/> values.</exception>
+    /// <param name="data">Codes in row-major [codebooks, frames] order</param>
+    /// <param name="codebooks">Codebook count, at least 1</param>
+    /// <param name="frames">Frame count, at least 0</param>
+    /// <exception cref="ArgumentNullException"><paramref name="data"/> is null</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="codebooks"/> is below 1 or <paramref name="frames"/> is negative
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="data"/> does not hold codebooks times frames values
+    /// </exception>
     public AudioCodes(long[] data, int codebooks, int frames)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -79,7 +83,9 @@ public sealed class AudioCodes
     /// <summary>
     /// Gets the codes of one codebook across all frames.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="codebook"/> is out of range.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="codebook"/> is out of range.
+    /// </exception>
     public ReadOnlySpan<long> GetCodebook(int codebook)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(codebook);

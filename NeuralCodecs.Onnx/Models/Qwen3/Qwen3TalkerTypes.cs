@@ -9,14 +9,12 @@ internal readonly record struct TalkerSampling(
     bool DoSample, int TopK, float TopP, float Temperature, float RepetitionPenalty,
     bool SubDoSample, int SubTopK, float SubTopP, float SubTemperature, int? Seed);
 
-/// <summary>
-/// One sequence to generate. The caller owns the tensors.
-/// </summary>
-/// <param name="InputsEmbeds">Prompt embeddings [1,S,D].</param>
-/// <param name="TrailingTextHidden">Text embeddings [1,T,D] added to the first T generated frames.</param>
-/// <param name="TtsPadEmbed">Embedding [1,1,D] added to every later frame.</param>
-/// <param name="MaxNewTokens">Frame limit.</param>
-/// <param name="Sampling">Sampling settings and seed.</param>
+/// <summary>One sequence to generate. The caller owns the tensors.</summary>
+/// <param name="InputsEmbeds">Prompt embeddings [1,S,D]</param>
+/// <param name="TrailingTextHidden">Text embeddings [1,T,D], added to the first T generated frames</param>
+/// <param name="TtsPadEmbed">Embedding [1,1,D], added to every later frame</param>
+/// <param name="MaxNewTokens">Frame limit</param>
+/// <param name="Sampling">Sampling settings and seed</param>
 internal sealed record TalkerPrompt(
     OrtValue InputsEmbeds, OrtValue TrailingTextHidden, OrtValue TtsPadEmbed, int MaxNewTokens, TalkerSampling Sampling)
 {
@@ -27,27 +25,18 @@ internal sealed record TalkerPrompt(
     public int Positions => Length + MaxNewTokens;
 }
 
-/// <summary>
-/// One sequence submitted to <see cref="Qwen3GenerationScheduler"/>, with its own completion, code
-/// chunks and cancellation.
-/// </summary>
-/// <remarks>
-/// The prompt tensors must stay valid until <see cref="Completion"/> has completed, so callers wait
-/// for it before they release them, also after a cancellation.
-/// </remarks>
+/// <summary>One sequence submitted to <see cref="Qwen3GenerationScheduler"/>, with its own completion, code chunks and cancellation.</summary>
+/// <remarks>The prompt tensors must stay valid until <see cref="Completion"/> has completed, so callers wait for it before they release them, including after a cancellation.</remarks>
 internal sealed class TalkerJob
 {
     private readonly TaskCompletionSource<(long[] Codes, int Frames, int Groups)> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Creates a job.</summary>
-    /// <param name="prompt">The sequence to generate.</param>
-    /// <param name="chunkSizeFrames">Frames per chunk passed to <paramref name="onChunk"/>, or 0 for none.</param>
-    /// <param name="onChunk">
-    /// Receives the chunks on the generation thread. It must return quickly and not throw. The last
-    /// chunk, which may be empty, has <see cref="CodeChunk.IsLast"/> set and comes before the completion.
-    /// </param>
-    /// <param name="cancellationToken">Stops this sequence at the next step without affecting the others.</param>
+    /// <param name="prompt">The sequence to generate</param>
+    /// <param name="chunkSizeFrames">Frames per chunk passed to <paramref name="onChunk"/>, or 0 for none</param>
+    /// <param name="onChunk">Receives the chunks on the generation thread. It must return quickly and not throw. The last chunk, which may be empty, has <see cref="CodeChunk.IsLast"/> set and comes before the completion</param>
+    /// <param name="cancellationToken">Stops this sequence at the next step without affecting the others</param>
     public TalkerJob(TalkerPrompt prompt, int chunkSizeFrames, Action<CodeChunk>? onChunk, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(prompt);

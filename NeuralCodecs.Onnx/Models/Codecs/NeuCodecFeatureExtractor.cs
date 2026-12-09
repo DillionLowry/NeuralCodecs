@@ -12,6 +12,7 @@ public sealed class NeuCodecFeatureExtractor
     /// Sample rate of the input audio, in Hz.
     /// </summary>
     public const int SampleRate = 16000;
+
     /// <summary>
     /// Values per feature frame: 80 mel bins for each of 2 stacked frames.
     /// </summary>

@@ -11,17 +11,8 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Maya1 text-to-speech model using ONNX Runtime GenAI, optimized for minimal CPU-GPU transfers.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Thread safety: an instance is safe for concurrent use. Each call creates its own generator, and
-/// the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls,
-/// and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream
-/// keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.
-/// </para>
-/// </remarks>
+/// <summary>Maya1 text-to-speech model on ONNX Runtime GenAI, optimized for minimal CPU-GPU transfers.</summary>
+/// <remarks>Safe for concurrent use. Each call creates its own generator, and the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 {
     private readonly Model _model;
@@ -38,20 +29,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// </summary>
     public Maya1GenerationOptions DefaultOptions => Maya1GenerationOptions.ModelDefaults;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Maya1"/> class from a model directory path.
-    /// </summary>
-    /// <param name="modelPath">The directory path containing the ONNX model files.</param>
-    /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CPU by default.
-    /// </param>
-    /// <exception cref="ArgumentNullException">
-    /// Thrown when <paramref name="modelPath"/> is null or empty.
-    /// </exception>
-    /// <exception cref="LoadException">
-    /// Thrown when the model directory is not found or model loading fails.
-    /// </exception>
+    /// <summary>Initializes a Maya1 instance from a model directory path.</summary>
+    /// <param name="modelPath">Directory containing the ONNX model files</param>
+    /// <param name="snacDecoderPath">Path to the SNAC decoder model</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CPU by default</param>
+    /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty</exception>
+    /// <exception cref="LoadException">The model directory is not found or model loading fails</exception>
     public Maya1(string modelPath, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -81,21 +64,13 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Maya1"/> class with a pre-instantiated ONNX model.
-    /// </summary>
-    /// <param name="model">The ONNX Runtime model instance.</param>
-    /// <param name="snacDecoderPath">The path to the SNAC decoder model.</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings for the SNAC decoder. Unset values use this model's defaults. The SNAC decoder runs on CPU by default.
-    /// </param>
-    /// <param name="ownsModel">
-    /// Whether this instance disposes <paramref name="model"/>. Defaults to true. Ownership passes
-    /// only when the constructor succeeds: if it throws, the model is not disposed and the caller
-    /// still owns it.
-    /// </param>
-    /// <exception cref="ArgumentNullException">Thrown when <paramref name="model"/> is null.</exception>
-    /// <exception cref="LoadException">Thrown when model initialization fails.</exception>
+    /// <summary>Initializes a Maya1 instance with a model that already exists.</summary>
+    /// <param name="model">The ONNX Runtime model instance</param>
+    /// <param name="snacDecoderPath">Path to the SNAC decoder model</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings for the SNAC decoder. Unset values use this model's defaults. The SNAC decoder runs on CPU by default</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Default true. Ownership passes only when the constructor succeeds. If it throws, the model is not disposed and the caller still owns it</param>
+    /// <exception cref="ArgumentNullException"><paramref name="model"/> is null</exception>
+    /// <exception cref="LoadException">Model initialization fails</exception>
     public Maya1(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -121,25 +96,14 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="Maya1"/> class with pre-instantiated model and decoder.
-    /// </summary>
-    /// <param name="model">The ONNX Runtime model instance.</param>
-    /// <param name="decoder">The SNAC audio decoder instance.</param>
-    /// <param name="ownsModel">
-    /// Whether this instance disposes <paramref name="model"/>. Defaults to true.
-    /// </param>
-    /// <param name="ownsDecoder">
-    /// Whether this instance disposes <paramref name="decoder"/>. Defaults to true.
-    /// </param>
-    /// <remarks>
-    /// Ownership passes only when the constructor succeeds: if it throws, neither the model nor
-    /// the decoder is disposed, and the caller still owns both.
-    /// </remarks>
-    /// <exception cref="ArgumentNullException">
-    /// Thrown when <paramref name="model"/> or <paramref name="decoder"/> is null.
-    /// </exception>
-    /// <exception cref="LoadException">Thrown when the tokenizer cannot be created from the model.</exception>
+    /// <summary>Initializes a Maya1 instance with a model and decoder that already exist.</summary>
+    /// <param name="model">The ONNX Runtime model instance</param>
+    /// <param name="decoder">The SNAC audio decoder instance</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Default true</param>
+    /// <param name="ownsDecoder">Whether this instance disposes <paramref name="decoder"/>. Default true</param>
+    /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the model nor the decoder is disposed, and the caller still owns both.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="decoder"/> is null</exception>
+    /// <exception cref="LoadException">The tokenizer cannot be created from the model</exception>
     public Maya1(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -163,17 +127,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
     #region Prompt Building
 
-    /// <summary>
-    /// Combines text and a voice description in Maya1 prompt format.
-    /// </summary>
-    /// <param name="text">The text to speak.</param>
-    /// <param name="description">The voice description or style to apply.</param>
-    /// <returns>A formatted prompt string with description metadata.</returns>
-    /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> or <paramref name="description"/> is null or empty, or
-    /// when <paramref name="description"/> contains a double quote, which would end the
-    /// <c>description</c> attribute early.
-    /// </exception>
+    /// <summary>Combines text and a voice description in Maya1 prompt format.</summary>
+    /// <param name="text">The text to speak</param>
+    /// <param name="description">The voice description or style to apply</param>
+    /// <returns>A formatted prompt string with description metadata</returns>
+    /// <exception cref="ArgumentException"><paramref name="text"/> or <paramref name="description"/> is null or empty, or <paramref name="description"/> contains a double quote, which would end the <c>description</c> attribute early</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static string FormatPrompt(string text, string description)
     {
@@ -192,21 +150,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
             throw new ArgumentException("Description cannot contain a double quote (\"), because the prompt puts it inside description=\"...\".", paramName);
     }
 
-    /// <summary>
-    /// Creates the prompt token sequence, including Maya1 control and audio start tokens.
-    /// </summary>
-    /// <param name="text">The text to speak.</param>
-    /// <param name="description">The voice description or style to apply.</param>
-    /// <returns>An array of integer tokens representing the formatted prompt.</returns>
-    /// <remarks>
-    /// This method creates a prompt structure with special tokens (BOS, SOH, TextEOT, EOH, SOA,
-    /// CodeStart) that are required by the Maya1 model architecture.
-    /// </remarks>
-    /// <exception cref="ArgumentException">
-    /// Thrown when <paramref name="text"/> is null, empty or whitespace, when
-    /// <paramref name="description"/> is null or empty, or when <paramref name="description"/>
-    /// contains a double quote.
-    /// </exception>
+    /// <summary>Creates the prompt token sequence, including Maya1 control and audio start tokens.</summary>
+    /// <param name="text">The text to speak</param>
+    /// <param name="description">The voice description or style to apply</param>
+    /// <returns>An array of integer tokens representing the formatted prompt</returns>
+    /// <remarks>The prompt uses the special tokens (BOS, SOH, TextEOT, EOH, SOA, CodeStart) that the Maya1 model architecture requires.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is null, empty or whitespace, <paramref name="description"/> is null or empty, or <paramref name="description"/> contains a double quote</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public int[] BuildPromptTokens(string text, string description)
     {
@@ -263,25 +212,13 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         return resolved;
     }
 
-    /// <summary>
-    /// Generates the token sequence for text synchronously.
-    /// </summary>
-    /// <param name="text">The text to generate tokens for.</param>
-    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
-    /// <param name="cancellationToken">Checked between tokens.</param>
-    /// <returns>
-    /// The generated tokens, without the prompt and without the end token (genai_config.json
-    /// <c>eos_token_id</c>) that stopped generation.
-    /// </returns>
-    /// <remarks>
-    /// Generation runs until an end token or <see cref="Maya1GenerationOptions.MaxNewTokens"/>. If
-    /// <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/> is enabled, it also stops
-    /// when the last 14 tokens are the same 7 tokens twice, and the repeat is not returned.
-    /// </remarks>
-    /// <exception cref="ArgumentException">
-    /// The text is null, empty or whitespace, the description is invalid, or
-    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
-    /// </exception>
+    /// <summary>Generates the token sequence for text synchronously.</summary>
+    /// <param name="text">The text to generate tokens for</param>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
+    /// <param name="cancellationToken">Checked between tokens</param>
+    /// <returns>The generated tokens, without the prompt and without the end token (genai_config.json <c>eos_token_id</c>) that stopped generation</returns>
+    /// <remarks>Generation runs until an end token or <see cref="Maya1GenerationOptions.MaxNewTokens"/>. If <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/> is enabled, it also stops when the last 14 tokens are the same 7 tokens twice, and the repeat is not returned.</remarks>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, the description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -290,19 +227,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         return GenerateSequences(text, resolved, cancellationToken)[0];
     }
 
-    /// <summary>
-    /// Generates <see cref="BeamSearchOptions.NumReturnSequences"/> candidate token sequences,
-    /// best first, with <see cref="Maya1GenerationOptions.Beams"/>. Without beam search it
-    /// returns one sequence. Decode a sequence with <see cref="DecodeAudioTokens"/>.
-    /// </summary>
-    /// <param name="text">The text to generate tokens for.</param>
-    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
-    /// <param name="cancellationToken">Checked between model steps.</param>
-    /// <remarks>
-    /// With <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/>, each beam search
-    /// result is cut before its first repeated frame after the search, which does not stop it early.
-    /// </remarks>
-    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or the description is invalid.</exception>
+    /// <summary>Generates <see cref="BeamSearchOptions.NumReturnSequences"/> candidate token sequences, best first, with <see cref="Maya1GenerationOptions.Beams"/>. Without beam search it returns one sequence. Decode a sequence with <see cref="DecodeAudioTokens"/>.</summary>
+    /// <param name="text">The text to generate tokens for</param>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
+    /// <param name="cancellationToken">Checked between model steps</param>
+    /// <remarks>With <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/>, each beam search result is cut before its first repeated frame after the search. The search itself does not stop early.</remarks>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or the description is invalid</exception>
     public IReadOnlyList<long[]> GenerateTokenSequences(
         string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -425,29 +355,14 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
     #region Async Token Generation
 
-    /// <summary>
-    /// Generates the token sequence for text asynchronously and yields tokens as
-    /// they are generated.
-    /// </summary>
-    /// <param name="text">The text to generate tokens for.</param>
-    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
-    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
-    /// <returns>
-    /// The tokens <see cref="GenerateTokens"/> returns, yielded as they are generated.
-    /// </returns>
-    /// <remarks>
-    /// If <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/> is enabled, the newest
-    /// six tokens are held back until they cannot be part of a repeated frame, so a repeat is
-    /// never yielded. With beam search the beams change until the search ends, so the tokens of
-    /// the best sequence are yielded after generation.
-    /// </remarks>
-    /// <exception cref="ArgumentException">
-    /// The text is null, empty or whitespace, the description is invalid, or
-    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
-    /// </exception>
-    /// <exception cref="OperationCanceledException">
-    /// Thrown when the cancellation token is signaled.
-    /// </exception>
+    /// <summary>Generates the token sequence for text asynchronously and yields tokens as they are generated.</summary>
+    /// <param name="text">The text to generate tokens for</param>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
+    /// <param name="cancellationToken">A cancellation token to stop generation</param>
+    /// <returns>The tokens <see cref="GenerateTokens"/> returns, yielded as they are generated</returns>
+    /// <remarks>If <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/> is enabled, the newest six tokens are held back until they cannot be part of a repeated frame, so a repeat is never yielded. With beam search the beams change until the search ends, so the tokens of the best sequence are yielded after generation.</remarks>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, the description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
+    /// <exception cref="OperationCanceledException">The cancellation token is signaled</exception>
     public IAsyncEnumerable<long> GenerateTokensAsync(
         string text,
         Maya1GenerationOptions? options = null,
@@ -555,15 +470,10 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
     #region Audio Token Extraction
 
-    /// <summary>
-    /// Returns the audio tokens from a generated token sequence.
-    /// </summary>
-    /// <param name="allTokens">The generated sequence containing control and audio tokens.</param>
-    /// <returns>An array containing only the audio tokens.</returns>
-    /// <remarks>
-    /// Audio tokens are those that fall between the CodeStart and CodeEnd special tokens, which
-    /// represent audio codes for the decoder.
-    /// </remarks>
+    /// <summary>Returns the audio tokens from a generated token sequence.</summary>
+    /// <param name="allTokens">The generated sequence containing control and audio tokens</param>
+    /// <returns>An array containing only the audio tokens</returns>
+    /// <remarks>Audio tokens are those between the CodeStart and CodeEnd special tokens. They are the audio codes for the decoder.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
@@ -583,15 +493,9 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
     #region Speech Generation
 
-    /// <summary>
-    /// Decodes one generated token sequence to audio, as <see cref="Generate"/> does, including
-    /// the trim of the first 2048 warmup samples.
-    /// </summary>
-    /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or <see cref="GenerateTokens"/>.</param>
-    /// <returns>
-    /// Audio samples, empty when the tokens hold no complete 7-token SNAC frame. The stream yields
-    /// no audio in that case either.
-    /// </returns>
+    /// <summary>Decodes one generated token sequence to audio, as <see cref="Generate"/> does, including the trim of the first 2048 warmup samples.</summary>
+    /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or <see cref="GenerateTokens"/></param>
+    /// <returns>Audio samples. Empty when the tokens hold no complete 7-token SNAC frame. The stream yields no audio in that case either</returns>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
     {
         using var lifetime = _lifetime.Enter();
@@ -613,19 +517,12 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// </summary>
     public int SampleRate => _decoder.SampleRate;
 
-    /// <summary>
-    /// Generates speech in the voice of <see cref="Maya1GenerationOptions.Description"/>. The
-    /// tokens are converted to SNAC codes and decoded, and the first 2048 samples (the decoder
-    /// warmup) are dropped.
-    /// </summary>
-    /// <param name="text">The text to speak.</param>
-    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
-    /// <param name="cancellationToken">Checked between tokens.</param>
-    /// <exception cref="ArgumentException">
-    /// The text is null, empty or whitespace, the description is invalid, or
-    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
-    /// </exception>
-    /// <exception cref="CodecException">The generated tokens cannot be decoded.</exception>
+    /// <summary>Generates speech in the voice of <see cref="Maya1GenerationOptions.Description"/>. The tokens are converted to SNAC codes and decoded, and the first 2048 samples (the decoder warmup) are dropped.</summary>
+    /// <param name="text">The text to speak</param>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
+    /// <param name="cancellationToken">Checked between tokens</param>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, the description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
+    /// <exception cref="CodecException">The generated tokens cannot be decoded</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public AudioResult Generate(string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -642,20 +539,11 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Streams audio in chunks of <see cref="Maya1GenerationOptions.StreamChunkFrames"/> SNAC
-    /// frames. Each chunk is decoded with four SNAC frames of context on both sides, so the joined
-    /// chunks match <see cref="Generate"/> without clicks at the joins. A chunk is decoded once the
-    /// four frames after it have been generated. With beam search the first chunk is yielded after
-    /// generation ends.
-    /// </summary>
-    /// <param name="text">The text to speak.</param>
-    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/>.</param>
-    /// <param name="cancellationToken">A cancellation token to stop generation.</param>
-    /// <exception cref="ArgumentException">
-    /// The text is null, empty or whitespace, the description is invalid, or
-    /// <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1.
-    /// </exception>
+    /// <summary>Streams audio in chunks of <see cref="Maya1GenerationOptions.StreamChunkFrames"/> SNAC frames. Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks match <see cref="Generate"/> without clicks at the joins. A chunk is decoded once the four frames after it have been generated. With beam search, the first chunk is yielded after generation ends.</summary>
+    /// <param name="text">The text to speak</param>
+    /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
+    /// <param name="cancellationToken">A cancellation token to stop generation</param>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, the description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(
         string text, Maya1GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -757,12 +645,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
 
     #region IDisposable
 
-    /// <summary>
-    /// Releases the unmanaged resources and optionally releases managed resources.
-    /// </summary>
-    /// <param name="disposing">
-    /// True to release both managed and unmanaged resources. False to release only unmanaged resources.
-    /// </param>
+    /// <summary>Releases the unmanaged resources and optionally releases managed resources.</summary>
+    /// <param name="disposing">True to release both managed and unmanaged resources. False to release only unmanaged resources</param>
     private void Dispose(bool disposing)
     {
         // Open streams hold leases, so the release waits for the last one.
@@ -785,13 +669,8 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Releases all resources used by the <see cref="Maya1"/> instance.
-    /// </summary>
-    /// <remarks>
-    /// Waits for running calls, then releases the tokenizer, the decoder (if owned) and the model
-    /// (if owned). An open stream delays the release until the stream is disposed.
-    /// </remarks>
+    /// <summary>Releases all resources used by the <see cref="Maya1"/> instance.</summary>
+    /// <remarks>Waits for running calls, then releases the tokenizer, the decoder (if owned) and the model (if owned). An open stream delays the release until the stream is disposed.</remarks>
     public void Dispose()
     {
         Dispose(true);

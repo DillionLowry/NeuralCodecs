@@ -35,25 +35,21 @@ namespace NeuralCodecs.Onnx.Runtime
             OutputNames = [.. _session.OutputMetadata.Keys];
         }
 
-        /// <summary>
-        /// Runs inference with specified outputs.
-        /// </summary>
-        /// <param name="runOptions">Execution options.</param>
-        /// <param name="inputs">Input dictionary.</param>
-        /// <param name="outputNames">Names of outputs to compute.</param>
-        /// <returns>Collection of output OrtValues.</returns>
+        /// <summary>Runs inference with the given outputs.</summary>
+        /// <param name="runOptions">Execution options</param>
+        /// <param name="inputs">Input dictionary</param>
+        /// <param name="outputNames">Names of outputs to compute</param>
+        /// <returns>Collection of output OrtValues</returns>
         public IDisposableReadOnlyCollection<OrtValue> Run(
             RunOptions runOptions,
             IReadOnlyDictionary<string, OrtValue> inputs,
             IReadOnlyCollection<string> outputNames)
             => _session.Run(runOptions, inputs, outputNames);
 
-        /// <summary>
-        /// Runs inference with all output nodes.
-        /// </summary>
-        /// <param name="runOptions">Execution options.</param>
-        /// <param name="inputs">Input dictionary.</param>
-        /// <returns>Collection of all output OrtValues.</returns>
+        /// <summary>Runs inference with all output nodes.</summary>
+        /// <param name="runOptions">Execution options</param>
+        /// <param name="inputs">Input dictionary</param>
+        /// <returns>Collection of all output OrtValues</returns>
         public IDisposableReadOnlyCollection<OrtValue> Run(
             RunOptions runOptions,
             IReadOnlyDictionary<string, OrtValue> inputs)

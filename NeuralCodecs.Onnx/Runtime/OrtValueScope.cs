@@ -2,14 +2,8 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Tracks OrtValues created while building a multi-step result, so a failure part-way through can
-/// release them all.
-/// </summary>
-/// <remarks>
-/// Values are still disposed by the normal code path or handed to the caller on success. On failure,
-/// call <see cref="DisposeAll"/>.
-/// </remarks>
+/// <summary>Tracks OrtValues created while building a multi-step result, so a failure part-way through can release them all.</summary>
+/// <remarks>Values are disposed by the normal code path or handed to the caller on success. On failure, call <see cref="DisposeAll"/>.</remarks>
 internal sealed class OrtValueScope
 {
     private readonly List<OrtValue> _values = [];

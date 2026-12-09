@@ -3,7 +3,6 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.CompilerServices;
@@ -11,17 +10,17 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the Mimi neural audio codec developed by Kyutai. Mimi encodes semantic and acoustic
-/// information as audio tokens running at 12.5 Hz with a bitrate of 1.1 kbps.
+/// Implements the Mimi neural audio codec from Kyutai. Mimi encodes semantic and acoustic
+/// information as audio tokens at 12.5 Hz, with a bitrate of 1.1 kbps.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions and
-/// create their own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls
-/// that start afterwards throw <see cref="ObjectDisposedException"/>.
+/// Safe for concurrent use. Calls share the inference sessions and create their own I/O bindings.
+/// <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public partial class Mimi : INeuralCodec<AudioCodes>
 {
     private readonly MimiConfig _config;
+
     /// <summary>
     /// Gets the configuration the codec was created with.
     /// </summary>
@@ -50,21 +49,21 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     private readonly LifetimeGuard _lifetime = new(typeof(Mimi));
 
     /// <summary>
-    /// Initializes a new instance of the Mimi codec with both encoder and decoder.
+    /// Initializes a Mimi codec with both encoder and decoder.
     /// </summary>
     /// <param name="encoderPath">Path to the Mimi encoder ONNX model</param>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">
-    /// The export's settings. Null reads the config.json next to the decoder or in its parent
-    /// folder, and without one uses <see cref="MimiConfig.Default"/>.
+    /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
+    /// one, <see cref="MimiConfig.Default"/> is used
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
-    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU.
+    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU
     /// </param>
-    /// <exception cref="ArgumentNullException">A path is null.</exception>
+    /// <exception cref="ArgumentNullException">A path is null</exception>
     /// <exception cref="LoadException">
-    /// A model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
+    /// A model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export
     /// </exception>
     public Mimi(string encoderPath, string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("Mimi", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), decoderPath, config)
@@ -72,24 +71,25 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Initializes a new instance of the Mimi codec with decoder only.
+    /// Initializes a Mimi codec with the decoder only.
     /// </summary>
     /// <remarks>
-    /// Pass a null config by name (<c>config: null</c>): a bare null second argument also matches
+    /// Pass a null config by name ( <c>config: null</c>). A bare null second argument also matches
     /// the encoder and decoder constructor, and C# reports the call as ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">
-    /// The export's settings. Null reads the config.json next to the decoder or in its parent
-    /// folder, and without one uses <see cref="MimiConfig.Default"/>.
+    /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
+    /// one, <see cref="MimiConfig.Default"/> is used
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
-    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU.
+    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU
     /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">
-    /// The model file is missing or cannot be loaded, or <paramref name="config"/> does not match the export.
+    /// The model file is missing or cannot be loaded, or <paramref name="config"/> does not match
+    /// the export
     /// </exception>
     public Mimi(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), decoderPath, config)
@@ -119,10 +119,10 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <summary>
     /// Encodes audio to host codes shaped [codebooks, frames].
     /// </summary>
-    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
-    /// <returns>The codes, owned by the caller.</returns>
-    /// <exception cref="CodecException">The codec was created without an encoder.</exception>
-    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
+    /// <returns>The codes, owned by the caller</returns>
+    /// <exception cref="CodecException">The codec was created without an encoder</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
     public AudioCodes Encode(ReadOnlyMemory<float> audio)
     {
         using var lifetime = _lifetime.Enter();
@@ -133,10 +133,12 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <summary>
     /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.
     /// </summary>
-    /// <param name="codes">Codes shaped [32, frames].</param>
-    /// <returns>The decoded audio at <see cref="SampleRate"/>, covering whole frames.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames or the wrong number of codebooks.</exception>
+    /// <param name="codes">Codes shaped [32, frames]</param>
+    /// <returns>Decoded audio at <see cref="SampleRate"/>, covering whole frames</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="codes"/> has no frames or the wrong number of codebooks
+    /// </exception>
     public AudioResult Decode(AudioCodes codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -146,15 +148,13 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Encodes audio and keeps the codes in the session's output memory: on CUDA they stay in
+    /// Encodes audio and keeps the codes in the session's output memory. On CUDA they stay in
     /// device memory and can be passed directly to <see cref="DecodeOrt"/>.
     /// </summary>
-    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
-    /// <returns>
-    /// One OrtValue with codes of shape [batch, 32, frames]. The caller disposes it.
-    /// </returns>
-    /// <exception cref="CodecException">Thrown when the encoder is not initialized</exception>
-    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
+    /// <returns>One OrtValue with codes of shape [batch, 32, frames]. The caller disposes it</returns>
+    /// <exception cref="CodecException">The encoder is not initialized</exception>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public IDisposableReadOnlyCollection<OrtValue> EncodeOrt(ReadOnlyMemory<float> audio)
     {
@@ -165,9 +165,11 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <summary>
     /// Decodes codes produced by <see cref="EncodeOrt"/>, in host or device memory.
     /// </summary>
-    /// <param name="codes">One OrtValue with codes of shape [batch, 32, frames]. It is not disposed.</param>
-    /// <returns>Reconstructed audio waveform as float array</returns>
-    /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold exactly one value.</exception>
+    /// <param name="codes">One OrtValue with codes of shape [batch, 32, frames]. It is not disposed</param>
+    /// <returns>Reconstructed audio waveform as a float array</returns>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="codes"/> is null or does not hold exactly one value
+    /// </exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
@@ -181,7 +183,10 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     }
 
     /// <inheritdoc/>
-    /// <remarks>The result is trimmed to the length of the input, as Hugging Face does when it has the padding mask.</remarks>
+    /// <remarks>
+    /// The result is trimmed to the length of the input, as Hugging Face does when it has the
+    /// padding mask.
+    /// </remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {
         using var lifetime = _lifetime.Enter();
@@ -213,9 +218,9 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
     /// independently of the model. Use <see cref="EncodeOrt"/> to avoid the copy.
     /// </summary>
-    /// <param name="audio">Audio waveform as float array</param>
-    /// <returns>Encoded audio codes tensor with codes of shape [batch, 32, frames]</returns>
-    /// <exception cref="CodecException">Thrown when encoding fails</exception>
+    /// <param name="audio">Audio waveform as a float array</param>
+    /// <returns>Encoded codes tensor of shape [batch, 32, frames]</returns>
+    /// <exception cref="CodecException">Encoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Tensor<long> EncodeAudio(float[] audio)
     {
@@ -233,12 +238,12 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     }
 
     /// <summary>
-    /// Decodes audio from codes in a tensor. Use <see cref="DecodeOrt"/> with the output of
-    /// <see cref="EncodeOrt"/> to avoid copies.
+    /// Decodes audio from codes in a tensor. Use <see cref="DecodeOrt"/> with the output of <see
+    /// cref="EncodeOrt"/> to avoid copies.
     /// </summary>
     /// <param name="codes">Encoded audio codes from the encoder</param>
     /// <returns>Reconstructed audio waveform</returns>
-    /// <exception cref="CodecException">Thrown when decoding fails</exception>
+    /// <exception cref="CodecException">Decoding fails</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal IEnumerable<float> DecodeAudio(Tensor<long> codes)
     {

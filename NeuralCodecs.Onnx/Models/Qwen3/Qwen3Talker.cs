@@ -6,21 +6,8 @@ using NeuralCodecs.Onnx.Sampling;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Generates code frames with the Qwen3 talker and code predictor graphs.
-/// </summary>
-/// <remarks>
-/// Each frame takes one talker step and one code predictor call for all sequences together. The
-/// first code of each frame is sampled on the host with repetition penalty and suppressed tokens,
-/// and the code predictor samples the other codes in the graph. Each sequence draws from its own
-/// <see cref="Random"/> in the same order as when it runs alone: the first code, then the code
-/// predictor's uniforms. A sequence that reaches the end token or its frame limit completes at
-/// once, and its row keeps running until every sequence is done.
-/// <para>
-/// The KV cache and the captured CUDA graphs belong to the instance, so <see cref="Run"/> must not
-/// be called concurrently. <see cref="Qwen3GenerationScheduler"/> calls it from one thread at a time.
-/// </para>
-/// </remarks>
+/// <summary>Generates code frames with the Qwen3 talker and code predictor graphs.</summary>
+/// <remarks>Each frame takes one talker step and one code predictor call for all sequences together. The first code of each frame is sampled on the host with repetition penalty and suppressed tokens, and the code predictor samples the other codes in the graph. Each sequence draws from its own <see cref="Random"/> in the same order as when it runs alone: the first code, then the code predictor's uniforms. A sequence that reaches the end token or its frame limit completes at once, and its row keeps running until every sequence is done. The KV cache and the captured CUDA graphs belong to the instance, so <see cref="Run"/> must not be called concurrently. <see cref="Qwen3GenerationScheduler"/> calls it from one thread at a time.</remarks>
 internal sealed class Qwen3Talker : IDisposable
 {
     private readonly Qwen3TTSConfig.TalkerConfig _config;
@@ -99,13 +86,9 @@ internal sealed class Qwen3Talker : IDisposable
         }
     }
 
-    /// <summary>
-    /// Generates the codes of checked jobs that fit in the KV buffers together, in one loop. Each
-    /// job completes when its sequence ends or its token is canceled. A failure of the loop throws,
-    /// and the caller fails the jobs that have not completed.
-    /// </summary>
-    /// <param name="jobs">The jobs, at most <see cref="RowsThatFit"/> for the largest of them.</param>
-    /// <param name="shutdown">Stops the whole loop at the next step.</param>
+    /// <summary>Generates the codes of checked jobs that fit in the KV buffers together, in one loop. Each job completes when its sequence ends or its token is canceled. A failure of the loop throws, and the caller fails the jobs that have not completed.</summary>
+    /// <param name="jobs">The jobs, at most <see cref="RowsThatFit"/> for the largest of them</param>
+    /// <param name="shutdown">Stops the whole loop at the next step</param>
     public void Run(IReadOnlyList<TalkerJob> jobs, CancellationToken shutdown)
     {
         var rows = jobs.Count;

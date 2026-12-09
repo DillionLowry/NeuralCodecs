@@ -5,17 +5,8 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Configuration for Qwen3-TTS: the model settings (token ids, codec tokens, languages, speakers,
-/// layer sizes) and the settings of its ONNX models. Qwen3-TTS is an autoregressive
-/// text-to-speech model with a 12.5 Hz audio tokenizer (16 codebooks) and a transformer talker.
-/// </summary>
-/// <remarks>
-/// The config.json of a model folder, written by python_tools/Qwen3/export_qwen3.py, holds both.
-/// Its export settings, such as <see cref="MaxBatch"/>, sit next to the model settings. The config.json of a PyTorch checkpoint
-/// holds only the model settings. Use <see cref="Load(string)"/> for one folder, or
-/// <see cref="Load(string, string)"/> to take the model settings from another folder.
-/// </remarks>
+/// <summary>Configuration for Qwen3-TTS: model settings (token ids, codec tokens, languages, speakers, layer sizes) and the settings of its ONNX models. Qwen3-TTS is an autoregressive text-to-speech model with a 12.5 Hz audio tokenizer (16 codebooks) and a transformer talker.</summary>
+/// <remarks>The config.json of a model folder, written by python_tools/Qwen3/export_qwen3.py, holds both. Its export settings, such as <see cref="MaxBatch"/>, sit next to the model settings. A PyTorch checkpoint's config.json holds only the model settings. Use <see cref="Load(string)"/> for one folder, or <see cref="Load(string, string)"/> to take the model settings from another folder.</remarks>
 public class Qwen3TTSConfig
 {
     /// <summary>File name of the config in a model folder and in a PyTorch checkpoint.</summary>
@@ -193,16 +184,12 @@ public class Qwen3TTSConfig
 
     #endregion Computed Properties
 
-    /// <summary>
-    /// Reads the config.json of a model folder, which holds the ONNX models.
-    /// </summary>
-    /// <param name="modelDirectory">Model folder containing config.json and the talker model.</param>
-    /// <returns>
-    /// The configuration, with <see cref="ModelPath"/> and <see cref="OnnxPath"/> set to <paramref name="modelDirectory"/>.
-    /// </returns>
-    /// <exception cref="FileNotFoundException">config.json does not exist.</exception>
-    /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
-    /// <exception cref="ConfigurationException">The folder has no talker model, such as a PyTorch checkpoint.</exception>
+    /// <summary>Reads the config.json of a model folder, which holds the ONNX models.</summary>
+    /// <param name="modelDirectory">Model folder containing config.json and the talker model</param>
+    /// <returns>The configuration, with <see cref="ModelPath"/> and <see cref="OnnxPath"/> set to <paramref name="modelDirectory"/></returns>
+    /// <exception cref="FileNotFoundException">config.json does not exist</exception>
+    /// <exception cref="InvalidOperationException">config.json could not be read</exception>
+    /// <exception cref="ConfigurationException">The folder has no talker model, such as a PyTorch checkpoint</exception>
     public static Qwen3TTSConfig Load(string modelDirectory)
     {
         var config = ReadConfigJson(modelDirectory);
@@ -214,20 +201,12 @@ public class Qwen3TTSConfig
         return config;
     }
 
-    /// <summary>
-    /// Reads the model settings from the config.json of <paramref name="modelDirectory"/> and the
-    /// export settings from the config.json of <paramref name="onnxDirectory"/>, and checks that the
-    /// models were made from the model the first describes.
-    /// </summary>
-    /// <param name="modelDirectory">Directory containing config.json, such as a PyTorch checkpoint.</param>
-    /// <param name="onnxDirectory">Model folder, with the ONNX models and their config.json.</param>
-    /// <exception cref="FileNotFoundException">
-    /// A config.json does not exist, or <paramref name="onnxDirectory"/> has no talker model.
-    /// </exception>
-    /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
-    /// <exception cref="ConfigurationException">
-    /// The export settings are invalid or describe models of another model type or size.
-    /// </exception>
+    /// <summary>Reads the model settings from the config.json of <paramref name="modelDirectory"/> and the export settings from the config.json of <paramref name="onnxDirectory"/>, then checks that the models were made from the model the first describes.</summary>
+    /// <param name="modelDirectory">Directory containing config.json, such as a PyTorch checkpoint</param>
+    /// <param name="onnxDirectory">Model folder with the ONNX models and their config.json</param>
+    /// <exception cref="FileNotFoundException">A config.json does not exist, or <paramref name="onnxDirectory"/> has no talker model</exception>
+    /// <exception cref="InvalidOperationException">config.json could not be read</exception>
+    /// <exception cref="ConfigurationException">The export settings are invalid or describe models of another model type or size</exception>
     public static Qwen3TTSConfig Load(string modelDirectory, string onnxDirectory)
     {
         var config = ReadConfigJson(modelDirectory, onnxDirectory);
@@ -252,13 +231,10 @@ public class Qwen3TTSConfig
         return config;
     }
 
-    /// <summary>
-    /// Reads the model settings of a model folder or a PyTorch checkpoint without checking for the
-    /// ONNX models.
-    /// </summary>
-    /// <param name="modelDirectory">Directory containing config.json.</param>
-    /// <exception cref="FileNotFoundException">config.json does not exist.</exception>
-    /// <exception cref="InvalidOperationException">config.json could not be read.</exception>
+    /// <summary>Reads the model settings of a model folder or PyTorch checkpoint, without checking for the ONNX models.</summary>
+    /// <param name="modelDirectory">Directory containing config.json</param>
+    /// <exception cref="FileNotFoundException">config.json does not exist</exception>
+    /// <exception cref="InvalidOperationException">config.json could not be read</exception>
     internal static Qwen3TTSConfig ReadModelSettings(string modelDirectory) => ReadConfigJson(modelDirectory);
 
     /// <summary>

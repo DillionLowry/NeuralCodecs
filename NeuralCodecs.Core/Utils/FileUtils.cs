@@ -1,12 +1,7 @@
 ﻿using NeuralCodecs.Core.Loading;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Core.Utils
 {
@@ -56,12 +51,31 @@ namespace NeuralCodecs.Core.Utils
         /// <summary>
         /// Detects the model file type from a file path and optionally its contents
         /// </summary>
-        /// <param name="filePath">Path to the model file</param>
+        /// <param name="filePath">Path to the model file or directory</param>
         /// <returns>Detected ModelFileType</returns>
         public static ModelFileType DetectFileType(string filePath)
         {
+            // Check if it's a directory that might contain sharded checkpoints
+            if (Directory.Exists(filePath))
+            {
+                var indexFiles = new[]
+                {
+                    "model.safetensors.index.json",
+                    "pytorch_model.bin.index.json"
+                };
+
+                if (indexFiles.Any(index => File.Exists(Path.Combine(filePath, index))))
+                {
+                    return ModelFileType.ShardedCheckpoint;
+                }
+
+                // Not a sharded checkpoint directory
+                return ModelFileType.Unknown;
+            }
+
+            // Handle regular files
             var extension = Path.GetExtension(filePath).ToLowerInvariant();
-           
+
             // First check extension
             if (ExtensionMap.TryGetValue(extension, out var typeFromExt))
             {
@@ -83,14 +97,14 @@ namespace NeuralCodecs.Core.Utils
             try
             {
                 string extension = Path.GetExtension(filePath).ToLowerInvariant();
-                
+
                 // Quick check based on extension
                 if (extension == ".json")
                     return ModelFileType.Config;
-                    
+
                 if (extension == ".safetensors")
                     return ModelFileType.SafeTensors;
-                    
+
                 if (extension == ".onnx")
                     return ModelFileType.ONNX;
 
@@ -100,7 +114,7 @@ namespace NeuralCodecs.Core.Utils
                 {
                     if (stream.Length < 8)
                         return ModelFileType.Unknown;
-                        
+
                     await stream.ReadAsync(signature.AsMemory(0, 8)).ConfigureAwait(false);
                 }
 
@@ -184,8 +198,7 @@ namespace NeuralCodecs.Core.Utils
         {
             var fileType = DetectFileType(filePath);
             // TODO: optimize this
-            return fileType is ModelFileType.PyTorch or ModelFileType.SafeTensors or ModelFileType.Checkpoint or ModelFileType.ONNX or ModelFileType.Weights;
+            return fileType is ModelFileType.PyTorch or ModelFileType.SafeTensors or ModelFileType.Checkpoint or ModelFileType.ONNX or ModelFileType.Weights or ModelFileType.ShardedCheckpoint;
         }
     }
 }
-

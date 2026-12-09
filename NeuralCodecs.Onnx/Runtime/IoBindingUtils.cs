@@ -11,13 +11,11 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// </summary>
 public static class IoBindingUtils
 {
-    /// <summary>
-    /// Creates and configures an OrtIoBinding with the specified inputs and output allocations.
-    /// </summary>
+    /// <summary>Creates and configures an OrtIoBinding with the given inputs and output allocations.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="inputs">Named input tensors</param>
     /// <param name="outputNames">Names of outputs to bind</param>
-    /// <param name="memoryInfo">Memory info for output allocation (null for default CPU)</param>
+    /// <param name="memoryInfo">Memory info for output allocation. Null uses CPU</param>
     /// <returns>Configured IoBinding</returns>
     public static OrtIoBinding CreateBinding(
         InferenceSession session,
@@ -49,15 +47,12 @@ public static class IoBindingUtils
         }
     }
 
-    /// <summary>
-    /// Runs a session with IoBinding, letting ONNX Runtime allocate outputs of any shape.
-    /// </summary>
-    /// <param name="session">Inference session.</param>
-    /// <param name="inputs">Named inputs, in any memory the session accepts.</param>
-    /// <param name="outputNames">Outputs to compute, in the order they are returned.</param>
-    /// <param name="outputMemory">Memory for every output, or null to use each output's own device as the
-    /// session reports it (device memory for a CUDA session).</param>
-    /// <returns>The outputs. The caller disposes them.</returns>
+    /// <summary>Runs a session with IoBinding, letting ONNX Runtime allocate outputs of any shape.</summary>
+    /// <param name="session">Inference session</param>
+    /// <param name="inputs">Named inputs, in any memory the session accepts</param>
+    /// <param name="outputNames">Outputs to compute, in the order they are returned</param>
+    /// <param name="outputMemory">Memory for every output. Null uses each output's device as the session reports it, which is device memory for a CUDA session</param>
+    /// <returns>The outputs. The caller disposes them</returns>
     public static IDisposableReadOnlyCollection<OrtValue> Run(
         InferenceSession session,
         IReadOnlyList<KeyValuePair<string, OrtValue>> inputs,
@@ -103,9 +98,7 @@ public static class IoBindingUtils
         return binding.GetOutputValues();
     }
 
-    /// <summary>
-    /// Creates an IoBinding that reuses pre-allocated output buffers for maximum efficiency.
-    /// </summary>
+    /// <summary>Creates an IoBinding that reuses pre-allocated output buffers.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="inputs">Named input tensors</param>
     /// <param name="outputs">Named pre-allocated output tensors</param>
@@ -138,10 +131,7 @@ public static class IoBindingUtils
         }
     }
 
-    /// <summary>
-    /// Runs inference using IoBinding and extracts output values.
-    /// Includes synchronization calls for proper GPU execution provider support.
-    /// </summary>
+    /// <summary>Runs inference with IoBinding and extracts the output values. Synchronizes the device so GPU execution providers finish before the outputs are read.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">Configured IoBinding</param>
     /// <param name="runOptions">Optional run options</param>
@@ -168,15 +158,11 @@ public static class IoBindingUtils
         return binding.GetOutputValues();
     }
 
-    /// <summary>
-    /// Extracts outputs from IoBinding as a dictionary by output name.
-    /// The caller must dispose both the returned dictionary values and the
-    /// IDisposableReadOnlyCollection returned as the out parameter.
-    /// </summary>
+    /// <summary>Extracts outputs from an IoBinding as a dictionary keyed by output name. The caller disposes the returned collection, which owns the OrtValues.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">IoBinding after inference</param>
-    /// <param name="outputCollection">The disposable output collection. Caller must dispose this.</param>
-    /// <returns>Dictionary mapping output names to OrtValues. Dispose outputCollection instead of each OrtValue individually.</returns>
+    /// <param name="outputCollection">Disposable output collection. The caller disposes it</param>
+    /// <returns>Dictionary of output names to OrtValues. Dispose outputCollection instead of each value</returns>
     public static Dictionary<string, OrtValue> GetOutputDict(
         InferenceSession session,
         OrtIoBinding binding,
@@ -194,14 +180,10 @@ public static class IoBindingUtils
         return result;
     }
 
-    /// <summary>
-    /// Extracts outputs from IoBinding as a dictionary by output name.
-    /// This overload copies the output data, making the returned dictionary safe to use
-    /// after the binding is cleared or disposed.
-    /// </summary>
+    /// <summary>Extracts outputs from an IoBinding as a dictionary keyed by output name. Copies the data, so the result stays valid after the binding is cleared or disposed.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">IoBinding after inference</param>
-    /// <returns>Dictionary mapping output names to copied output arrays</returns>
+    /// <returns>Dictionary of output names to copied arrays</returns>
     public static Dictionary<string, (TensorElementType Type, long[] Shape, Array Data)> GetOutputDictCopy(
         InferenceSession session,
         OrtIoBinding binding)
@@ -299,13 +281,11 @@ public sealed class ReusableIoBinding : IDisposable
         _binding = session.CreateIoBinding();
     }
 
-    /// <summary>
-    /// Allocates or replaces an input buffer with the specified name and shape.
-    /// </summary>
+    /// <summary>Allocates or replaces an input buffer with the given name and shape.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="name">Input name</param>
     /// <param name="shape">Tensor shape</param>
-    /// <returns>The allocated OrtValue for the input</returns>
+    /// <returns>The allocated input OrtValue</returns>
     public OrtValue AllocateInput<T>(string name, long[] shape) where T : unmanaged
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -323,13 +303,11 @@ public sealed class ReusableIoBinding : IDisposable
         return ortValue;
     }
 
-    /// <summary>
-    /// Allocates or replaces an output buffer with the specified name and shape.
-    /// </summary>
+    /// <summary>Allocates or replaces an output buffer with the given name and shape.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="name">Output name</param>
     /// <param name="shape">Tensor shape</param>
-    /// <returns>The allocated OrtValue for the output</returns>
+    /// <returns>The allocated output OrtValue</returns>
     public OrtValue AllocateOutput<T>(string name, long[] shape) where T : unmanaged
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -347,33 +325,27 @@ public sealed class ReusableIoBinding : IDisposable
         return ortValue;
     }
 
-    /// <summary>
-    /// Gets an input buffer by name.
-    /// </summary>
+    /// <summary>Gets an input buffer by name.</summary>
     /// <param name="name">Input name</param>
     /// <returns>Input OrtValue</returns>
-    /// <exception cref="KeyNotFoundException">If input not found</exception>
+    /// <exception cref="KeyNotFoundException">The input is not found</exception>
     public OrtValue GetInput(string name)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _inputBuffers[name];
     }
 
-    /// <summary>
-    /// Gets an output buffer by name.
-    /// </summary>
+    /// <summary>Gets an output buffer by name.</summary>
     /// <param name="name">Output name</param>
     /// <returns>Output OrtValue</returns>
-    /// <exception cref="KeyNotFoundException">If output not found</exception>
+    /// <exception cref="KeyNotFoundException">The output is not found</exception>
     public OrtValue GetOutput(string name)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _outputBuffers[name];
     }
 
-    /// <summary>
-    /// Sets the data for an input buffer from a source span.
-    /// </summary>
+    /// <summary>Sets the data of an input buffer from a source span.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="name">Input name</param>
     /// <param name="data">Source data</param>
@@ -386,9 +358,7 @@ public sealed class ReusableIoBinding : IDisposable
         data.CopyTo(span);
     }
 
-    /// <summary>
-    /// Gets the data from an output buffer as a span.
-    /// </summary>
+    /// <summary>Gets the data of an output buffer as a span.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="name">Output name</param>
     /// <returns>Output data span</returns>
@@ -503,16 +473,8 @@ public sealed class ReusableIoBinding : IDisposable
     }
 }
 
-/// <summary>
-/// Helper for chaining models together by feeding outputs from one model as inputs to another.
-/// Supports multi-model pipelines, such as encoder to decoder or ASR to TTS.
-/// </summary>
-/// <remarks>
-/// Each stage after the first receives the outputs of the previous stage whose names match its own
-/// input names. An output mapping adds or replaces inputs with outputs of any earlier stage. The
-/// chain owns the outputs of every stage except the last until the next <see cref="Run"/> or
-/// <see cref="Dispose"/>. The caller owns the collection that <see cref="Run"/> returns.
-/// </remarks>
+/// <summary>Chains models by feeding the outputs of one model as inputs to the next, for pipelines such as encoder to decoder or ASR to TTS.</summary>
+/// <remarks>Each stage after the first receives the outputs of the previous stage whose names match its own input names. An output mapping adds or replaces inputs with outputs of any earlier stage. The chain owns the outputs of every stage except the last until the next <see cref="Run"/> or <see cref="Dispose"/>. The caller owns the collection that <see cref="Run"/> returns.</remarks>
 public sealed class ModelChain : IDisposable
 {
     private readonly List<(InferenceSession session, string name)> _stages = [];
@@ -520,13 +482,11 @@ public sealed class ModelChain : IDisposable
     private readonly List<IDisposableReadOnlyCollection<OrtValue>> _intermediateResults = [];
     private bool _disposed;
 
-    /// <summary>
-    /// Adds a model stage to the chain.
-    /// </summary>
+    /// <summary>Adds a model stage to the chain.</summary>
     /// <param name="session">Inference session for this stage</param>
     /// <param name="stageName">Unique name for this stage</param>
-    /// <returns>This ModelChain for fluent API</returns>
-    /// <exception cref="ArgumentException">Another stage already has <paramref name="stageName"/>.</exception>
+    /// <returns>This ModelChain, for fluent calls</returns>
+    /// <exception cref="ArgumentException"><paramref name="stageName"/> is already used by another stage</exception>
     public ModelChain AddStage(InferenceSession session, string stageName)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -539,17 +499,13 @@ public sealed class ModelChain : IDisposable
         return this;
     }
 
-    /// <summary>
-    /// Runs the model chain with the specified initial inputs.
-    /// </summary>
+    /// <summary>Runs the chain with the given initial inputs.</summary>
     /// <param name="initialInputs">Inputs for the first stage</param>
-    /// <param name="outputMapping">Optional mapping of outputs of earlier stages to inputs of
-    /// later stages. Format: ["stage1:output1->stage2:input1", "stage1:output2->stage3:input2"]</param>
-    /// <param name="runOptions">Optional run options. The chain does not dispose them.</param>
-    /// <returns>Outputs from the final stage. The caller disposes them.</returns>
-    /// <exception cref="InvalidOperationException">No stages were added.</exception>
-    /// <exception cref="ArgumentException">A mapping is malformed, names an unknown stage, output or
-    /// input, or reads from a stage that does not run before its target stage.</exception>
+    /// <param name="outputMapping">Optional mapping of outputs of earlier stages to inputs of later stages. Format: ["stage1:output1->stage2:input1", "stage1:output2->stage3:input2"]</param>
+    /// <param name="runOptions">Optional run options. The chain does not dispose them</param>
+    /// <returns>Outputs of the final stage. The caller disposes them</returns>
+    /// <exception cref="InvalidOperationException">No stages were added</exception>
+    /// <exception cref="ArgumentException">A mapping is malformed, names an unknown stage, output or input, or reads from a stage that does not run before its target</exception>
     public IDisposableReadOnlyCollection<OrtValue> Run(
         Dictionary<string, OrtValue> initialInputs,
         string[]? outputMapping = null,
@@ -661,13 +617,10 @@ public sealed class ModelChain : IDisposable
         return mappings;
     }
 
-    /// <summary>
-    /// Gets intermediate outputs from a specific stage. They stay valid until the next
-    /// <see cref="Run"/> or <see cref="Dispose"/>. The last stage's outputs are not kept here.
-    /// </summary>
-    /// <param name="stageName">Name of the stage</param>
-    /// <returns>Outputs from that stage</returns>
-    /// <exception cref="KeyNotFoundException">The stage does not exist, has not run, or is the last stage.</exception>
+    /// <summary>Gets intermediate outputs of a stage. They stay valid until the next <see cref="Run"/> or <see cref="Dispose"/>. The last stage's outputs are not kept here.</summary>
+    /// <param name="stageName">Stage name</param>
+    /// <returns>Outputs of that stage</returns>
+    /// <exception cref="KeyNotFoundException">The stage does not exist, has not run, or is the last stage</exception>
     public Dictionary<string, OrtValue> GetStageOutputs(string stageName)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

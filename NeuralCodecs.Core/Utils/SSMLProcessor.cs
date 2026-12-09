@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -13,14 +10,14 @@ namespace NeuralCodecs.Core.Utils
     /// </summary>
     public class SSMLProcessor
     {
-        private static readonly Regex SsmlPattern = new Regex(@"<\s*speak[^>]*>.*?<\s*/\s*speak\s*>", 
+        private static readonly Regex SsmlPattern = new Regex(@"<\s*speak[^>]*>.*?<\s*/\s*speak\s*>",
             RegexOptions.Singleline | RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         /// <summary>
-        /// Checks if a string contains SSML markup.
+        /// Checks whether a string contains SSML markup.
         /// </summary>
-        /// <param name="text">The text to check</param>
-        /// <returns>True if the text contains SSML markup</returns>
+        /// <param name="text">Text to check</param>
+        /// <returns>True if SSML markup is present</returns>
         public bool IsSSML(string text)
         {
             if (string.IsNullOrEmpty(text))
@@ -30,10 +27,10 @@ namespace NeuralCodecs.Core.Utils
         }
 
         /// <summary>
-        /// Parses SSML markup and returns the plain text along with speech parameters.
+        /// Parses SSML and returns plain text with speech parameters.
         /// </summary>
-        /// <param name="ssmlText">The SSML text to parse</param>
-        /// <returns>A tuple containing the plain text and a list of speech parameters</returns>
+        /// <param name="ssmlText">SSML text to parse</param>
+        /// <returns>Plain text and the list of speech parameters</returns>
         public (string plainText, List<SpeechParameter> parameters) ParseSSML(string ssmlText)
         {
             if (string.IsNullOrEmpty(ssmlText) || !IsSSML(ssmlText))
@@ -52,7 +49,7 @@ namespace NeuralCodecs.Core.Utils
                 {
                     // Extract global settings from the speak element
                     ExtractGlobalSettings(speakElement, parameters);
-                    
+
                     // Process the elements and build both plain text and parameters
                     plainText = ProcessElement(speakElement, 0, parameters);
                 }
@@ -71,7 +68,7 @@ namespace NeuralCodecs.Core.Utils
         /// Extracts global settings from the speak element.
         /// </summary>
         /// <param name="speakElement">The speak XML element</param>
-        /// <param name="parameters">The list of speech parameters</param>
+        /// <param name="parameters">Speech parameter list</param>
         private void ExtractGlobalSettings(XElement speakElement, List<SpeechParameter> parameters)
         {
             // Extract any global attributes like xml:lang
@@ -88,16 +85,16 @@ namespace NeuralCodecs.Core.Utils
         }
 
         /// <summary>
-        /// Processes an XML element and its children to extract plain text and speech parameters.
+        /// Extracts plain text and speech parameters from an XML element and its children.
         /// </summary>
-        /// <param name="element">The XML element to process</param>
-        /// <param name="currentPosition">The current character position in the output text</param>
-        /// <param name="parameters">The list of speech parameters to populate</param>
-        /// <returns>The plain text from this element and its children</returns>
+        /// <param name="element">XML element to process</param>
+        /// <param name="currentPosition">Current character position in the output text</param>
+        /// <param name="parameters">Speech parameter list to populate</param>
+        /// <returns>Plain text from the element and its children</returns>
         private string ProcessElement(XElement element, int currentPosition, List<SpeechParameter> parameters)
         {
             StringBuilder plainText = new StringBuilder();
-            
+
             // Process each child node
             foreach (XNode node in element.Nodes())
             {
@@ -109,7 +106,7 @@ namespace NeuralCodecs.Core.Utils
                 else if (node is XElement childElement)
                 {
                     int startPosition = currentPosition + plainText.Length;
-                    
+
                     // Process each type of SSML element
                     switch (childElement.Name.LocalName.ToLower())
                     {
@@ -117,10 +114,10 @@ namespace NeuralCodecs.Core.Utils
                             // Handle break elements - convert to visible pause marker
                             string strength = childElement.Attribute("strength")?.Value ?? "medium";
                             string? time = childElement.Attribute("time")?.Value;
-                            
+
                             string pauseText = GetPauseText(strength, time);
                             plainText.Append(pauseText);
-                            
+
                             parameters.Add(new SpeechParameter(
                                 ParameterType.Pause,
                                 ParseBreakDuration(strength, time),
@@ -128,13 +125,13 @@ namespace NeuralCodecs.Core.Utils
                                 startPosition + pauseText.Length
                             ));
                             break;
-                            
+
                         case "emphasis":
                             // Handle emphasis elements
                             string level = childElement.Attribute("level")?.Value ?? "moderate";
                             string childText = ProcessElement(childElement, startPosition, parameters);
                             plainText.Append(childText);
-                            
+
                             parameters.Add(new SpeechParameter(
                                 ParameterType.Emphasis,
                                 level,
@@ -142,16 +139,16 @@ namespace NeuralCodecs.Core.Utils
                                 startPosition + childText.Length
                             ));
                             break;
-                            
+
                         case "prosody":
                             // Handle prosody elements (rate, pitch, volume)
                             string? rate = childElement.Attribute("rate")?.Value;
                             string? pitch = childElement.Attribute("pitch")?.Value;
                             string? volume = childElement.Attribute("volume")?.Value;
-                            
+
                             string prosodyText = ProcessElement(childElement, startPosition, parameters);
                             plainText.Append(prosodyText);
-                            
+
                             if (!string.IsNullOrEmpty(rate))
                             {
                                 parameters.Add(new SpeechParameter(
@@ -161,7 +158,7 @@ namespace NeuralCodecs.Core.Utils
                                     startPosition + prosodyText.Length
                                 ));
                             }
-                            
+
                             if (!string.IsNullOrEmpty(pitch))
                             {
                                 parameters.Add(new SpeechParameter(
@@ -171,7 +168,7 @@ namespace NeuralCodecs.Core.Utils
                                     startPosition + prosodyText.Length
                                 ));
                             }
-                            
+
                             if (!string.IsNullOrEmpty(volume))
                             {
                                 parameters.Add(new SpeechParameter(
@@ -182,18 +179,18 @@ namespace NeuralCodecs.Core.Utils
                                 ));
                             }
                             break;
-                            
+
                         case "say-as":
                             // Handle say-as elements for special pronunciation
                             string interpretAs = childElement.Attribute("interpret-as")?.Value ?? "";
                             string format = childElement.Attribute("format")?.Value ?? "";
                             string sayAsText = childElement.Value;
-                            
+
                             // For say-as, we may need to transform the text based on interpret-as
                             string transformedText = TransformSayAs(sayAsText, interpretAs, format);
                             plainText.Append(transformedText);
                             break;
-                            
+
                         case "sub":
                             // Handle substitution elements
                             string? alias = childElement.Attribute("alias")?.Value;
@@ -206,20 +203,20 @@ namespace NeuralCodecs.Core.Utils
                                 plainText.Append(childElement.Value);
                             }
                             break;
-                            
+
                         case "p":
                             // Handle paragraph - add a longer pause
                             string paragraphText = ProcessElement(childElement, startPosition, parameters);
                             plainText.Append(paragraphText);
                             plainText.Append(" <paragraph-break> ");
                             break;
-                            
+
                         case "s":
                             // Handle sentence - ensure proper pausing
                             string sentenceText = ProcessElement(childElement, startPosition, parameters);
                             plainText.Append(sentenceText);
-                            if (!sentenceText.TrimEnd().EndsWith(".") && 
-                                !sentenceText.TrimEnd().EndsWith("?") && 
+                            if (!sentenceText.TrimEnd().EndsWith(".") &&
+                                !sentenceText.TrimEnd().EndsWith("?") &&
                                 !sentenceText.TrimEnd().EndsWith("!"))
                             {
                                 plainText.Append(". ");
@@ -229,12 +226,12 @@ namespace NeuralCodecs.Core.Utils
                                 plainText.Append(" ");
                             }
                             break;
-                            
+
                         case "voice":
                             // Handle voice element (just extract the text for now)
                             plainText.Append(ProcessElement(childElement, startPosition, parameters));
                             break;
-                            
+
                         default:
                             // For any other elements, just process their content
                             plainText.Append(ProcessElement(childElement, startPosition, parameters));
@@ -242,23 +239,23 @@ namespace NeuralCodecs.Core.Utils
                     }
                 }
             }
-            
+
             return plainText.ToString();
         }
-        
+
         /// <summary>
-        /// Gets the visible pause text based on break strength and time.
+        /// Gets the visible pause text for a break strength and time.
         /// </summary>
-        /// <param name="strength">The break strength</param>
-        /// <param name="time">The break time</param>
-        /// <returns>A visible pause text marker</returns>
+        /// <param name="strength">Break strength</param>
+        /// <param name="time">Break time</param>
+        /// <returns>Visible pause marker</returns>
         private string GetPauseText(string strength, string? time)
         {
             if (!string.IsNullOrEmpty(time))
             {
                 return " <pause> ";
             }
-            
+
             return strength.ToLower() switch
             {
                 "none" => "",
@@ -270,13 +267,13 @@ namespace NeuralCodecs.Core.Utils
                 _ => " <pause> "
             };
         }
-        
+
         /// <summary>
         /// Parses break duration from strength and time attributes.
         /// </summary>
-        /// <param name="strength">The break strength</param>
-        /// <param name="time">The break time</param>
-        /// <returns>The pause duration in milliseconds</returns>
+        /// <param name="strength">Break strength</param>
+        /// <param name="time">Break time</param>
+        /// <returns>Pause duration in milliseconds</returns>
         private string ParseBreakDuration(string strength, string? time)
         {
             if (!string.IsNullOrEmpty(time))
@@ -297,7 +294,7 @@ namespace NeuralCodecs.Core.Utils
                     }
                 }
             }
-            
+
             // Default values based on strength
             return strength.ToLower() switch
             {
@@ -310,14 +307,14 @@ namespace NeuralCodecs.Core.Utils
                 _ => "250" // Default is medium
             };
         }
-        
+
         /// <summary>
-        /// Transforms text based on say-as interpretation rules.
+        /// Transforms text according to say-as rules.
         /// </summary>
-        /// <param name="text">The input text</param>
+        /// <param name="text">Input text</param>
         /// <param name="interpretAs">How to interpret the text</param>
         /// <param name="format">Optional format specifier</param>
-        /// <returns>Transformed text for better pronunciation</returns>
+        /// <returns>Text transformed for pronunciation</returns>
         private string TransformSayAs(string text, string? interpretAs, string? format)
         {
             // A say-as element without interpret-as falls through to the default case.
@@ -327,7 +324,7 @@ namespace NeuralCodecs.Core.Utils
                 case "number":
                     // Ensure numbers are processed as cardinal numbers
                     return text;
-                    
+
                 case "ordinal":
                     // Convert to ordinal representation
                     if (int.TryParse(text, out int number))
@@ -342,16 +339,16 @@ namespace NeuralCodecs.Core.Utils
                             _ when number % 10 == 3 && number % 100 != 13 => "rd",
                             _ => "th"
                         };
-                        
+
                         return $"{number}{suffix}";
                     }
                     return text;
-                    
+
                 case "characters":
                 case "spell-out":
                     // Spell out each character with spaces between
                     return string.Join(" ", text.ToCharArray().Select(c => c.ToString()));
-                    
+
                 case "date":
                     // Format dates based on specified format
                     if (DateTime.TryParse(text, out DateTime date))
@@ -375,7 +372,7 @@ namespace NeuralCodecs.Core.Utils
                         }
                     }
                     return text;
-                    
+
                 case "time":
                     // Format time for better reading
                     if (TimeSpan.TryParse(text, out TimeSpan time))
@@ -383,13 +380,13 @@ namespace NeuralCodecs.Core.Utils
                         return $"{time.Hours}:{time.Minutes:00}";
                     }
                     return text;
-                    
+
                 default:
                     return text;
             }
         }
     }
-    
+
     /// <summary>
     /// Types of speech parameters extracted from SSML.
     /// </summary>
@@ -402,7 +399,7 @@ namespace NeuralCodecs.Core.Utils
         Volume,
         Language
     }
-    
+
     /// <summary>
     /// Represents a speech parameter extracted from SSML processing.
     /// </summary>
@@ -412,29 +409,29 @@ namespace NeuralCodecs.Core.Utils
         /// Type of the speech parameter
         /// </summary>
         public ParameterType Type { get; }
-        
+
         /// <summary>
         /// Value of the speech parameter
         /// </summary>
         public string Value { get; }
-        
+
         /// <summary>
         /// Start position in the plain text
         /// </summary>
         public int StartPosition { get; }
-        
+
         /// <summary>
         /// End position in the plain text
         /// </summary>
         public int EndPosition { get; }
-        
+
         /// <summary>
-        /// Creates a new speech parameter.
+        /// Creates a speech parameter.
         /// </summary>
-        /// <param name="type">Type of parameter</param>
+        /// <param name="type">Parameter type</param>
         /// <param name="value">Parameter value</param>
-        /// <param name="startPosition">Start position in text</param>
-        /// <param name="endPosition">End position in text</param>
+        /// <param name="startPosition">Start position in the text</param>
+        /// <param name="endPosition">End position in the text</param>
         public SpeechParameter(ParameterType type, string value, int startPosition, int endPosition)
         {
             Type = type;

@@ -38,19 +38,17 @@ namespace NeuralCodecs.Onnx.Models
     /// </summary>
     internal static class InputBuilder
     {
-        /// <summary>
-        /// Builds the talker prompt of one request.
-        /// </summary>
-        /// <param name="config">Model configuration.</param>
-        /// <param name="embeddings">Text and codec embedding lookups.</param>
-        /// <param name="inputIds">Token IDs of the text, formatted by <see cref="PromptBuilder.BuildAssistantText"/>.</param>
-        /// <param name="instructIds">Token IDs of the instruction, or null for none.</param>
-        /// <param name="refIds">Token IDs of the reference transcript. Required for full cloning.</param>
-        /// <param name="voice">The cloned voice, or null.</param>
-        /// <param name="language">Language name. Null or empty means auto.</param>
-        /// <param name="speaker">Built-in speaker of a CustomVoice model, or null. Ignored with a cloned voice.</param>
-        /// <param name="nonStreamingMode">Whether the prompt holds all of the text, instead of feeding it during generation.</param>
-        /// <returns>The prompt tensors, owned by the caller.</returns>
+        /// <summary>Builds the talker prompt of one request.</summary>
+        /// <param name="config">Model configuration</param>
+        /// <param name="embeddings">Text and codec embedding lookups</param>
+        /// <param name="inputIds">Token IDs of the text, formatted by <see cref="PromptBuilder.BuildAssistantText"/></param>
+        /// <param name="instructIds">Token IDs of the instruction, or null for none</param>
+        /// <param name="refIds">Token IDs of the reference transcript. Required for full cloning</param>
+        /// <param name="voice">The cloned voice, or null</param>
+        /// <param name="language">Language name. Null or empty means auto</param>
+        /// <param name="speaker">Built-in speaker of a CustomVoice model, or null. Ignored with a cloned voice</param>
+        /// <param name="nonStreamingMode">Whether the prompt holds all of the text, rather than feeding it during generation</param>
+        /// <returns>The prompt tensors, owned by the caller</returns>
         public static TalkerInputs BuildTalkerInputs(
             Qwen3TTSConfig config,
             Qwen3Embeddings embeddings,

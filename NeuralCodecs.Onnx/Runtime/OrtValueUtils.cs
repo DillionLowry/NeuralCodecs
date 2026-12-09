@@ -15,28 +15,18 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// </summary>
 public static class OrtValueUtils
 {
-    /// <summary>
-    /// Creates an OrtValue tensor from a managed array with memory pinning for zero-copy access.
-    /// The array is pinned until the OrtValue is disposed.
-    /// </summary>
-    /// <typeparam name="T">Element type (float, int64, etc.)</typeparam>
-    /// <param name="data">Source array. Keep it alive and unmodified while the OrtValue is in use.</param>
+    /// <summary>Creates an OrtValue tensor from a managed array, pinning the array for zero-copy access. The array stays pinned until the OrtValue is disposed.</summary>
+    /// <typeparam name="T">Element type, such as float or long</typeparam>
+    /// <param name="data">Source array. Keep it alive and unmodified while the OrtValue is in use</param>
     /// <param name="shape">Tensor shape</param>
     /// <returns>OrtValue that pins the managed array</returns>
-    /// <remarks>
-    /// WARNING: The source array is pinned, not copied. The array must:
-    /// 1. Remain alive (not garbage collected) while the OrtValue exists
-    /// 2. Not be modified after binding if modifications shouldn't be seen by inference
-    /// 3. Be disposed BEFORE the array goes out of scope
-    /// </remarks>
+    /// <remarks>The source array is pinned, not copied. It must stay alive while the OrtValue exists, must not change after binding if inference should not see the change, and the OrtValue must be disposed before the array goes out of scope.</remarks>
     public static OrtValue CreateTensorFromArray<T>(T[] data, long[] shape) where T : unmanaged
     {
         return OrtValue.CreateTensorValueFromMemory(data, shape);
     }
 
-    /// <summary>
-    /// Creates an OrtValue tensor from a Memory&lt;T&gt; with zero-copy access.
-    /// </summary>
+    /// <summary>Creates an OrtValue tensor from a <c>Memory&lt;T&gt;</c> with zero-copy access.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="memory">Source memory</param>
     /// <param name="shape">Tensor shape</param>
@@ -46,15 +36,12 @@ public static class OrtValueUtils
         return OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, memory, shape);
     }
 
-    /// <summary>
-    /// Creates an OrtValue tensor from a rented array pool buffer.
-    /// Returns a disposable wrapper that returns the buffer to the pool on disposal.
-    /// </summary>
+    /// <summary>Creates an OrtValue tensor from a rented array pool buffer. The returned wrapper gives the buffer back to the pool when disposed.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="pool">Array pool to rent from</param>
     /// <param name="length">Required buffer length</param>
     /// <param name="shape">Tensor shape</param>
-    /// <returns>Pooled OrtValue that returns buffer on disposal</returns>
+    /// <returns>Pooled OrtValue that returns its buffer on disposal</returns>
     public static PooledOrtValue<T> CreatePooledTensor<T>(ArrayPool<T> pool, int length, long[] shape) where T : unmanaged
     {
         var buffer = pool.Rent(length);
@@ -62,39 +49,28 @@ public static class OrtValueUtils
         return new PooledOrtValue<T>(ortValue, buffer, pool);
     }
 
-    /// <summary>
-    /// Extracts data from an OrtValue tensor as a ReadOnlySpan&lt;T&gt; with zero-copy access.
-    /// </summary>
+    /// <summary>Gets the data of an OrtValue tensor as a <c>ReadOnlySpan&lt;T&gt;</c> with zero-copy access.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
-    /// <returns>ReadOnlySpan view of tensor data</returns>
+    /// <returns>Read-only span over the tensor data</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ReadOnlySpan<T> GetTensorSpan<T>(this OrtValue ortValue) where T : unmanaged
     {
         return ortValue.GetTensorDataAsSpan<T>();
     }
 
-    /// <summary>
-    /// Extracts data from an OrtValue tensor as a Memory&lt;T&gt;.
-    /// This method copies the data. For zero-copy access, use GetTensorSpan instead.
-    /// </summary>
+    /// <summary>Gets the data of an OrtValue tensor as a <c>Memory&lt;T&gt;</c>. This copies the data. For zero-copy access, use <see cref="GetTensorSpan"/> instead.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
-    /// <returns>Memory containing a COPY of tensor data</returns>
-    /// <remarks>
-    /// This method allocates a new array and copies data. Prefer GetTensorSpan or 
-    /// GetTensorDataAsSpan for zero-copy read access, or GetTensorMutableDataAsSpan 
-    /// for zero-copy write access.
-    /// </remarks>
+    /// <returns>Memory holding a copy of the tensor data</returns>
+    /// <remarks>Allocates a new array and copies the data. For zero-copy access, prefer <see cref="GetTensorSpan"/> or <see cref="GetTensorDataAsSpan"/> for reads, or <see cref="GetTensorMutableDataAsSpan"/> for writes.</remarks>
     public static Memory<T> GetTensorMemory<T>(this OrtValue ortValue) where T : unmanaged
     {
         var span = ortValue.GetTensorDataAsSpan<T>();
         return span.ToArray().AsMemory();
     }
 
-    /// <summary>
-    /// Copies data from an OrtValue tensor to a destination span.
-    /// </summary>
+    /// <summary>Copies data from an OrtValue tensor to a destination span.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
     /// <param name="destination">Destination span</param>
@@ -104,9 +80,7 @@ public static class OrtValueUtils
         source.CopyTo(destination);
     }
 
-    /// <summary>
-    /// Copies data to an OrtValue tensor from a source span.
-    /// </summary>
+    /// <summary>Copies data from a source span into an OrtValue tensor.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Destination OrtValue</param>
     /// <param name="source">Source span</param>
@@ -138,26 +112,19 @@ public static class OrtValueUtils
         return typeInfo.ElementDataType;
     }
 
-    /// <summary>
-    /// Converts an OrtValue tensor to a managed array (with copy).
-    /// Use GetTensorSpan for zero-copy access when possible.
-    /// </summary>
+    /// <summary>Converts an OrtValue tensor to a managed array, copying the data. Use <see cref="GetTensorSpan"/> for zero-copy access when possible.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
-    /// <returns>Array copy of tensor data</returns>
+    /// <returns>Array copy of the tensor data</returns>
     public static T[] ToArray<T>(this OrtValue ortValue) where T : unmanaged
     {
         return ortValue.GetTensorDataAsSpan<T>().ToArray();
     }
 
-    /// <summary>
-    /// Creates an OrtValue over a tensor's data. A <see cref="DenseTensor{T}"/> buffer is pinned rather
-    /// than copied, so it must stay alive and unchanged until the OrtValue is disposed. Other tensor
-    /// types are copied.
-    /// </summary>
-    /// <typeparam name="T">Element type.</typeparam>
-    /// <param name="tensor">Source tensor.</param>
-    /// <returns>A CPU OrtValue with the tensor's shape.</returns>
+    /// <summary>Creates an OrtValue over a tensor's data. A <see cref="DenseTensor{T}"/> buffer is pinned rather than copied, so it must stay alive and unchanged until the OrtValue is disposed. Other tensor types are copied.</summary>
+    /// <typeparam name="T">Element type</typeparam>
+    /// <param name="tensor">Source tensor</param>
+    /// <returns>CPU OrtValue with the tensor's shape</returns>
     public static OrtValue CreateFromTensor<T>(Tensor<T> tensor) where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(tensor);
@@ -171,13 +138,10 @@ public static class OrtValueUtils
             : OrtValue.CreateTensorValueFromMemory(tensor.ToArray(), shape);
     }
 
-    /// <summary>
-    /// Copies a CPU OrtValue tensor into a managed <see cref="DenseTensor{T}"/> that stays valid after the
-    /// OrtValue is disposed.
-    /// </summary>
-    /// <typeparam name="T">Element type.</typeparam>
-    /// <param name="ortValue">Source tensor in CPU memory.</param>
-    /// <returns>A tensor that owns a copy of the data.</returns>
+    /// <summary>Copies a CPU OrtValue tensor into a managed <see cref="DenseTensor{T}"/> that stays valid after the OrtValue is disposed.</summary>
+    /// <typeparam name="T">Element type</typeparam>
+    /// <param name="ortValue">Source tensor in CPU memory</param>
+    /// <returns>Tensor that owns a copy of the data</returns>
     public static DenseTensor<T> ToDenseTensor<T>(this OrtValue ortValue) where T : unmanaged
     {
         ArgumentNullException.ThrowIfNull(ortValue);
@@ -198,10 +162,7 @@ public static class OrtValueUtils
         return inputs.ToDictionary(x => x.name, x => x.value);
     }
 
-    /// <summary>
-    /// Resizes an OrtValue tensor by creating a new one with the specified shape.
-    /// Data from the original tensor is copied if possible.
-    /// </summary>
+    /// <summary>Resizes an OrtValue tensor by creating a new one with the given shape. Copies the original data where possible.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Original OrtValue</param>
     /// <param name="newShape">New tensor shape</param>
@@ -218,13 +179,11 @@ public static class OrtValueUtils
         return OrtValue.CreateTensorValueFromMemory(newData, newShape);
     }
 
-    /// <summary>
-    /// Validates that an OrtValue has the expected shape and element type.
-    /// </summary>
+    /// <summary>Validates that an OrtValue has the expected shape and element type.</summary>
     /// <param name="ortValue">OrtValue to validate</param>
-    /// <param name="expectedShape">Expected shape (null to skip shape check)</param>
+    /// <param name="expectedShape">Expected shape, or null to skip the shape check</param>
     /// <param name="expectedType">Expected element type</param>
-    /// <exception cref="InvalidOperationException">If validation fails</exception>
+    /// <exception cref="InvalidOperationException">Validation fails</exception>
     public static void ValidateTensor(this OrtValue ortValue, long[]? expectedShape, TensorElementType expectedType)
     {
         var actualType = ortValue.GetElementType();
@@ -447,9 +406,7 @@ public sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
 /// </summary>
 public static class OrtValuePoolExtensions
 {
-    /// <summary>
-    /// Rents an OrtValue from the pool with automatic return on disposal.
-    /// </summary>
+    /// <summary>Rents an OrtValue from the pool. It returns to the pool when disposed.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="pool">Pool to rent from</param>
     /// <returns>Rented OrtValue wrapper</returns>

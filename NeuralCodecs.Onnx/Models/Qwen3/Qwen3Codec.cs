@@ -27,14 +27,12 @@ internal sealed class Qwen3Codec : IDisposable
     private readonly CudaGraphCaptureGate _gate;
 
     /// <summary>Locates the codec and creates its sessions.</summary>
-    /// <param name="onnxDirectory">Folder of the talker graphs, used to search for the codec.</param>
-    /// <param name="codecDirectory">
-    /// Codec folder, or null to search for a <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> and its two parents.
-    /// </param>
-    /// <param name="runtimeOptions">Resolved runtime options.</param>
-    /// <param name="gate">Gate of the talker's CUDA graphs, entered shared around every codec run.</param>
-    /// <exception cref="LoadException">No codec was found.</exception>
-    /// <exception cref="DirectoryNotFoundException"><paramref name="codecDirectory"/> lacks the codec files.</exception>
+    /// <param name="onnxDirectory">Folder of the talker graphs, used to search for the codec</param>
+    /// <param name="codecDirectory">Codec folder, or null to search for a <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> and its two parents</param>
+    /// <param name="runtimeOptions">Resolved runtime options</param>
+    /// <param name="gate">Gate of the talker's CUDA graphs, entered shared around every codec run</param>
+    /// <exception cref="LoadException">No codec was found</exception>
+    /// <exception cref="DirectoryNotFoundException"><paramref name="codecDirectory"/> lacks the codec files</exception>
     public Qwen3Codec(string onnxDirectory, string? codecDirectory, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureGate gate)
     {
         _gate = gate;

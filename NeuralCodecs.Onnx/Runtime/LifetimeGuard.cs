@@ -1,17 +1,7 @@
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Lets calls run concurrently with each other while keeping native resources alive until every
-/// running call has left. Disposal waits for running calls, and calls that start afterwards throw
-/// <see cref="ObjectDisposedException"/>.
-/// </summary>
-/// <remarks>
-/// Entering costs two interlocked operations and no allocation. Do not call
-/// <see cref="TryDispose()"/> on a thread that is inside a scope of the same guard: it waits for that
-/// scope and never returns. Streams therefore never hold a scope across a <c>yield</c>. They enter
-/// once per step, and hold a <see cref="Lease"/> when native objects created from the owner must
-/// stay valid between steps.
-/// </remarks>
+/// <summary>Lets calls run concurrently while keeping native resources alive until every running call has left. Disposal waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.</summary>
+/// <remarks>Entering costs two interlocked operations and no allocation. Do not call <see cref="TryDispose()"/> on a thread inside a scope of the same guard, since it waits for that scope and never returns. Streams therefore never hold a scope across a <c>yield</c>. They enter once per step, and hold a <see cref="Lease"/> when native objects created from the owner must stay valid between steps.</remarks>
 internal sealed class LifetimeGuard
 {
     private readonly string? _ownerName;
@@ -72,12 +62,8 @@ internal sealed class LifetimeGuard
         return true;
     }
 
-    /// <summary>
-    /// Marks the guard disposed, waits until every running call has left, and runs
-    /// <paramref name="release"/> once no lease is held. With leases still held, the last lease to
-    /// be disposed runs it on its own thread.
-    /// </summary>
-    /// <returns>True for the first caller. False after that, and <paramref name="release"/> is not used.</returns>
+    /// <summary>Marks the guard disposed, waits until every running call has left, and runs <paramref name="release"/> once no lease is held. If leases are still held, the last lease to be disposed runs it on its own thread.</summary>
+    /// <returns>True for the first caller. False after that, and <paramref name="release"/> is not used</returns>
     public bool TryDispose(Action release)
     {
         ArgumentNullException.ThrowIfNull(release);
@@ -92,13 +78,9 @@ internal sealed class LifetimeGuard
         return true;
     }
 
-    /// <summary>
-    /// Keeps the resources alive past disposal until the lease is disposed, for work that runs
-    /// between calls, such as a stream suspended at a <c>yield</c>. Owners that hand out leases
-    /// dispose with <see cref="TryDispose(Action)"/>.
-    /// </summary>
+    /// <summary>Keeps resources alive past disposal until the lease is disposed. Used for work that runs between calls, such as a stream suspended at a <c>yield</c>. Owners that hand out leases dispose with <see cref="TryDispose(Action)"/>.</summary>
     /// <remarks>A lease that is never disposed keeps the resources alive for the life of the process.</remarks>
-    /// <exception cref="ObjectDisposedException">The guard has been disposed.</exception>
+    /// <exception cref="ObjectDisposedException">The guard has been disposed</exception>
     public Lease AcquireLease()
     {
         // Holding a scope while counting makes TryDispose wait, so it always sees this lease.

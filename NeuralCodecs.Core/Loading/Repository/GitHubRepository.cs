@@ -1,6 +1,5 @@
-﻿using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Utils;
-using System;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -16,8 +15,8 @@ namespace NeuralCodecs.Core.Loading.Repository
     }
 
     /// <summary>
-    /// Implements the model repository interface for GitHub.
-    /// Provides functionality to download machine learning models from GitHub releases or repositories.
+    /// Implements the model repository interface for GitHub. Provides functionality to download
+    /// machine learning models from GitHub releases or repositories.
     /// </summary>
     public class GitHubRepository : IModelRepository, IDisposable
     {
@@ -61,11 +60,11 @@ namespace NeuralCodecs.Core.Loading.Repository
         }
 
         /// <summary>
-        /// Retrieves the path of the main model file from the specified repository or release.
+        /// Gets the path of the main model file in a repository or release.
         /// </summary>
-        /// <param name="repoId">The GitHub repository identifier (owner/repo).</param>
-        /// <param name="revision">The repository tag, branch, or release.</param>
-        /// <returns>The path to the main model file within the repository.</returns>
+        /// <param name="repoId">Repository identifier, owner/repo</param>
+        /// <param name="revision">Tag, branch, or release</param>
+        /// <returns>Path to the main model file</returns>
         public async Task<string> GetModelPath(string repoId, string revision)
         {
             try
@@ -197,6 +196,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 throw new LoadException($"Failed to get model info for {repo}", ex);
             }
         }
+
         /// <summary>
         /// Creates a repository ID (owner/repo) from a full GitHub URL.
         /// </summary>
@@ -230,13 +230,14 @@ namespace NeuralCodecs.Core.Loading.Repository
 
             return $"{segments[0]}/{segments[1]}";
         }
+
         /// <summary>
         /// Downloads a model from a GitHub URL.
         /// </summary>
-        /// <param name="url">The full GitHub URL (e.g., "https://github.com/owner/repo")</param>
-        /// <param name="targetPath">The local directory path where the model should be downloaded.</param>
-        /// <param name="progress">An IProgress object to report download progress.</param>
-        /// <param name="options">Model loading options including revision/tag.</param>
+        /// <param name="url">GitHub URL, e.g. https://github.com/owner/repo</param>
+        /// <param name="targetPath">Local directory to download into</param>
+        /// <param name="progress">Receives download progress</param>
+        /// <param name="options">Loading options, including revision or tag</param>
         public Task DownloadModelFromUrl(string url, string targetPath, IProgress<double> progress, ModelLoadOptions options)
         {
             var repoId = GetRepoIdFromUrl(url);
@@ -263,13 +264,14 @@ namespace NeuralCodecs.Core.Loading.Repository
             var repoId = GetRepoIdFromUrl(url);
             return GetModelPath(repoId, revision);
         }
+
         /// <summary>
-        /// Downloads a model and its associated files from the repository.
+        /// Downloads a model and its associated files from a repository.
         /// </summary>
-        /// <param name="repo">The GitHub repository identifier (owner/repo) or full url ("https://github.com/owner/repo/")</param>
-        /// <param name="targetPath">The local directory path where the model should be downloaded.</param>
-        /// <param name="progress">An IProgress object to report download progress.</param>
-        /// <param name="options">Loading options for the download.</param>
+        /// <param name="repo">Repository identifier (owner/repo) or full URL</param>
+        /// <param name="targetPath">Local directory to download into</param>
+        /// <param name="progress">Receives download progress</param>
+        /// <param name="options">Loading options for the download</param>
         public async Task DownloadModel(string repo, string targetPath, IProgress<double> progress, ModelLoadOptions options)
         {
             try
@@ -323,7 +325,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                     options.Revision = "main";
                 }
 
-                    var files = await GetRepositoryContents(repoId, options.Revision).ConfigureAwait(false);
+                var files = await GetRepositoryContents(repoId, options.Revision).ConfigureAwait(false);
                 var filesToDownload = files.Where(f =>
                     _allowedFilePatterns.Any(p => new WildcardPattern(p).IsMatch(f.Path))).ToList();
 
@@ -514,6 +516,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                 progress,
                 cancellationToken).ConfigureAwait(false);
         }
+
         private async Task DownloadFileFromUrl(
             string url,
             string destPath,

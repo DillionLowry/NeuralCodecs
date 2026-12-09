@@ -22,17 +22,11 @@ public static partial class TextChunker
     /// </summary>
     private static readonly string[] ClauseDelimiters = [", ", "; ", ": ", " and ", " but ", " or ", " - "];
 
-    /// <summary>
-    /// Splits text into chunks of at most <paramref name="maxChunkSize"/> characters. Whitespace
-    /// runs become single spaces. Sentences are kept whole where they fit. A longer sentence is
-    /// split at clause delimiters, then at spaces, and a word longer than the limit at characters.
-    /// Splitting never drops text: joining the chunks with spaces gives the normalized input,
-    /// apart from the added spaces inside a word that was cut.
-    /// </summary>
-    /// <param name="text">Text to split into chunks.</param>
-    /// <param name="maxChunkSize">Maximum size of each chunk in characters.</param>
-    /// <returns>The chunks, or an empty array for empty or whitespace text.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxChunkSize"/> is not positive.</exception>
+    /// <summary>Splits text into chunks of at most <paramref name="maxChunkSize"/> characters. Whitespace runs become single spaces. Sentences are kept whole where they fit. A longer sentence is split at clause delimiters, then at spaces, and a word longer than the limit is split at characters. Splitting never drops text, so joining the chunks with spaces gives the normalized input, apart from the spaces added inside a cut word.</summary>
+    /// <param name="text">Text to split</param>
+    /// <param name="maxChunkSize">Maximum chunk size in characters</param>
+    /// <returns>The chunks, or an empty array for empty or whitespace text</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxChunkSize"/> is not positive</exception>
     public static string[] ChunkText(string text, int maxChunkSize = MaxChunkSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxChunkSize);

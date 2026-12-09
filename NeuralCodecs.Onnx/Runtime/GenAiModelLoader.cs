@@ -26,11 +26,8 @@ internal static class GenAiModelLoader
     });
 
     /// <summary>Loads a GenAI model.</summary>
-    /// <param name="modelPath">Directory containing genai_config.json.</param>
-    /// <param name="options">
-    /// Caller options. Only values set here override genai_config.json. The device defaults to CPU,
-    /// and the providers in genai_config.json are replaced by the selected device.
-    /// </param>
+    /// <param name="modelPath">Directory containing genai_config.json</param>
+    /// <param name="options">Only values set here override genai_config.json. The device defaults to CPU, and the providers in genai_config.json are replaced by the selected device</param>
     public static Model Load(string modelPath, OnnxRuntimeOptions? options)
     {
         _ = Handle.Value;

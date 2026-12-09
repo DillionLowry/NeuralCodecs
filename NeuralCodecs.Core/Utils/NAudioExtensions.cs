@@ -1,14 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using NAudio.Wave;
 
 // TODO: update to use span throughout
 namespace NAudio.Extras
 {
     /// <summary>
-    /// Pitch-shifting audio using a phase vocoder algorithm implementation.
-    /// This is a basic implementation for the Orpheus engine.
+    /// Pitch-shifting audio using a phase vocoder algorithm implementation. This is a basic
+    /// implementation for the Orpheus engine.
     /// </summary>
     public class PitchShiftingSampleProvider : ISampleProvider
     {
@@ -23,11 +20,11 @@ namespace NAudio.Extras
         private int _outputBufferLength;
 
         /// <summary>
-        /// Creates a new pitch-shifting sample provider
+        /// Creates a pitch-shifting sample provider.
         /// </summary>
         /// <param name="sourceProvider">Source provider</param>
-        /// <param name="pitchFactor">Pitch factor (1.0 = unchanged)</param>
-        /// <param name="windowSize">Window size (higher values = better quality, more latency)</param>
+        /// <param name="pitchFactor">Pitch factor, 1.0 is unchanged</param>
+        /// <param name="windowSize">Window size, larger is higher quality but adds latency</param>
         public PitchShiftingSampleProvider(ISampleProvider sourceProvider, float pitchFactor, int windowSize = 4096)
         {
             if (pitchFactor <= 0)
@@ -79,7 +76,7 @@ namespace NAudio.Extras
             {
                 int stepSize = (int)Math.Floor(_pitchFactor);
                 _outputBufferLength = _windowSize / stepSize;
-                
+
                 for (int i = 0; i < _outputBufferLength; i++)
                 {
                     _outputBuffer[i] = _inputBuffer[i * stepSize];
@@ -89,7 +86,7 @@ namespace NAudio.Extras
             {
                 int repeatCount = (int)Math.Floor(1.0f / _pitchFactor);
                 _outputBufferLength = _windowSize * repeatCount;
-                
+
                 for (int i = 0; i < _windowSize; i++)
                 {
                     for (int j = 0; j < repeatCount; j++)
@@ -103,7 +100,7 @@ namespace NAudio.Extras
             Array.Copy(_inputBuffer, _windowSize, _inputBuffer, 0, _windowSize);
             _inputBufferPos = _windowSize;
             _outputBufferPos = 0;
-            
+
             return true;
         }
 
@@ -115,19 +112,19 @@ namespace NAudio.Extras
         {
             int toRead = _inputBuffer.Length - _inputBufferPos;
             int read = _sourceProvider.Read(_inputBuffer.AsSpan(_inputBufferPos, toRead));
-            
+
             _inputBufferPos += read;
-            
+
             // If we couldn't read as many samples as requested, we've reached end of source
             return read == toRead;
         }
 
         /// <summary>
-        /// Reads samples from this sample provider
+        /// Reads samples from this provider.
         /// </summary>
         /// <param name="buffer">Buffer to write to</param>
-        /// <param name="offset">Offset within buffer to write to</param>
-        /// <param name="count">Number of samples desired</param>
+        /// <param name="offset">Offset within the buffer</param>
+        /// <param name="count">Number of samples requested</param>
         /// <returns>Number of samples read</returns>
         public int Read(float[] buffer, int offset, int count)
         {

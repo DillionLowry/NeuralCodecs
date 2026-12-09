@@ -37,6 +37,5 @@ namespace NeuralCodecs.Core.Exceptions
             WithDiagnostic("Operation", operation.ToString());
             if (operationContext != null) WithDiagnostic("OperationContext", operationContext);
         }
-
     }
 }
