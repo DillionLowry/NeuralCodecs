@@ -13,7 +13,7 @@ public sealed class OmniVoiceClonePrompt
     public required string RefText { get; init; }
 
     /// <summary>
-    /// RMS level of the reference audio before normalization. Output is scaled down to it when it
+    /// RMS level of the reference audio before normalization. Output is scaled by rms / 0.1 when it
     /// is below 0.1.
     /// </summary>
     public required float RefRms { get; init; }

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Prepare text to match omnivoice.utils.text and the OmniVoice model helpers.
+/// Text preparation matching omnivoice.utils.text and the OmniVoice model helpers.
 /// </summary>
 internal static class OmniVoiceText
 {

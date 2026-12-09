@@ -14,7 +14,7 @@ internal sealed class Qwen3GenerationScheduler : IDisposable
 
     /// <summary>Creates a scheduler for a talker.</summary>
     /// <param name="talker">The talker the worker runs.</param>
-    /// <param name="batchSize">Reads the largest number of sequences per loop, clamped to the talker's limit.</param>
+    /// <param name="batchSize">Largest number of sequences per loop, clamped to the talker's limit.</param>
     public Qwen3GenerationScheduler(Qwen3Talker talker, Func<int> batchSize)
     {
         _talker = talker;

@@ -12,10 +12,10 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Kokoro text-to-speech.</summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference session and
-/// keep their own inputs and outputs. <see cref="Dispose"/> waits for running calls, and calls
-/// that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the
-/// session alive until it is disposed, and its next batch throws <see cref="ObjectDisposedException"/>.
+/// Thread safety: an instance is safe for concurrent use. Calls share the inference session but
+/// keep their own inputs and outputs. <see cref="Dispose"/> waits for running calls, and later
+/// calls throw <see cref="ObjectDisposedException"/>. An open stream keeps the session alive, and
+/// its next batch throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
 {
@@ -43,14 +43,14 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// found or cannot be loaded, or the warm-up run on the loaded model failed.
     /// </exception>
     public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
-        // Arguments are evaluated left to right: the vocabulary is loaded before the session is built,
-        // so a missing or malformed vocabulary cannot leak a session.
+        // Arguments are evaluated left to right, so the vocabulary loads before the session is built.
+        // A bad vocabulary therefore cannot leak a session.
         : this(LoadVocabulary(modelPath, vocabConfigPath), BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, ownsSession: true)
     {
     }
 
     /// <summary>
-    /// Creates a model that runs an existing session. The caller keeps ownership of <paramref
+    /// Creates a model on an existing session. The caller keeps ownership of <paramref
     /// name="session"/>, and disposing the model does not dispose it. A null <paramref
     /// name="vocabConfigPath"/> reads config.json from the application directory
     /// (<see cref="AppContext.BaseDirectory"/>), since there is no model path to search.
@@ -107,8 +107,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     }
 
     /// <summary>
-    /// Loads the vocabulary for the public constructor. A missing model is reported first, so the
-    /// error names the model rather than the vocabulary that was looked for beside it.
+    /// Loads the vocabulary for the public constructor. The model is checked first so the error
+    /// names the model, not a vocabulary searched for beside it.
     /// </summary>
     private static Dictionary<string, int> LoadVocabulary(string modelPath, string? vocabConfigPath)
     {
@@ -222,8 +222,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     }
 
     /// <summary>
-    /// Runs one three-token step so the first real call does not pay for allocation and kernel
-    /// selection. It takes the same inputs as synthesis, so a failure means the model is unusable.
+    /// Runs a three-token step so the first real call skips allocation and kernel selection.
+    /// It uses the synthesis inputs, so a failure means the model is unusable.
     /// </summary>
     private static void WarmUp(InferenceSession session)
     {
@@ -244,7 +244,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     }
 
     /// <summary>
-    /// Names of the voices in the voice bank, sorted.
+    /// Voice names in ordinal order.
     /// </summary>
     public IReadOnlyList<string> GetVoices()
     {
@@ -264,10 +264,9 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     private const string PreferredDefaultVoice = "af_heart";
 
     /// <summary>
-    /// Default generation settings of this model: <see cref="DefaultVoice"/>, speed 1.0, text
-    /// input and trimmed silence. <see cref="KokoroGenerationOptions.Language"/> is left unset, so
-    /// it follows the voice (see <see cref="KokoroLanguages.FromVoice"/>). Unset values in the
-    /// options passed to a generation method are taken from here.
+    /// Default generation settings: <see cref="DefaultVoice"/>, speed 1.0, text input and trimmed
+    /// silence. <see cref="KokoroGenerationOptions.Language"/> is unset, so it follows the voice
+    /// (see <see cref="KokoroLanguages.FromVoice"/>). Unset values in per-call options are taken from here.
     /// </summary>
     public KokoroGenerationOptions DefaultOptions => _defaultOptions;
 
@@ -417,8 +416,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     }
 
     /// <summary>
-    /// Waits for running calls, then releases the run options, and the session when this instance
-    /// created it. An open stream delays the release until the stream is disposed.
+    /// Waits for running calls, then releases the run options and, if this instance created it, the
+    /// session. An open stream delays the release until the stream is disposed.
     /// </summary>
     public void Dispose()
     {

@@ -16,11 +16,11 @@ namespace NeuralCodecs.Onnx.Models;
 /// Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.
 /// </summary>
 /// <remarks>
-/// Thread safety: an instance is safe for concurrent use, and so is a <see cref="PocketTtsVoice"/>
-/// shared between calls. Calls share the inference sessions and keep their own state and random
-/// number generator. <see cref="Dispose"/> waits for running calls, and calls that start
-/// afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the sessions alive
-/// until it is disposed, and its next frame throws <see cref="ObjectDisposedException"/>.
+/// Thread safety: an instance and a <see cref="PocketTtsVoice"/> can be shared across concurrent
+/// calls. Calls share the inference sessions and keep their own state and random number generator.
+/// <see cref="Dispose"/> waits for running calls. Calls that start afterwards throw
+/// <see cref="ObjectDisposedException"/>. An open stream keeps the sessions alive until it is
+/// disposed, and its next frame throws <see cref="ObjectDisposedException"/>.
 /// </remarks>
 public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
@@ -408,15 +408,15 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
             "This Pocket TTS bundle has no predefined voices. Set PocketTtsGenerationOptions.Voice or PreparedVoice.");
 
     /// <summary>
-    /// Streams audio with an adaptive playback buffer: the first chunk holds <see
-    /// cref="PocketTtsGenerationOptions.FirstChunkFrames"/> frames, then chunks grow up to <see
+    /// Streams audio with an adaptive playback buffer. The first chunk holds <see
+    /// cref="PocketTtsGenerationOptions.FirstChunkFrames"/> frames. Chunks grow up to <see
     /// cref="PocketTtsGenerationOptions.MaxChunkFrames"/> while at least <see
     /// cref="PocketTtsGenerationOptions.TargetBufferSeconds"/> of audio is ahead of playback. The
     /// voice is chosen as in <see cref="Generate"/>. With a <see
-    /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, every chunk is checked against the cache
-    /// size by this call. For a voice name or path, this call checks that the voice file exists.
-    /// The file is read, and the chunks are checked, when enumeration starts, so an unreadable file
-    /// or a chunk that does not fit throws then, before any audio.
+    /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, this call checks every chunk against the
+    /// cache size. For a voice name or path, this call checks that the voice file exists. The file
+    /// is read and the chunks are checked when enumeration starts, so an unreadable file or a chunk
+    /// that does not fit throws then, before any audio.
     /// </summary>
     /// <exception cref="ArgumentException">The text or voice is empty, or a chunk does not fit beside the voice.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>

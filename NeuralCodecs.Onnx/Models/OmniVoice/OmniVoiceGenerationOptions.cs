@@ -3,16 +3,15 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Per-call OmniVoice settings: the voice and pacing of the utterance, and the iterative decoding
-/// and post-processing. A null value uses the model default, shown in <see
-/// cref="OmniVoiceTts.DefaultOptions"/>. With no <see cref="Voice"/> and no <see cref="Instruct"/>,
-/// OmniVoice picks a voice automatically.
+/// Per-call OmniVoice settings for voice, pacing, iterative decoding, and post-processing. A null
+/// value uses the model default, shown in <see cref="OmniVoiceTts.DefaultOptions"/>. With no
+/// <see cref="Voice"/> and no <see cref="Instruct"/>, OmniVoice picks a voice automatically.
 /// </summary>
 public sealed record OmniVoiceGenerationOptions
 {
     /// <summary>
     /// Language name or id, such as "English" or "en". Default: null, which lets the model infer it.
-    /// An unrecognized value logs a warning and does the same, as upstream OmniVoice does.
+    /// An unrecognized value logs a warning and is treated as null, as upstream OmniVoice does.
     /// </summary>
     public string? Language { get; init; }
 

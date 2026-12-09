@@ -145,9 +145,8 @@ internal static partial class ChunkTextUtil
     private static partial Regex MeridiemRegex();
 
     /// <summary>
-    /// Returns whether the character at <paramref name="index"/> ends a sentence. Each check looks
-    /// at a few characters around <paramref name="index"/>, so chunking is linear in the text
-    /// length.
+    /// Returns whether the character at <paramref name="index"/> ends a sentence. Checks read only
+    /// nearby characters, which keeps chunking linear in the text length.
     /// </summary>
     private static bool IsSentenceBoundary(string text, int index)
     {
@@ -178,8 +177,8 @@ internal static partial class ChunkTextUtil
     }
 
     /// <summary>
-    /// The lowercase ASCII letter run that ends <c>text[..index]</c>, as <c>([A-Za-z]+)$</c>
-    /// finds it: <c>$</c> also matches before a final newline. Empty when there is none.
+    /// The lowercase ASCII letter run ending <c>text[..index]</c>. Matches <c>([A-Za-z]+)$</c>,
+    /// where <c>$</c> also matches before a final newline. Empty when there is none.
     /// </summary>
     private static string LetterTokenBefore(string text, int index)
     {

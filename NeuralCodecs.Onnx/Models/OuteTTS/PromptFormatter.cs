@@ -119,8 +119,7 @@ internal static partial class PromptFormatter
     }
 
     /// <summary>
-    /// Gets either a basic prompt or a prompt with speaker codes 
-    /// if a speaker profile is provided.
+    /// Gets a basic prompt, or a prompt with speaker codes when a speaker profile is given.
     /// </summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="speaker">Optional speaker profile</param>

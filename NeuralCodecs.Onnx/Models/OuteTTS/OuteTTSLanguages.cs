@@ -57,7 +57,7 @@ public static class OuteTTSLanguages
     public const string Ukrainian = "uk";
 
     /// <summary>
-    /// Languages with the most training data, which the OuteTTS model card lists as high
+    /// Languages with the most training data. The model card lists them as high
     /// quality.
     /// </summary>
     public static IReadOnlyList<string> HighQuality { get; } = Array.AsReadOnly<string>([
@@ -66,7 +66,7 @@ public static class OuteTTSLanguages
     ]);
 
     /// <summary>
-    /// Languages with less training data, which the OuteTTS model card lists as moderate
+    /// Languages with less training data. The model card lists them as moderate
     /// quality.
     /// </summary>
     public static IReadOnlyList<string> Moderate { get; } = Array.AsReadOnly<string>([

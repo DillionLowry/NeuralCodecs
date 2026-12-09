@@ -88,7 +88,7 @@ public sealed record PocketTtsGenerationOptions
     /// <exception cref="ObjectDisposedException"><see cref="PreparedVoice"/> was disposed.</exception>
     public void Validate()
     {
-        // Throws for a disposed voice when the call is made rather than during the generation.
+        // Throws for a disposed voice at call time, not during generation.
         _ = PreparedVoice?.State;
         if (Temperature is { } temperature)
             OptionChecks.NonNegative(temperature, nameof(Temperature));

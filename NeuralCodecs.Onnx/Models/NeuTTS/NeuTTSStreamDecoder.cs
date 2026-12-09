@@ -17,8 +17,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// </para>
 /// <para>
 /// The joined stream has the same length as one decode of all generated codes. Decoding each
-/// chunk alone, as before, lost one frame (480 samples) per chunk and left larger jumps at the
-/// joins.
+/// chunk alone drops one frame (480 samples) per chunk and leaves larger jumps at the joins.
 /// </para>
 /// </remarks>
 internal sealed class NeuTTSStreamDecoder
@@ -91,8 +90,8 @@ internal sealed class NeuTTSStreamDecoder
     /// </summary>
     public float[] Flush()
     {
-        // A chunk is decoded only when LookforwardFrames + OverlapFrames frames follow it, so
-        // after any chunk at least that many remain here, more than the crossfade needs.
+        // A chunk is decoded only after LookforwardFrames + OverlapFrames later frames exist, so
+        // at least that many remain here. That is more than the crossfade needs.
         if (_codes.Count == _emitted)
             return [];
 

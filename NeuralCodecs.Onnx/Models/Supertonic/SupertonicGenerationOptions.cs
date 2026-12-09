@@ -23,7 +23,7 @@ public sealed record SupertonicGenerationOptions
     public string? VoiceStylePath { get; init; }
 
     /// <summary>
-    /// Number of denoising steps. More steps improve quality and take longer. Default: 5.
+    /// Denoising steps. More steps improve quality but take longer. Default: 5.
     /// Recommended range: 3 to 10.
     /// </summary>
     public int? TotalSteps { get; init; }

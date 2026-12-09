@@ -6,8 +6,8 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Converts Maya1 TTS model tokens to SNAC audio codes. Maya1 generates audio tokens in groups of 7
-/// that must be redistributed into SNAC's 3-layer hierarchical structure.
+/// Converts Maya1 audio tokens to SNAC codes. Tokens come in groups of 7 and are redistributed
+/// across SNAC's 3 layers.
 /// </summary>
 internal static class Maya1TokenConverter
 {
@@ -114,8 +114,8 @@ internal static class Maya1TokenConverter
         int numFrames,
         int tokensToUse)
     {
-        // The OrtValues pin these arrays for their lifetime, so they are allocated at their exact
-        // size rather than rented from the pool.
+        // OrtValues pin these arrays for their lifetime, so they are allocated at exact size and not
+        // rented from a pool.
         long[] codes0 = new long[numFrames];
         long[] codes1 = new long[numFrames * 2];
         long[] codes2 = new long[numFrames * 4];
@@ -143,8 +143,8 @@ internal static class Maya1TokenConverter
     }
 
     /// <summary>
-    /// SNAC code of an audio token. Maya1 takes the offset from the token modulo the codebook
-    /// size, as its reference does, so any token in the SNAC range maps to a valid code.
+    /// SNAC code of an audio token, computed as the offset from <see cref="CODE_TOKEN_OFFSET"/> modulo
+    /// the codebook size. This matches the reference, so any token in the SNAC range maps to a valid code.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static long ToCode(long token) => (token - CODE_TOKEN_OFFSET) % CODEBOOK_SIZE;

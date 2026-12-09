@@ -11,7 +11,7 @@ using System.Runtime.CompilerServices;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Implements the SNAC (Specialized Neural Audio Codec) model for audio compression and
+/// Implements the SNAC (Multi-Scale Neural Audio Codec) model for audio compression and
 /// reconstruction. SNAC uses hierarchical vector quantization, with three code levels for the 24
 /// kHz model and four for the 32 and 44 kHz models. The level count is read from the loaded decoder.
 /// </summary>
@@ -86,8 +86,8 @@ public class SNAC : INeuralCodec<long[][]>
     /// Initializes a SNAC codec with the decoder only.
     /// </summary>
     /// <remarks>
-    /// Pass a null config by name ( <c>config: null</c>). A bare null second argument also matches
-    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// Pass the null config by name (<c>config: null</c>). A bare null second argument also matches
+    /// the encoder and decoder constructor and is ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">

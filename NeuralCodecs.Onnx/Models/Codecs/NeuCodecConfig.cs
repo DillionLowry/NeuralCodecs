@@ -4,8 +4,7 @@ using NeuralCodecs.Core.Exceptions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Configuration class for the NeuCodec decoder. NeuCodec is an FSQ-based audio codec operating at
-/// 24kHz with 50Hz frame rate.
+/// Configuration for the NeuCodec decoder. NeuCodec is an FSQ codec at 24 kHz with a 50 Hz frame rate.
 /// </summary>
 public sealed record NeuCodecConfig
 {

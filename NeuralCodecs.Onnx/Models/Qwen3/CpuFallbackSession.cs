@@ -6,7 +6,7 @@ using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>A session that reopens its model on CPU for the rest of its lifetime, the first time a run on the GPU fails because the GPU is out of memory. The Qwen3 codec decoder uses it because its memory use grows with the length of the audio.</summary>
+/// <summary>A session that reopens its model on CPU after the first GPU run fails with out-of-memory. The Qwen3 codec decoder uses it because its memory grows with the audio length.</summary>
 /// <remarks>Safe for concurrent runs. Concurrent failures create the CPU session once.</remarks>
 internal sealed class CpuFallbackSession : IDisposable
 {
@@ -68,7 +68,7 @@ internal sealed class CpuFallbackSession : IDisposable
         }
     }
 
-    // The CUDA arena reports a failed allocation from BFCArena; other CUDA paths say "out of memory".
+    // The CUDA arena reports a failed allocation from BFCArena. Other CUDA paths say "out of memory".
     private static bool IsOutOfMemory(OnnxRuntimeException ex) =>
         ex.Message.Contains("BFCArena::AllocateRawInternal", StringComparison.Ordinal)
         || ex.Message.Contains("out of memory", StringComparison.OrdinalIgnoreCase);

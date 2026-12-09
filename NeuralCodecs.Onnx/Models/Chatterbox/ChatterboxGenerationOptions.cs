@@ -35,9 +35,9 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
     public float? MinP { get; init; }
 
     /// <summary>
-    /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding it,
-    /// as the Python Chatterbox Turbo pipeline does with pyloudnorm. Default: true for Turbo, to
-    /// match that pipeline, and false for Standard, which feeds the reference audio unchanged.
+    /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding,
+    /// as the Python Turbo pipeline does with pyloudnorm. Default: true for Turbo and false for
+    /// Standard, which uses the reference audio unchanged.
     /// </summary>
     public bool? NormalizeLoudness { get; init; }
 

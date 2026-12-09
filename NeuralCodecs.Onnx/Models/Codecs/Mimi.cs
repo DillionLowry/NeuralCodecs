@@ -74,8 +74,8 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// Initializes a Mimi codec with the decoder only.
     /// </summary>
     /// <remarks>
-    /// Pass a null config by name ( <c>config: null</c>). A bare null second argument also matches
-    /// the encoder and decoder constructor, and C# reports the call as ambiguous.
+    /// Pass the null config by name (<c>config: null</c>). A bare null second argument also matches
+    /// the encoder and decoder constructor and is ambiguous.
     /// </remarks>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">
