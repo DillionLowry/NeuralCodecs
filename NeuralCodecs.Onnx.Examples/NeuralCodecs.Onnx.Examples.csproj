@@ -23,7 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NeuralCodecs.Onnx.GPU.Windows\NeuralCodecs.Onnx.GPU.Windows.csproj" />
-    <ProjectReference Include="..\NeuralCodecs.Onnx.Linux.Gpu\NeuralCodecs.Onnx.GPU.Linux.csproj" />
+    <ProjectReference Include="..\NeuralCodecs.Onnx.GPU.Linux\NeuralCodecs.Onnx.GPU.Linux.csproj" />
   </ItemGroup>
 
 </Project>

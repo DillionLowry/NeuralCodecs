@@ -35,7 +35,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.Examples"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.Benchmarks", "NeuralCodecs.Onnx.Benchmarks\NeuralCodecs.Onnx.Benchmarks.csproj", "{7AAA078D-797E-4F57-B302-40879636F128}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.GPU.Linux", "NeuralCodecs.Onnx.Linux.Gpu\NeuralCodecs.Onnx.GPU.Linux.csproj", "{226E559A-1B20-4A4A-A0D4-00A24F62FAC1}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.GPU.Linux", "NeuralCodecs.Onnx.GPU.Linux\NeuralCodecs.Onnx.GPU.Linux.csproj", "{226E559A-1B20-4A4A-A0D4-00A24F62FAC1}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.Tests", "NeuralCodecs.Onnx.Tests\NeuralCodecs.Onnx.Tests.csproj", "{8D32724D-320A-4635-884D-5488558BA4B8}"
 EndProject
