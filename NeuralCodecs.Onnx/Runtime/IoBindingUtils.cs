@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// <summary>
 /// Utilities for OrtIoBinding, GPU memory binding, and model chaining.
 /// </summary>
-public static class IoBindingUtils
+internal static class IoBindingUtils
 {
     /// <summary>Creates and configures an OrtIoBinding with the given inputs and output allocations.</summary>
     /// <param name="session">Inference session</param>
@@ -263,7 +263,7 @@ public static class IoBindingUtils
 /// <summary>
 /// Reusable IoBinding wrapper that manages binding lifecycle and pre-allocated buffers.
 /// </summary>
-public sealed class ReusableIoBinding : IDisposable
+internal sealed class ReusableIoBinding : IDisposable
 {
     private readonly InferenceSession _session;
     private OrtIoBinding? _binding;
@@ -475,7 +475,7 @@ public sealed class ReusableIoBinding : IDisposable
 
 /// <summary>Chains models by feeding the outputs of one model as inputs to the next, for pipelines such as encoder to decoder or ASR to TTS.</summary>
 /// <remarks>Each stage after the first receives the outputs of the previous stage whose names match its own input names. An output mapping adds or replaces inputs with outputs of any earlier stage. The chain owns the outputs of every stage except the last until the next <see cref="Run"/> or <see cref="Dispose"/>. The caller owns the collection that <see cref="Run"/> returns.</remarks>
-public sealed class ModelChain : IDisposable
+internal sealed class ModelChain : IDisposable
 {
     private readonly List<(InferenceSession session, string name)> _stages = [];
     private readonly Dictionary<string, Dictionary<string, OrtValue>> _intermediateOutputs = [];

@@ -8,12 +8,12 @@ namespace NeuralCodecs.Onnx.Audio
     /// Uses caching for FFT twiddle factors and mel filterbank to minimize per-call allocations.
     /// Output is written directly in [T, numMels] row-major layout.
     /// </summary>
-    public class MelSpectrogram
+    internal class MelSpectrogram
     {
         /// <summary>
         /// Configuration parameters for mel spectrogram computation.
         /// </summary>
-        public class Config
+        internal class Config
         {
             /// <summary>
             /// Sample rate in Hz. Default: 24000.

@@ -22,7 +22,7 @@ public static class ParakeetExample
         var modelPath = modelDirectory ?? ExampleSettings.Current.Parakeet.ModelPath;
 
         // Initialize the model
-        using var parakeet = new ParakeetCTC(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var parakeet = new ParakeetCtc(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         Console.WriteLine(parakeet.GetModelInfo());
         Console.WriteLine();
@@ -56,7 +56,7 @@ public static class ParakeetExample
 
         var modelPath = modelDirectory ?? ExampleSettings.Current.Parakeet.LargeModelPath;
 
-        using var parakeet = new ParakeetCTC(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var parakeet = new ParakeetCtc(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // List of audio files to transcribe
         var audioFiles = ExampleSettings.Current.Parakeet.BatchAudioPaths.ToArray();
@@ -97,7 +97,7 @@ public static class ParakeetExample
 
         // Fast transcription (greedy decoding)
         Console.WriteLine("1. Fast Transcription (Greedy Decoding):");
-        using (var parakeetFast = new ParakeetCTC(modelPath, config, ParakeetTranscriptionOptions.Fast, runtimeOptions: OnnxRuntimeOptions.Cuda()))
+        using (var parakeetFast = new ParakeetCtc(modelPath, config, ParakeetTranscriptionOptions.Fast, runtimeOptions: OnnxRuntimeOptions.Cuda()))
         {
             var startTime = DateTime.UtcNow;
             var transcription = parakeetFast.TranscribeFile(audioFile);
@@ -111,7 +111,7 @@ public static class ParakeetExample
 
         // High accuracy transcription (beam search)
         Console.WriteLine("2. High Accuracy Transcription (Beam Search):");
-        using (var parakeetAccurate = new ParakeetCTC(modelPath, config, ParakeetTranscriptionOptions.HighAccuracy, runtimeOptions: OnnxRuntimeOptions.Cuda()))
+        using (var parakeetAccurate = new ParakeetCtc(modelPath, config, ParakeetTranscriptionOptions.HighAccuracy, runtimeOptions: OnnxRuntimeOptions.Cuda()))
         {
             var startTime = DateTime.UtcNow;
             var transcription = parakeetAccurate.TranscribeFile(audioFile);
@@ -135,7 +135,7 @@ public static class ParakeetExample
         ParakeetTranscriptionOptions? options = null; // The model defaults
         var modelPath = ExampleSettings.Current.Parakeet.ModelPath;
 
-        using var parakeet = new ParakeetCTC(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var parakeet = new ParakeetCtc(modelPath, config, options, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Generate synthetic audio data (sine wave at 440Hz for demonstration)
         var sampleRate = 16000;
@@ -175,7 +175,7 @@ public static class ParakeetExample
 
         try
         {
-            using var parakeet = new ParakeetCTC(modelPath, config, runtimeOptions: OnnxRuntimeOptions.Cuda());
+            using var parakeet = new ParakeetCtc(modelPath, config, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
             // Test 1: Empty audio
             Console.WriteLine("1. Testing empty audio array:");

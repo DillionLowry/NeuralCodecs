@@ -13,7 +13,7 @@ internal static class SpeakerProfileBuilder
     /// <summary>
     /// Sample rate of the DAC speech codec.
     /// </summary>
-    public const int SampleRate = OuteTTSAudio.SampleRate;
+    public const int SampleRate = OuteTtsAudio.SampleRate;
 
     private const int FramesPerSecond = 75;
 
@@ -32,9 +32,9 @@ internal static class SpeakerProfileBuilder
     /// <param name="transcript">Transcript of the audio. Null joins the words with spaces.</param>
     /// <param name="encode">Encodes one window of audio with the DAC speech encoder.</param>
     /// <param name="cancellationToken">Checked between encoder windows and words.</param>
-    public static OuteTTSSpeakerProfile Build(
+    public static OuteTtsSpeakerProfile Build(
         ReadOnlyMemory<float> audio,
-        IReadOnlyList<OuteTTSSpeakerWord> words,
+        IReadOnlyList<OuteTtsSpeakerWord> words,
         string? transcript,
         Func<ReadOnlyMemory<float>, AudioCodes> encode,
         CancellationToken cancellationToken)
@@ -44,7 +44,7 @@ internal static class SpeakerProfileBuilder
         if (transcript.Length == 0)
             throw new ArgumentException("The transcript is empty.", nameof(transcript));
 
-        var prepared = OuteTTSAudio.Normalize(audio.Span);
+        var prepared = OuteTtsAudio.Normalize(audio.Span);
         var c1 = new List<int>();
         var c2 = new List<int>();
         for (int start = 0; start < prepared.Length; start += EncodeWindow)
@@ -60,7 +60,7 @@ internal static class SpeakerProfileBuilder
             }
         }
 
-        var profile = new OuteTTSSpeakerProfile
+        var profile = new OuteTtsSpeakerProfile
         {
             Text = transcript,
             // Features come from the audio as given, not the loudness-normalized copy.
@@ -85,7 +85,7 @@ internal static class SpeakerProfileBuilder
             var from = (int)Math.Min(word.Start * SampleRate, audio.Length);
             var to = (int)Math.Min(word.End * SampleRate, audio.Length);
 
-            profile.Words.Add(new OuteTTSWord
+            profile.Words.Add(new OuteTtsWord
             {
                 Word = word.Word.Trim(),
                 Duration = Math.Round(count / (double)FramesPerSecond, 2),
@@ -103,7 +103,7 @@ internal static class SpeakerProfileBuilder
     /// <summary>
     /// Checks the audio length and the word timings.
     /// </summary>
-    internal static void CheckInput(int samples, IReadOnlyList<OuteTTSSpeakerWord> words)
+    internal static void CheckInput(int samples, IReadOnlyList<OuteTtsSpeakerWord> words)
     {
         if (samples == 0)
             throw new ArgumentException("The audio is empty.", "audio");

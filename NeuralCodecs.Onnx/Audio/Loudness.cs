@@ -1,7 +1,7 @@
 namespace NeuralCodecs.Onnx.Audio;
 
 /// <summary>Integrated loudness of mono audio per ITU-R BS.1770-4, computed as pyloudnorm's <c>Meter</c> does. Uses K-weighting (a 1.5 kHz high shelf and a 38 Hz high pass), 400 ms blocks with 75% overlap, an absolute gate at -70 LUFS, and a relative gate 10 LU below the ungated level.</summary>
-public static class Loudness
+internal static class Loudness
 {
     private const double BlockSeconds = 0.4;
     private const double Overlap = 0.75;

@@ -1,4 +1,4 @@
-using ChatterboxTTS;
+using ChatterboxTts;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +8,7 @@ namespace NeuralCodecs.Onnx.Examples
     /// <summary>
     /// Simple test runner for ChatterboxTTS generation.
     /// </summary>
-    public static class ChatterboxTTSTest
+    public static class ChatterboxTtsTest
     {
         /// <summary>
         /// Runs a simple generation test.
@@ -49,7 +49,7 @@ namespace NeuralCodecs.Onnx.Examples
             try
             {
                 Console.WriteLine("Initializing ChatterboxTTS...");
-                using var tts = new ChatterboxTTS.ChatterboxTTS(modelCachePath);
+                using var tts = new ChatterboxTts.ChatterboxTts(modelCachePath);
 
                 var initTime = stopwatch.Elapsed;
                 Console.WriteLine($"Model initialization took: {initTime.TotalSeconds:F2}s");
@@ -100,7 +100,7 @@ namespace NeuralCodecs.Onnx.Examples
             try
             {
                 Console.WriteLine("Initializing ChatterboxTTS...");
-                using var tts = new ChatterboxTTS.ChatterboxTTS(modelCachePath);
+                using var tts = new ChatterboxTts.ChatterboxTts(modelCachePath);
 
                 stopwatch.Stop();
                 Console.WriteLine($"Model initialization took: {stopwatch.Elapsed.TotalSeconds:F2}s");

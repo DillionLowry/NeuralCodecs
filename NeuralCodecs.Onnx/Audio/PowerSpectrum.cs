@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Audio;
 /// <summary>
 /// Computes one-sided power spectra for real-valued audio frames.
 /// </summary>
-public static class PowerSpectrum
+internal static class PowerSpectrum
 {
     private static readonly ConcurrentDictionary<int, FftPlan> Plans = new();
 

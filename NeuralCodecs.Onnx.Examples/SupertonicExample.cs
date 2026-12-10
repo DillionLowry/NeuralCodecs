@@ -193,7 +193,7 @@ she had created before, blending the real world with fantastical elements.";
         var segments = supertonic.GenerateBatch(texts, options);
 
         // Save each segment
-        for (int i = 0; i < segments.Length; i++)
+        for (int i = 0; i < segments.Count; i++)
         {
             string filename = $"supertonic_batch_{i + 1}.wav";
             AudioFile.WriteWav(filename, segments[i].Samples.ToArray(), supertonic.SampleRate);

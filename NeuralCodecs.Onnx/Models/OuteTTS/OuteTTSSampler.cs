@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Runtime GenAI applies its repetition penalty to the whole sequence and has no min-p, so OuteTTS
 /// uses this when either is set.
 /// </summary>
-internal sealed class OuteTTSSampler
+internal sealed class OuteTtsSampler
 {
     private readonly bool _doSample;
     private readonly float _temperature;
@@ -27,7 +27,7 @@ internal sealed class OuteTTSSampler
 
     /// <summary>Creates a sampler from the generation options.</summary>
     /// <param name="options">Merged options, where every sampling value is set.</param>
-    public OuteTTSSampler(OuteTTSGenerationOptions options)
+    public OuteTtsSampler(OuteTtsGenerationOptions options)
     {
         _doSample = OptionChecks.Required(options.DoSample);
         _temperature = OptionChecks.Required(options.Temperature);
@@ -166,7 +166,7 @@ internal sealed class OuteTTSSampler
 
     /// <summary>
     /// Penalizes each distinct token in the last <see
-    /// cref="OuteTTSGenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are divided
+    /// cref="OuteTtsGenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are divided
     /// by the penalty and negative ones multiplied. A range of zero or less uses the whole sequence.
     /// </summary>
     private void ApplyRepetitionPenalty(Span<float> row, ReadOnlySpan<int> sequence)

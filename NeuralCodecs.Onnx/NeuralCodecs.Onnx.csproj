@@ -21,6 +21,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="NeuralCodecs.Onnx.Tests" />
     <InternalsVisibleTo Include="NeuralCodecs.Onnx.Benchmarks" />
+    <InternalsVisibleTo Include="NeuralCodecs.Onnx.Examples" />
   </ItemGroup>
 
   <ItemGroup>

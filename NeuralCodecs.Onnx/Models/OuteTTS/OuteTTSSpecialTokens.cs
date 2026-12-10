@@ -3,7 +3,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// OuteTTS 1.0 special token IDs and context size.
 /// </summary>
-internal static class OuteTTSSpecialTokens
+internal static class OuteTtsSpecialTokens
 {
     /// <summary>Beginning-of-sequence marker.</summary>
     public const int BosTokenId = 133309;

@@ -26,7 +26,7 @@ public static class Qwen3TtsExample
         string onnxDir = settings.ResolveOnnxDirectory(gpu: true);
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
+        using var model = new Qwen3Tts(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string text = DefaultText;
@@ -63,7 +63,7 @@ public static class Qwen3TtsExample
             : File.ReadAllText(settings.ReferenceTextPath).Trim();
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
+        using var model = new Qwen3Tts(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string text = DefaultText;
@@ -98,7 +98,7 @@ public static class Qwen3TtsExample
         string onnxDir = settings.ResolveOnnxDirectory(gpu: true);
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
+        using var model = new Qwen3Tts(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string text = DefaultText;
@@ -111,7 +111,7 @@ public static class Qwen3TtsExample
         var timer = Stopwatch.StartNew();
         int sampleRate = 0;
 
-        foreach (var chunk in model.GenerateStreaming(text, new Qwen3GenerationOptions
+        foreach (var chunk in model.GenerateStream(text, new Qwen3GenerationOptions
         {
             MaxNewTokens = 1024,
             Streaming = new Qwen3StreamingSettings { ChunkSizeFrames = 10, DecodeChunks = true }
@@ -156,7 +156,7 @@ public static class Qwen3TtsExample
         string onnxDir = settings.ResolveOnnxDirectory(gpu: true);
 
         Console.WriteLine("Loading Qwen3 TTS model...");
-        using var model = new Qwen3TTS(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
+        using var model = new Qwen3Tts(modelDir, onnxDir, OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         string[] texts =

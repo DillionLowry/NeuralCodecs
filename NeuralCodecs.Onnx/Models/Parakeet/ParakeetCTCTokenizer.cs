@@ -19,7 +19,7 @@ internal readonly struct TokenInfo
 /// <summary>
 /// Loads the vocabulary of a Parakeet CTC export and decodes its token ids.
 /// </summary>
-internal sealed partial class ParakeetCTCTokenizer : IDisposable
+internal sealed partial class ParakeetCtcTokenizer : IDisposable
 {
     public const string UnkToken = "<unk>";
 
@@ -52,7 +52,7 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
     /// Initializes the tokenizer from a tokenizer.json file.
     /// </summary>
     /// <param name="tokenizerJsonPath">Path to the tokenizer.json file.</param>
-    public ParakeetCTCTokenizer(string tokenizerJsonPath)
+    public ParakeetCtcTokenizer(string tokenizerJsonPath)
     {
         if (!File.Exists(tokenizerJsonPath))
             throw new FileNotFoundException($"Tokenizer file not found: {tokenizerJsonPath}");
@@ -182,7 +182,7 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
     /// </summary>
     /// <param name="logits">Logits tensor [time_steps, vocab_size]</param>
     /// <returns>Decoded text</returns>
-    public string DecodeCTC(float[,] logits)
+    public string DecodeCtc(float[,] logits)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int timeSteps = logits.GetLength(0);
@@ -226,7 +226,7 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
                 path[t] = bestToken;
             }
 
-            return DecodeCTCPath(path.AsSpan(0, timeSteps));
+            return DecodeCtcPath(path.AsSpan(0, timeSteps));
         }
         finally
         {
@@ -239,14 +239,14 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
     /// </summary>
     /// <param name="logitsBatch">Array of logits tensors</param>
     /// <returns>Array of decoded texts</returns>
-    public string[] DecodeCTCBatch(float[][,] logitsBatch)
+    public string[] DecodeCtcBatch(float[][,] logitsBatch)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var results = new string[logitsBatch.Length];
 
         for (int i = 0; i < logitsBatch.Length; i++)
         {
-            results[i] = DecodeCTC(logitsBatch[i]);
+            results[i] = DecodeCtc(logitsBatch[i]);
         }
 
         return results;
@@ -255,17 +255,17 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
     /// <summary>
     /// Applies CTC decoding rules to a path of token IDs.
     /// </summary>
-    public string DecodeCTCPath(int[] path)
+    public string DecodeCtcPath(int[] path)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return DecodeCTCPath(path.AsSpan());
+        return DecodeCtcPath(path.AsSpan());
     }
 
     /// <summary>
     /// Applies CTC decoding rules to a path of token IDs using spans.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public string DecodeCTCPath(ReadOnlySpan<int> path)
+    public string DecodeCtcPath(ReadOnlySpan<int> path)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (path.IsEmpty)
@@ -364,7 +364,7 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
     /// <summary>
     /// Creates a character-level vocabulary for testing when tokenizer.json is unavailable.
     /// </summary>
-    public static ParakeetCTCTokenizer CreateTestTokenizer()
+    public static ParakeetCtcTokenizer CreateTestTokenizer()
     {
         const string chars = "abcdefghijklmnopqrstuvwxyz0123456789.,!?-' ";
         var charsSpan = chars.AsSpan();
@@ -402,10 +402,10 @@ internal sealed partial class ParakeetCTCTokenizer : IDisposable
             }
         }
 
-        return new ParakeetCTCTokenizer(testVocab, testReverse);
+        return new ParakeetCtcTokenizer(testVocab, testReverse);
     }
 
-    private ParakeetCTCTokenizer(Dictionary<string, int> vocab, Dictionary<int, string> reverseVocab)
+    private ParakeetCtcTokenizer(Dictionary<string, int> vocab, Dictionary<int, string> reverseVocab)
     {
         _vocab = vocab;
         _reverseVocab = reverseVocab;

@@ -5,10 +5,10 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Describes a DAC (Descript Audio Codec) export. <see cref="DAC"/> reads it from the export's
+/// Describes a DAC (Descript Audio Codec) export. <see cref="Dac"/> reads it from the export's
 /// <c>config.json</c>, so it is only needed for an export without one.
 /// </summary>
-public sealed record DACConfig
+public sealed record DacConfig
 {
     /// <summary>
     /// Sample rate in Hz of the audio the codec takes and returns.
@@ -68,22 +68,22 @@ public sealed record DACConfig
     /// <summary>
     /// descript/dac_16khz: 12 codebooks.
     /// </summary>
-    public static DACConfig DAC16kHz => new();
+    public static DacConfig Dac16kHz => new();
 
     /// <summary>
     /// descript/dac_24khz: 32 codebooks.
     /// </summary>
-    public static DACConfig DAC24kHz => new() { SampleRate = 24000, NumCodebooks = 32 };
+    public static DacConfig Dac24kHz => new() { SampleRate = 24000, NumCodebooks = 32 };
 
     /// <summary>
     /// descript/dac_44khz: 9 codebooks and strides [2, 4, 8, 8].
     /// </summary>
-    public static DACConfig DAC44kHz => new() { SampleRate = 44100, NumCodebooks = 9, DownsamplingRatios = [2, 4, 8, 8] };
+    public static DacConfig Dac44kHz => new() { SampleRate = 44100, NumCodebooks = 9, DownsamplingRatios = [2, 4, 8, 8] };
 
     /// <summary>
     /// OuteAI/DAC-speech-v1.0, the 24 kHz, 2-codebook codec used by OuteTTS.
     /// </summary>
-    public static DACConfig DACSpeech => new() { SampleRate = 24000, NumCodebooks = 2 };
+    public static DacConfig DacSpeech => new() { SampleRate = 24000, NumCodebooks = 2 };
 
     /// <summary>
     /// Reads a Hugging Face DAC <c>config.json</c>.
@@ -91,9 +91,9 @@ public sealed record DACConfig
     /// <exception cref="ConfigurationException">
     /// The file cannot be read or parsed, or its values are invalid.
     /// </exception>
-    public static DACConfig FromFile(string path)
+    public static DacConfig FromFile(string path)
     {
-        var config = ModelConfigFile.Read<DACConfig>(path);
+        var config = ModelConfigFile.Read<DacConfig>(path);
         config.Validate();
         return config;
     }
@@ -118,7 +118,7 @@ public sealed record DACConfig
     /// Returns <paramref name="config"/>, else the config.json next to the decoder, else the preset
     /// for the model's codebook count. The result is checked against that count.
     /// </summary>
-    internal static DACConfig Resolve(DACConfig? config, string decoderPath, int? modelCodebooks)
+    internal static DacConfig Resolve(DacConfig? config, string decoderPath, int? modelCodebooks)
     {
         try
         {
@@ -130,7 +130,7 @@ public sealed record DACConfig
         }
     }
 
-    private static DACConfig ResolveCore(DACConfig? config, string decoderPath, int? modelCodebooks)
+    private static DacConfig ResolveCore(DacConfig? config, string decoderPath, int? modelCodebooks)
     {
         string source;
         if (config is not null)
@@ -147,15 +147,15 @@ public sealed record DACConfig
         {
             config = modelCodebooks switch
             {
-                12 => DAC16kHz,
-                32 => DAC24kHz,
-                9 => DAC44kHz,
-                2 => DACSpeech,
+                12 => Dac16kHz,
+                32 => Dac24kHz,
+                9 => Dac44kHz,
+                2 => DacSpeech,
                 null => throw new LoadException(
-                    "The DAC export has no config.json and its codebook count is dynamic. Pass a DACConfig.",
+                    "The DAC export has no config.json and its codebook count is dynamic. Pass a DacConfig.",
                     "DAC", decoderPath),
                 int n => throw new LoadException(
-                    $"The DAC export has no config.json and {n} codebooks, which matches no preset. Pass a DACConfig.",
+                    $"The DAC export has no config.json and {n} codebooks, which matches no preset. Pass a DacConfig.",
                     "DAC", decoderPath)
             };
             return config;

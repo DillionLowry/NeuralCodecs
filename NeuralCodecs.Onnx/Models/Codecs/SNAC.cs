@@ -22,14 +22,14 @@ namespace NeuralCodecs.Onnx.Models;
 /// own I/O bindings. <see cref="Dispose()"/> waits for running calls, and calls that start
 /// afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
-public class SNAC : INeuralCodec<long[][]>
+public class Snac : INeuralCodec<long[][]>
 {
-    private readonly SNACConfig _config;
+    private readonly SnacConfig _config;
 
     /// <summary>
     /// Gets the configuration the codec was created with.
     /// </summary>
-    public SNACConfig Config => _config;
+    public SnacConfig Config => _config;
 
     /// <summary>
     /// Gets the sample rate in Hz of the audio the codec takes and returns.
@@ -56,7 +56,7 @@ public class SNAC : INeuralCodec<long[][]>
     private readonly CodecSessions _sessions;
     private readonly string? _encoderPath;
     private readonly string _decoderPath;
-    private readonly LifetimeGuard _lifetime = new(typeof(SNAC));
+    private readonly LifetimeGuard _lifetime = new(typeof(Snac));
 
     /// <summary>
     /// Initializes a SNAC codec with both encoder and decoder.
@@ -65,8 +65,8 @@ public class SNAC : INeuralCodec<long[][]>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
     /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
-    /// one, <see cref="SNACConfig.SNAC24kHz"/> is picked for a three-level model and <see
-    /// cref="SNACConfig.SNAC44kHz"/> for a four-level model
+    /// one, <see cref="SnacConfig.Snac24kHz"/> is picked for a three-level model and <see
+    /// cref="SnacConfig.Snac44kHz"/> for a four-level model
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU
@@ -76,7 +76,7 @@ public class SNAC : INeuralCodec<long[][]>
     /// A model file is missing, or <paramref name="config"/> has a different number of levels than
     /// the model
     /// </exception>
-    public SNAC(string encoderPath, string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public Snac(string encoderPath, string decoderPath, SnacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("SNAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions),
             encoderPath, decoderPath, config)
     {
@@ -92,8 +92,8 @@ public class SNAC : INeuralCodec<long[][]>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">
     /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
-    /// one, <see cref="SNACConfig.SNAC24kHz"/> is picked for a three-level model and <see
-    /// cref="SNACConfig.SNAC44kHz"/> for a four-level model
+    /// one, <see cref="SnacConfig.Snac24kHz"/> is picked for a three-level model and <see
+    /// cref="SnacConfig.Snac44kHz"/> for a four-level model
     /// </param>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU
@@ -103,12 +103,12 @@ public class SNAC : INeuralCodec<long[][]>
     /// The model file is missing, or <paramref name="config"/> has a different number of levels
     /// than the model
     /// </exception>
-    public SNAC(string decoderPath, SNACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public Snac(string decoderPath, SnacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config)
     {
     }
 
-    private SNAC(CodecSessions sessions, string? encoderPath, string decoderPath, SNACConfig? config)
+    private Snac(CodecSessions sessions, string? encoderPath, string decoderPath, SnacConfig? config)
     {
         _sessions = sessions;
         _encoderPath = encoderPath;
@@ -116,7 +116,7 @@ public class SNAC : INeuralCodec<long[][]>
         try
         {
             _codeNames = ReadCodeNames();
-            _config = SNACConfig.Resolve(config, decoderPath, _codeNames.Count);
+            _config = SnacConfig.Resolve(config, decoderPath, _codeNames.Count);
         }
         catch
         {
@@ -195,7 +195,7 @@ public class SNAC : INeuralCodec<long[][]>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="codes"/> does not hold one non-empty array per level, or a code is outside 0
-    /// to <see cref="SNACConfig.CodebookSize"/> minus 1
+    /// to <see cref="SnacConfig.CodebookSize"/> minus 1
     /// </exception>
     public AudioResult Decode(long[][] codes)
     {

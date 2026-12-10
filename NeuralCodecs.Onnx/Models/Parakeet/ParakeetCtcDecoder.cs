@@ -23,7 +23,7 @@ internal static class ParakeetCtcDecoder
         int frames,
         int vocabSize,
         int blankId,
-        ParakeetCTCTokenizer tokenizer,
+        ParakeetCtcTokenizer tokenizer,
         ParakeetTranscriptionOptions options,
         double frameDuration,
         double duration)
@@ -337,7 +337,7 @@ internal static class ParakeetCtcDecoder
         int blankId,
         float[] logProbs,
         int vocabSize,
-        ParakeetCTCTokenizer tokenizer,
+        ParakeetCtcTokenizer tokenizer,
         double frameDuration,
         bool computeConfidence)
     {
@@ -358,10 +358,10 @@ internal static class ParakeetCtcDecoder
                 continue;
 
             var piece = tokenizer.GetTokenString(id) ?? string.Empty;
-            var startsWord = piece.StartsWith(ParakeetCTCTokenizer.SpacePrefix, StringComparison.Ordinal) || tokens.Count == 0;
+            var startsWord = piece.StartsWith(ParakeetCtcTokenizer.SpacePrefix, StringComparison.Ordinal) || tokens.Count == 0;
             tokens.Add(new TranscribedToken(
                 id,
-                piece.Replace(ParakeetCTCTokenizer.SpacePrefix, string.Empty, StringComparison.Ordinal),
+                piece.Replace(ParakeetCtcTokenizer.SpacePrefix, string.Empty, StringComparison.Ordinal),
                 startsWord,
                 start * frameDuration,
                 t * frameDuration,

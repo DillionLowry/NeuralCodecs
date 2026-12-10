@@ -20,18 +20,18 @@ internal static class AudioFeatureExtractor
     /// Computes the features of mono audio. Empty audio and audio holding NaN or infinity give
     /// zeros.
     /// </summary>
-    public static OuteTTSAudioFeatures ExtractFeatures(ReadOnlySpan<float> audio, int sampleRate)
+    public static OuteTtsAudioFeatures ExtractFeatures(ReadOnlySpan<float> audio, int sampleRate)
     {
         if (audio.IsEmpty)
-            return new OuteTTSAudioFeatures(0, 0, 0);
+            return new OuteTtsAudioFeatures(0, 0, 0);
 
         foreach (var sample in audio)
         {
             if (!float.IsFinite(sample))
-                return new OuteTTSAudioFeatures(0, 0, 0);
+                return new OuteTtsAudioFeatures(0, 0, 0);
         }
 
-        return new OuteTTSAudioFeatures(
+        return new OuteTtsAudioFeatures(
             Scale(Energy(audio)),
             Scale(SpectralCentroid(audio, sampleRate)),
             Scale(Pitch(audio, sampleRate)));

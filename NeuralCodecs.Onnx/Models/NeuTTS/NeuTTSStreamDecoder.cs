@@ -20,7 +20,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// chunk alone drops one frame (480 samples) per chunk and leaves larger jumps at the joins.
 /// </para>
 /// </remarks>
-internal sealed class NeuTTSStreamDecoder
+internal sealed class NeuTtsStreamDecoder
 {
     /// <summary>New frames per chunk (0.5 s). Upstream default.</summary>
     public const int FramesPerChunk = 25;
@@ -48,7 +48,7 @@ internal sealed class NeuTTSStreamDecoder
     /// Codes that precede the generated ones (the reference codes). They give the first chunk its
     /// lookback and are not decoded into the output.
     /// </param>
-    public NeuTTSStreamDecoder(NeuCodec decoder, ReadOnlySpan<long> context)
+    public NeuTtsStreamDecoder(NeuCodec decoder, ReadOnlySpan<long> context)
     {
         ArgumentNullException.ThrowIfNull(decoder);
         _decoder = decoder;

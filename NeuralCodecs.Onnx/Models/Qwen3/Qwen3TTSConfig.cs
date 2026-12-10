@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Configuration for Qwen3-TTS: model settings (token ids, codec tokens, languages, speakers, layer sizes) and the settings of its ONNX models. Qwen3-TTS is an autoregressive text-to-speech model with a 12.5 Hz audio tokenizer (16 codebooks) and a transformer talker.</summary>
 /// <remarks>The config.json of a model folder, written by python_tools/Qwen3/export_qwen3.py, holds both. Its export settings, such as <see cref="MaxBatch"/>, sit next to the model settings. A PyTorch checkpoint's config.json holds only the model settings. Use <see cref="Load(string)"/> for one folder, or <see cref="Load(string, string)"/> to take the model settings from another folder.</remarks>
-public class Qwen3TTSConfig
+public class Qwen3TtsConfig
 {
     /// <summary>File name of the config in a model folder and in a PyTorch checkpoint.</summary>
     public const string ConfigFileName = "config.json";
@@ -143,7 +143,7 @@ public class Qwen3TTSConfig
     /// Settings of the 0.6B model, for use without a config.json.
     /// </summary>
     [JsonIgnore]
-    public static Qwen3TTSConfig Default0b6 => new()
+    public static Qwen3TtsConfig Default0b6 => new()
     {
         SpeakerEncoder = SpeakerEncoderConfig.SpeakerEncoder0b6,
         Talker = TalkerConfig.Talker0b6
@@ -153,7 +153,7 @@ public class Qwen3TTSConfig
     /// Settings of the 1.7B model, for use without a config.json.
     /// </summary>
     [JsonIgnore]
-    public static Qwen3TTSConfig Default1b7 => new()
+    public static Qwen3TtsConfig Default1b7 => new()
     {
         SpeakerEncoder = SpeakerEncoderConfig.SpeakerEncoder1b7,
         Talker = TalkerConfig.Talker1b7
@@ -190,7 +190,7 @@ public class Qwen3TTSConfig
     /// <exception cref="FileNotFoundException">config.json does not exist</exception>
     /// <exception cref="InvalidOperationException">config.json could not be read</exception>
     /// <exception cref="ConfigurationException">The folder has no talker model, such as a PyTorch checkpoint</exception>
-    public static Qwen3TTSConfig Load(string modelDirectory)
+    public static Qwen3TtsConfig Load(string modelDirectory)
     {
         var config = ReadConfigJson(modelDirectory);
         if (!IsModelFolder(modelDirectory))
@@ -207,7 +207,7 @@ public class Qwen3TTSConfig
     /// <exception cref="FileNotFoundException">A config.json does not exist, or <paramref name="onnxDirectory"/> has no talker model</exception>
     /// <exception cref="InvalidOperationException">config.json could not be read</exception>
     /// <exception cref="ConfigurationException">The export settings are invalid or describe models of another model type or size</exception>
-    public static Qwen3TTSConfig Load(string modelDirectory, string onnxDirectory)
+    public static Qwen3TtsConfig Load(string modelDirectory, string onnxDirectory)
     {
         var config = ReadConfigJson(modelDirectory, onnxDirectory);
         if (!IsModelFolder(onnxDirectory))
@@ -235,7 +235,7 @@ public class Qwen3TTSConfig
     /// <param name="modelDirectory">Directory containing config.json</param>
     /// <exception cref="FileNotFoundException">config.json does not exist</exception>
     /// <exception cref="InvalidOperationException">config.json could not be read</exception>
-    internal static Qwen3TTSConfig ReadModelSettings(string modelDirectory) => ReadConfigJson(modelDirectory);
+    internal static Qwen3TtsConfig ReadModelSettings(string modelDirectory) => ReadConfigJson(modelDirectory);
 
     /// <summary>
     /// Returns whether <paramref name="directory"/> is a model folder, which holds the talker model.
@@ -243,15 +243,15 @@ public class Qwen3TTSConfig
     public static bool IsModelFolder(string directory) =>
         File.Exists(Path.Combine(directory, TalkerFile));
 
-    private static Qwen3TTSConfig ReadConfigJson(string modelDirectory) => ReadConfigJson(modelDirectory, modelDirectory);
+    private static Qwen3TtsConfig ReadConfigJson(string modelDirectory) => ReadConfigJson(modelDirectory, modelDirectory);
 
-    private static Qwen3TTSConfig ReadConfigJson(string modelDirectory, string onnxDirectory)
+    private static Qwen3TtsConfig ReadConfigJson(string modelDirectory, string onnxDirectory)
     {
         var configPath = Path.Combine(modelDirectory, ConfigFileName);
         if (!File.Exists(configPath))
             throw new FileNotFoundException($"config.json not found: {configPath}", configPath);
 
-        var config = JsonSerializer.Deserialize<Qwen3TTSConfig>(File.ReadAllText(configPath), _jsonOptions)
+        var config = JsonSerializer.Deserialize<Qwen3TtsConfig>(File.ReadAllText(configPath), _jsonOptions)
             ?? throw new InvalidOperationException($"Failed to deserialize {configPath}");
 
         config.ModelPath = modelDirectory;

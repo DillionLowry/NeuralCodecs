@@ -2,7 +2,7 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// A reference voice for Qwen3-TTS Base models: a mono recording and its transcript. Create one
-/// from a file with <see cref="Qwen3TTS.CreateVoice"/>.
+/// from a file with <see cref="Qwen3Tts.CreateVoice"/>.
 /// </summary>
 public sealed record Qwen3Voice
 {

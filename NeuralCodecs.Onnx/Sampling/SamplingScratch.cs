@@ -8,7 +8,7 @@ namespace NeuralCodecs.Onnx.Sampling
     /// Pre-allocated buffers for token sampling during generation.
     /// Maintains scaled logits, filter workspaces and token result arrays without per-step allocation.
     /// </summary>
-    public sealed class SamplingScratch : IDisposable
+    internal sealed class SamplingScratch : IDisposable
     {
         private OrtValue _scaledOrt;
         private int _capacityBV;

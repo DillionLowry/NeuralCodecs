@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Text
     /// BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs.
     /// Encodes UTF-8 text with GPT-2 style byte-level processing.
     /// </summary>
-    public partial class BpeTokenizer
+    internal partial class BpeTokenizer
     {
         private readonly Microsoft.ML.Tokenizers.BpeTokenizer _inner;
 
@@ -134,7 +134,7 @@ namespace NeuralCodecs.Onnx.Text
     /// <summary>
     /// Paths to the files of a byte-level BPE tokenizer.
     /// </summary>
-    public class TokenizerConfig
+    internal class TokenizerConfig
     {
         /// <summary>
         /// Path to the vocabulary JSON file.
@@ -155,7 +155,7 @@ namespace NeuralCodecs.Onnx.Text
     /// <summary>
     /// The parts of a Hugging Face tokenizer_config.json that <see cref="BpeTokenizer"/> reads.
     /// </summary>
-    public class TokenizerConfigFile
+    internal class TokenizerConfigFile
     {
         /// <summary>Whether a space is prepended to the input.</summary>
         [JsonPropertyName("add_prefix_space")]
@@ -169,7 +169,7 @@ namespace NeuralCodecs.Onnx.Text
     /// <summary>
     /// An entry of added_tokens_decoder in tokenizer_config.json.
     /// </summary>
-    public class AddedTokenInfo
+    internal class AddedTokenInfo
     {
         /// <summary>Token text.</summary>
         [JsonPropertyName("content")]

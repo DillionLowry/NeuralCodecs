@@ -125,7 +125,7 @@ internal class Program
                 new[] { "Default", "Voice Cloning", "Compare Settings" }
             ),
             "OuteTTS" => (
-                ExampleSettings.Current.OuteTTS.ModelDirectory,
+                ExampleSettings.Current.OuteTts.ModelDirectory,
                 new[] { "Default", "Speaker Cloning", "Custom Speaker", "Prompt Formatting" }
             ),
             "Maya1 TTS" => (
@@ -133,7 +133,7 @@ internal class Program
                 new[] { "Default", "Voice Description", "Custom Parameters", "Long-form" }
             ),
             "NeuTTS" => (
-                ExampleSettings.Current.NeuTTS.ModelDirectory,
+                ExampleSettings.Current.NeuTts.ModelDirectory,
                 new[] { "Default" }
             ),
             "Qwen3 TTS" => (
@@ -149,7 +149,7 @@ internal class Program
                 new[] { "Default", "Custom Options", "Batch Processing" }
             ),
             "DAC (Audio Codec)" => (
-                ExampleSettings.Current.DAC.ModelDirectory,
+                ExampleSettings.Current.Dac.ModelDirectory,
                 new[] { "16kHz", "24kHz", "44.1kHz", "Speech", "All variants" }
             ),
             "Mimi (Audio Codec)" => (
@@ -224,16 +224,16 @@ internal class Program
                 switch (config)
                 {
                     case "Speaker Cloning":
-                        await OuteTTSExample.RunSpeakerCloningAsync(modelPath);
+                        await OuteTtsExample.RunSpeakerCloningAsync(modelPath);
                         break;
                     case "Custom Speaker":
-                        await OuteTTSExample.RunCustomSpeakerAsync(modelPath);
+                        await OuteTtsExample.RunCustomSpeakerAsync(modelPath);
                         break;
                     case "Prompt Formatting":
-                        await OuteTTSExample.RunPromptFormattingTestAsync(modelPath);
+                        await OuteTtsExample.RunPromptFormattingTestAsync(modelPath);
                         break;
                     default:
-                        await OuteTTSExample.RunBasicGenerationAsync(modelPath);
+                        await OuteTtsExample.RunBasicGenerationAsync(modelPath);
                         break;
                 }
                 break;
@@ -257,7 +257,7 @@ internal class Program
                 break;
 
             case "NeuTTS":
-                await NeuTTSExample.RunExamplesAsync(modelPath);
+                await NeuTtsExample.RunExamplesAsync(modelPath);
                 break;
 
             case "Qwen3 TTS":
@@ -304,17 +304,17 @@ internal class Program
                 if (config == "All variants")
                 {
                     var audio = ExampleSettings.Current.Audio;
-                    await DACExample.RunAllVariantsAsync([audio.InputPath, audio.SpeechSamplePath],
+                    await DacExample.RunAllVariantsAsync([audio.InputPath, audio.SpeechSamplePath],
                         Path.Combine("output", "dac"), useGpu: true);
                     break;
                 }
 
                 // The default path is the 16 kHz export, so each variant uses its own directory.
                 // A custom path is used as given. Both read the config from the export's config.json.
-                var dacDirectory = modelPath == ExampleSettings.Current.DAC.ModelDirectory
-                    ? DACExample.VariantDirectory(config)
+                var dacDirectory = modelPath == ExampleSettings.Current.Dac.ModelDirectory
+                    ? DacExample.VariantDirectory(config)
                     : modelPath;
-                await DACExample.RunDACExampleAsync(dacDirectory, outputAudioPath: $"output_dac_{config}.wav");
+                await DacExample.RunDacExampleAsync(dacDirectory, outputAudioPath: $"output_dac_{config}.wav");
                 break;
 
             case "Mimi (Audio Codec)":
@@ -417,7 +417,7 @@ internal class Program
             return 2;
         }
 
-        await DACExample.RunAllVariantsAsync(inputs, Path.GetFullPath(output ?? Path.Combine("output", "dac")), device != "cpu");
+        await DacExample.RunAllVariantsAsync(inputs, Path.GetFullPath(output ?? Path.Combine("output", "dac")), device != "cpu");
         return 0;
     }
 
@@ -430,12 +430,12 @@ internal class Program
         var tests = new List<(string name, string modelPath, Func<string, Task> action)>
         {
             ("Chatterbox", ExampleSettings.Current.Chatterbox.ModelDirectory, p => ChatterboxExample.RunBasicInference(p)),
-            ("OuteTTS", ExampleSettings.Current.OuteTTS.ModelDirectory, p => OuteTTSExample.RunBasicGenerationAsync(p)),
+            ("OuteTTS", ExampleSettings.Current.OuteTts.ModelDirectory, p => OuteTtsExample.RunBasicGenerationAsync(p)),
             ("Maya1", ExampleSettings.Current.Maya1.ModelDirectory, p => Maya1Example.RunBasicGenerationAsync(p)),
-            ("NeuTTS", ExampleSettings.Current.NeuTTS.ModelDirectory, p => NeuTTSExample.RunExamplesAsync(p)),
+            ("NeuTTS", ExampleSettings.Current.NeuTts.ModelDirectory, p => NeuTtsExample.RunExamplesAsync(p)),
             ("Parakeet", ExampleSettings.Current.Parakeet.ModelPath, p => ParakeetExample.BasicTranscriptionExampleAsync(p)),
             ("Supertonic", ExampleSettings.Current.Supertonic.ModelDirectory, p => SupertonicExample.RunBasicGenerationAsync(p)),
-            ("DAC", ExampleSettings.Current.DAC.ModelDirectory, p => DACExample.RunDACExampleAsync(p)),
+            ("DAC", ExampleSettings.Current.Dac.ModelDirectory, p => DacExample.RunDacExampleAsync(p)),
             ("Mimi", ExampleSettings.Current.Mimi.ModelDirectory, p => MimiExample.RunBasicExampleAsync(p)),
             ("NeMo Nano", ExampleSettings.Current.NeMoNano.ModelDirectory, p => NeMoNanoExample.RunFullPipelineAsync(p)),
         };

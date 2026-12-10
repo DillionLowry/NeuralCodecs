@@ -3,9 +3,9 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// How <see cref="OuteTTS.Generate"/> splits the text.
+/// How <see cref="OuteTts.Generate"/> splits the text.
 /// </summary>
-public enum OuteTTSGenerationType
+public enum OuteTtsGenerationType
 {
     /// <summary>The whole text in one pass, for shorter texts.</summary>
     Regular,
@@ -14,23 +14,23 @@ public enum OuteTTSGenerationType
     Chunked,
 
     /// <summary>
-    /// Sentence groups generated at the same time, up to <see cref="OuteTTSGenerationOptions.MaxBatchSize"/>.
+    /// Sentence groups generated at the same time, up to <see cref="OuteTtsGenerationOptions.MaxBatchSize"/>.
     /// </summary>
     Batch
 }
 
 /// <summary>
 /// Per-call OuteTTS settings. A null value uses the model default in
-/// <see cref="OuteTTS.DefaultOptions"/>: temperature 0.4, top-k 40, top-p 0.9, min-p 0.05 and
+/// <see cref="OuteTts.DefaultOptions"/>: temperature 0.4, top-k 40, top-p 0.9, min-p 0.05 and
 /// repetition penalty 1.1 over the last 64 tokens, from the OuteTTS model card.
 /// </summary>
-public sealed record OuteTTSGenerationOptions : SamplingOptions
+public sealed record OuteTtsGenerationOptions : SamplingOptions
 {
     /// <summary>
     /// Speaker profile for voice cloning. Default: null, the model's own voice. An
-    /// empty profile, such as <see cref="OuteTTSSpeakerProfile.None"/>, does the same.
+    /// empty profile, such as <see cref="OuteTtsSpeakerProfile.None"/>, does the same.
     /// </summary>
-    public OuteTTSSpeakerProfile? Speaker { get; init; }
+    public OuteTtsSpeakerProfile? Speaker { get; init; }
 
     /// <summary>
     /// Most tokens generated after the prompt, about 150 per second of audio. The prompt and the
@@ -72,11 +72,11 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     /// </remarks>
     public int? RepetitionPenaltyRange { get; init; }
 
-    /// <summary>How the text is split. Default: <see cref="OuteTTSGenerationType.Regular"/>.</summary>
-    public OuteTTSGenerationType? GenerationType { get; init; }
+    /// <summary>How the text is split. Default: <see cref="OuteTtsGenerationType.Regular"/>.</summary>
+    public OuteTtsGenerationType? GenerationType { get; init; }
 
     /// <summary>
-    /// Number of text chunks that <see cref="OuteTTSGenerationType.Batch"/> generates at the same
+    /// Number of text chunks that <see cref="OuteTtsGenerationType.Batch"/> generates at the same
     /// time. Default: 4. Each running chunk holds its own KV cache, about 256 MB at 7000 tokens
     /// with the 1B fp16 export. On an RTX 3090, throughput rose from 190 tokens/s with one chunk
     /// to 219 with four, and did not rise further with 8 or 16.
@@ -107,11 +107,11 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     public bool? ApplyPostProcessing { get; init; }
 
     /// <summary>Creates options with every value unset.</summary>
-    public OuteTTSGenerationOptions()
+    public OuteTtsGenerationOptions()
     {
     }
 
-    private OuteTTSGenerationOptions(OuteTTSGenerationOptions options, OuteTTSGenerationOptions defaults)
+    private OuteTtsGenerationOptions(OuteTtsGenerationOptions options, OuteTtsGenerationOptions defaults)
         : base(options, defaults)
     {
         Speaker = options.Speaker ?? defaults.Speaker;
@@ -127,7 +127,7 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     }
 
     /// <summary>The defaults of every OuteTTS model.</summary>
-    internal static OuteTTSGenerationOptions ModelDefaults { get; } = new()
+    internal static OuteTtsGenerationOptions ModelDefaults { get; } = new()
     {
         Temperature = 0.4f,
         TopK = 40,
@@ -138,13 +138,13 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
         MinNewTokens = 0,
         MinP = 0.05f,
         RepetitionPenaltyRange = 64,
-        GenerationType = OuteTTSGenerationType.Regular,
+        GenerationType = OuteTtsGenerationType.Regular,
         MaxBatchSize = 4,
         ApplyPostProcessing = true
     };
 
     /// <summary>Returns these options with each unset value taken from <paramref name="defaults"/>.</summary>
-    internal OuteTTSGenerationOptions WithDefaults(OuteTTSGenerationOptions defaults) => new(this, defaults);
+    internal OuteTtsGenerationOptions WithDefaults(OuteTtsGenerationOptions defaults) => new(this, defaults);
 
     /// <summary>
     /// Whether these merged options need the C# sampler: min-p or a windowed repetition penalty is set.
@@ -176,7 +176,7 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     }
 
     /// <summary>Temperature 0.6, repetition penalty 1.15 and at most 4000 new tokens.</summary>
-    public static OuteTTSGenerationOptions Fast => new()
+    public static OuteTtsGenerationOptions Fast => new()
     {
         Temperature = 0.6f,
         RepetitionPenalty = 1.15f,
@@ -184,7 +184,7 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     };
 
     /// <summary>Temperature 0.3, repetition penalty 1.05, top-p 0.95 and at most 6000 new tokens.</summary>
-    public static OuteTTSGenerationOptions HighQuality => new()
+    public static OuteTtsGenerationOptions HighQuality => new()
     {
         Temperature = 0.3f,
         RepetitionPenalty = 1.05f,
@@ -196,7 +196,7 @@ public sealed record OuteTTSGenerationOptions : SamplingOptions
     /// Options for speaking with a cloned voice: the default sampling and at most 5000 new tokens.
     /// Set <see cref="Speaker"/> to the speaker profile.
     /// </summary>
-    public static OuteTTSGenerationOptions VoiceCloning => new()
+    public static OuteTtsGenerationOptions VoiceCloning => new()
     {
         Temperature = 0.4f,
         RepetitionPenalty = 1.1f,

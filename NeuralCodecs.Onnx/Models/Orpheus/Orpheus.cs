@@ -19,7 +19,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
     private readonly int[] _endTokenIds;
-    private readonly SNAC _decoder;
+    private readonly Snac _decoder;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
     private readonly LifetimeGuard _lifetime = new(typeof(Orpheus));
@@ -54,7 +54,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             CheckPromptTokens(_tokenizer);
-            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, runtimeOptions);
+            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {
@@ -88,7 +88,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             CheckPromptTokens(_tokenizer);
-            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, runtimeOptions);
+            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {
@@ -108,7 +108,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the model nor the decoder is disposed, and the caller still owns both.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="decoder"/> is null</exception>
     /// <exception cref="LoadException">The tokenizer cannot be created from the model, or it does not encode the prompt template markers as single tokens</exception>
-    public Orpheus(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
+    public Orpheus(Model model, Snac decoder, bool ownsModel = true, bool ownsDecoder = true)
     {
         if (model is null)
             throw new ArgumentNullException(nameof(model));
@@ -367,7 +367,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <returns>The tokens <see cref="GenerateTokens"/> returns, including a final <see cref="OrpheusGenerationOptions.StopTokenId"/>, yielded as they are generated</returns>
     /// <remarks>With beam search the beams change until the search ends, so the tokens of the best sequence are yielded after generation.</remarks>
     /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
-    public IAsyncEnumerable<long> GenerateTokensAsync(
+    public IAsyncEnumerable<long> GenerateTokensStreamAsync(
         string text,
         OrpheusGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
@@ -642,7 +642,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             serviceKey is not null ? null :
             serviceType == typeof(Model) ? _model :
             serviceType == typeof(Tokenizer) ? _tokenizer :
-            serviceType == typeof(SNAC) ? _decoder :
+            serviceType == typeof(Snac) ? _decoder :
             serviceType?.IsInstanceOfType(this) is true ? this :
             null;
     }

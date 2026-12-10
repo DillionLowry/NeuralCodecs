@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Audio processing of <c>DacInterface</c> in outetts 0.4.4: loudness normalization of encoder
 /// input and decoder output, and the fades applied to each decoded piece.
 /// </summary>
-internal static class OuteTTSAudio
+internal static class OuteTtsAudio
 {
     /// <summary>Sample rate of the DAC speech codec.</summary>
     public const int SampleRate = 24000;
