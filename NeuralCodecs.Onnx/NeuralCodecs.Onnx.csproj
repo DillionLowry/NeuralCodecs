@@ -25,12 +25,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="WIP\**" />
-    <EmbeddedResource Remove="WIP\**" />
-    <None Remove="WIP\**" />
-  </ItemGroup>
-
-  <ItemGroup>
 	<EmbeddedResource Include="Models\OuteTTS\default-speaker.json" />
 	<EmbeddedResource Include="Models\OmniVoice\omnivoice_languages.json" />
   </ItemGroup>

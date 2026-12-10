@@ -406,6 +406,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
     /// <exception cref="InvalidOperationException">The options set no voice, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>
     /// <exception cref="CodecException">ONNX Runtime GenAI failed</exception>
+    /// <param name="text">Text to speak</param>
+    /// <param name="options">Generation options with the voice</param>
     /// <param name="cancellationToken">Checked between generated tokens</param>
     public long[] GenerateTokens(string text, NeuTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {

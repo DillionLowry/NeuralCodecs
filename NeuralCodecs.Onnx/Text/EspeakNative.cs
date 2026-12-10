@@ -68,13 +68,13 @@ internal static unsafe class EspeakNative
         }
 
         libraryPath = null;
-        foreach (var name in new[] { "libespeak-ng", "espeak-ng", "libespeak-ng.so.1" })
+        foreach (var name in new[] { "libespeak-ng", "espeak-ng", "libespeak-ng.so.1", "libespeak-ng.1.dylib" })
         {
             if (NativeLibrary.TryLoad(name, typeof(EspeakNative).Assembly, null, out var handle))
                 return handle;
         }
 
-        throw new DllNotFoundException("espeak-ng was not found. Install it or set EspeakConfig.LibPath.");
+        throw new DllNotFoundException("espeak-ng was not found. Install it (Windows installer, `apt install espeak-ng libespeak-ng1`, or `brew install espeak-ng`) or set EspeakConfig.LibPath.");
     }
 
     public static int Initialize(int output, int bufferLength, string? path, int options)

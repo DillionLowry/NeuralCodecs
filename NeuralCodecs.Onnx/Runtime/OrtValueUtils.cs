@@ -59,11 +59,11 @@ internal static class OrtValueUtils
         return ortValue.GetTensorDataAsSpan<T>();
     }
 
-    /// <summary>Gets the data of an OrtValue tensor as a <c>Memory&lt;T&gt;</c>. This copies the data. For zero-copy access, use <see cref="GetTensorSpan"/> instead.</summary>
+    /// <summary>Gets the data of an OrtValue tensor as a <c>Memory&lt;T&gt;</c>. This copies the data. For zero-copy access, use <see cref="GetTensorSpan{T}"/> instead.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
     /// <returns>Memory holding a copy of the tensor data</returns>
-    /// <remarks>Allocates a new array and copies the data. For zero-copy access, prefer <see cref="GetTensorSpan"/> or <see cref="GetTensorDataAsSpan"/> for reads, or <see cref="GetTensorMutableDataAsSpan"/> for writes.</remarks>
+    /// <remarks>Allocates a new array and copies the data. For zero-copy access, prefer <see cref="GetTensorSpan{T}"/> or <see cref="OrtValue.GetTensorDataAsSpan{T}"/> for reads, or <see cref="OrtValue.GetTensorMutableDataAsSpan{T}"/> for writes.</remarks>
     public static Memory<T> GetTensorMemory<T>(this OrtValue ortValue) where T : unmanaged
     {
         var span = ortValue.GetTensorDataAsSpan<T>();
@@ -112,7 +112,7 @@ internal static class OrtValueUtils
         return typeInfo.ElementDataType;
     }
 
-    /// <summary>Converts an OrtValue tensor to a managed array, copying the data. Use <see cref="GetTensorSpan"/> for zero-copy access when possible.</summary>
+    /// <summary>Converts an OrtValue tensor to a managed array, copying the data. Use <see cref="GetTensorSpan{T}"/> for zero-copy access when possible.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
     /// <returns>Array copy of the tensor data</returns>
