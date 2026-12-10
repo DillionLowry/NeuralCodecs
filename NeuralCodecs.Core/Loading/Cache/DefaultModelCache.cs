@@ -248,7 +248,7 @@ namespace NeuralCodecs.Core.Loading.Cache
                     var path = Path.Combine(Path.GetDirectoryName(metaPath)!, file.Path);
                     if (!File.Exists(path))
                     {
-                        Console.WriteLine($"File not found: {path}");
+                        System.Diagnostics.Trace.WriteLine($"File not found: {path}");
                         return null;
                     }
                 }
@@ -257,7 +257,7 @@ namespace NeuralCodecs.Core.Loading.Cache
             }
             catch
             {
-                Console.WriteLine($"Failed to read cache metadata: {metaPath}");
+                System.Diagnostics.Trace.WriteLine($"Failed to read cache metadata: {metaPath}");
                 return null;
             }
         }

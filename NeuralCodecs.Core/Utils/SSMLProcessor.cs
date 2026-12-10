@@ -56,7 +56,7 @@ namespace NeuralCodecs.Core.Utils
             }
             catch (XmlException ex)
             {
-                Console.WriteLine($"Error parsing SSML: {ex.Message}");
+                System.Diagnostics.Trace.WriteLine($"Error parsing SSML: {ex.Message}");
                 // Fall back to treating the input as plain text
                 return (ssmlText, parameters);
             }
