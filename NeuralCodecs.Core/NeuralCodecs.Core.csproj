@@ -16,8 +16,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Utils\AudioProcessor.cs" />
-    <Compile Remove="Utils\TensorUtils.cs" />
   </ItemGroup>
 
 	<ItemGroup>

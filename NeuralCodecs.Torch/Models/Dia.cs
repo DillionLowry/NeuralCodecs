@@ -34,7 +34,6 @@ using System.Diagnostics;
 using System.Text;
 using TorchSharp;
 using static TorchSharp.torch;
-using AudioUtils = NeuralCodecs.Torch.Modules.Dia.AudioUtils;
 
 namespace NeuralCodecs.Torch.Models;
 
@@ -397,13 +396,13 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
             }
         }
 
-        (Tensor t_idx_BxTxC, Tensor indices_BTCx3) delayPrecomp = AudioUtils.BuildDelayIndices(
+        (Tensor t_idx_BxTxC, Tensor indices_BTCx3) delayPrecomp = DiaAudioUtils.BuildDelayIndices(
                 B: batch,
                 T: (int)maxlength,
                 C: numChannels,
                 delayPattern: delayPattern);
 
-        var delayedBatch = AudioUtils.ApplyAudioDelay(
+        var delayedBatch = DiaAudioUtils.ApplyAudioDelay(
             audio_BxTxC: prefill,
             padValue: -1,
             bosValue: audioBosValue,
@@ -1075,7 +1074,7 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
         using (var scope = torch.NewDisposeScope())
         {
             // Build indices to undo the channel delays
-            var revertPrecomp = AudioUtils.BuildRevertIndices(
+            var revertPrecomp = DiaAudioUtils.BuildRevertIndices(
                 B: batchSize,
                 T: sequenceLength,
                 C: numChannels,
@@ -1083,7 +1082,7 @@ public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
             );
 
             // Apply the revert operation to undo delays
-            var unmaskedCodebook = AudioUtils.RevertAudioDelay(
+            var unmaskedCodebook = DiaAudioUtils.RevertAudioDelay(
                 audio_BxTxC: generatedCodes,
                 padValue: audioPadValue,
                 precomp: revertPrecomp,

@@ -5,7 +5,7 @@ namespace NeuralCodecs.Torch.Modules.Dia;
 /// <summary>
 /// Utility methods for audio processing in the Dia model.
 /// </summary>
-public static class AudioUtils
+public static class DiaAudioUtils
 {
     /// <summary>
     /// Precompute (t_idx_BxTxC, indices_BTCx3) so that out[t, c] = in[t - delay[c], c].
