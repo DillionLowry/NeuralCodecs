@@ -8,8 +8,6 @@
   </PropertyGroup>
 	
   <ItemGroup>
-    <Compile Remove="ChatterboxTtsTest.cs" />
-    <Compile Remove="origNeuTTSExample.cs" />
   </ItemGroup>
 
   <ItemGroup>
