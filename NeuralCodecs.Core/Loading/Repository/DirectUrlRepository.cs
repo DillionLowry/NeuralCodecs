@@ -289,7 +289,7 @@ namespace NeuralCodecs.Core.Loading.Repository
                     if (!File.Exists(configPath))
                     {
                         // Config is optional for direct downloads
-                        Console.WriteLine("No configuration file found for the downloaded model");
+                        System.Diagnostics.Trace.WriteLine("No configuration file found for the downloaded model");
                     }
                 }
             }
