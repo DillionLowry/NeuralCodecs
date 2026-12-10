@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// Audio features for OuteTTS voice synthesis. Values are in the 0 to 100 range.
 /// </summary>
-public struct OuteTTSAudioFeatures
+public struct OuteTtsAudioFeatures
 {
     /// <summary>
     /// Loudness, from 0 to 100.
@@ -28,7 +28,7 @@ public struct OuteTTSAudioFeatures
     /// <summary>
     /// Creates features from values from 0 to 100.
     /// </summary>
-    public OuteTTSAudioFeatures(int energy, int spectralCentroid, int pitch)
+    public OuteTtsAudioFeatures(int energy, int spectralCentroid, int pitch)
     {
         Energy = energy;
         SpectralCentroid = spectralCentroid;

@@ -16,14 +16,14 @@ namespace NeuralCodecs.Onnx.Models;
 /// Safe for concurrent use. Calls share the inference sessions and create their own I/O bindings.
 /// <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
 /// </remarks>
-public partial class DAC : INeuralCodec<AudioCodes>
+public partial class Dac : INeuralCodec<AudioCodes>
 {
-    private readonly DACConfig _config;
+    private readonly DacConfig _config;
 
     /// <summary>
     /// Gets the configuration the codec was created with.
     /// </summary>
-    public DACConfig Config => _config;
+    public DacConfig Config => _config;
 
     /// <summary>
     /// Gets the sample rate in Hz of the audio the codec takes and returns.
@@ -46,7 +46,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     private const string DECODER_OUTPUT_NAME = "audio_values";
 
     private readonly CodecSessions _sessions;
-    private readonly LifetimeGuard _lifetime = new(typeof(DAC));
+    private readonly LifetimeGuard _lifetime = new(typeof(Dac));
 
     /// <summary>
     /// Initializes a DAC codec with both encoder and decoder.
@@ -65,7 +65,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <exception cref="LoadException">
     /// A model file is missing or cannot be loaded, or the config does not match the model
     /// </exception>
-    public DAC(string encoderPath, string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public Dac(string encoderPath, string decoderPath, DacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("DAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), decoderPath, config)
     {
     }
@@ -90,17 +90,17 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <exception cref="LoadException">
     /// The model file is missing or cannot be loaded, or the config does not match the model
     /// </exception>
-    public DAC(string decoderPath, DACConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public Dac(string decoderPath, DacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions), decoderPath, config)
     {
     }
 
-    private DAC(CodecSessions sessions, string decoderPath, DACConfig? config)
+    private Dac(CodecSessions sessions, string decoderPath, DacConfig? config)
     {
         _sessions = sessions;
         try
         {
-            _config = DACConfig.Resolve(
+            _config = DacConfig.Resolve(
                 config, decoderPath, sessions.ReadCodebookCount(DECODER_INPUT_NAME, ENCODER_OUTPUT_NAME, decoderPath));
         }
         catch
@@ -119,7 +119,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// Encodes audio to host codes shaped [codebooks, frames].
     /// </summary>
     /// <remarks>
-    /// Audio is zero-padded to a whole number of <see cref="DACConfig.HopLength"/> frames, as
+    /// Audio is zero-padded to a whole number of <see cref="DacConfig.HopLength"/> frames, as
     /// upstream DAC does, so a partial last frame is encoded rather than dropped.
     /// </remarks>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
@@ -138,8 +138,8 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="codes">Codes shaped [codebooks, frames]</param>
     /// <returns>
-    /// Decoded audio at <see cref="SampleRate"/>, <see cref="DACConfig.DecodedLength"/> samples
-    /// long. That is 8 samples fewer than frames * <see cref="DACConfig.HopLength"/> for the 16 and
+    /// Decoded audio at <see cref="SampleRate"/>, <see cref="DacConfig.DecodedLength"/> samples
+    /// long. That is 8 samples fewer than frames * <see cref="DacConfig.HopLength"/> for the 16 and
     /// 24 kHz exports
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
@@ -195,7 +195,7 @@ public partial class DAC : INeuralCodec<AudioCodes>
     /// <remarks>
     /// The result matches the input length. The decoder output is trimmed as upstream does. When it
     /// is shorter, by up to 8 samples for input within 8 samples of a whole frame (see <see
-    /// cref="DACConfig.DecodedLength"/>), the missing tail is zero.
+    /// cref="DacConfig.DecodedLength"/>), the missing tail is zero.
     /// </remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {

@@ -11,7 +11,7 @@ namespace NeuralCodecs.Onnx.Utils;
 /// Result from a batch generation operation.
 /// </summary>
 /// <typeparam name="TOutput">The output type.</typeparam>
-public class BatchGenerationResult<TOutput>
+internal class BatchGenerationResult<TOutput>
 {
     public required TOutput Output { get; init; }
 
@@ -28,7 +28,7 @@ public class BatchGenerationResult<TOutput>
 /// </summary>
 /// <typeparam name="TInput">Input prompt type (typically string).</typeparam>
 /// <typeparam name="TOutput">Output type (typically string tokens or audio codes).</typeparam>
-public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
+internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
 {
     private readonly SemaphoreSlim _semaphore;
     private bool _disposed = false;
@@ -157,7 +157,7 @@ public abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
 /// <summary>
 /// Intermediate text result that precedes audio decoding.
 /// </summary>
-public class TextBatchResult
+internal class TextBatchResult
 {
     /// <summary>
     /// The generated text containing audio tokens.

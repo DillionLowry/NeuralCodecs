@@ -2,13 +2,13 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Per-call Qwen3-TTS settings. A null value uses the model default, shown in <see cref="Qwen3TTS.DefaultOptions"/>: temperature 0.9, top-k 50, top-p 1, repetition penalty 1.05, and sampling on, for the talker and the sub-talker alike.</summary>
+/// <summary>Per-call Qwen3-TTS settings. A null value uses the model default, shown in <see cref="Qwen3Tts.DefaultOptions"/>: temperature 0.9, top-k 50, top-p 1, repetition penalty 1.05, and sampling on, for the talker and the sub-talker alike.</summary>
 /// <remarks>The voice comes from one of <see cref="Speaker"/> (CustomVoice models), <see cref="Instruct"/> (VoiceDesign and CustomVoice models) or <see cref="Voice"/> (Base models). Options the loaded model type cannot honor are rejected when generation starts.</remarks>
 public sealed record Qwen3GenerationOptions : SamplingOptions
 {
     /// <summary>
     /// Reference voice to clone. Requires a Base model. Create one with <see
-    /// cref="Qwen3TTS.CreateVoice"/>. Default: null.
+    /// cref="Qwen3Tts.CreateVoice"/>. Default: null.
     /// </summary>
     public Qwen3Voice? Voice { get; init; }
 
@@ -32,14 +32,14 @@ public sealed record Qwen3GenerationOptions : SamplingOptions
 
     /// <summary>
     /// Sampling of the sub-talker, which predicts the remaining code groups of each frame. Unset
-    /// values use the defaults in <see cref="Qwen3TTS.DefaultOptions"/>.
+    /// values use the defaults in <see cref="Qwen3Tts.DefaultOptions"/>.
     /// </summary>
     public Qwen3SubtalkerOptions? Subtalker { get; init; }
 
     /// <summary>
-    /// Chunking of <see cref="Qwen3TTS.GenerateStreaming"/> and <see
-    /// cref="Qwen3TTS.GenerateStreamAsync"/>. Unset values use the defaults in <see
-    /// cref="Qwen3TTS.DefaultOptions"/>.
+    /// Chunking of <see cref="Qwen3Tts.GenerateStream"/> and <see
+    /// cref="Qwen3Tts.GenerateStreamAsync"/>. Unset values use the defaults in <see
+    /// cref="Qwen3Tts.DefaultOptions"/>.
     /// </summary>
     public Qwen3StreamingSettings? Streaming { get; init; }
 
@@ -154,8 +154,8 @@ public sealed record Qwen3StreamingSettings
     public int? OverlapFrames { get; init; }
 
     /// <summary>
-    /// Whether <see cref="Qwen3TTS.GenerateStreaming"/> decodes each chunk to audio. False yields
-    /// only the codes. <see cref="Qwen3TTS.GenerateStreamAsync"/> always decodes and rejects false.
+    /// Whether <see cref="Qwen3Tts.GenerateStream"/> decodes each chunk to audio. False yields
+    /// only the codes. <see cref="Qwen3Tts.GenerateStreamAsync"/> always decodes and rejects false.
     /// Default: true.
     /// </summary>
     public bool? DecodeChunks { get; init; }
@@ -189,7 +189,7 @@ public sealed record Qwen3StreamingSettings
 }
 
 /// <summary>
-/// One item of <see cref="Qwen3TTS.GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/>.
+/// One item of <see cref="Qwen3Tts.GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/>.
 /// </summary>
 /// <param name="Text">Text to speak.</param>
 /// <param name="Options">Settings of this item. Null uses the model defaults.</param>

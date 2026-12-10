@@ -398,7 +398,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     /// There are no texts, no voice style is set, or its batch size differs from the number of texts.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
-    public AudioResult[] GenerateBatch(
+    public IReadOnlyList<AudioResult> GenerateBatch(
         IReadOnlyList<string> texts,
         SupertonicGenerationOptions? options = null,
         CancellationToken cancellationToken = default)

@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Text;
 /// Utilities for chunking text for batch TTS processing.
 /// Based on the Python OuteTTS chunking implementation.
 /// </summary>
-public static partial class TextChunker
+internal static partial class TextChunker
 {
     /// <summary>
     /// Maximum chunk size in characters (approximate).

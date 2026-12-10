@@ -5,10 +5,10 @@ using System.Text.Json.Serialization;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Describes a SNAC (Multi-Scale Neural Audio Codec) export. <see cref="SNAC"/> reads it from the
+/// Describes a SNAC (Multi-Scale Neural Audio Codec) export. <see cref="Snac"/> reads it from the
 /// export's <c>config.json</c>, so it is only needed for an export without one.
 /// </summary>
-public sealed record SNACConfig
+public sealed record SnacConfig
 {
     /// <summary>
     /// Sample rate in Hz of the audio the codec takes and returns.
@@ -31,17 +31,17 @@ public sealed record SNACConfig
     /// <summary>
     /// hubertsiuzdak/snac_44khz: four levels.
     /// </summary>
-    public static SNACConfig SNAC44kHz => new();
+    public static SnacConfig Snac44kHz => new();
 
     /// <summary>
     /// hubertsiuzdak/snac_32khz: four levels.
     /// </summary>
-    public static SNACConfig SNAC32kHz => new() { SampleRate = 32000 };
+    public static SnacConfig Snac32kHz => new() { SampleRate = 32000 };
 
     /// <summary>
     /// hubertsiuzdak/snac_24khz: three levels, used by Orpheus and Maya1.
     /// </summary>
-    public static SNACConfig SNAC24kHz => new() { SampleRate = 24000, VQStrides = [4, 2, 1] };
+    public static SnacConfig Snac24kHz => new() { SampleRate = 24000, VQStrides = [4, 2, 1] };
 
     /// <summary>
     /// Reads a SNAC <c>config.json</c>.
@@ -49,9 +49,9 @@ public sealed record SNACConfig
     /// <exception cref="ConfigurationException">
     /// The file cannot be read or parsed, or its values are invalid.
     /// </exception>
-    public static SNACConfig FromFile(string path)
+    public static SnacConfig FromFile(string path)
     {
-        var config = ModelConfigFile.Read<SNACConfig>(path);
+        var config = ModelConfigFile.Read<SnacConfig>(path);
         config.Validate();
         return config;
     }
@@ -74,7 +74,7 @@ public sealed record SNACConfig
     /// Returns <paramref name="config"/>, else the config.json next to the decoder, else the preset
     /// for the model's level count. The result is checked against that count.
     /// </summary>
-    internal static SNACConfig Resolve(SNACConfig? config, string decoderPath, int levels)
+    internal static SnacConfig Resolve(SnacConfig? config, string decoderPath, int levels)
     {
         try
         {
@@ -86,7 +86,7 @@ public sealed record SNACConfig
         }
     }
 
-    private static SNACConfig ResolveCore(SNACConfig? config, string decoderPath, int levels)
+    private static SnacConfig ResolveCore(SnacConfig? config, string decoderPath, int levels)
     {
         string source;
         if (config is not null)
@@ -104,10 +104,10 @@ public sealed record SNACConfig
             // 32 kHz and 44.1 kHz both have four levels. Only 44.1 kHz is published as ONNX.
             return levels switch
             {
-                3 => SNAC24kHz,
-                4 => SNAC44kHz,
+                3 => Snac24kHz,
+                4 => Snac44kHz,
                 _ => throw new LoadException(
-                    $"The SNAC export has no config.json and {levels} code levels, which matches no preset. Pass a SNACConfig.",
+                    $"The SNAC export has no config.json and {levels} code levels, which matches no preset. Pass a SnacConfig.",
                     "SNAC", decoderPath)
             };
         }

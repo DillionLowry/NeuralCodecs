@@ -33,7 +33,7 @@ internal sealed class Qwen3GenerationScheduler : IDisposable
 
         lock (_lock)
         {
-            ObjectDisposedException.ThrowIf(_stopped, typeof(Qwen3TTS));
+            ObjectDisposedException.ThrowIf(_stopped, typeof(Qwen3Tts));
             foreach (var job in jobs)
                 _pending.Enqueue(job);
             if (_worker is null)
@@ -72,7 +72,7 @@ internal sealed class Qwen3GenerationScheduler : IDisposable
             catch (Exception ex)
             {
                 Exception error = _shutdown.IsCancellationRequested
-                    ? new ObjectDisposedException(nameof(Qwen3TTS), "The model was disposed during generation.")
+                    ? new ObjectDisposedException(nameof(Qwen3Tts), "The model was disposed during generation.")
                     : ex;
                 foreach (var job in batch)
                     job.Fail(error);
@@ -137,7 +137,7 @@ internal sealed class Qwen3GenerationScheduler : IDisposable
             Monitor.Pulse(_lock);
         }
 
-        var error = new ObjectDisposedException(nameof(Qwen3TTS), "The model was disposed before the sequence ran.");
+        var error = new ObjectDisposedException(nameof(Qwen3Tts), "The model was disposed before the sequence ran.");
         foreach (var job in pending)
             job.Fail(error);
         _shutdown.Cancel();

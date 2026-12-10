@@ -99,7 +99,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// </summary>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
-    public string Transcribe(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default) =>
+    public Transcription Transcribe(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default) =>
         Transcribe(audio, SampleRate, cancellationToken);
 
     /// <summary>
@@ -110,7 +110,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
-    public string Transcribe(ReadOnlySpan<float> audio, int sampleRate, CancellationToken cancellationToken = default)
+    public Transcription Transcribe(ReadOnlySpan<float> audio, int sampleRate, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
@@ -121,7 +121,11 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         using var stream = CreateStream();
         var text = new StringBuilder(stream.Push(samples, cancellationToken));
         text.Append(stream.Flush(cancellationToken));
-        return WhitespaceRegex().Replace(text.ToString(), " ").Trim();
+        return new Transcription
+        {
+            Text = WhitespaceRegex().Replace(text.ToString(), " ").Trim(),
+            Duration = samples.Length / (double)SampleRate,
+        };
     }
 
     /// <summary>
@@ -130,7 +134,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// </summary>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
-    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
+    public Task<Transcription> TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
         TranscribeAsync(audio, SampleRate, cancellationToken);
 
     /// <summary>
@@ -141,7 +145,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is not positive.</exception>
-    public Task<string> TranscribeAsync(ReadOnlyMemory<float> audio, int sampleRate, CancellationToken cancellationToken = default)
+    public Task<Transcription> TranscribeAsync(ReadOnlyMemory<float> audio, int sampleRate, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
@@ -154,7 +158,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="audioFilePath"/> is null or empty.</exception>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    public string TranscribeFile(string audioFilePath, CancellationToken cancellationToken = default)
+    public Transcription TranscribeFile(string audioFilePath, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
         ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
@@ -167,7 +171,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <summary>
     /// Transcribes an audio file on the thread pool. See <see cref="TranscribeFile"/>.
     /// </summary>
-    public Task<string> TranscribeFileAsync(string audioFilePath, CancellationToken cancellationToken = default)
+    public Task<Transcription> TranscribeFileAsync(string audioFilePath, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrEmpty(audioFilePath);
@@ -177,7 +181,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <summary>
     /// Transcribes mono PCM audio. See <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.
     /// </summary>
-    public string Transcribe(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
+    public Transcription Transcribe(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
         Transcribe(audio.Span, SampleRate, cancellationToken);
 
     int IAutomaticSpeechRecognition.SampleRate => SampleRate;

@@ -6,7 +6,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Computes the Kaldi-style filterbank features NeuCodec's semantic encoder expects. This matches
 /// SeamlessM4TFeatureExtractor as configured by facebook/w2v-bert-2.0.
 /// </summary>
-public sealed class NeuCodecFeatureExtractor
+internal sealed class NeuCodecFeatureExtractor
 {
     /// <summary>
     /// Sample rate of the input audio, in Hz.

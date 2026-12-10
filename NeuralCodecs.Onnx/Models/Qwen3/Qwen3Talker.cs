@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <remarks>Each frame takes one talker step and one code predictor call for all sequences together. The first code of each frame is sampled on the host with repetition penalty and suppressed tokens, and the code predictor samples the other codes in the graph. Each sequence draws from its own <see cref="Random"/> in the same order as when it runs alone: the first code, then the code predictor's uniforms. A sequence that reaches the end token or its frame limit completes at once, and its row keeps running until every sequence is done. The KV cache and the captured CUDA graphs belong to the instance, so <see cref="Run"/> must not be called concurrently. <see cref="Qwen3GenerationScheduler"/> calls it from one thread at a time.</remarks>
 internal sealed class Qwen3Talker : IDisposable
 {
-    private readonly Qwen3TTSConfig.TalkerConfig _config;
+    private readonly Qwen3TtsConfig.TalkerConfig _config;
     private readonly Qwen3StaticTalker _talker;
     private readonly Qwen3CodePredictor _frame;
     private readonly Qwen3Embeddings _embeddings;
@@ -20,7 +20,7 @@ internal sealed class Qwen3Talker : IDisposable
     /// <param name="modelConfig">Model config with the graph folder read.</param>
     /// <param name="runtimeOptions">Resolved runtime options.</param>
     /// <exception cref="ArgumentException">No graph folder was read.</exception>
-    public Qwen3Talker(Qwen3TTSConfig modelConfig, OnnxRuntimeOptions runtimeOptions)
+    public Qwen3Talker(Qwen3TtsConfig modelConfig, OnnxRuntimeOptions runtimeOptions)
     {
         var config = modelConfig.Talker;
         _config = config;
@@ -28,11 +28,11 @@ internal sealed class Qwen3Talker : IDisposable
         try
         {
             _talker = Qwen3StaticTalker.Open(
-                modelConfig.RequireModel(Qwen3TTSConfig.TalkerFile), runtimeOptions,
+                modelConfig.RequireModel(Qwen3TtsConfig.TalkerFile), runtimeOptions,
                 config.HiddenSize, config.VocabSize, config.MaxPositionEmbeddings, modelConfig.MaxBatch);
             // The talker session may have fallen back to CPU, so this checks where it actually runs.
             _frame = Qwen3CodePredictor.Open(
-                modelConfig.RequireModel(Qwen3TTSConfig.CodePredictorFile), runtimeOptions,
+                modelConfig.RequireModel(Qwen3TtsConfig.CodePredictorFile), runtimeOptions,
                 _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
             CaptureGate = new CudaGraphCaptureGate(_talker.UsesCudaGraph || _frame.UsesCudaGraph);
             _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions, CaptureGate);

@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// Per-call Parakeet settings: decoding, the details of the result, windowing of long audio and
 /// batching. A null value uses the defaults of the model, shown in <see
-/// cref="ParakeetCTC.DefaultOptions"/>.
+/// cref="ParakeetCtc.DefaultOptions"/>.
 /// </summary>
 public sealed record ParakeetTranscriptionOptions
 {

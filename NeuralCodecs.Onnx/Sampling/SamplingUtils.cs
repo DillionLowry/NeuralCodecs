@@ -8,7 +8,7 @@ namespace NeuralCodecs.Onnx.Sampling
     /// <summary>
     /// Sampling utilities for token selection including softmax, top-k, top-p filtering.
     /// </summary>
-    public static class SamplingUtils
+    internal static class SamplingUtils
     {
         /// <summary>Computes softmax in place over the logits of each batch row.</summary>
         /// <param name="logits">Flat logits array [B*V], modified in place</param>

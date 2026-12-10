@@ -4,7 +4,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Languages in the OuteTTS 1.0 training data. The model reads the language from the text, so
 /// these are for reference and need no setting.
 /// </summary>
-public static class OuteTTSLanguages
+public static class OuteTtsLanguages
 {
     /// <summary>English (en).</summary>
     public const string English = "en";

@@ -9,7 +9,7 @@ namespace NeuralCodecs.Onnx.Examples;
 /// generation. Batch processing is inspired by the Python implementations (EXL2Async, VLLM,
 /// LlamaCPP async server).
 /// </summary>
-public static class OuteTTSBatchExample
+public static class OuteTtsBatchExample
 {
     /// <summary>
     /// Example demonstrating regular (non-batch) chunked generation. Good for: Single text
@@ -17,10 +17,10 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task<float[]> ChunkedGenerationExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation,
             where long texts are automatically split into manageable chunks for better processing.";
@@ -28,16 +28,16 @@ public static class OuteTTSBatchExample
             processed sequentially, and the audio is concatenated at the end. This approach works well for
             moderate-length texts and provides good quality results.";
         */
-        var options = new OuteTTSGenerationOptions
+        var options = new OuteTtsGenerationOptions
         {
-            GenerationType = OuteTTSGenerationType.Chunked, // Default mode
+            GenerationType = OuteTtsGenerationType.Chunked, // Default mode
             Temperature = 0.4f,
             RepetitionPenalty = 1.1f,
             MaxNewTokens = 7000
         };
 
         // Load speaker profile
-        var speaker = OuteTTSSpeakerProfile.Default; //await OuteTTS.LoadDefaultSpeakerAsync(modelPath, "en-female-1-neutral");
+        var speaker = OuteTtsSpeakerProfile.Default; //await OuteTTS.LoadDefaultSpeakerAsync(modelPath, "en-female-1-neutral");
 
         Console.WriteLine("=== Chunked Generation Example ===");
         var stopwatch = Stopwatch.StartNew();
@@ -56,10 +56,10 @@ public static class OuteTTSBatchExample
 
     public static async Task<float[]> RegularGenerationExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"Welcome to OuteTTS, a powerful text-to-speech system. This is an example of chunked generation,
             where long texts are automatically split into manageable chunks for better processing.";
@@ -68,16 +68,16 @@ public static class OuteTTSBatchExample
             moderate-length texts and provides good quality results.";
         */
 
-        var options = new OuteTTSGenerationOptions
+        var options = new OuteTtsGenerationOptions
         {
-            GenerationType = OuteTTSGenerationType.Regular, // Default mode
+            GenerationType = OuteTtsGenerationType.Regular, // Default mode
             Temperature = 0.4f,
             RepetitionPenalty = 1.1f,
             MaxNewTokens = 7000
         };
 
         // Load speaker profile
-        var speaker = OuteTTSSpeakerProfile.Default; //await OuteTTS.LoadDefaultSpeakerAsync(modelPath, "en-female-1-neutral");
+        var speaker = OuteTtsSpeakerProfile.Default; //await OuteTTS.LoadDefaultSpeakerAsync(modelPath, "en-female-1-neutral");
 
         Console.WriteLine("=== Chunked Generation Example ===");
         var stopwatch = Stopwatch.StartNew();
@@ -101,10 +101,10 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task<float[]> BatchGenerationExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Long-form text example
         var text = @"Batch processing in OuteTTS enables efficient parallel generation of audio from long texts.
@@ -118,9 +118,9 @@ public static class OuteTTSBatchExample
             ideal for applications like audiobook generation, long-form content narration, or high-volume
             text-to-speech services.";
 
-        var options = new OuteTTSGenerationOptions
+        var options = new OuteTtsGenerationOptions
         {
-            GenerationType = OuteTTSGenerationType.Batch,
+            GenerationType = OuteTtsGenerationType.Batch,
             MaxBatchSize = 4, // Process up to 4 chunks in parallel
             Temperature = 0.4f,
             RepetitionPenalty = 1.1f,
@@ -128,13 +128,13 @@ public static class OuteTTSBatchExample
         };
 
         // Load speaker profile
-        var speaker = OuteTTSSpeakerProfile.None;
+        var speaker = OuteTtsSpeakerProfile.None;
 
         Console.WriteLine("=== Batch Generation Example ===");
         Console.WriteLine($"Max batch size: {options.MaxBatchSize}");
         var stopwatch = Stopwatch.StartNew();
 
-        var audio = (await outetts.GenerateBatchedAsync(text, options with { Speaker = speaker })).Samples.ToArray();
+        var audio = (await outetts.GenerateBatchAsync(text, options with { Speaker = speaker })).Samples.ToArray();
 
         stopwatch.Stop();
         Console.WriteLine($"\nTotal generation time: {stopwatch.ElapsedMilliseconds}ms");
@@ -152,22 +152,22 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task ComparisonExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"This is a test to compare batch processing versus regular chunked generation.
             Both methods will generate the same audio content, but batch processing should be significantly
             faster due to parallel execution. The quality should be identical between both methods.";
 
-        var speaker = OuteTTSSpeakerProfile.Default;
+        var speaker = OuteTtsSpeakerProfile.Default;
 
         // Test chunked generation
         Console.WriteLine("\n=== Testing Chunked Generation ===");
-        var chunkedOptions = new OuteTTSGenerationOptions
+        var chunkedOptions = new OuteTtsGenerationOptions
         {
-            GenerationType = OuteTTSGenerationType.Chunked,
+            GenerationType = OuteTtsGenerationType.Chunked,
             Temperature = 0.4f
         };
 
@@ -179,15 +179,15 @@ public static class OuteTTSBatchExample
 
         // Test batch generation
         Console.WriteLine("\n=== Testing Batch Generation ===");
-        var batchOptions = new OuteTTSGenerationOptions
+        var batchOptions = new OuteTtsGenerationOptions
         {
-            GenerationType = OuteTTSGenerationType.Batch,
+            GenerationType = OuteTtsGenerationType.Batch,
             MaxBatchSize = 8,
             Temperature = 0.4f
         };
 
         var sw2 = Stopwatch.StartNew();
-        var audio2 = (await outetts.GenerateBatchedAsync(text, batchOptions with { Speaker = speaker })).Samples.ToArray();
+        var audio2 = (await outetts.GenerateBatchAsync(text, batchOptions with { Speaker = speaker })).Samples.ToArray();
         sw2.Stop();
 
         Console.WriteLine($"Batch: {sw2.ElapsedMilliseconds}ms, {audio2.Length} samples");
@@ -209,16 +209,16 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task CustomBatchSizeExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = @"This example demonstrates custom batch size configuration. You can adjust the max batch size
             to optimize for your hardware. Larger batch sizes can improve throughput but require more GPU memory.
             Smaller batch sizes are more conservative and work well on systems with limited resources.";
 
-        var speaker = OuteTTSSpeakerProfile.None;
+        var speaker = OuteTtsSpeakerProfile.None;
 
         // Test different batch sizes
         int[] batchSizes = { 4, 8, 16, 32 };
@@ -227,9 +227,9 @@ public static class OuteTTSBatchExample
         {
             Console.WriteLine($"\n=== Testing Batch Size: {batchSize} ===");
 
-            var options = new OuteTTSGenerationOptions
+            var options = new OuteTtsGenerationOptions
             {
-                GenerationType = OuteTTSGenerationType.Batch,
+                GenerationType = OuteTtsGenerationType.Batch,
                 MaxBatchSize = batchSize,
                 Temperature = 0.4f
             };
@@ -237,7 +237,7 @@ public static class OuteTTSBatchExample
             try
             {
                 var stopwatch = Stopwatch.StartNew();
-                var audio = (await outetts.GenerateBatchedAsync(text, options with { Speaker = speaker })).Samples.ToArray();
+                var audio = (await outetts.GenerateBatchAsync(text, options with { Speaker = speaker })).Samples.ToArray();
                 stopwatch.Stop();
 
                 Console.WriteLine($"Time: {stopwatch.ElapsedMilliseconds}ms");
@@ -258,25 +258,25 @@ public static class OuteTTSBatchExample
     /// </summary>
     public static async Task SaveAudioExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
-        string outputDir = ExampleSettings.Current.OuteTTS.OutputDirectory;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
+        string outputDir = ExampleSettings.Current.OuteTts.OutputDirectory;
 
         Directory.CreateDirectory(outputDir);
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         var text = "This is a test of batch audio generation with file output.";
-        var speaker = OuteTTSSpeakerProfile.Default;
+        var speaker = OuteTtsSpeakerProfile.Default;
 
-        var options = new OuteTTSGenerationOptions
+        var options = new OuteTtsGenerationOptions
         {
-            GenerationType = OuteTTSGenerationType.Batch,
+            GenerationType = OuteTtsGenerationType.Batch,
             MaxBatchSize = 8
         };
 
         Console.WriteLine("Generating audio...");
-        var audio = (await outetts.GenerateBatchedAsync(text, options with { Speaker = speaker })).Samples.ToArray();
+        var audio = (await outetts.GenerateBatchAsync(text, options with { Speaker = speaker })).Samples.ToArray();
 
         // Save as WAV file
         string outputPath = Path.Combine(outputDir, "batch_output.wav");

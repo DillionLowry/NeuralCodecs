@@ -58,7 +58,7 @@ public sealed record ParakeetConfig
     /// <summary>Preemphasis coefficient. Default: 0.97.</summary>
     public float Preemphasis { get; init; } = 0.97f;
 
-    /// <summary>Descriptive model metadata, reported by <see cref="ParakeetCTC.GetModelInfo"/>.</summary>
+    /// <summary>Descriptive model metadata, reported by <see cref="ParakeetCtc.GetModelInfo"/>.</summary>
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
 
     /// <summary>

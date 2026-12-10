@@ -21,13 +21,13 @@ internal sealed class SnacStreamDecoder
     /// </summary>
     public const int ContextFrames = 4;
 
-    private readonly SNAC _decoder;
+    private readonly Snac _decoder;
     private readonly List<long> _level0 = [];
     private readonly List<long> _level1 = [];
     private readonly List<long> _level2 = [];
     private int _emittedFrames;
 
-    public SnacStreamDecoder(SNAC decoder)
+    public SnacStreamDecoder(Snac decoder)
     {
         ArgumentNullException.ThrowIfNull(decoder);
         _decoder = decoder;

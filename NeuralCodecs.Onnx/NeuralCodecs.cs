@@ -14,42 +14,42 @@ public static partial class NeuralCodecs
     private static readonly string[] DecoderFileNames = ["decoder_model.onnx", "decoder.onnx"];
     private static readonly string[] SingleModelFileNames = ["model.onnx"];
 
-    /// <summary>Creates a <see cref="SNAC"/> codec.</summary>
+    /// <summary>Creates a <see cref="Snac"/> codec.</summary>
     /// <param name="path">Export directory holding <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>, directly or in an <c>onnx</c> subfolder. Also accepts a decoder <c>.onnx</c> file for a decoder-only codec. The encoder is optional in a directory</param>
-    /// <param name="config">SNAC variant. Null picks <see cref="SNACConfig.SNAC24kHz"/> or <see cref="SNACConfig.SNAC44kHz"/> from the level count. Pass <see cref="SNACConfig.SNAC32kHz"/> explicitly for the 32 kHz export</param>
+    /// <param name="config">SNAC variant. Null picks <see cref="SnacConfig.Snac24kHz"/> or <see cref="SnacConfig.Snac44kHz"/> from the level count. Pass <see cref="SnacConfig.Snac32kHz"/> explicitly for the 32 kHz export</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">The decoder file was not found</exception>
-    public static Task<SNAC> CreateSNACAsync(
+    public static Task<Snac> CreateSnacAsync(
         string path,
-        SNACConfig? config = null,
+        SnacConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         CancellationToken cancellationToken = default)
     {
         var (encoder, decoder) = ResolveEncoderDecoder(path, "SNAC");
         return Task.Run(() => encoder is null
-            ? new SNAC(decoder, config, runtimeOptions)
-            : new SNAC(encoder, decoder, config, runtimeOptions), cancellationToken);
+            ? new Snac(decoder, config, runtimeOptions)
+            : new Snac(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
-    /// <summary>Creates a <see cref="DAC"/> codec.</summary>
+    /// <summary>Creates a <see cref="Dac"/> codec.</summary>
     /// <param name="path">Export directory holding <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>, directly or in an <c>onnx</c> subfolder. Also accepts a decoder <c>.onnx</c> file for a decoder-only codec. The encoder is optional in a directory</param>
-    /// <param name="config">DAC variant, such as <see cref="DACConfig.DAC16kHz"/>. Null uses the model's default</param>
+    /// <param name="config">DAC variant, such as <see cref="DacConfig.Dac16kHz"/>. Null uses the model's default</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">The decoder file was not found</exception>
-    public static Task<DAC> CreateDACAsync(
+    public static Task<Dac> CreateDacAsync(
         string path,
-        DACConfig? config = null,
+        DacConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         CancellationToken cancellationToken = default)
     {
         var (encoder, decoder) = ResolveEncoderDecoder(path, "DAC");
         return Task.Run(() => encoder is null
-            ? new DAC(decoder, config, runtimeOptions)
-            : new DAC(encoder, decoder, config, runtimeOptions), cancellationToken);
+            ? new Dac(decoder, config, runtimeOptions)
+            : new Dac(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Creates a <see cref="Mimi"/> codec.</summary>
@@ -117,7 +117,7 @@ public static partial class NeuralCodecs
             : new NeuCodec(encoder, decoder, config, runtimeOptions, decoderRuntimeOptions), cancellationToken);
     }
 
-    /// <summary>Creates a <see cref="ParakeetCTC"/> speech recognizer.</summary>
+    /// <summary>Creates a <see cref="ParakeetCtc"/> speech recognizer.</summary>
     /// <param name="path">The <c>model.onnx</c> file, or an export directory holding it directly or in an <c>onnx</c> subfolder. <c>tokenizer.json</c> must sit next to the model file or in its parent folder</param>
     /// <param name="config">Export settings. Null uses <see cref="Models.ParakeetConfig.Parakeet06B"/></param>
     /// <param name="defaultOptions">Transcription settings used when a call leaves them unset. Null keeps the model defaults</param>
@@ -125,7 +125,7 @@ public static partial class NeuralCodecs
     /// <param name="cancellationToken">Cancels the wait before the session is created</param>
     /// <returns>The loaded recognizer</returns>
     /// <exception cref="LoadException">The model file was not found</exception>
-    public static Task<ParakeetCTC> CreateParakeetCTCAsync(
+    public static Task<ParakeetCtc> CreateParakeetCtcAsync(
         string path,
         Models.ParakeetConfig? config = null,
         Models.ParakeetTranscriptionOptions? defaultOptions = null,
@@ -133,18 +133,18 @@ public static partial class NeuralCodecs
         CancellationToken cancellationToken = default)
     {
         var model = ResolveSingleModel(path, "ParakeetCTC", SingleModelFileNames);
-        return Task.Run(() => new ParakeetCTC(model, config, defaultOptions, runtimeOptions), cancellationToken);
+        return Task.Run(() => new ParakeetCtc(model, config, defaultOptions, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Loads Qwen3-TTS from the ONNX graphs made by python_tools/Qwen3/export_qwen3.py.</summary>
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">Graph folder holding the ONNX graphs, their config.json and the tokenizer files. Also accepts a folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the PyTorch checkpoint</param>
-    /// <param name="onnxDirectory">Graph folder with the ONNX graphs and their config.json. Null uses <paramref name="path"/> when it has them, otherwise finds one from the model size and type with <see cref="Models.Qwen3TTS.ResolveOnnxDirectory"/></param>
+    /// <param name="onnxDirectory">Graph folder with the ONNX graphs and their config.json. Null uses <paramref name="path"/> when it has them, otherwise finds one from the model size and type with <see cref="Models.Qwen3Tts.ResolveOnnxDirectory"/></param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Runs on CPU by default. With a CUDA device and an installed CUDA provider, the cuda_fp16 variant is preferred when <paramref name="onnxDirectory"/> is null</param>
     /// <param name="codecDirectory">Codec directory with codec_encoder.onnx and vocoder.onnx. Null searches for a "codec" folder in the graph folder and its two parents</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded model</returns>
-    public static Task<Models.Qwen3TTS> CreateQwen3TTSAsync(
+    public static Task<Models.Qwen3Tts> CreateQwen3TtsAsync(
         string path,
         string? onnxDirectory = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -158,8 +158,8 @@ public static partial class NeuralCodecs
         return Task.Run(() =>
         {
             var onnxPath = onnxDirectory
-                ?? (Models.Qwen3TTSConfig.IsModelFolder(path) ? path : Models.Qwen3TTS.ResolveOnnxDirectory(path, preferGpu: preferGpu));
-            return new Models.Qwen3TTS(path, onnxPath, runtimeOptions, codecDirectory);
+                ?? (Models.Qwen3TtsConfig.IsModelFolder(path) ? path : Models.Qwen3Tts.ResolveOnnxDirectory(path, preferGpu: preferGpu));
+            return new Models.Qwen3Tts(path, onnxPath, runtimeOptions, codecDirectory);
         }, cancellationToken);
     }
 

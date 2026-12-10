@@ -77,4 +77,9 @@ public sealed record Transcription
     /// Best hypotheses, best first. Greedy decoding returns only the best hypothesis.
     /// </summary>
     public IReadOnlyList<TranscriptionHypothesis> Alternatives { get; init; } = [];
+
+    /// <summary>
+    /// Returns <see cref="Text"/>.
+    /// </summary>
+    public override string ToString() => Text;
 }

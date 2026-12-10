@@ -18,7 +18,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     private readonly Model _model;
     private readonly Tokenizer _tokenizer;
     private readonly int[] _endTokenIds;
-    private readonly SNAC _decoder;
+    private readonly Snac _decoder;
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
     private readonly LifetimeGuard _lifetime = new(typeof(Maya1));
@@ -52,7 +52,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
             _model = GenAiModelLoader.Load(modelPath, runtimeOptions);
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
-            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, runtimeOptions);
+            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {
@@ -84,7 +84,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         {
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
-            _decoder = new SNAC(snacDecoderPath, SNACConfig.SNAC24kHz, runtimeOptions);
+            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {
@@ -104,7 +104,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <remarks>Ownership passes only on success. If the constructor throws, the caller still owns both the model and the decoder.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="decoder"/> is null</exception>
     /// <exception cref="LoadException">The tokenizer cannot be created from the model</exception>
-    public Maya1(Model model, SNAC decoder, bool ownsModel = true, bool ownsDecoder = true)
+    public Maya1(Model model, Snac decoder, bool ownsModel = true, bool ownsDecoder = true)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(decoder);
@@ -363,7 +363,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
     /// <remarks>If <see cref="Maya1GenerationOptions.DetectRepetitionLoops"/> is enabled, the newest six tokens are held back until they cannot be part of a repeated frame, so a repeat is never yielded. With beam search the beams change until the search ends, so the tokens of the best sequence are yielded after generation.</remarks>
     /// <exception cref="ArgumentException">The text is null, empty or whitespace, the description is invalid, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     /// <exception cref="OperationCanceledException">The cancellation token is signaled</exception>
-    public IAsyncEnumerable<long> GenerateTokensAsync(
+    public IAsyncEnumerable<long> GenerateTokensStreamAsync(
         string text,
         Maya1GenerationOptions? options = null,
         CancellationToken cancellationToken = default)

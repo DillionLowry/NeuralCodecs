@@ -22,15 +22,15 @@ public sealed class ExampleSettings
 
     public AudioSettings Audio { get; set; } = new();
     public ChatterboxSettings Chatterbox { get; set; } = new();
-    public OuteTTSSettings OuteTTS { get; set; } = new();
+    public OuteTtsSettings OuteTts { get; set; } = new();
     public Maya1Settings Maya1 { get; set; } = new();
-    public NeuTTSSettings NeuTTS { get; set; } = new();
+    public NeuTtsSettings NeuTts { get; set; } = new();
     public ParakeetSettings Parakeet { get; set; } = new();
     public SupertonicSettings Supertonic { get; set; } = new();
-    public DACSettings DAC { get; set; } = new();
+    public DacSettings Dac { get; set; } = new();
     public MimiSettings Mimi { get; set; } = new();
     public NeMoNanoSettings NeMoNano { get; set; } = new();
-    public SNACSettings SNAC { get; set; } = new();
+    public SnacSettings Snac { get; set; } = new();
     public OrpheusSettings Orpheus { get; set; } = new();
     public Qwen3Settings Qwen3 { get; set; } = new();
     public KokoroSettings Kokoro { get; set; } = new();
@@ -86,7 +86,7 @@ public sealed class ChatterboxSettings
     public string DefaultVoicePath { get; set; } = "";
 }
 
-public sealed class OuteTTSSettings
+public sealed class OuteTtsSettings
 {
     /// <summary>Directory that contains the OuteTTS model and the DAC decoder model folders.</summary>
     public string ModelsRoot { get; set; } = "";
@@ -122,7 +122,7 @@ public sealed class Maya1Settings
     public List<string> CandidateModelDirectories { get; set; } = new();
 }
 
-public sealed class NeuTTSSettings
+public sealed class NeuTtsSettings
 {
     /// <summary>Default NeuTTS model directory.</summary>
     public string ModelDirectory { get; set; } = "";
@@ -168,7 +168,7 @@ public sealed class SupertonicSettings
     public string FemaleVoiceStylePath { get; set; } = "";
 }
 
-public sealed class DACSettings
+public sealed class DacSettings
 {
     /// <summary>descript/dac_16khz export directory with encoder_model.onnx and decoder_model.onnx.</summary>
     public string ModelDirectory { get; set; } = "";
@@ -193,7 +193,7 @@ public sealed class MimiSettings
     public string DecoderPath { get; set; } = "";
 }
 
-public sealed class SNACSettings
+public sealed class SnacSettings
 {
     public string EncoderPath { get; set; } = "";
     public string DecoderPath { get; set; } = "";
@@ -292,7 +292,7 @@ public sealed class Qwen3Settings
 
     /// <summary>Returns the configured ONNX directory, or the best variant for the device.</summary>
     public string ResolveOnnxDirectory(bool gpu) => string.IsNullOrWhiteSpace(OnnxDirectory)
-        ? global::NeuralCodecs.Onnx.Models.Qwen3TTS.ResolveOnnxDirectory(
+        ? global::NeuralCodecs.Onnx.Models.Qwen3Tts.ResolveOnnxDirectory(
             ModelDirectory, preferGpu: gpu, exportRoot: string.IsNullOrWhiteSpace(ExportRoot) ? null : ExportRoot)
         : OnnxDirectory;
 }

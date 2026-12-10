@@ -100,7 +100,7 @@ internal sealed class LifetimeGuard
     private void Exit() => Interlocked.Decrement(ref _active);
 
     /// <summary>Keeps the guarded resources alive until disposed. Disposing more than once has no effect.</summary>
-    public sealed class Lease : IDisposable
+    internal sealed class Lease : IDisposable
     {
         private LifetimeGuard? _guard;
 
@@ -111,7 +111,7 @@ internal sealed class LifetimeGuard
     }
 
     /// <summary>A call inside the guard. Disposing it leaves the guard.</summary>
-    public readonly struct Scope : IDisposable
+    internal readonly struct Scope : IDisposable
     {
         private readonly LifetimeGuard? _guard;
 

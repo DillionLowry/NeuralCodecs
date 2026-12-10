@@ -23,7 +23,7 @@ public sealed class EspeakConfig
 
 /// <summary>Converts text to IPA phonemes with an in-process espeak-ng, in the format of the Python <c>phonemizer</c> package with <c>preserve_punctuation=True</c> and <c>with_stress=True</c>.</summary>
 /// <remarks>espeak-ng is a process-wide singleton. The first phonemizer created initializes it, every call is serialized, and the configuration of later phonemizers is ignored.</remarks>
-public sealed class EspeakPhonemizer
+internal sealed class EspeakPhonemizer
 {
     private const string Punctuation = ".,!?;:";
     private static readonly Lock InitLock = new();

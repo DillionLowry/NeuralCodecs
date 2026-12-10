@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Examples;
 /// Example usage of the DAC (Descript Audio Codec) neural audio codec. Demonstrates how to use DAC
 /// for audio compression and reconstruction.
 /// </summary>
-public static class DACExample
+public static class DacExample
 {
     /// <summary>
     /// Example demonstrating DAC encoding and decoding with a complete audio processing pipeline.
@@ -18,28 +18,28 @@ public static class DACExample
     /// <param name="useGpu">Whether to use GPU acceleration</param>
     /// <param name="dacConfig">Config to use. If null, the export's config.json is read.</param>
     /// <param name="outputAudioPath">Where to write the reconstruction.</param>
-    public static async Task RunDACExampleAsync(string? modelDirectory = null, bool useGpu = false, DACConfig? dacConfig = null,
+    public static async Task RunDacExampleAsync(string? modelDirectory = null, bool useGpu = false, DacConfig? dacConfig = null,
         string outputAudioPath = "output_dac_reconstructed.wav")
     {
         // Use provided directory or fall back to defaults
-        string encoderPath = modelDirectory ?? ExampleSettings.Current.DAC.ModelDirectory;
+        string encoderPath = modelDirectory ?? ExampleSettings.Current.Dac.ModelDirectory;
         string decoderPath = Path.Combine(encoderPath, "decoder_model.onnx");
         encoderPath = Path.Combine(encoderPath, "encoder_model.onnx");
         string inputAudioPath = ExampleSettings.Current.Audio.InputPath;
 
-        await RunDACExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu, dacConfig);
+        await RunDacExampleInternal(encoderPath, decoderPath, inputAudioPath, outputAudioPath, useGpu, dacConfig);
     }
 
     /// <summary>
     /// Internal implementation of DAC encoding and decoding pipeline.
     /// </summary>
-    private static async Task RunDACExampleInternal(
+    private static async Task RunDacExampleInternal(
         string encoderPath,
         string decoderPath,
         string inputAudioPath,
         string outputAudioPath,
         bool useGpu = false,
-        DACConfig? dacConfig = null)
+        DacConfig? dacConfig = null)
     {
         try
         {
@@ -52,7 +52,7 @@ public static class DACExample
             Console.WriteLine();
 
             // Initialize DAC processor. Without an explicit config, the export's config.json is used.
-            using var dac = new DAC(encoderPath, decoderPath, dacConfig, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using var dac = new Dac(encoderPath, decoderPath, dacConfig, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
             var config = dac.Config;
             Console.WriteLine($"Using DAC configuration:");
             Console.WriteLine($"  Sample Rate: {config.SampleRate}Hz");
@@ -89,7 +89,7 @@ public static class DACExample
     /// </summary>
     public static string VariantDirectory(string variant)
     {
-        var settings = ExampleSettings.Current.DAC;
+        var settings = ExampleSettings.Current.Dac;
         return variant switch
         {
             "16kHz" => settings.ModelDirectory,
@@ -127,7 +127,7 @@ public static class DACExample
                 continue;
             }
 
-            using var dac = new DAC(encoderPath, decoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using var dac = new Dac(encoderPath, decoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
             var variantDirectory = Path.Combine(outputDirectory, variant);
             Directory.CreateDirectory(variantDirectory);
             Console.WriteLine($"{variant}: {dac.SampleRate}Hz, {dac.Config.NumCodebooks} codebooks, hop {dac.Config.HopLength}");
@@ -161,10 +161,10 @@ public static class DACExample
             Console.WriteLine();
 
             // Create DAC configuration
-            var config = DACConfig.DAC16kHz;
+            var config = DacConfig.Dac16kHz;
 
             // Initialize decoder-only DAC processor
-            using var dac = new DAC(decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using var dac = new Dac(decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();
@@ -185,7 +185,7 @@ public static class DACExample
     /// </summary>
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    public static void ShowDACConfigurations(string encoderPath, string decoderPath)
+    public static void ShowDacConfigurations(string encoderPath, string decoderPath)
     {
         Console.WriteLine("=== DAC Configuration Examples ===");
         Console.WriteLine();
@@ -193,9 +193,9 @@ public static class DACExample
         // Show different configurations
         var configs = new[]
         {
-            ("16kHz", DACConfig.DAC16kHz),
-            ("24kHz", DACConfig.DAC24kHz),
-            ("44kHz", DACConfig.DAC44kHz)
+            ("16kHz", DacConfig.Dac16kHz),
+            ("24kHz", DacConfig.Dac24kHz),
+            ("44kHz", DacConfig.Dac44kHz)
         };
 
         foreach (var (name, config) in configs)
@@ -212,8 +212,8 @@ public static class DACExample
         // Example of using a specific configuration
         try
         {
-            var config24k = DACConfig.DAC24kHz;
-            using var dac24k = new DAC(encoderPath, decoderPath, config24k, OnnxRuntimeOptions.Cpu);
+            var config24k = DacConfig.Dac24kHz;
+            using var dac24k = new Dac(encoderPath, decoderPath, config24k, OnnxRuntimeOptions.Cpu);
 
             Console.WriteLine("Successfully initialized DAC with 24kHz configuration!");
             dac24k.GetModelMetadata();
@@ -233,7 +233,7 @@ public static class DACExample
     /// <param name="inputAudioPath">Path to the input audio file</param>
     /// <param name="outputAudioPath">Path to save the reconstructed audio</param>
     /// <param name="useGpu">Whether to use GPU acceleration</param>
-    public static async Task RunOptimizedDACExample(
+    public static async Task RunOptimizedDacExample(
         string encoderPath,
         string decoderPath,
         string inputAudioPath,
@@ -246,8 +246,8 @@ public static class DACExample
             Console.WriteLine("Using IO binding for memory-efficient processing");
             Console.WriteLine();
 
-            var config = DACConfig.DAC16kHz;
-            using var dac = new DAC(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            var config = DacConfig.Dac16kHz;
+            using var dac = new Dac(encoderPath, decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Load audio
             var audio = await dac.LoadAudioAsync(inputAudioPath);

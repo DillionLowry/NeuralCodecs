@@ -50,7 +50,7 @@ namespace NeuralCodecs.Onnx.Models
         /// <param name="nonStreamingMode">Whether the prompt holds all of the text, rather than feeding it during generation</param>
         /// <returns>The prompt tensors, owned by the caller</returns>
         public static TalkerInputs BuildTalkerInputs(
-            Qwen3TTSConfig config,
+            Qwen3TtsConfig config,
             Qwen3Embeddings embeddings,
             long[] inputIds,
             long[]? instructIds,

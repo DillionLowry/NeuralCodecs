@@ -3,7 +3,7 @@ using NeuralCodecs.Core;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// A chunk from <see cref="Qwen3TTS.GenerateStreaming"/>: the codec codes of a run of frames and,
+/// A chunk from <see cref="Qwen3Tts.GenerateStream"/>: the codec codes of a run of frames and,
 /// when <see cref="Qwen3StreamingSettings.DecodeChunks"/> is true, their audio.
 /// </summary>
 public sealed class Qwen3StreamingChunk

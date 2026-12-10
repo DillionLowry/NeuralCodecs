@@ -4,16 +4,16 @@ namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
 /// Per-call NeuTTS settings. A null value uses the model default, shown in
-/// <see cref="NeuTTS.DefaultOptions"/>: temperature 1, top-k 50, top-p 0.8, repetition penalty
+/// <see cref="NeuTts.DefaultOptions"/>: temperature 1, top-k 50, top-p 0.8, repetition penalty
 /// 1.1 and sampling on.
 /// </summary>
-public sealed record NeuTTSGenerationOptions : SamplingOptions
+public sealed record NeuTtsGenerationOptions : SamplingOptions
 {
     /// <summary>
-    /// Reference voice. NeuTTS has no built-in voice, so <see cref="NeuTTS.Generate"/> and
-    /// <see cref="NeuTTS.GenerateStreamAsync"/> require one. Default: null.
+    /// Reference voice. NeuTTS has no built-in voice, so <see cref="NeuTts.Generate"/> and
+    /// <see cref="NeuTts.GenerateStreamAsync"/> require one. Default: null.
     /// </summary>
-    public NeuTTSVoice? Voice { get; init; }
+    public NeuTtsVoice? Voice { get; init; }
 
     /// <summary>
     /// Maximum tokens generated after the prompt. The prompt holds the reference codes and both
@@ -64,11 +64,11 @@ public sealed record NeuTTSGenerationOptions : SamplingOptions
     public float? OutputGain { get; init; }
 
     /// <summary>Creates options with every value unset.</summary>
-    public NeuTTSGenerationOptions()
+    public NeuTtsGenerationOptions()
     {
     }
 
-    private NeuTTSGenerationOptions(NeuTTSGenerationOptions options, NeuTTSGenerationOptions defaults)
+    private NeuTtsGenerationOptions(NeuTtsGenerationOptions options, NeuTtsGenerationOptions defaults)
         : base(options, defaults)
     {
         Voice = options.Voice ?? defaults.Voice;
@@ -83,14 +83,14 @@ public sealed record NeuTTSGenerationOptions : SamplingOptions
     }
 
     /// <summary>The defaults of every NeuTTS model.</summary>
-    internal static NeuTTSGenerationOptions ModelDefaults { get; } = new()
+    internal static NeuTtsGenerationOptions ModelDefaults { get; } = new()
     {
         Temperature = 1f,
         TopK = 50,
         TopP = 0.8f,
         RepetitionPenalty = 1.1f,
         DoSample = true,
-        MaxNewTokens = NeuTTS.MaxContextTokens,
+        MaxNewTokens = NeuTts.MaxContextTokens,
         MinNewTokens = 50,
         SplitLongText = true,
         Fp16Mode = false,
@@ -101,7 +101,7 @@ public sealed record NeuTTSGenerationOptions : SamplingOptions
     };
 
     /// <summary>Returns these options with each unset value taken from <paramref name="defaults"/>.</summary>
-    internal NeuTTSGenerationOptions WithDefaults(NeuTTSGenerationOptions defaults) => new(this, defaults);
+    internal NeuTtsGenerationOptions WithDefaults(NeuTtsGenerationOptions defaults) => new(this, defaults);
 
     /// <summary>Checks the values that are set.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>

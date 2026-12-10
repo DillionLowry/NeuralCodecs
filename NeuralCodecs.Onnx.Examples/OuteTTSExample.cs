@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Examples;
 /// <summary>
 /// Example demonstrating OuteTTS text-to-speech with and without speaker profiles.
 /// </summary>
-public static class OuteTTSExample
+public static class OuteTtsExample
 {
     public static async Task RunBasicGenerationAsync(
         string? modelDirectory = null,
@@ -16,11 +16,11 @@ public static class OuteTTSExample
         Console.WriteLine("=== OuteTTS Basic Generation Example ===\n");
 
         // Paths to models
-        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
         Console.WriteLine("Loading OuteTTS model...");
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outeTTS = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         // Generate speech without a speaker profile (default voice)
@@ -39,16 +39,16 @@ public static class OuteTTSExample
         Console.WriteLine("=== OuteTTS Speaker Cloning Example ===\n");
 
         // Paths to models
-        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
         Console.WriteLine("Loading OuteTTS model...");
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outeTTS = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         // Load a default speaker profile
         Console.WriteLine("Loading default speaker profile: en-female-1-neutral");
-        var speaker = OuteTTSSpeakerProfile.Default;
+        var speaker = OuteTtsSpeakerProfile.Default;
         Console.WriteLine($"Speaker profile loaded:");
         Console.WriteLine($"  - Original text: \"{speaker.Text}\"");
         Console.WriteLine($"  - Duration: {speaker.GetTotalDuration():F2}s");
@@ -61,7 +61,7 @@ public static class OuteTTSExample
         string text = "I am speaking with the voice characteristics of the reference audio.";
         Console.WriteLine($"Generating speech with speaker profile for: \"{text}\"\n");
 
-        var audioSamples = outeTTS.Generate(text, new OuteTTSGenerationOptions { Speaker = speaker }).Samples.ToArray();
+        var audioSamples = outeTTS.Generate(text, new OuteTtsGenerationOptions { Speaker = speaker }).Samples.ToArray();
 
         // Save the output
         string outputPath = "outetts_cloned.wav";
@@ -74,17 +74,17 @@ public static class OuteTTSExample
         Console.WriteLine("=== OuteTTS Custom Speaker Example ===\n");
 
         // Paths to models
-        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
         string customSpeakerPath = Path.Combine(modelPath, "en-female-1-neutral.json");
 
         Console.WriteLine("Loading OuteTTS model...");
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outeTTS = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
         Console.WriteLine("Model loaded successfully!\n");
 
         // Load a custom speaker profile
         Console.WriteLine($"Loading custom speaker profile from: {customSpeakerPath}");
-        var speaker = await OuteTTSSpeakerProfile.LoadFromFileAsync(customSpeakerPath);
+        var speaker = await OuteTtsSpeakerProfile.LoadFromFileAsync(customSpeakerPath);
         Console.WriteLine($"Custom speaker profile loaded:");
         Console.WriteLine($"  - Interface version: {speaker.InterfaceVersion}");
         Console.WriteLine($"  - Duration: {speaker.GetTotalDuration():F2}s");
@@ -103,7 +103,7 @@ public static class OuteTTSExample
             var text = texts[i];
             Console.WriteLine($"Generating speech: \"{text}\"\n");
 
-            var audioSamples = outeTTS.Generate(text, new OuteTTSGenerationOptions { Speaker = speaker }).Samples.ToArray();
+            var audioSamples = outeTTS.Generate(text, new OuteTtsGenerationOptions { Speaker = speaker }).Samples.ToArray();
 
             // Save the output
             string outputPath = $"outetts_custom_{Guid.NewGuid()}.wav";
@@ -116,10 +116,10 @@ public static class OuteTTSExample
     {
         Console.WriteLine("=== OuteTTS Prompt Formatting Test ===\n");
 
-        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outeTTS = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outeTTS = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Test 1: Basic prompt without speaker
         Console.WriteLine("Test 1: Basic prompt (no speaker)");
@@ -130,7 +130,7 @@ public static class OuteTTSExample
 
         // Test 2: Prompt with speaker profile
         Console.WriteLine("Test 2: Prompt with speaker profile");
-        var speaker = OuteTTSSpeakerProfile.Default;
+        var speaker = OuteTtsSpeakerProfile.Default;
         string text2 = "This uses speaker cloning.";
         string prompt2 = outeTTS.FormatPrompt(text2, speaker: speaker);
         Console.WriteLine($"Input: \"{text2}\"");
@@ -157,13 +157,13 @@ public static class OuteTTSExample
     /// </summary>
     public static async Task<float[]> AdvancedSynthesisExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Custom generation options for high quality
-        var options = OuteTTSGenerationOptions.HighQuality with { Speaker = OuteTTSSpeakerProfile.Default };
+        var options = OuteTtsGenerationOptions.HighQuality with { Speaker = OuteTtsSpeakerProfile.Default };
 
         string text = "OuteTTS supports multiple languages and voice cloning with just 10 seconds of reference audio.";
 
@@ -179,23 +179,23 @@ public static class OuteTTSExample
     /// </summary>
     public static async Task MultilingualExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         // Test different languages. OuteTTS 1.0 reads the language from the text, so the keys only label the output.
         var texts = new Dictionary<string, string>
      {
-         { OuteTTSLanguages.English, "Hello, this is English speech synthesis." },
-         { OuteTTSLanguages.Spanish, "Hola, esto es síntesis de voz en español." },
-         { OuteTTSLanguages.French, "Bonjour, ceci est une synthèse vocale en français." },
-         { OuteTTSLanguages.German, "Hallo, das ist deutsche Sprachsynthese." }
+         { OuteTtsLanguages.English, "Hello, this is English speech synthesis." },
+         { OuteTtsLanguages.Spanish, "Hola, esto es síntesis de voz en español." },
+         { OuteTtsLanguages.French, "Bonjour, ceci est une synthèse vocale en français." },
+         { OuteTtsLanguages.German, "Hallo, das ist deutsche Sprachsynthese." }
      };
 
         foreach (var (language, text) in texts)
         {
-            var options = new OuteTTSGenerationOptions
+            var options = new OuteTtsGenerationOptions
             {
                 Temperature = 0.4f // Recommended for OuteTTS
             };
@@ -210,10 +210,10 @@ public static class OuteTTSExample
     /// </summary>
     public static void TokenAnalysisExample()
     {
-        string modelPath = ExampleSettings.Current.OuteTTS.ModelDirectory;
-        string dacDecoderPath = ExampleSettings.Current.OuteTTS.DacDecoderPath;
+        string modelPath = ExampleSettings.Current.OuteTts.ModelDirectory;
+        string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
 
-        using var outetts = new OuteTTS(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
+        using var outetts = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
 
         string text = "Analyzing token generation for OuteTTS.";
 
@@ -230,7 +230,7 @@ public static class OuteTTSExample
     /// Configuration examples showing different quality/speed trade-offs.
     /// </summary>
     /// <remarks>Preset values that are not shown are unset and take the model defaults.</remarks>
-    public static void ConfigurationExamples(OuteTTS outetts)
+    public static void ConfigurationExamples(OuteTts outetts)
     {
         Console.WriteLine("OuteTTS Configuration Examples:");
         Console.WriteLine();
@@ -246,7 +246,7 @@ public static class OuteTTSExample
         Console.WriteLine();
 
         // Fast configuration
-        var fastConfig = OuteTTSGenerationOptions.Fast;
+        var fastConfig = OuteTtsGenerationOptions.Fast;
         Console.WriteLine("Fast Configuration (Speed over Quality):");
         Console.WriteLine($"  Temperature: {fastConfig.Temperature}");
         Console.WriteLine($"  Repetition Penalty: {fastConfig.RepetitionPenalty}");
@@ -254,7 +254,7 @@ public static class OuteTTSExample
         Console.WriteLine();
 
         // High quality configuration
-        var hqConfig = OuteTTSGenerationOptions.HighQuality;
+        var hqConfig = OuteTtsGenerationOptions.HighQuality;
         Console.WriteLine("High Quality Configuration (Quality over Speed):");
         Console.WriteLine($"  Temperature: {hqConfig.Temperature}");
         Console.WriteLine($"  Repetition Penalty: {hqConfig.RepetitionPenalty}");
@@ -263,7 +263,7 @@ public static class OuteTTSExample
         Console.WriteLine();
 
         // Voice cloning configuration
-        var vcConfig = OuteTTSGenerationOptions.VoiceCloning;
+        var vcConfig = OuteTtsGenerationOptions.VoiceCloning;
         Console.WriteLine("Voice Cloning Configuration:");
         Console.WriteLine($"  Temperature: {vcConfig.Temperature}");
         Console.WriteLine($"  Max New Tokens: {vcConfig.MaxNewTokens}");
@@ -271,7 +271,7 @@ public static class OuteTTSExample
 
         // Available languages
         Console.WriteLine("Supported Languages:");
-        Console.WriteLine($"  High Quality: {string.Join(", ", OuteTTSLanguages.HighQuality)}");
-        Console.WriteLine($"  Moderate Quality: {string.Join(", ", OuteTTSLanguages.Moderate)}");
+        Console.WriteLine($"  High Quality: {string.Join(", ", OuteTtsLanguages.HighQuality)}");
+        Console.WriteLine($"  Moderate Quality: {string.Join(", ", OuteTtsLanguages.Moderate)}");
     }
 }

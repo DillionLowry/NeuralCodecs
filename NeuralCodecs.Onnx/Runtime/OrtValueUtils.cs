@@ -13,7 +13,7 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// <summary>
 /// Utilities for OrtValue tensor creation, buffer reuse, and memory management.
 /// </summary>
-public static class OrtValueUtils
+internal static class OrtValueUtils
 {
     /// <summary>Creates an OrtValue tensor from a managed array, pinning the array for zero-copy access. The array stays pinned until the OrtValue is disposed.</summary>
     /// <typeparam name="T">Element type, such as float or long</typeparam>
@@ -208,7 +208,7 @@ public static class OrtValueUtils
 /// Pooled OrtValue that returns its underlying buffer to an ArrayPool on disposal.
 /// </summary>
 /// <typeparam name="T">Element type</typeparam>
-public sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
+internal sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
 {
     private OrtValue? _ortValue;
     private T[]? _buffer;
@@ -253,7 +253,7 @@ public sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
 /// Particularly useful for fixed-shape models where input/output dimensions don't change.
 /// </summary>
 /// <typeparam name="T">Element type</typeparam>
-public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
+internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
 {
     private readonly ConcurrentBag<OrtValue> _pool = [];
     private readonly long[] _shape;
@@ -355,7 +355,7 @@ public sealed class OrtValuePool<T> : IDisposable where T : unmanaged
 /// Simplifies the rent/return pattern with using statements.
 /// </summary>
 /// <typeparam name="T">Element type</typeparam>
-public sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
+internal sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
 {
     private readonly OrtValuePool<T> _pool;
     private OrtValue? _ortValue;
@@ -404,7 +404,7 @@ public sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
 /// <summary>
 /// Extension methods for OrtValuePool.
 /// </summary>
-public static class OrtValuePoolExtensions
+internal static class OrtValuePoolExtensions
 {
     /// <summary>Rents an OrtValue from the pool. It returns to the pool when disposed.</summary>
     /// <typeparam name="T">Element type</typeparam>

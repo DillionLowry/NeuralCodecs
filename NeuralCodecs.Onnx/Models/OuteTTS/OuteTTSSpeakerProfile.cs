@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// Speaker profile for OuteTTS voice cloning.
 /// </summary>
-public class OuteTTSSpeakerProfile
+public class OuteTtsSpeakerProfile
 {
     /// <summary>
     /// Transcript of the reference audio.
@@ -17,13 +17,13 @@ public class OuteTTSSpeakerProfile
     /// Words of the transcript, in order, with their codes and features.
     /// </summary>
     [JsonPropertyName("words")]
-    public List<OuteTTSWord> Words { get; set; } = [];
+    public List<OuteTtsWord> Words { get; set; } = [];
 
     /// <summary>
     /// Audio features of the whole reference audio.
     /// </summary>
     [JsonPropertyName("global_features")]
-    public OuteTTSAudioFeatures GlobalFeatures { get; set; }
+    public OuteTtsAudioFeatures GlobalFeatures { get; set; }
 
     /// <summary>
     /// Version of the outetts interface the profile was made for. Only 3, the OuteTTS 1.0
@@ -50,7 +50,7 @@ public class OuteTTSSpeakerProfile
     /// Loads a speaker profile from a JSON file.
     /// </summary>
     /// <exception cref="InvalidDataException">The file does not hold a usable profile.</exception>
-    public static async Task<OuteTTSSpeakerProfile> LoadFromFileAsync(string filePath)
+    public static async Task<OuteTtsSpeakerProfile> LoadFromFileAsync(string filePath)
     {
         var json = await File.ReadAllTextAsync(filePath).ConfigureAwait(false);
         return Parse(json, filePath);
@@ -60,14 +60,14 @@ public class OuteTTSSpeakerProfile
     /// Parses a speaker profile from JSON in the format <see cref="SaveToFileAsync"/> writes.
     /// </summary>
     /// <exception cref="InvalidDataException">The JSON does not hold a usable profile.</exception>
-    public static OuteTTSSpeakerProfile FromJson(string json) => Parse(json, "The speaker profile JSON");
+    public static OuteTtsSpeakerProfile FromJson(string json) => Parse(json, "The speaker profile JSON");
 
-    private static OuteTTSSpeakerProfile Parse(string json, string source)
+    private static OuteTtsSpeakerProfile Parse(string json, string source)
     {
-        OuteTTSSpeakerProfile? profile;
+        OuteTtsSpeakerProfile? profile;
         try
         {
-            profile = System.Text.Json.JsonSerializer.Deserialize<OuteTTSSpeakerProfile>(json);
+            profile = System.Text.Json.JsonSerializer.Deserialize<OuteTtsSpeakerProfile>(json);
         }
         catch (System.Text.Json.JsonException ex)
         {
@@ -137,7 +137,7 @@ public class OuteTTSSpeakerProfile
         return codes == 0 ? "no word has audio codes." : null;
     }
 
-    private static bool InRange(OuteTTSAudioFeatures features) =>
+    private static bool InRange(OuteTtsAudioFeatures features) =>
         features.Energy is >= 0 and <= 100 &&
         features.SpectralCentroid is >= 0 and <= 100 &&
         features.Pitch is >= 0 and <= 100;
@@ -159,18 +159,18 @@ public class OuteTTSSpeakerProfile
     }
 
     private const string DefaultProfileResourceName = "NeuralCodecs.Onnx.Models.OuteTTS.default-speaker.json";
-    private static readonly Lazy<OuteTTSSpeakerProfile> _default = new(LoadDefault, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<OuteTtsSpeakerProfile> _default = new(LoadDefault, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>
     /// Gets the default speaker profile. Loaded from the embedded resource on first access.
     /// </summary>
-    public static OuteTTSSpeakerProfile Default => _default.Value;
+    public static OuteTtsSpeakerProfile Default => _default.Value;
 
-    private static OuteTTSSpeakerProfile LoadDefault()
+    private static OuteTtsSpeakerProfile LoadDefault()
     {
         try
         {
-            using var stream = typeof(OuteTTSSpeakerProfile).Assembly.GetManifestResourceStream(DefaultProfileResourceName)
+            using var stream = typeof(OuteTtsSpeakerProfile).Assembly.GetManifestResourceStream(DefaultProfileResourceName)
                 ?? throw new InvalidOperationException($"Embedded resource '{DefaultProfileResourceName}' not found in assembly");
             using var reader = new StreamReader(stream);
             return FromJson(reader.ReadToEnd());
@@ -184,11 +184,11 @@ public class OuteTTSSpeakerProfile
     /// <summary>
     /// An empty profile. OuteTTS uses the model's own voice for it.
     /// </summary>
-    public static OuteTTSSpeakerProfile None => new OuteTTSSpeakerProfile
+    public static OuteTtsSpeakerProfile None => new OuteTtsSpeakerProfile
     {
         Text = string.Empty,
         Words = [],
-        GlobalFeatures = new OuteTTSAudioFeatures(50, 50, 50),
+        GlobalFeatures = new OuteTtsAudioFeatures(50, 50, 50),
         InterfaceVersion = 3
     };
 }

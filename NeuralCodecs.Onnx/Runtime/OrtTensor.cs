@@ -8,7 +8,7 @@ namespace NeuralCodecs.Onnx.Runtime
     /// Methods for creating and manipulating OrtValue tensors.
     /// Shape parameters use long[] to match ONNX Runtime conventions.
     /// </summary>
-    public static class OrtTensor
+    internal static class OrtTensor
     {
         /// <summary>Default CPU allocator for ORT tensor allocation.</summary>
         public static readonly OrtAllocator CpuAllocator = OrtAllocator.DefaultInstance;

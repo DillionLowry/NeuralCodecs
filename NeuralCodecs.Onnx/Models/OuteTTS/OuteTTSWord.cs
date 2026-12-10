@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>
 /// Word-level information for OuteTTS speaker profiles.
 /// </summary>
-public class OuteTTSWord
+public class OuteTtsWord
 {
     /// <summary>
     /// The word, as it appears in the transcript.
@@ -35,5 +35,5 @@ public class OuteTTSWord
     /// Audio features of this word.
     /// </summary>
     [JsonPropertyName("features")]
-    public OuteTTSAudioFeatures Features { get; set; }
+    public OuteTtsAudioFeatures Features { get; set; }
 }

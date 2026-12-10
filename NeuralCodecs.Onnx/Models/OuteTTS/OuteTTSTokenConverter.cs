@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// Convert OuteTTS model tokens to DAC audio codes. OuteTTS uses c1 tokens 128256-129279 and c2
 /// tokens 129281-130304 for the two DAC codebooks.
 /// </summary>
-internal static class OuteTTSTokenConverter
+internal static class OuteTtsTokenConverter
 {
     /// <summary>
     /// Start of c1 codebook tokens (codebook 1).

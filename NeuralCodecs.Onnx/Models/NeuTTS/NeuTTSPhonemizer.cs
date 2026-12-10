@@ -7,7 +7,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <c>EspeakBackend(language="en-us", preserve_punctuation=True, with_stress=True)</c> followed by
 /// <c>" ".join(phones.split())</c>. Results are cached.
 /// </summary>
-internal class NeuTTSPhonemizer : IDisposable
+internal class NeuTtsPhonemizer : IDisposable
 {
     private readonly EspeakPhonemizer _espeak;
     private readonly Dictionary<string, string> _phonemizationCache;
@@ -24,7 +24,7 @@ internal class NeuTTSPhonemizer : IDisposable
     /// </param>
     /// <param name="maxCacheSize">Maximum number of phonemization results to cache (default: 1000)</param>
     /// <exception cref="DllNotFoundException">The espeak-ng library was not found.</exception>
-    public NeuTTSPhonemizer(EspeakConfig? espeakConfig = null, int maxCacheSize = 1000)
+    public NeuTtsPhonemizer(EspeakConfig? espeakConfig = null, int maxCacheSize = 1000)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxCacheSize);
         _espeak = new EspeakPhonemizer(espeakConfig);

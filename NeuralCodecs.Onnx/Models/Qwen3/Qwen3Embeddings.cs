@@ -21,14 +21,14 @@ internal sealed class Qwen3Embeddings : IDisposable
     /// <param name="runtimeOptions">Resolved runtime options.</param>
     /// <param name="gate">Gate of the talker's CUDA graphs, entered shared around every lookup.</param>
     /// <exception cref="LoadException">A graph file is missing.</exception>
-    public Qwen3Embeddings(Qwen3TTSConfig config, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureGate gate)
+    public Qwen3Embeddings(Qwen3TtsConfig config, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureGate gate)
     {
         _gate = gate;
         try
         {
-            _text = new OrtSession(config.RequireModel(Qwen3TTSConfig.TextEmbedFile), runtimeOptions);
-            _codec = new OrtSession(config.RequireModel(Qwen3TTSConfig.CodecEmbedFile), runtimeOptions);
-            _residual = new OrtSession(config.RequireModel(Qwen3TTSConfig.ResidualEmbedFile), runtimeOptions);
+            _text = new OrtSession(config.RequireModel(Qwen3TtsConfig.TextEmbedFile), runtimeOptions);
+            _codec = new OrtSession(config.RequireModel(Qwen3TtsConfig.CodecEmbedFile), runtimeOptions);
+            _residual = new OrtSession(config.RequireModel(Qwen3TtsConfig.ResidualEmbedFile), runtimeOptions);
         }
         catch
         {
