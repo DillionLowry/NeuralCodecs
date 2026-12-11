@@ -76,7 +76,16 @@ public static class OuteTtsExample
         // Paths to models
         string modelPath = modelDirectory ?? ExampleSettings.Current.OuteTts.ModelDirectory;
         string dacDecoderPath = ExampleSettings.Current.OuteTts.DacDecoderPath;
-        string customSpeakerPath = Path.Combine(modelPath, "en-female-1-neutral.json");
+        string customSpeakerPath = ExampleSettings.Current.OuteTts.SpeakerPath;
+
+        // The public model repo has no speaker file. Without one, write the built-in profile to disk so the
+        // example can show loading a saved profile.
+        if (string.IsNullOrEmpty(customSpeakerPath) || !File.Exists(customSpeakerPath))
+        {
+            customSpeakerPath = Path.Combine(Path.GetTempPath(), "outetts-default-speaker.json");
+            await OuteTtsSpeakerProfile.Default.SaveToFileAsync(customSpeakerPath);
+            Console.WriteLine($"No speaker file at OuteTts:SpeakerPath, saved the built-in profile to {customSpeakerPath}");
+        }
 
         Console.WriteLine("Loading OuteTTS model...");
         using var outeTTS = new OuteTts(modelPath, dacDecoderPath, runtimeOptions: OnnxRuntimeOptions.Cuda());
