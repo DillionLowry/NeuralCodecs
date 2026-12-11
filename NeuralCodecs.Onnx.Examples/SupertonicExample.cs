@@ -1,4 +1,4 @@
-using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Models;
 

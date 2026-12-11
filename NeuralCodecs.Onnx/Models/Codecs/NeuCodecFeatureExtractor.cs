@@ -38,7 +38,7 @@ internal sealed class NeuCodecFeatureExtractor
     private const float PcmScale = 32768f;
 
     private readonly double[] _window = new double[FrameLength];
-    private readonly double[][] _melFilters;
+    private readonly SparseFilterbank<double> _melFilters;
 
     /// <summary>
     /// Precomputes the analysis window and the mel filters.
@@ -75,10 +75,11 @@ internal sealed class NeuCodecFeatureExtractor
 
             for (var m = 0; m < NumMelBins; m++)
             {
-                var filter = _melFilters[m];
+                var filter = _melFilters.Weights(m);
+                var bins = power.AsSpan(_melFilters.Start(m), filter.Length);
                 var energy = 0.0;
-                for (var bin = 0; bin < NumFrequencyBins; bin++)
-                    energy += filter[bin] * power[bin];
+                for (var bin = 0; bin < filter.Length; bin++)
+                    energy += filter[bin] * bins[bin];
                 mel[frame * NumMelBins + m] = (float)Math.Log(Math.Max(MelFloor, energy));
             }
         }
@@ -152,7 +153,7 @@ internal sealed class NeuCodecFeatureExtractor
 
     private static double HertzToMel(double hertz) => 1127.0 * Math.Log(1.0 + hertz / 700.0);
 
-    private static double[][] CreateMelFilters()
+    private static SparseFilterbank<double> CreateMelFilters()
     {
         var minMel = HertzToMel(MinFrequency);
         var maxMel = HertzToMel(MaxFrequency);
@@ -161,19 +162,18 @@ internal sealed class NeuCodecFeatureExtractor
             edges[i] = minMel + (maxMel - minMel) * i / (edges.Length - 1);
 
         var binWidth = (double)SampleRate / FftLength;
-        var filters = new double[NumMelBins][];
+        var filters = new double[NumMelBins * NumFrequencyBins];
         for (var m = 0; m < NumMelBins; m++)
         {
-            filters[m] = new double[NumFrequencyBins];
             for (var bin = 0; bin < NumFrequencyBins; bin++)
             {
                 var mel = HertzToMel(binWidth * bin);
                 var rising = (mel - edges[m]) / (edges[m + 1] - edges[m]);
                 var falling = (edges[m + 2] - mel) / (edges[m + 2] - edges[m + 1]);
-                filters[m][bin] = Math.Max(0, Math.Min(rising, falling));
+                filters[m * NumFrequencyBins + bin] = Math.Max(0, Math.Min(rising, falling));
             }
         }
 
-        return filters;
+        return new SparseFilterbank<double>(filters, NumMelBins, NumFrequencyBins);
     }
 }

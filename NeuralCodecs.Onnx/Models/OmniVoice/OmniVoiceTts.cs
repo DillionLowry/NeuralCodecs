@@ -3,7 +3,7 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
-using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;

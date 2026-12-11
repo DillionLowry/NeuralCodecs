@@ -11,8 +11,7 @@ internal sealed class RowBuffers
     private float[] _values = [];
     private float[] _probabilities = [];
     private double[] _exponentials = [];
-    private int[] _indices = [];
-    private bool[] _allowed = [];
+    private ulong[] _candidates = [];
 
     public float[] Values(int length) => Ensure(ref _values, length);
 
@@ -20,18 +19,7 @@ internal sealed class RowBuffers
 
     public double[] Exponentials(int length) => Ensure(ref _exponentials, length);
 
-    public bool[] Allowed(int length) => Ensure(ref _allowed, length);
-
-    /// <summary>
-    /// Returns the identity permutation 0..length-1.
-    /// </summary>
-    public int[] Indices(int length)
-    {
-        var indices = Ensure(ref _indices, length);
-        for (int i = 0; i < length; i++)
-            indices[i] = i;
-        return indices;
-    }
+    public ulong[] Candidates(int length) => Ensure(ref _candidates, length);
 
     private static T[] Ensure<T>(ref T[] buffer, int length)
     {
@@ -100,14 +88,25 @@ internal static class LogitsFilters
         }
         TensorPrimitives.Divide(probs, (float)expSum, probs);
 
-        var indices = buffers.Indices(vocabSize);
-        Array.Sort(indices, (a, b) => probs[b].CompareTo(probs[a]));
-
-        float cumProb = 0f;
-        int cutoffIdx = vocabSize - 1;
+        // Only tokens with nonzero probability can be kept before the cutoff, so only they are
+        // sorted. This matters after top-k, which leaves most of the vocabulary at zero. Each key
+        // holds the inverted bits of a positive probability above the token index, so an
+        // ascending sort orders by descending probability, then ascending index.
+        var candidates = buffers.Candidates(vocabSize);
+        int count = 0;
         for (int i = 0; i < vocabSize; i++)
         {
-            cumProb += probs[indices[i]];
+            if (probs[i] > 0f)
+                candidates[count++] = (ulong)~BitConverter.SingleToUInt32Bits(probs[i]) << 32 | (uint)i;
+        }
+        var sorted = candidates.AsSpan(0, count);
+        sorted.Sort();
+
+        float cumProb = 0f;
+        int cutoffIdx = -1;
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            cumProb += probs[(int)(uint)sorted[i]];
             if (cumProb >= topP)
             {
                 cutoffIdx = i;
@@ -115,14 +114,16 @@ internal static class LogitsFilters
             }
         }
 
-        var allowed = buffers.Allowed(vocabSize);
-        Array.Clear(allowed);
-        for (int i = 0; i <= cutoffIdx; i++)
-            allowed[indices[i]] = true;
+        // Rounding kept the total below topP, so every token stays.
+        if (cutoffIdx < 0)
+            return;
 
+        // Mark kept tokens by setting their probability to -1, then mask the rest.
+        for (int i = 0; i <= cutoffIdx; i++)
+            probs[(int)(uint)sorted[i]] = -1f;
         for (int i = 0; i < vocabSize; i++)
         {
-            if (!allowed[i])
+            if (probs[i] != -1f)
                 logits[i] = float.NegativeInfinity;
         }
     }
