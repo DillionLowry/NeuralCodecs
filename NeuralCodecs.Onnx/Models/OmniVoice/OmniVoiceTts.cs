@@ -52,8 +52,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     private readonly LifetimeGuard _lifetime = new(typeof(OmniVoiceTts));
 
     /// <summary>Loads OmniVoice from its export and core directories.</summary>
-    /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.</param>
-    /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to "{modelDirectory}-Bidirectional".</param>
+    /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer. It can also hold the bidirectional core.</param>
+    /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to <paramref name="modelDirectory"/> when it
+    /// contains the core, otherwise to "{modelDirectory}-Bidirectional".</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
@@ -65,7 +66,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
         var normalized = Path.TrimEndingDirectorySeparator(modelDirectory);
-        var corePath = Path.Combine(coreDirectory ?? normalized + "-Bidirectional", CoreFileName);
+        coreDirectory ??= File.Exists(Path.Combine(normalized, CoreFileName)) ? normalized : normalized + "-Bidirectional";
+        var corePath = Path.Combine(coreDirectory, CoreFileName);
         if (!File.Exists(corePath))
         {
             throw new LoadException(

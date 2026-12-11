@@ -127,6 +127,9 @@ public sealed class NeuTtsSettings
     /// <summary>Default NeuTTS model directory.</summary>
     public string ModelDirectory { get; set; } = "";
 
+    /// <summary>NeuTTS bf16 GenAI model directory. Needs CUDA.</summary>
+    public string Bf16ModelDirectory { get; set; } = "";
+
     /// <summary>NeuCodec decoder model.</summary>
     public string CodecModelPath { get; set; } = "";
 
@@ -235,7 +238,7 @@ public sealed class PocketTtsSettings
 
 public sealed class OmniVoiceSettings
 {
-    /// <summary>OmniVoice export directory. The bidirectional core is expected in a sibling folder named with a -Bidirectional suffix.</summary>
+    /// <summary>OmniVoice export directory with tokenizer.json and audio_tokenizer. The bidirectional core is read from it, or else from a sibling folder named with a -Bidirectional suffix.</summary>
     public string ModelDirectory { get; set; } = "";
 }
 
