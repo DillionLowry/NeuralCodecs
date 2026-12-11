@@ -73,7 +73,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         {
             throw new LoadException(
                 "The OmniVoice bidirectional core is missing. Create it with " +
-                "python_tools/conversion-scripts/export_omnivoice_core.py.", "OmniVoice", corePath);
+                "OmniVoice/export_omnivoice_core.py in https://github.com/DillionLowry/OnnxTools.", "OmniVoice", corePath);
         }
 
         try

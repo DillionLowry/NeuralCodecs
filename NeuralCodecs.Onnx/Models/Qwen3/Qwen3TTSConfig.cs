@@ -6,7 +6,7 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Configuration for Qwen3-TTS: model settings (token ids, codec tokens, languages, speakers, layer sizes) and the settings of its ONNX models. Qwen3-TTS is an autoregressive text-to-speech model with a 12.5 Hz audio tokenizer (16 codebooks) and a transformer talker.</summary>
-/// <remarks>The config.json of a model folder, written by python_tools/Qwen3/export_qwen3.py, holds both. Its export settings, such as <see cref="MaxBatch"/>, sit next to the model settings. A PyTorch checkpoint's config.json holds only the model settings. Use <see cref="Load(string)"/> for one folder, or <see cref="Load(string, string)"/> to take the model settings from another folder.</remarks>
+/// <remarks>The config.json of a model folder, written by OnnxTools/Qwen3/export_qwen3.py, holds both. Its export settings, such as <see cref="MaxBatch"/>, sit next to the model settings. A PyTorch checkpoint's config.json holds only the model settings. Use <see cref="Load(string)"/> for one folder, or <see cref="Load(string, string)"/> to take the model settings from another folder.</remarks>
 public class Qwen3TtsConfig
 {
     /// <summary>File name of the config in a model folder and in a PyTorch checkpoint.</summary>
@@ -213,7 +213,7 @@ public class Qwen3TtsConfig
         if (!IsModelFolder(onnxDirectory))
         {
             var talker = Path.Combine(onnxDirectory, TalkerFile);
-            throw new FileNotFoundException($"{talker} does not exist. Export the model with python_tools/Qwen3/export_qwen3.py.", talker);
+            throw new FileNotFoundException($"{talker} does not exist. Export the model with Qwen3/export_qwen3.py in https://github.com/DillionLowry/OnnxTools.", talker);
         }
 
         var export = ReadConfigJson(onnxDirectory);
