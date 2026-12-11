@@ -123,7 +123,7 @@ public static class Maya1Example
     {
         Console.WriteLine("=== Maya1 Custom Parameters Example ===\n");
 
-        string modelPath = modelDirectory ?? ExampleSettings.Current.Maya1.Int4ModelDirectory;
+        string modelPath = modelDirectory ?? ExampleSettings.Current.Maya1.ModelDirectory;
         string snacDecoderPath = ExampleSettings.Current.Maya1.SnacDecoderPath;
 
         using var maya1 = new Maya1(modelPath, snacDecoderPath, runtimeOptions: useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);

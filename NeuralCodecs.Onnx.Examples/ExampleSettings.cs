@@ -109,9 +109,6 @@ public sealed class Maya1Settings
     /// <summary>Default Maya1 GenAI model directory.</summary>
     public string ModelDirectory { get; set; } = "";
 
-    /// <summary>INT4 Maya1 GenAI model directory.</summary>
-    public string Int4ModelDirectory { get; set; } = "";
-
     /// <summary>Optimized model directory used by the performance tests.</summary>
     public string PerformanceModelDirectory { get; set; } = "";
 
