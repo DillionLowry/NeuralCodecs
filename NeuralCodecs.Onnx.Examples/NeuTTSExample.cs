@@ -139,8 +139,8 @@ namespace NeuralCodecs.Onnx.Examples
 
         /// <summary>
         /// Synthesizes the same text with one export at several top-k values, for comparing the
-        /// exports in <c>NeuTts:ComparisonModelDirectories</c>. Use FP32 exports: every local FP16
-        /// NeuTTS export tested produces NaN logits, and NeuTTS stops such a run after 32 tokens.
+        /// exports in <c>NeuTts:ComparisonModelDirectories</c>. Use fp32 or bf16 exports. NeuTTS overflows
+        /// fp16 and returns NaN logits, and NeuTTS stops such a run after 32 tokens.
         /// </summary>
         private static async Task CompareExportExample(string ttsModelPath, string codecModelPath, string text, long[] refCodes, string refText, string tag = "")
         {
