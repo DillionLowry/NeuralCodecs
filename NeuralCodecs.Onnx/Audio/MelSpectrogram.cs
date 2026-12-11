@@ -59,11 +59,14 @@ namespace NeuralCodecs.Onnx.Audio
 
         private sealed class CachedFilterState
         {
-            // Filterbank: flat row-major [numMels, freqBins] float
-            public readonly float[] Filterbank;
+            // Filterbank [numMels, freqBins] with the nonzero range of each filter
+            public readonly SparseFilterbank<float> Filterbank;
 
             public readonly int NumMels;
             public readonly int FreqBins;
+
+            // Bit-reversal permutation for nFft
+            public readonly int[] BitReversed;
 
             // Hann window zero-padded to NFft, flat float[NFft]
             public readonly float[] Window;
@@ -76,11 +79,16 @@ namespace NeuralCodecs.Onnx.Audio
                 float[] window,
                 (float, float)[][] twiddles)
             {
-                Filterbank = filterbank;
+                Filterbank = new SparseFilterbank<float>(filterbank, numMels, freqBins);
                 NumMels = numMels;
                 FreqBins = freqBins;
                 Window = window;
                 Twiddles = twiddles;
+                int nFft = window.Length;
+                int bits = (int)Math.Log2(nFft);
+                BitReversed = new int[nFft];
+                for (int i = 0; i < nFft; i++)
+                    BitReversed[i] = BitReverse(i, bits);
             }
         }
 
@@ -118,14 +126,20 @@ namespace NeuralCodecs.Onnx.Audio
                 {
                     int start = frame * hopLen;
 
-                    for (int i = 0; i < nFft; i++)
+                    int offset = start - padding;
+                    if (offset >= 0 && offset + nFft <= samples.Length)
                     {
-                        float sample = ReadPadded(samples, start + i - padding);
-                        fftRe[i] = sample * window[i];
-                        fftIm[i] = 0f;
+                        for (int i = 0; i < nFft; i++)
+                            fftRe[i] = samples[offset + i] * window[i];
                     }
+                    else
+                    {
+                        for (int i = 0; i < nFft; i++)
+                            fftRe[i] = ReadPadded(samples, offset + i) * window[i];
+                    }
+                    Array.Clear(fftIm, 0, nFft);
 
-                    FFT(fftRe, fftIm, nFft, state.Twiddles);
+                    FFT(fftRe, fftIm, nFft, state.Twiddles, state.BitReversed);
 
                     int specOff = frame * freqBins;
                     for (int bin = 0; bin < freqBins; bin++)
@@ -142,10 +156,11 @@ namespace NeuralCodecs.Onnx.Audio
                     int dstOff = frame * numMels;
                     for (int m = 0; m < numMels; m++)
                     {
-                        int fbOff = m * freqBins;
+                        var weights = fb.Weights(m);
+                        var spec = specBuf.AsSpan(specOff + fb.Start(m), weights.Length);
                         float sum = 0f;
-                        for (int k = 0; k < freqBins; k++)
-                            sum += fb[fbOff + k] * specBuf[specOff + k];
+                        for (int k = 0; k < weights.Length; k++)
+                            sum += weights[k] * spec[k];
                         dest[dstOff + m] = MathF.Log(MathF.Max(sum, 1e-5f));
                     }
                 }
@@ -248,13 +263,12 @@ namespace NeuralCodecs.Onnx.Audio
         }
 
         // In-place FFT using separate real/imag float[]
-        private static void FFT(float[] re, float[] im, int n, (float cos, float sin)[][] twiddles)
+        private static void FFT(float[] re, float[] im, int n, (float cos, float sin)[][] twiddles, int[] bitReversed)
         {
             // Bit-reversal permutation
-            int bits = (int)Math.Log2(n);
             for (int i = 0; i < n; i++)
             {
-                int j = BitReverse(i, bits);
+                int j = bitReversed[i];
                 if (j > i)
                 {
                     (re[i], re[j]) = (re[j], re[i]);

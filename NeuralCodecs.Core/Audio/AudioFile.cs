@@ -1,9 +1,8 @@
 using NAudio.Wave;
-using NeuralCodecs.Core.Audio;
 using System.Buffers.Binary;
 using System.Text;
 
-namespace NeuralCodecs.Onnx.Audio;
+namespace NeuralCodecs.Core.Audio;
 
 /// <summary>
 /// Sample encoding of a written WAV file.
@@ -85,8 +84,7 @@ public static class AudioFile
         var bytesPerSample = bits / 8;
         var count = data.Length / (bytesPerSample * channels) * channels;
         var samples = new float[count];
-        for (var i = 0; i < count; i++)
-            samples[i] = DecodeSample(data, i * bytesPerSample, format, bits);
+        DecodeSamples(data.AsSpan(0, count * bytesPerSample), samples, format, bits);
         return (samples, sampleRate, channels);
     }
 
@@ -224,17 +222,37 @@ public static class AudioFile
         CancellationToken cancellationToken = default) =>
         Task.Run(() => WriteWav(path, samples, sampleRate, format, channels), cancellationToken);
 
-    private static float DecodeSample(byte[] data, int offset, int format, int bits)
+    private static void DecodeSamples(ReadOnlySpan<byte> data, Span<float> samples, int format, int bits)
     {
         if (format == FormatIeeeFloat)
-            return BitConverter.ToSingle(data, offset);
-        return bits switch
         {
-            8 => (data[offset] - 128) / 128f,
-            16 => BitConverter.ToInt16(data, offset) / 32768f,
-            24 => ((data[offset] << 8 | data[offset + 1] << 16 | data[offset + 2] << 24) >> 8) / 8388608f,
-            _ => BitConverter.ToInt32(data, offset) / 2147483648f,
-        };
+            for (var i = 0; i < samples.Length; i++)
+                samples[i] = BinaryPrimitives.ReadSingleLittleEndian(data[(i * 4)..]);
+            return;
+        }
+
+        switch (bits)
+        {
+            case 8:
+                for (var i = 0; i < samples.Length; i++)
+                    samples[i] = (data[i] - 128) / 128f;
+                break;
+            case 16:
+                for (var i = 0; i < samples.Length; i++)
+                    samples[i] = BinaryPrimitives.ReadInt16LittleEndian(data[(i * 2)..]) / 32768f;
+                break;
+            case 24:
+                for (var i = 0; i < samples.Length; i++)
+                {
+                    var o = i * 3;
+                    samples[i] = ((data[o] << 8 | data[o + 1] << 16 | data[o + 2] << 24) >> 8) / 8388608f;
+                }
+                break;
+            default:
+                for (var i = 0; i < samples.Length; i++)
+                    samples[i] = BinaryPrimitives.ReadInt32LittleEndian(data[(i * 4)..]) / 2147483648f;
+                break;
+        }
     }
 
     /// <summary>

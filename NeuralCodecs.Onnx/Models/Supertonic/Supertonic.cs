@@ -3,7 +3,6 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
-using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.CompilerServices;
 using System.Text;

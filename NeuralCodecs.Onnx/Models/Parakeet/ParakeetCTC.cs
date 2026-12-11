@@ -642,37 +642,41 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
         var preemphasizedAudio = ApplyPreemphasis(audioData, config.Preemphasis);
         var window = CreateHannWindow(config.WinLength, config.FftSize);
         var numFrames = Math.Max(1, audioData.Length / config.HopLength);
+        var numMels = config.NumMelBins;
 
         var melFilters = GetMelFilterbank(config);
-        var melSpec = new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>([1, numFrames, config.NumMelBins]);
+        var melSpec = new Microsoft.ML.OnnxRuntime.Tensors.DenseTensor<float>([1, numFrames, numMels]);
+        var mel = melSpec.Buffer.Span;
+        var frame = new double[config.FftSize];
+        var powerSpectrum = new float[config.FftSize / 2 + 1];
 
         for (int frameIdx = 0; frameIdx < numFrames; frameIdx++)
         {
-            var frame = ExtractFrameWithPadding(preemphasizedAudio, frameIdx * config.HopLength, config.FftSize);
+            ExtractWindowedFrame(preemphasizedAudio, frameIdx * config.HopLength, window, frame);
+            global::NeuralCodecs.Onnx.Audio.PowerSpectrum.Compute(frame, powerSpectrum);
 
-            for (int i = 0; i < frame.Length; i++)
+            var row = mel.Slice(frameIdx * numMels, numMels);
+            for (int melIdx = 0; melIdx < numMels; melIdx++)
             {
-                frame[i] *= window[i];
-            }
-
-            var powerSpectrum = global::NeuralCodecs.Onnx.Audio.PowerSpectrum.Compute(frame);
-
-            for (int melIdx = 0; melIdx < config.NumMelBins; melIdx++)
-            {
+                var weights = melFilters.Weights(melIdx);
+                var bins = powerSpectrum.AsSpan(melFilters.Start(melIdx), weights.Length);
                 float melEnergy = 0f;
-                for (int freqIdx = 0; freqIdx < powerSpectrum.Length; freqIdx++)
+                for (int k = 0; k < weights.Length; k++)
                 {
-                    melEnergy += powerSpectrum[freqIdx] * melFilters[melIdx, freqIdx];
+                    melEnergy += bins[k] * weights[k];
                 }
 
-                melSpec[0, frameIdx, melIdx] = (float)Math.Log(melEnergy + Math.Pow(2, -24));
+                row[melIdx] = (float)Math.Log(melEnergy + LogGuard);
             }
         }
 
-        NormalizeMelSpectrogramInPlace(melSpec, numFrames, config.NumMelBins);
+        NormalizeMelSpectrogramInPlace(mel, numFrames, numMels);
 
         return melSpec;
     }
+
+    // 2^-24, added before the log as the reference does.
+    private const double LogGuard = 5.9604644775390625E-08;
 
     private static double[] ApplyPreemphasis(float[] audio, float preemphasis)
     {
@@ -701,29 +705,33 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
         return window;
     }
 
-    private static double[] ExtractFrameWithPadding(double[] audio, int startIdx, int frameSize)
+    // Copies the frame centered on startIdx, zero-padded outside the audio, and applies the window.
+    private static void ExtractWindowedFrame(double[] audio, int startIdx, double[] window, double[] frame)
     {
-        var frame = new double[frameSize];
-        int audioStart = startIdx - frameSize / 2;
+        int audioStart = startIdx - frame.Length / 2;
+        int first = Math.Max(0, -audioStart);
+        int last = Math.Min(frame.Length, audio.Length - audioStart);
 
-        for (int i = 0; i < frameSize; i++)
+        Array.Clear(frame);
+        for (int i = first; i < last; i++)
         {
-            int audioIdx = audioStart + i;
-            if (audioIdx >= 0 && audioIdx < audio.Length)
-            {
-                frame[i] = audio[audioIdx];
-            }
+            frame[i] = audio[audioStart + i] * window[i];
         }
-
-        return frame;
     }
 
-    private static readonly ConcurrentDictionary<(int, int, int), float[,]> _melFilterbankCache = new();
+    private static readonly ConcurrentDictionary<(int, int, int), SparseFilterbank<float>> _melFilterbankCache = new();
 
-    private static float[,] GetMelFilterbank(ParakeetConfig config) =>
+    private static SparseFilterbank<float> GetMelFilterbank(ParakeetConfig config) =>
         _melFilterbankCache.GetOrAdd(
             (config.NumMelBins, config.FftSize, config.SampleRate),
-            static key => CreateMelFilterbank(key.Item1, key.Item2, key.Item3));
+            static key =>
+            {
+                var filters = CreateMelFilterbank(key.Item1, key.Item2, key.Item3);
+                var columns = filters.GetLength(1);
+                var flat = new float[filters.Length];
+                Buffer.BlockCopy(filters, 0, flat, 0, filters.Length * sizeof(float));
+                return new SparseFilterbank<float>(flat, key.Item1, columns);
+            });
 
     /// <summary>
     /// Triangular filters on the Slaney mel scale from 0 Hz to Nyquist with Slaney area
@@ -774,32 +782,32 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
             ? mel * MelLinearStep
             : MelBreakHz * Math.Exp(MelLogStep * (mel - MelBreak));
 
-    private static void NormalizeMelSpectrogramInPlace(Microsoft.ML.OnnxRuntime.Tensors.Tensor<float> melSpec, int numFrames, int numFeatures)
+    private static void NormalizeMelSpectrogramInPlace(Span<float> melSpec, int numFrames, int numFeatures)
     {
         const double EPSILON = 1e-5;
 
         for (int melIdx = 0; melIdx < numFeatures; melIdx++)
         {
             double sum = 0;
-            for (int frameIdx = 0; frameIdx < numFrames; frameIdx++)
+            for (int i = melIdx; i < melSpec.Length; i += numFeatures)
             {
-                sum += melSpec[0, frameIdx, melIdx];
+                sum += melSpec[i];
             }
             double mean = sum / numFrames;
 
             double sumSq = 0;
-            for (int frameIdx = 0; frameIdx < numFrames; frameIdx++)
+            for (int i = melIdx; i < melSpec.Length; i += numFeatures)
             {
-                double diff = melSpec[0, frameIdx, melIdx] - mean;
+                double diff = melSpec[i] - mean;
                 sumSq += diff * diff;
             }
             double variance = sumSq / Math.Max(numFrames - 1, 1);
             double std = Math.Sqrt(variance) + EPSILON;
 
             double invStd = 1.0 / std;
-            for (int frameIdx = 0; frameIdx < numFrames; frameIdx++)
+            for (int i = melIdx; i < melSpec.Length; i += numFeatures)
             {
-                melSpec[0, frameIdx, melIdx] = (float)((melSpec[0, frameIdx, melIdx] - mean) * invStd);
+                melSpec[i] = (float)((melSpec[i] - mean) * invStd);
             }
         }
     }

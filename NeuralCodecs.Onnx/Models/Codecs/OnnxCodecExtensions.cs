@@ -1,6 +1,6 @@
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
-using NeuralCodecs.Onnx.Audio;
+using NeuralCodecs.Core.Audio;
 
 namespace NeuralCodecs.Onnx.Models;
 

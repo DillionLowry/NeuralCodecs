@@ -20,10 +20,31 @@ internal static class PowerSpectrum
         if (frame.IsEmpty)
             return [];
 
-        return BitOperations.IsPow2(frame.Length) ? ComputeFft(frame) : ComputeDft(frame);
+        var spectrum = new float[frame.Length / 2 + 1];
+        Compute(frame, spectrum);
+        return spectrum;
     }
 
-    private static float[] ComputeFft(ReadOnlySpan<double> frame)
+    /// <summary>
+    /// Writes the squared magnitude of DFT bins 0 through <c>frame.Length / 2</c> to
+    /// <paramref name="spectrum"/>. See <see cref="Compute(ReadOnlySpan{double})"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="spectrum"/> is shorter than <c>frame.Length / 2 + 1</c></exception>
+    public static void Compute(ReadOnlySpan<double> frame, Span<float> spectrum)
+    {
+        if (frame.IsEmpty)
+            return;
+        var bins = frame.Length / 2 + 1;
+        if (spectrum.Length < bins)
+            throw new ArgumentException($"The spectrum needs {bins} bins, got {spectrum.Length}.", nameof(spectrum));
+
+        if (BitOperations.IsPow2(frame.Length))
+            ComputeFft(frame, spectrum[..bins]);
+        else
+            ComputeDft(frame, spectrum[..bins]);
+    }
+
+    private static void ComputeFft(ReadOnlySpan<double> frame, Span<float> spectrum)
     {
         var length = frame.Length;
         var realBuffer = ArrayPool<double>.Shared.Rent(length);
@@ -38,10 +59,8 @@ internal static class PowerSpectrum
 
             Fft(real, imaginary);
 
-            var spectrum = new float[length / 2 + 1];
             for (var bin = 0; bin < spectrum.Length; bin++)
                 spectrum[bin] = (float)(real[bin] * real[bin] + imaginary[bin] * imaginary[bin]);
-            return spectrum;
         }
         finally
         {
@@ -100,10 +119,8 @@ internal static class PowerSpectrum
         }
     }
 
-    private static float[] ComputeDft(ReadOnlySpan<double> frame)
+    private static void ComputeDft(ReadOnlySpan<double> frame, Span<float> spectrum)
     {
-        var spectrum = new float[frame.Length / 2 + 1];
-
         for (var bin = 0; bin < spectrum.Length; bin++)
         {
             double real = 0, imaginary = 0;
@@ -116,8 +133,6 @@ internal static class PowerSpectrum
 
             spectrum[bin] = (float)(real * real + imaginary * imaginary);
         }
-
-        return spectrum;
     }
 
     private sealed class FftPlan
