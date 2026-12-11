@@ -8,6 +8,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
 using System.Diagnostics;
+using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -898,16 +899,17 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var logProbs = buffers.LogProbs.AsSpan();
 
         var conditionalStart = (((long)conditionalRow * NumCodebooks + c) * maxLength + offset + t) * AudioVocabSize;
-        LogSoftmax(logits.Slice((int)conditionalStart, AudioVocabSize), conditional);
+        var scratch = buffers.Scratch.AsSpan();
+        LogSoftmax(logits.Slice((int)conditionalStart, AudioVocabSize), conditional, scratch);
 
         if (guidanceScale != 0)
         {
             var unconditional = buffers.Unconditional.AsSpan();
             var unconditionalStart = (((long)unconditionalRow * NumCodebooks + c) * maxLength + t) * AudioVocabSize;
-            LogSoftmax(logits.Slice((int)unconditionalStart, AudioVocabSize), unconditional);
-            for (var v = 0; v < AudioVocabSize; v++)
-                logProbs[v] = conditional[v] + guidanceScale * (conditional[v] - unconditional[v]);
-            LogSoftmax(logProbs, logProbs);
+            LogSoftmax(logits.Slice((int)unconditionalStart, AudioVocabSize), unconditional, scratch);
+            TensorPrimitives.Subtract(conditional, unconditional, logProbs);
+            TensorPrimitives.MultiplyAdd(logProbs, guidanceScale, conditional, logProbs);
+            LogSoftmax(logProbs, logProbs, scratch);
         }
         else
         {
@@ -923,6 +925,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         public readonly float[] Conditional = new float[AudioVocabSize];
         public readonly float[] Unconditional = new float[AudioVocabSize];
         public readonly float[] LogProbs = new float[AudioVocabSize];
+        public readonly float[] Scratch = new float[AudioVocabSize];
         private TopSelector? _selector;
 
         /// <summary>Selector for class sampling, created on first use.</summary>
@@ -1018,18 +1021,14 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return -MathF.Log(-MathF.Log(uniform + 1e-10f) + 1e-10f);
     }
 
-    private static void LogSoftmax(ReadOnlySpan<float> input, Span<float> output)
+    /// <summary>Writes the log softmax of <paramref name="input"/> to <paramref name="output"/>, which may be the same span.</summary>
+    private static void LogSoftmax(ReadOnlySpan<float> input, Span<float> output, Span<float> scratch)
     {
-        var max = float.NegativeInfinity;
-        foreach (var value in input)
-            max = MathF.Max(max, value);
-
-        var sum = 0f;
-        foreach (var value in input)
-            sum += MathF.Exp(value - max);
-        var logSum = max + MathF.Log(sum);
-        for (var i = 0; i < input.Length; i++)
-            output[i] = input[i] - logSum;
+        var max = TensorPrimitives.Max(input);
+        TensorPrimitives.Subtract(input, max, scratch);
+        TensorPrimitives.Exp(scratch, scratch);
+        var logSum = max + MathF.Log(TensorPrimitives.Sum(scratch));
+        TensorPrimitives.Subtract(input, logSum, output);
     }
 
     private static int ArgMax(ReadOnlySpan<float> values)

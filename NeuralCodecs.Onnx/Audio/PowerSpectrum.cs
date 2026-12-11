@@ -13,7 +13,7 @@ internal static class PowerSpectrum
 
     /// <summary>
     /// Returns the squared magnitude of DFT bins 0 through <c>frame.Length / 2</c>. Power-of-two
-    /// lengths use a radix-2 FFT. Other lengths use a direct DFT.
+    /// lengths use a real-input FFT. Other lengths use a direct DFT.
     /// </summary>
     public static float[] Compute(ReadOnlySpan<double> frame)
     {
@@ -46,26 +46,90 @@ internal static class PowerSpectrum
 
     private static void ComputeFft(ReadOnlySpan<double> frame, Span<float> spectrum)
     {
-        var length = frame.Length;
-        var realBuffer = ArrayPool<double>.Shared.Rent(length);
-        var imaginaryBuffer = ArrayPool<double>.Shared.Rent(length);
+        var bins = spectrum.Length;
+        var realBuffer = ArrayPool<double>.Shared.Rent(bins);
+        var imaginaryBuffer = ArrayPool<double>.Shared.Rent(bins);
 
         try
         {
-            var real = realBuffer.AsSpan(0, length);
-            var imaginary = imaginaryBuffer.AsSpan(0, length);
-            frame.CopyTo(real);
-            imaginary.Clear();
+            var real = realBuffer.AsSpan(0, bins);
+            var imaginary = imaginaryBuffer.AsSpan(0, bins);
+            RealFft(frame, real, imaginary);
 
-            Fft(real, imaginary);
-
-            for (var bin = 0; bin < spectrum.Length; bin++)
+            for (var bin = 0; bin < bins; bin++)
                 spectrum[bin] = (float)(real[bin] * real[bin] + imaginary[bin] * imaginary[bin]);
         }
         finally
         {
             ArrayPool<double>.Shared.Return(realBuffer);
             ArrayPool<double>.Shared.Return(imaginaryBuffer);
+        }
+    }
+
+    /// <summary>
+    /// Writes DFT bins 0 through <c>frame.Length / 2</c> of a real sequence of power-of-two length.
+    /// The even and odd samples are packed into one complex sequence of half the length, which is
+    /// transformed with <see cref="Fft"/> and then split into the bins of the real sequence.
+    /// </summary>
+    /// <param name="frame">The real sequence. It must not overlap the outputs</param>
+    /// <param name="real">Receives the real parts. Needs at least <c>frame.Length / 2 + 1</c> entries</param>
+    /// <param name="imaginary">Receives the imaginary parts. Needs at least <c>frame.Length / 2 + 1</c> entries</param>
+    /// <exception cref="ArgumentException">The length is not a power of two or an output is too short.</exception>
+    internal static void RealFft(ReadOnlySpan<double> frame, Span<double> real, Span<double> imaginary)
+    {
+        var length = frame.Length;
+        if (!BitOperations.IsPow2(length))
+            throw new ArgumentException($"The real FFT needs a power-of-two length, got {length}.", nameof(frame));
+        var half = length / 2;
+        if (real.Length <= half || imaginary.Length <= half)
+            throw new ArgumentException($"The real FFT of length {length} writes {half + 1} bins.");
+
+        if (length == 1)
+        {
+            real[0] = frame[0];
+            imaginary[0] = 0;
+            return;
+        }
+
+        // z[k] = x[2k] + i x[2k + 1], transformed in place in the first half of the outputs.
+        for (var k = 0; k < half; k++)
+        {
+            real[k] = frame[2 * k];
+            imaginary[k] = frame[2 * k + 1];
+        }
+        Fft(real[..half], imaginary[..half]);
+
+        // With Z = FFT(z), the even and odd sample spectra are E[k] = (Z[k] + conj(Z[half - k])) / 2
+        // and O[k] = (Z[k] - conj(Z[half - k])) / 2i. Then X[k] = E[k] + W^k O[k] and
+        // X[half - k] = conj(E[k] - W^k O[k]), with W = exp(-2 pi i / length). Each pair is
+        // computed from the same two inputs, so it can overwrite them.
+        var plan = Plans.GetOrAdd(length, static size => new FftPlan(size));
+        var z0Real = real[0];
+        var z0Imaginary = imaginary[0];
+        real[0] = z0Real + z0Imaginary;
+        imaginary[0] = 0;
+        real[half] = z0Real - z0Imaginary;
+        imaginary[half] = 0;
+
+        for (var k = 1; k <= half / 2; k++)
+        {
+            var mirror = half - k;
+            double aReal = real[k], aImaginary = imaginary[k];
+            double bReal = real[mirror], bImaginary = imaginary[mirror];
+
+            var evenReal = 0.5 * (aReal + bReal);
+            var evenImaginary = 0.5 * (aImaginary - bImaginary);
+            var oddReal = 0.5 * (aImaginary + bImaginary);
+            var oddImaginary = -0.5 * (aReal - bReal);
+
+            double cos = plan.Cosine[k], sin = plan.Sine[k];
+            var twiddledReal = oddReal * cos - oddImaginary * sin;
+            var twiddledImaginary = oddReal * sin + oddImaginary * cos;
+
+            real[k] = evenReal + twiddledReal;
+            imaginary[k] = evenImaginary + twiddledImaginary;
+            real[mirror] = evenReal - twiddledReal;
+            imaginary[mirror] = twiddledImaginary - evenImaginary;
         }
     }
 

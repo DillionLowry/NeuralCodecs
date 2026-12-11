@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Runtime
@@ -221,9 +222,7 @@ namespace NeuralCodecs.Onnx.Runtime
             var dst = AllocFloat(shape);
             var aSpan = a.GetTensorDataAsSpan<float>();
             var bSpan = b.GetTensorDataAsSpan<float>();
-            var dstSpan = dst.GetTensorMutableDataAsSpan<float>();
-            for (int i = 0; i < dstSpan.Length; i++)
-                dstSpan[i] = aSpan[i] + bSpan[i];
+            TensorPrimitives.Add(aSpan, bSpan, dst.GetTensorMutableDataAsSpan<float>());
             return dst;
         }
 

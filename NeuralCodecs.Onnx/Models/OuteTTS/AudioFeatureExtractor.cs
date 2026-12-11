@@ -1,5 +1,6 @@
 using NeuralCodecs.Onnx.Audio;
 using System.Numerics;
+using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -138,6 +139,9 @@ internal static class AudioFeatureExtractor
 
         var frame = new double[PitchFrame];
         var correlation = new double[PitchFrame];
+        // The peak lies in [minLag, maxLag), and interpolation reads one lag on each side of it.
+        var firstLag = Math.Max(1, minLag - 1);
+        var lastLag = Math.Min(PitchFrame - 1, maxLag);
         var frames = (length - PitchFrame) / PitchHop + 1;
         double total = 0;
 
@@ -147,13 +151,10 @@ internal static class AudioFeatureExtractor
             for (int i = 0; i < PitchFrame; i++)
                 frame[i] = start + i < audio.Length ? audio[start + i] * window[i] : 0;
 
-            for (int lag = 0; lag < PitchFrame; lag++)
-            {
-                double sum = 0;
-                for (int i = 0; i + lag < PitchFrame; i++)
-                    sum += frame[i] * frame[i + lag];
-                correlation[lag] = sum;
-            }
+            // Only lag 0 and the lags around the pitch range are read below.
+            correlation[0] = TensorPrimitives.Dot(frame, frame);
+            for (int lag = firstLag; lag <= lastLag; lag++)
+                correlation[lag] = TensorPrimitives.Dot(frame.AsSpan(0, PitchFrame - lag), frame.AsSpan(lag));
 
             var peak = minLag;
             for (int lag = minLag + 1; lag < maxLag; lag++)

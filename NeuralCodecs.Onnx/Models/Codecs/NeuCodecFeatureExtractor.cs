@@ -1,4 +1,5 @@
 using NeuralCodecs.Onnx.Audio;
+using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -65,21 +66,20 @@ internal sealed class NeuCodecFeatureExtractor
         }
 
         var mel = new float[rawFrames * NumMelBins];
-        var real = new double[FftLength];
-        var imag = new double[FftLength];
+        var padded = new double[FftLength];
+        var real = new double[NumFrequencyBins];
+        var imag = new double[NumFrequencyBins];
         var power = new double[NumFrequencyBins];
 
         for (var frame = 0; frame < rawFrames; frame++)
         {
-            ComputePowerSpectrum(audio.Slice(frame * HopLength, FrameLength), real, imag, power);
+            ComputePowerSpectrum(audio.Slice(frame * HopLength, FrameLength), padded, real, imag, power);
 
             for (var m = 0; m < NumMelBins; m++)
             {
                 var filter = _melFilters.Weights(m);
                 var bins = power.AsSpan(_melFilters.Start(m), filter.Length);
-                var energy = 0.0;
-                for (var bin = 0; bin < filter.Length; bin++)
-                    energy += filter[bin] * bins[bin];
+                var energy = TensorPrimitives.Dot(filter, bins);
                 mel[frame * NumMelBins + m] = (float)Math.Log(Math.Max(MelFloor, energy));
             }
         }
@@ -94,7 +94,7 @@ internal sealed class NeuCodecFeatureExtractor
         return (stacked, paddedFrames / Stride);
     }
 
-    private void ComputePowerSpectrum(ReadOnlySpan<float> frame, double[] real, double[] imag, double[] power)
+    private void ComputePowerSpectrum(ReadOnlySpan<float> frame, double[] padded, double[] real, double[] imag, double[] power)
     {
         Span<double> buffer = stackalloc double[FrameLength];
         var mean = 0.0;
@@ -113,12 +113,11 @@ internal sealed class NeuCodecFeatureExtractor
         buffer[0] *= 1 - Preemphasis;
 
         // The frame is zero-padded to the FFT length.
-        Array.Clear(real);
-        Array.Clear(imag);
         for (var i = 0; i < FrameLength; i++)
-            real[i] = buffer[i] * _window[i];
+            padded[i] = buffer[i] * _window[i];
+        Array.Clear(padded, FrameLength, FftLength - FrameLength);
 
-        PowerSpectrum.Fft(real, imag);
+        PowerSpectrum.RealFft(padded, real, imag);
 
         for (var bin = 0; bin < NumFrequencyBins; bin++)
         {

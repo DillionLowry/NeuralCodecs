@@ -10,6 +10,7 @@ using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Models;
@@ -660,11 +661,7 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
             {
                 var weights = melFilters.Weights(melIdx);
                 var bins = powerSpectrum.AsSpan(melFilters.Start(melIdx), weights.Length);
-                float melEnergy = 0f;
-                for (int k = 0; k < weights.Length; k++)
-                {
-                    melEnergy += bins[k] * weights[k];
-                }
+                float melEnergy = TensorPrimitives.Dot(bins, weights);
 
                 row[melIdx] = (float)Math.Log(melEnergy + LogGuard);
             }
