@@ -62,4 +62,8 @@
 			<BuildOutputInPackage Include="@(ReferenceCopyLocalPaths-&gt;WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" />
 		</ItemGroup>
 	</Target>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NeuralCodecs.Torch.Tests" />
+  </ItemGroup>
+
 </Project>

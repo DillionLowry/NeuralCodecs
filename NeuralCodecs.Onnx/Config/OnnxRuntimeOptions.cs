@@ -66,7 +66,8 @@ public sealed record OnnxRuntimeOptions
     public IReadOnlyDictionary<string, string>? SessionConfigEntries { get; init; }
 
     /// <summary>
-    /// Named execution provider, such as <c>DML</c> or <c>OpenVINO</c>. When set, it replaces <see
+    /// Named execution provider in ONNX Runtime's naming, such as <c>DML</c> or <c>OpenVINO</c>.
+    /// The Runtime library must be version 1.32+ and include the provider. When set, it replaces <see
     /// cref="Device"/> and does not fall back to CPU. Use <see cref="Device"/> for CUDA. GenAI
     /// models do not support this setting.
     /// </summary>
