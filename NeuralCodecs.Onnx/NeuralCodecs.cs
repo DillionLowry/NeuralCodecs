@@ -136,7 +136,7 @@ public static partial class NeuralCodecs
         return Task.Run(() => new ParakeetCtc(model, config, defaultOptions, runtimeOptions), cancellationToken);
     }
 
-    /// <summary>Loads Qwen3-TTS from the ONNX graphs made by python_tools/Qwen3/export_qwen3.py.</summary>
+    /// <summary>Loads Qwen3-TTS from the ONNX graphs made by OnnxTools/Qwen3/export_qwen3.py.</summary>
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">Graph folder holding the ONNX graphs, their config.json and the tokenizer files. Also accepts a folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the PyTorch checkpoint</param>
     /// <param name="onnxDirectory">Graph folder with the ONNX graphs and their config.json. Null uses <paramref name="path"/> when it has them, otherwise finds one from the model size and type with <see cref="Models.Qwen3Tts.ResolveOnnxDirectory"/></param>

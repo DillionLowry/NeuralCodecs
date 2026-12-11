@@ -279,7 +279,7 @@ public sealed class Qwen3Settings
     public string ModelsRoot { get; set; } = "";
 
     /// <summary>
-    /// Folder holding the output of python_tools/Qwen3/export_qwen3.py as
+    /// Folder holding the output of OnnxTools/Qwen3/export_qwen3.py as
     /// Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}, next to the shared codec folder. Empty means the
     /// neuralcodecs folder in <see cref="ModelsRoot"/>.
     /// </summary>

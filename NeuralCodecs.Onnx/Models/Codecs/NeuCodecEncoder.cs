@@ -7,7 +7,7 @@ using NeuralCodecs.Onnx.Runtime;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// NeuCodec ONNX encoder for converting 16 kHz audio to 50 Hz FSQ codes. Use the model from python_tools/conversion-scripts/neucodec/export_encoder_onnx.py.
+/// NeuCodec ONNX encoder for converting 16 kHz audio to 50 Hz FSQ codes. Use the model from OnnxTools/NeuCodec/export_encoder_onnx.py.
 /// </summary>
 /// <remarks>
 /// Safe for concurrent use. Calls share the inference sessions and keep their inputs and outputs

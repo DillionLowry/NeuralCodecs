@@ -12,7 +12,7 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Qwen3-TTS text-to-speech with voice cloning, built-in speakers, or voices described by an instruction, depending on the model type. Supports single, batched and streaming generation. Runs the ONNX graphs written by python_tools/Qwen3/export_qwen3.py: a talker with a fixed-capacity KV cache, a code predictor that samples inside the graph, embedding lookups, an optional speaker encoder, and the 12.5 Hz codec.</summary>
+/// <summary>Qwen3-TTS text-to-speech with voice cloning, built-in speakers, or voices described by an instruction, depending on the model type. Supports single, batched and streaming generation. Runs the ONNX graphs written by OnnxTools/Qwen3/export_qwen3.py: a talker with a fixed-capacity KV cache, a code predictor that samples inside the graph, embedding lookups, an optional speaker encoder, and the 12.5 Hz codec.</summary>
 /// <remarks>Safe for concurrent use. Every generation call, including streams, queues its sequences for one generation worker, which runs them together in batches of up to <see cref="BatchSize"/>. Encoding, decoding and speaker embeddings run on the calling thread. Disposing the instance fails queued and running generations with <see cref="ObjectDisposedException"/>, waits for running calls, and releases the sessions once every open stream has ended.</remarks>
 public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 {
@@ -93,7 +93,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     #region Construction
 
-    /// <summary>Loads a graph folder that holds the ONNX graphs, their config.json and the tokenizer files, as written by python_tools/Qwen3/export_qwen3.py.</summary>
+    /// <summary>Loads a graph folder that holds the ONNX graphs, their config.json and the tokenizer files, as written by OnnxTools/Qwen3/export_qwen3.py.</summary>
     /// <param name="onnxDir">Folder with config.json, the graphs, vocab.json, merges.txt and tokenizer_config.json</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
     /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
@@ -105,7 +105,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     /// <summary>Loads the ONNX graphs of one folder with the model settings and tokenizer files of another.</summary>
     /// <param name="modelDir">Folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the PyTorch checkpoint folder. Its model type and size must match the graphs</param>
-    /// <param name="onnxDir">Graph folder with config.json and the graphs, written by python_tools/Qwen3/export_qwen3.py</param>
+    /// <param name="onnxDir">Graph folder with config.json and the graphs, written by OnnxTools/Qwen3/export_qwen3.py</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
     /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
     /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded</exception>
@@ -185,7 +185,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    /// <summary>Finds the ONNX graph folder for a model from its size and type. The folders are named as python_tools/Qwen3/export_qwen3.py names them, Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}. Searches <paramref name="exportRoot"/> when given, otherwise the model directory and its two parents, together with a "neuralcodecs" folder in each.</summary>
+    /// <summary>Finds the ONNX graph folder for a model from its size and type. The folders are named as OnnxTools/Qwen3/export_qwen3.py names them, Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}. Searches <paramref name="exportRoot"/> when given, otherwise the model directory and its two parents, together with a "neuralcodecs" folder in each.</summary>
     /// <param name="modelDirectory">Directory containing config.json</param>
     /// <param name="config">Optional config that selects the model size and type. Otherwise config.json is read</param>
     /// <param name="preferGpu">Whether to prefer the CUDA variant over the CPU variants</param>

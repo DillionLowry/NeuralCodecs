@@ -7,7 +7,7 @@ using NeuralCodecs.Onnx.Runtime;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>
-/// Qwen3 12.5 Hz codec: codec_encoder.onnx and vocoder.onnx from python_tools/Qwen3
+/// Qwen3 12.5 Hz codec: codec_encoder.onnx and vocoder.onnx from OnnxTools/Qwen3
 /// (export_encoder.py and export_decoder.py), which process a whole sequence in one run.
 /// Each frame is 1920 samples at 24 kHz (80 ms, 12.5 Hz).
 /// </summary>
