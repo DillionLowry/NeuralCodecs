@@ -357,18 +357,19 @@ public class DACUnpickler
         if (!stream.CanRead)
             throw new ArgumentException("Stream must be readable", nameof(stream));
 
-        // Verify zip magic number
+        // Verify zip magic number. The stream is closed on failure unless the caller keeps it, because the
+        // archive below has not taken it over yet.
         byte[] magic = new byte[4];
-        if (stream.Read(magic, 0, 4) != 4)
-            throw new InvalidOperationException("Failed to read magic number");
-
-        stream.Seek(0, SeekOrigin.Begin);
-
-        if (magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04)
+        if (stream.Read(magic, 0, 4) != 4 ||
+            magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04)
         {
+            if (!leaveOpen)
+                stream.Dispose();
             throw new InvalidOperationException(
                 "Invalid .pth file format - must be a zip archive. File may be corrupted or saved in legacy format.");
         }
+
+        stream.Seek(0, SeekOrigin.Begin);
 
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen);
         var entry = archive.Entries.FirstOrDefault(e => e.Name.EndsWith("data.pkl")) ??

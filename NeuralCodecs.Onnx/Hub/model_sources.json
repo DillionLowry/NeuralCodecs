@@ -1,0 +1,186 @@
+// Default sources for the NeuralCodecs.Create*Async factories.
+// Each entry selects the files the model reads at the precision NeuralCodecs is tested with.
+// "host" is HuggingFace (the default), GitHub or Url. For GitHub, "repo" is owner/name and "revision" a release
+// tag or latest. For Url, "repo" is a base address and the files are plain paths under it.
+// "files" holds repository paths or patterns: * and ? match within one folder, ** matches across folders.
+// "optionalFiles" holds patterns that may match nothing. "checksums" maps file paths to SHA-256 hex, for hosts
+// that list no hash.
+// "revision" is optional and defaults to main.
+// Templates take parameters written as {name}. A parameter listed under "parameters" accepts only those values.
+// Set NEURALCODECS_MODEL_SOURCES to a file with this layout to replace entries by name.
+{
+  "sources": {
+    "Chatterbox": {
+      "repo": "onnx-community/chatterbox-ONNX",
+      "files": [
+        "config.json", "tokenizer.json", "default_voice.wav",
+        "onnx/speech_encoder.onnx*", "onnx/embed_tokens.onnx*", "onnx/language_model.onnx*", "onnx/conditional_decoder.onnx*"
+      ]
+    },
+    "ChatterboxTurbo": {
+      "repo": "ResembleAI/chatterbox-turbo-ONNX",
+      "files": [
+        "config.json", "tokenizer.json",
+        "onnx/speech_encoder.onnx*", "onnx/embed_tokens.onnx*", "onnx/language_model.onnx*", "onnx/conditional_decoder.onnx*"
+      ]
+    },
+    "KittenTtsNano": {
+      "repo": "onnx-community/KittenTTS-Nano-v0.8-ONNX",
+      "files": [ "kitten_config.json", "voices.npz", "onnx/model.onnx" ]
+    },
+    "KittenTtsMicro": {
+      "repo": "onnx-community/KittenTTS-Micro-v0.8-ONNX",
+      "files": [ "kitten_config.json", "voices.npz", "onnx/model.onnx" ]
+    },
+    "KittenTtsMini": {
+      "repo": "onnx-community/KittenTTS-Mini-v0.8-ONNX",
+      "files": [ "kitten_config.json", "voices.npz", "onnx/model.onnx" ]
+    },
+    "Kokoro": {
+      "repo": "onnx-community/Kokoro-82M-v1.0-ONNX",
+      "files": [ "config.json", "tokenizer.json", "onnx/model.onnx", "voices/*.bin" ]
+    },
+    "Maya1": {
+      "repo": "NeuralCodecs/maya1-ONNX",
+      "files": [ "*.json", "merges.txt", "model.onnx*" ]
+    },
+    "NeuTts": {
+      "repo": "NeuralCodecs/neutts-air-ONNX",
+      "files": [ "*.json", "merges.txt", "model.onnx*" ]
+    },
+    "NeuTtsBf16": {
+      "repo": "NeuralCodecs/neutts-air-bf16-ONNX",
+      "files": [ "*.json", "merges.txt", "model.onnx*" ]
+    },
+    "OmniVoice": {
+      "repo": "NeuralCodecs/OmniVoice-ONNX",
+      "files": [ "tokenizer.json", "omnivoice_core.onnx*", "audio_tokenizer/*.onnx*" ]
+    },
+    "OmniVoiceFp16": {
+      "repo": "NeuralCodecs/OmniVoice-ONNX",
+      "files": [ "tokenizer.json", "fp16/omnivoice_core.onnx*", "audio_tokenizer/*.onnx*" ]
+    },
+    "Orpheus": {
+      "repo": "onnx-community/orpheus-3b-0.1-ft-ONNX",
+      "files": [
+        "config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
+        "onnx/model_fp16.onnx*"
+      ]
+    },
+    "OuteTts": {
+      "repo": "OuteAI/Llama-OuteTTS-1.0-1B-ONNX",
+      "files": [
+        "config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
+        "onnx/model_fp16.onnx*"
+      ]
+    },
+    "Piper": {
+      "repo": "rhasspy/piper-voices",
+      "files": [ "en/en_US/lessac/medium/en_US-lessac-medium.onnx", "en/en_US/lessac/medium/en_US-lessac-medium.onnx.json" ]
+    },
+    "Supertonic": {
+      "repo": "Supertone/supertonic",
+      "files": [ "onnx/*.onnx", "onnx/tts.json", "onnx/unicode_indexer.json", "voice_styles/*.json" ]
+    },
+    "ParakeetCtc": {
+      "repo": "onnx-community/parakeet-ctc-0.6b-ONNX",
+      "files": [ "tokenizer.json", "onnx/model.onnx*" ]
+    },
+    "Nemotron": {
+      "repo": "onnx-community/nemotron-3.5-asr-streaming-0.6b-onnx-int4",
+      "files": [ "*.onnx", "*.onnx.data", "*.json", "vocab.txt" ]
+    },
+    "Dac16kHz": {
+      "repo": "onnx-community/dac_16khz-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "Dac24kHz": {
+      "repo": "onnx-community/dac_24khz-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "Dac44kHz": {
+      "repo": "onnx-community/dac_44khz-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "DacSpeech": {
+      "repo": "OuteAI/DAC-speech-v1.0-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "Snac24kHz": {
+      "repo": "onnx-community/snac_24khz-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "Snac32kHz": {
+      "repo": "onnx-community/snac_32khz-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "Snac44kHz": {
+      "repo": "onnx-community/snac_44khz-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "Mimi": {
+      "repo": "onnx-community/kyutai-mimi-ONNX",
+      "files": [ "config.json", "onnx/encoder_model.onnx", "onnx/decoder_model.onnx" ]
+    },
+    "NeMoNano0_6Kbps": {
+      "repo": "NeuralCodecs/nemo-nano-codec-22khz-0.6kbps-12.5fps-ONNX",
+      "files": [ "config.json", "encoder.onnx", "decoder.onnx" ]
+    },
+    "NeMoNano1_78Kbps": {
+      "repo": "NeuralCodecs/nemo-nano-codec-22khz-1.78kbps-12.5fps-ONNX",
+      "files": [ "config.json", "encoder.onnx", "decoder.onnx" ]
+    },
+    "NeMoNano1_89Kbps": {
+      "repo": "NeuralCodecs/nemo-nano-codec-22khz-1.89kbps-21.5fps-ONNX",
+      "files": [ "config.json", "encoder.onnx", "decoder.onnx" ]
+    },
+    "NeuCodecDecoder": {
+      "repo": "neuphonic/neucodec-onnx-decoder-int8",
+      "files": [ "model.onnx" ]
+    },
+    "NeuCodecDecoderFp32": {
+      "repo": "neuphonic/neucodec-onnx-decoder",
+      "files": [ "model.onnx" ]
+    },
+    "NeuCodecEncoder": {
+      "repo": "NeuralCodecs/neucodec-encoder-ONNX",
+      "files": [ "model.onnx*" ]
+    },
+    "HiggsAudioCodec": {
+      "repo": "NeuralCodecs/OmniVoice-ONNX",
+      "files": [ "audio_tokenizer/*.onnx*" ]
+    },
+    "Qwen3TtsCodec": {
+      "repo": "NeuralCodecs/Qwen3-TTS-12Hz-Codec-ONNX",
+      "files": [ "*.onnx*" ]
+    }
+  },
+  "templates": {
+    // {family}, {locale}, {speaker}, {quality} and {voice} come from a voice name such as en_US-lessac-medium.
+    "PiperVoice": {
+      "repo": "rhasspy/piper-voices",
+      "files": [ "{family}/{locale}/{speaker}/{quality}/{voice}.onnx", "{family}/{locale}/{speaker}/{quality}/{voice}.onnx.json" ]
+    },
+    // {suffix} is _int8 for int8 graphs and empty for fp32. The encoder and text conditioner stay fp32.
+    "PocketTts": {
+      "repo": "KevinAHM/pocket-tts-onnx",
+      "files": [
+        "onnx/{language}/bundle.json", "onnx/{language}/tokenizer.model", "onnx/{language}/*.npy",
+        "onnx/{language}/mimi_encoder.onnx", "onnx/{language}/text_conditioner.onnx",
+        "onnx/{language}/flow_lm_flow{suffix}.onnx", "onnx/{language}/flow_lm_main{suffix}.onnx", "onnx/{language}/mimi_decoder{suffix}.onnx"
+      ]
+    },
+    "PocketTtsVoices": {
+      "repo": "kyutai/pocket-tts",
+      "files": [ "languages/{language}/embeddings/*.safetensors" ]
+    },
+    "Qwen3Tts": {
+      "repo": "NeuralCodecs/Qwen3-TTS-12Hz-{model}-ONNX",
+      "files": [ "{variant}/*" ],
+      "parameters": {
+        "model": [ "0.6B-Base", "0.6B-CustomVoice", "1.7B-Base", "1.7B-CustomVoice", "1.7B-VoiceDesign" ],
+        "variant": [ "cuda_fp16", "cpu_fp32", "cpu_int8" ]
+      }
+    }
+  }
+}

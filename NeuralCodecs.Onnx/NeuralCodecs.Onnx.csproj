@@ -27,6 +27,9 @@
   <ItemGroup>
 	<EmbeddedResource Include="Models\OuteTTS\default-speaker.json" />
 	<EmbeddedResource Include="Models\OmniVoice\omnivoice_languages.json" />
+	<EmbeddedResource Include="Documentation\GenAIConfigs\Orpheus\genai_config.json" LogicalName="NeuralCodecs.Onnx.GenAIConfigs.Orpheus.genai_config.json" />
+	<EmbeddedResource Include="Documentation\GenAIConfigs\OuteTTS\genai_config.json" LogicalName="NeuralCodecs.Onnx.GenAIConfigs.OuteTTS.genai_config.json" />
+	<EmbeddedResource Include="Hub\model_sources.json" LogicalName="NeuralCodecs.Onnx.Hub.model_sources.json" />
   </ItemGroup>
 
   <ItemGroup>
