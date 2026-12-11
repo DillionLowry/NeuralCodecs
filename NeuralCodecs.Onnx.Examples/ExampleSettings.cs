@@ -97,7 +97,7 @@ public sealed class OuteTtsSettings
     /// <summary>DAC decoder (decoder_model.onnx) used to turn codes into audio.</summary>
     public string DacDecoderPath { get; set; } = "";
 
-    /// <summary>Speaker profile JSON used by the custom-generator example.</summary>
+    /// <summary>Speaker profile JSON used by the custom speaker example. When the file is missing, the example saves and loads the built-in profile.</summary>
     public string SpeakerPath { get; set; } = "";
 
     /// <summary>Output directory for the batch example.</summary>
