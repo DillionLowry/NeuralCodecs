@@ -729,7 +729,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
                 var targetLength = task.TargetLens[i];
                 var offset = items[i].Offset;
                 if (sampling is not null)
-                    PredictSampled(logits, items[i], maxLength, config, random, sampling, predicted[i], scores[i]);
+                    PredictSampled(logits, items[i], maxLength, config, random, sampling, threadBuffers, predicted[i], scores[i]);
 
                 var itemScores = scores[i];
                 for (var c = 0; c < NumCodebooks; c++)
@@ -838,8 +838,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     }
 
     /// <summary>
-    /// Samples a token at every position of one item. Class sampling draws random numbers in
-    /// position order to stay reproducible, so it runs sequentially.
+    /// Samples a token at every position of one item. The log probabilities and top classes of
+    /// each position draw no random numbers, so they are computed in parallel. The noise is then
+    /// drawn in position order to stay reproducible.
     /// </summary>
     private static void PredictSampled(
         float[] logits,
@@ -848,15 +849,35 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         OmniVoiceGenerationOptions config,
         Random random,
         ClassSampling sampling,
+        ThreadLocal<PredictionBuffers> threadBuffers,
         int[] predicted,
         float[] scores)
     {
-        for (var index = 0; index < item.Positions; index++)
+        var positions = item.Positions;
+        var guidanceScale = OptionChecks.Required(config.GuidanceScale);
+        var temperature = OptionChecks.Required(config.ClassTemperature);
+        var (ids, values) = sampling.Candidates(positions);
+
+        Parallel.For(0, positions, index =>
         {
+            var buffers = threadBuffers.Value!;
             var best = ComputeLogProbs(logits, item.Index, item.UnconditionalRow, item.Offset, item.TargetLength, maxLength,
-                OptionChecks.Required(config.GuidanceScale), index, sampling.Buffers);
-            scores[index] = sampling.Buffers.LogProbs[best];
-            predicted[index] = SampleClass(sampling.Buffers.LogProbs, OptionChecks.Required(config.ClassTemperature), random, sampling);
+                guidanceScale, index, buffers);
+            scores[index] = buffers.LogProbs[best];
+
+            var order = ids.AsSpan(index * ClassTopCount, ClassTopCount);
+            var count = buffers.Selector.Select(buffers.LogProbs, ClassTopCount, order);
+            var orderValues = values.AsSpan(index * ClassTopCount, ClassTopCount);
+            for (var k = 0; k < count; k++)
+                orderValues[k] = buffers.LogProbs[order[k]];
+        });
+
+        for (var index = 0; index < positions; index++)
+        {
+            predicted[index] = SampleClass(
+                ids.AsSpan(index * ClassTopCount, ClassTopCount),
+                values.AsSpan(index * ClassTopCount, ClassTopCount),
+                temperature, random);
         }
     }
 
@@ -902,34 +923,46 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         public readonly float[] Conditional = new float[AudioVocabSize];
         public readonly float[] Unconditional = new float[AudioVocabSize];
         public readonly float[] LogProbs = new float[AudioVocabSize];
+        private TopSelector? _selector;
+
+        /// <summary>Selector for class sampling, created on first use.</summary>
+        public TopSelector Selector => _selector ??= new TopSelector();
     }
 
     /// <summary>
-    /// Buffers for class sampling, reused across positions and steps.
+    /// The top classes of every position of one item and their log probabilities, reused across
+    /// items and steps. Position p uses entries [p * ClassTopCount, (p + 1) * ClassTopCount).
     /// </summary>
     private sealed class ClassSampling
     {
-        public readonly PredictionBuffers Buffers = new();
-        public readonly TopSelector Selector = new();
-        public readonly int[] Order = new int[ClassTopCount];
+        private int[] _ids = [];
+        private float[] _values = [];
+
+        public (int[] Ids, float[] Values) Candidates(int positions)
+        {
+            var length = positions * ClassTopCount;
+            if (_ids.Length < length)
+            {
+                _ids = new int[length];
+                _values = new float[length];
+            }
+            return (_ids, _values);
+        }
     }
 
     private static readonly int ClassTopCount = (int)Math.Ceiling(TopKRatio * AudioVocabSize);
 
     /// <summary>
-    /// Adds Gumbel noise to the top 10% of tokens, in descending order of log probability with ties
-    /// to the lower id, and returns the token with the highest noisy score.
+    /// Adds Gumbel noise to the top 10% of tokens, given in descending order of log probability with ties
+    /// to the lower id, and returns the token with the highest noisy score. <paramref name="logProbs"/> holds the log probability of each entry of <paramref name="order"/>.
     /// </summary>
-    private static int SampleClass(ReadOnlySpan<float> logProbs, float temperature, Random random, ClassSampling sampling)
+    private static int SampleClass(ReadOnlySpan<int> order, ReadOnlySpan<float> logProbs, float temperature, Random random)
     {
-        var order = sampling.Order;
-        var count = sampling.Selector.Select(logProbs, ClassTopCount, order);
-
         var bestIndex = order[0];
         var bestValue = float.NegativeInfinity;
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < order.Length; i++)
         {
-            var candidate = logProbs[order[i]] / temperature + GumbelNoise(random);
+            var candidate = logProbs[i] / temperature + GumbelNoise(random);
             if (candidate > bestValue)
                 (bestValue, bestIndex) = (candidate, order[i]);
         }

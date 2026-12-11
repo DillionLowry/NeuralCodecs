@@ -678,9 +678,10 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
     // 2^-24, added before the log as the reference does.
     private const double LogGuard = 5.9604644775390625E-08;
 
-    private static double[] ApplyPreemphasis(float[] audio, float preemphasis)
+    // The difference is computed in single precision, as the reference does, so it is stored as float.
+    private static float[] ApplyPreemphasis(float[] audio, float preemphasis)
     {
-        var filtered = new double[audio.Length];
+        var filtered = new float[audio.Length];
         filtered[0] = audio[0];
 
         for (int j = audio.Length - 1; j >= 1; j--)
@@ -706,7 +707,7 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
     }
 
     // Copies the frame centered on startIdx, zero-padded outside the audio, and applies the window.
-    private static void ExtractWindowedFrame(double[] audio, int startIdx, double[] window, double[] frame)
+    private static void ExtractWindowedFrame(float[] audio, int startIdx, double[] window, double[] frame)
     {
         int audioStart = startIdx - frame.Length / 2;
         int first = Math.Max(0, -audioStart);
@@ -893,4 +894,4 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
     }
 
     #endregion IDisposable
-}
+}
