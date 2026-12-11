@@ -81,8 +81,14 @@ internal static class LogitsFilters
         // The sum is accumulated in double precision so seeded runs stay reproducible.
         double expSum = 0;
         var probs = buffers.Probabilities(vocabSize);
+        // Filtered logits would give exp(-inf) = 0, so they are written as zero without the call.
         for (int i = 0; i < vocabSize; i++)
         {
+            if (float.IsNegativeInfinity(logits[i]))
+            {
+                probs[i] = 0f;
+                continue;
+            }
             probs[i] = (float)Math.Exp(logits[i] - maxLogit);
             expSum += probs[i];
         }
@@ -162,6 +168,11 @@ internal static class LogitsFilters
         int lastCandidate = 0;
         for (int i = 0; i < vocabSize; i++)
         {
+            if (float.IsNegativeInfinity(logits[i]))
+            {
+                exponentials[i] = 0;
+                continue;
+            }
             exponentials[i] = Math.Exp(logits[i] - maxLogit);
             expSum += exponentials[i];
             if (exponentials[i] > 0)
@@ -171,7 +182,8 @@ internal static class LogitsFilters
         var sample = random.NextDouble();
         double cumProb = 0;
 
-        for (int i = 0; i < vocabSize; i++)
+        // The cumulative sum stops growing after the last candidate, so later tokens cannot be picked.
+        for (int i = 0; i <= lastCandidate; i++)
         {
             cumProb += exponentials[i] / expSum;
             if (sample <= cumProb)

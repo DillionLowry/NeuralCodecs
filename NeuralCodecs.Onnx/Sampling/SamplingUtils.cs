@@ -25,7 +25,13 @@ namespace NeuralCodecs.Onnx.Sampling
                 for (int i = 0; i < V; i++) if (row[i] > max) max = row[i];
 
                 float sum = 0f;
-                for (int i = 0; i < V; i++) { row[i] = MathF.Exp(row[i] - max); sum += row[i]; }
+                for (int i = 0; i < V; i++)
+                {
+                    // Filtered logits would give exp(-inf) = 0, so the call is skipped for them.
+                    if (float.IsNegativeInfinity(row[i])) { row[i] = 0f; continue; }
+                    row[i] = MathF.Exp(row[i] - max);
+                    sum += row[i];
+                }
 
                 // Vectorised scale pass
                 float inv = 1f / sum;
