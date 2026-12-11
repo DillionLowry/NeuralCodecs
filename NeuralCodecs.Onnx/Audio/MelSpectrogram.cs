@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Audio
@@ -65,30 +66,15 @@ namespace NeuralCodecs.Onnx.Audio
             public readonly int NumMels;
             public readonly int FreqBins;
 
-            // Bit-reversal permutation for nFft
-            public readonly int[] BitReversed;
-
             // Hann window zero-padded to NFft, flat float[NFft]
             public readonly float[] Window;
 
-            // Precomputed FFT twiddle factors for each butterfly stage.
-            public readonly (float cos, float sin)[][] Twiddles;
-
-            public CachedFilterState(
-                float[] filterbank, int numMels, int freqBins,
-                float[] window,
-                (float, float)[][] twiddles)
+            public CachedFilterState(float[] filterbank, int numMels, int freqBins, float[] window)
             {
                 Filterbank = new SparseFilterbank<float>(filterbank, numMels, freqBins);
                 NumMels = numMels;
                 FreqBins = freqBins;
                 Window = window;
-                Twiddles = twiddles;
-                int nFft = window.Length;
-                int bits = (int)Math.Log2(nFft);
-                BitReversed = new int[nFft];
-                for (int i = 0; i < nFft; i++)
-                    BitReversed[i] = BitReverse(i, bits);
             }
         }
 
@@ -112,11 +98,10 @@ namespace NeuralCodecs.Onnx.Audio
             int frameCount = paddedLen < nFft ? 0 : 1 + (paddedLen - nFft) / hopLen;
             if (frameCount == 0) return 0;
 
-            // Rent buffers from ArrayPool to reduce steady-state allocations. fftBuf is the complex
-            // scratch buffer [nFft] shared across all frames. specBuf stores magnitude values
-            // [freqBins * frameCount].
-            float[] fftRe = ArrayPool<float>.Shared.Rent(nFft);
-            float[] fftIm = ArrayPool<float>.Shared.Rent(nFft);
+            // Buffers are rented and shared across frames. specBuf stores magnitudes [frameCount * freqBins].
+            double[] frameBuf = ArrayPool<double>.Shared.Rent(nFft);
+            double[] fftRe = ArrayPool<double>.Shared.Rent(freqBins);
+            double[] fftIm = ArrayPool<double>.Shared.Rent(freqBins);
             float[] specBuf = ArrayPool<float>.Shared.Rent(freqBins * frameCount);
 
             try
@@ -130,22 +115,21 @@ namespace NeuralCodecs.Onnx.Audio
                     if (offset >= 0 && offset + nFft <= samples.Length)
                     {
                         for (int i = 0; i < nFft; i++)
-                            fftRe[i] = samples[offset + i] * window[i];
+                            frameBuf[i] = samples[offset + i] * window[i];
                     }
                     else
                     {
                         for (int i = 0; i < nFft; i++)
-                            fftRe[i] = ReadPadded(samples, offset + i) * window[i];
+                            frameBuf[i] = ReadPadded(samples, offset + i) * window[i];
                     }
-                    Array.Clear(fftIm, 0, nFft);
 
-                    FFT(fftRe, fftIm, nFft, state.Twiddles, state.BitReversed);
+                    PowerSpectrum.RealFft(frameBuf.AsSpan(0, nFft), fftRe, fftIm);
 
                     int specOff = frame * freqBins;
                     for (int bin = 0; bin < freqBins; bin++)
                     {
-                        float re = fftRe[bin], im = fftIm[bin];
-                        specBuf[specOff + bin] = MathF.Sqrt(re * re + im * im + 1e-9f);
+                        double re = fftRe[bin], im = fftIm[bin];
+                        specBuf[specOff + bin] = (float)Math.Sqrt(re * re + im * im + 1e-9);
                     }
                 }
 
@@ -158,17 +142,16 @@ namespace NeuralCodecs.Onnx.Audio
                     {
                         var weights = fb.Weights(m);
                         var spec = specBuf.AsSpan(specOff + fb.Start(m), weights.Length);
-                        float sum = 0f;
-                        for (int k = 0; k < weights.Length; k++)
-                            sum += weights[k] * spec[k];
+                        float sum = TensorPrimitives.Dot(weights, spec);
                         dest[dstOff + m] = MathF.Log(MathF.Max(sum, 1e-5f));
                     }
                 }
             }
             finally
             {
-                ArrayPool<float>.Shared.Return(fftRe);
-                ArrayPool<float>.Shared.Return(fftIm);
+                ArrayPool<double>.Shared.Return(frameBuf);
+                ArrayPool<double>.Shared.Return(fftRe);
+                ArrayPool<double>.Shared.Return(fftIm);
                 ArrayPool<float>.Shared.Return(specBuf);
             }
 
@@ -207,8 +190,7 @@ namespace NeuralCodecs.Onnx.Audio
                     int freqBins = nFft / 2 + 1;
                     return new CachedFilterState(
                         BuildFilterbankFlat(tmpCfg, freqBins), numMels, freqBins,
-                        BuildWindow(win, nFft),
-                        BuildTwiddles(nFft));
+                        BuildWindow(win, nFft));
                 });
 
         // Reads signal[i] with reflect padding (edge sample not repeated) without allocating a
@@ -235,78 +217,6 @@ namespace NeuralCodecs.Onnx.Audio
             for (int i = 0; i < winLength && i < nFft; i++)
                 win[left + i] = 0.5f - 0.5f * MathF.Cos(2f * MathF.PI * i / winLength);
             return win;
-        }
-
-        // Twiddle factor precomputation (cached) for each butterfly stage s, len = 2^(s+1). Stores
-        // (cos, sin) pairs for j = 0 .. len/2-1.
-        private static (float cos, float sin)[][] BuildTwiddles(int nFft)
-        {
-            int stages = (int)Math.Log2(nFft);
-            var twiddles = new (float, float)[stages][];
-            for (int s = 0; s < stages; s++)
-            {
-                int len = 2 << s;          // 2^(s+1)
-                int half = len / 2;
-                double angle = -2.0 * Math.PI / len;
-                twiddles[s] = new (float, float)[half];
-                double wr = 1, wi = 0;
-                double wRe = Math.Cos(angle), wIm = Math.Sin(angle);
-                for (int j = 0; j < half; j++)
-                {
-                    twiddles[s][j] = ((float)wr, (float)wi);
-                    double newWr = wr * wRe - wi * wIm;
-                    wi = wr * wIm + wi * wRe;
-                    wr = newWr;
-                }
-            }
-            return twiddles;
-        }
-
-        // In-place FFT using separate real/imag float[]
-        private static void FFT(float[] re, float[] im, int n, (float cos, float sin)[][] twiddles, int[] bitReversed)
-        {
-            // Bit-reversal permutation
-            for (int i = 0; i < n; i++)
-            {
-                int j = bitReversed[i];
-                if (j > i)
-                {
-                    (re[i], re[j]) = (re[j], re[i]);
-                    (im[i], im[j]) = (im[j], im[i]);
-                }
-            }
-
-            // Cooley-Tukey butterfly using precomputed twiddles
-            for (int s = 0; s < twiddles.Length; s++)
-            {
-                int len = 2 << s;
-                int half = len / 2;
-                var tw = twiddles[s];
-
-                for (int i = 0; i < n; i += len)
-                {
-                    for (int j = 0; j < half; j++)
-                    {
-                        var (wRe, wIm) = tw[j];
-                        int u = i + j, v = i + j + half;
-
-                        float uRe = re[u], uIm = im[u];
-                        float vRe = re[v] * wRe - im[v] * wIm;
-                        float vIm = re[v] * wIm + im[v] * wRe;
-
-                        re[u] = uRe + vRe; im[u] = uIm + vIm;
-                        re[v] = uRe - vRe; im[v] = uIm - vIm;
-                    }
-                }
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static int BitReverse(int n, int bits)
-        {
-            int r = 0;
-            for (int i = 0; i < bits; i++) { r = (r << 1) | (n & 1); n >>= 1; }
-            return r;
         }
 
         // Filterbank construction (cached, flat row-major)

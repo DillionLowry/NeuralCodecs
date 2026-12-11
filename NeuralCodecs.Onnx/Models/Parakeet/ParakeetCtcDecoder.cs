@@ -1,5 +1,6 @@
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Asr;
+using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -100,14 +101,12 @@ internal static class ParakeetCtcDecoder
             foreach (var v in row)
                 if (v > max) max = v;
 
-            double sum = 0;
-            foreach (var v in row)
-                sum += Math.Exp(v - max);
-
-            var logSum = (float)(max + Math.Log(sum));
+            // The exponentials are summed in the destination row before it receives the result.
             var dest = result.AsSpan(t * vocabSize, vocabSize);
-            for (int v = 0; v < vocabSize; v++)
-                dest[v] = row[v] - logSum;
+            TensorPrimitives.Subtract(row, max, dest);
+            TensorPrimitives.Exp(dest, dest);
+            var logSum = (float)(max + Math.Log(TensorPrimitives.Sum(dest)));
+            TensorPrimitives.Subtract(row, logSum, dest);
         }
         return result;
     }

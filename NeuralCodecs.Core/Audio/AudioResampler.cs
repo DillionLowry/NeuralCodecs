@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Core.Audio;
 
@@ -74,11 +75,7 @@ public static class AudioResampler
             {
                 var phase = index % next;
                 var start = index / next * orig + offsets[phase];
-                var row = phase * taps;
-                var sum = 0f;
-                for (var j = 0; j < taps; j++)
-                    sum += padded[start + j] * kernels[row + j];
-                output[index] = sum;
+                output[index] = TensorPrimitives.Dot(padded.AsSpan(start, taps), kernels.AsSpan(phase * taps, taps));
             }
         });
         return output;

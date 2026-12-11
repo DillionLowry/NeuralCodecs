@@ -10,14 +10,14 @@ internal sealed class RowBuffers
 {
     private float[] _values = [];
     private float[] _probabilities = [];
-    private double[] _exponentials = [];
+    private float[] _exponentials = [];
     private ulong[] _candidates = [];
 
     public float[] Values(int length) => Ensure(ref _values, length);
 
     public float[] Probabilities(int length) => Ensure(ref _probabilities, length);
 
-    public double[] Exponentials(int length) => Ensure(ref _exponentials, length);
+    public float[] Exponentials(int length) => Ensure(ref _exponentials, length);
 
     public ulong[] Candidates(int length) => Ensure(ref _candidates, length);
 
@@ -76,48 +76,23 @@ internal static class LogitsFilters
             return;
 
         var vocabSize = logits.Length;
-        float maxLogit = TensorPrimitives.Max(logits);
-
-        // The sum is accumulated in double precision so seeded runs stay reproducible.
-        double expSum = 0;
         var probs = buffers.Probabilities(vocabSize);
-        // Filtered logits would give exp(-inf) = 0, so they are written as zero without the call.
-        for (int i = 0; i < vocabSize; i++)
-        {
-            if (float.IsNegativeInfinity(logits[i]))
-            {
-                probs[i] = 0f;
-                continue;
-            }
-            probs[i] = (float)Math.Exp(logits[i] - maxLogit);
-            expSum += probs[i];
-        }
-        TensorPrimitives.Divide(probs, (float)expSum, probs);
+        Softmax(logits, probs);
 
         // Only tokens with nonzero probability can be kept before the cutoff, so only they are
-        // sorted. This matters after top-k, which leaves most of the vocabulary at zero. Each key
-        // holds the inverted bits of a positive probability above the token index, so an
-        // ascending sort orders by descending probability, then ascending index.
+        // sorted. Tokens below (1 - topP) / vocabSize together hold less than 1 - topP, so the
+        // cutoff is normally found among the tokens at or above that floor, which are the first
+        // entries of the full order. If rounding leaves their total short, every nonzero token is
+        // sorted. Each key holds the inverted bits of a positive probability above the token
+        // index, so an ascending sort orders by descending probability, then ascending index.
         var candidates = buffers.Candidates(vocabSize);
-        int count = 0;
-        for (int i = 0; i < vocabSize; i++)
+        var floor = (1f - topP) / vocabSize;
+        var sorted = SortCandidates(probs, floor, candidates);
+        var cutoffIdx = FindCutoff(probs, sorted, topP);
+        if (cutoffIdx < 0 && floor > 0f)
         {
-            if (probs[i] > 0f)
-                candidates[count++] = (ulong)~BitConverter.SingleToUInt32Bits(probs[i]) << 32 | (uint)i;
-        }
-        var sorted = candidates.AsSpan(0, count);
-        sorted.Sort();
-
-        float cumProb = 0f;
-        int cutoffIdx = -1;
-        for (int i = 0; i < sorted.Length; i++)
-        {
-            cumProb += probs[(int)(uint)sorted[i]];
-            if (cumProb >= topP)
-            {
-                cutoffIdx = i;
-                break;
-            }
+            sorted = SortCandidates(probs, 0f, candidates);
+            cutoffIdx = FindCutoff(probs, sorted, topP);
         }
 
         // Rounding kept the total below topP, so every token stays.
@@ -132,6 +107,50 @@ internal static class LogitsFilters
             if (probs[i] != -1f)
                 logits[i] = float.NegativeInfinity;
         }
+    }
+
+    /// <summary>
+    /// Writes the softmax of <paramref name="logits"/> to <paramref name="probabilities"/>.
+    /// Filtered logits give zero.
+    /// </summary>
+    private static void Softmax(ReadOnlySpan<float> logits, Span<float> probabilities)
+    {
+        TensorPrimitives.Subtract(logits, TensorPrimitives.Max(logits), probabilities);
+        TensorPrimitives.Exp(probabilities, probabilities);
+        TensorPrimitives.Divide(probabilities, TensorPrimitives.Sum(probabilities), probabilities);
+    }
+
+    /// <summary>
+    /// Sorts the keys of the tokens whose probability is positive and at least
+    /// <paramref name="floor"/>, in descending order of probability, then ascending index.
+    /// </summary>
+    private static Span<ulong> SortCandidates(ReadOnlySpan<float> probs, float floor, ulong[] candidates)
+    {
+        int count = 0;
+        for (int i = 0; i < probs.Length; i++)
+        {
+            if (probs[i] > 0f && probs[i] >= floor)
+                candidates[count++] = (ulong)~BitConverter.SingleToUInt32Bits(probs[i]) << 32 | (uint)i;
+        }
+        var sorted = candidates.AsSpan(0, count);
+        sorted.Sort();
+        return sorted;
+    }
+
+    /// <summary>
+    /// Returns the position in <paramref name="sorted"/> where the running total first reaches
+    /// <paramref name="topP"/>, or -1 when it never does.
+    /// </summary>
+    private static int FindCutoff(ReadOnlySpan<float> probs, ReadOnlySpan<ulong> sorted, float topP)
+    {
+        float cumProb = 0f;
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            cumProb += probs[(int)(uint)sorted[i]];
+            if (cumProb >= topP)
+                return i;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -153,7 +172,7 @@ internal static class LogitsFilters
     }
 
     /// <summary>
-    /// Samples a token index from the softmax of the logits. The softmax is computed in double precision.
+    /// Samples a token index from the softmax of the logits. The running total is accumulated in double precision.
     /// </summary>
     /// <returns>The sampled index, or null when no logit is finite (every token was filtered, or the logits are NaN).</returns>
     public static int? SampleMultinomial(ReadOnlySpan<float> logits, Random random, RowBuffers buffers)
@@ -164,25 +183,18 @@ internal static class LogitsFilters
             return null;
 
         var exponentials = buffers.Exponentials(vocabSize);
-        double expSum = 0;
-        int lastCandidate = 0;
-        for (int i = 0; i < vocabSize; i++)
-        {
-            if (float.IsNegativeInfinity(logits[i]))
-            {
-                exponentials[i] = 0;
-                continue;
-            }
-            exponentials[i] = Math.Exp(logits[i] - maxLogit);
-            expSum += exponentials[i];
-            if (exponentials[i] > 0)
-                lastCandidate = i;
-        }
+        TensorPrimitives.Subtract(logits, maxLogit, exponentials);
+        TensorPrimitives.Exp(exponentials, exponentials);
+        double expSum = TensorPrimitives.Sum(exponentials);
+
+        int lastCandidate = vocabSize - 1;
+        while (lastCandidate > 0 && !(exponentials[lastCandidate] > 0f))
+            lastCandidate--;
 
         var sample = random.NextDouble();
         double cumProb = 0;
 
-        // The cumulative sum stops growing after the last candidate, so later tokens cannot be picked.
+        // The running total stops growing after the last candidate, so later tokens cannot be picked.
         for (int i = 0; i <= lastCandidate; i++)
         {
             cumProb += exponentials[i] / expSum;
@@ -190,7 +202,7 @@ internal static class LogitsFilters
                 return i;
         }
 
-        // Rounding left the cumulative sum below the sample, so return the last token that had nonzero probability.
+        // Rounding left the running total below the sample, so return the last token that had nonzero probability.
         return lastCandidate;
     }
 

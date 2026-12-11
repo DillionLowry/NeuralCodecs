@@ -1,6 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using System.Buffers;
-using System.Numerics;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Sampling
@@ -24,26 +24,9 @@ namespace NeuralCodecs.Onnx.Sampling
                 float max = float.NegativeInfinity;
                 for (int i = 0; i < V; i++) if (row[i] > max) max = row[i];
 
-                float sum = 0f;
-                for (int i = 0; i < V; i++)
-                {
-                    // Filtered logits would give exp(-inf) = 0, so the call is skipped for them.
-                    if (float.IsNegativeInfinity(row[i])) { row[i] = 0f; continue; }
-                    row[i] = MathF.Exp(row[i] - max);
-                    sum += row[i];
-                }
-
-                // Vectorised scale pass
-                float inv = 1f / sum;
-                var vInv = new Vector<float>(inv);
-                int vi = 0;
-                int vLen = Vector<float>.Count;
-                for (; vi <= V - vLen; vi += vLen)
-                {
-                    var v = new Vector<float>(row[vi..]);
-                    (v * vInv).CopyTo(row[vi..]);
-                }
-                for (; vi < V; vi++) row[vi] *= inv;
+                TensorPrimitives.Subtract(row, max, row);
+                TensorPrimitives.Exp(row, row);
+                TensorPrimitives.Multiply(row, 1f / TensorPrimitives.Sum(row), row);
             }
         }
 
@@ -157,7 +140,7 @@ namespace NeuralCodecs.Onnx.Sampling
             {
                 var src = logitsSrc.Slice((b * S + S - 1) * V, V);
                 var dst = scaled.Slice(b * V, V);
-                for (int i = 0; i < V; i++) dst[i] = src[i] * invTemp;
+                TensorPrimitives.Multiply(src, invTemp, dst);
             }
 
             ApplySuppressTokens(scaled, B, V, suppressTokens);
@@ -220,7 +203,7 @@ namespace NeuralCodecs.Onnx.Sampling
             scratch.EnsureCapacity(1, V);
             var row = scratch.ScaledSpan[..V];
             var invTemp = 1f / (temperature <= 0f ? 1f : temperature);
-            for (var i = 0; i < V; i++) row[i] = logits[i] * invTemp;
+            TensorPrimitives.Multiply(logits, invTemp, row);
 
             ApplySuppressTokens(row, 1, V, suppressTokens);
             ApplyRepetitionPenalty(row, 1, V, history, history.Length, repetitionPenalty);

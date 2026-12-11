@@ -1,5 +1,6 @@
 using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntimeGenAI;
+using TensorPrimitives = System.Numerics.Tensors.TensorPrimitives;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -153,9 +154,7 @@ internal sealed class OuteTtsSampler
                 break;
 
             case ElementType.float16:
-                var half = logits.GetData<Half>().Slice(offset, vocab);
-                for (int i = 0; i < vocab; i++)
-                    _row[i] = (float)half[i];
+                TensorPrimitives.ConvertToSingle(logits.GetData<Half>().Slice(offset, vocab), _row);
                 break;
 
             default:
