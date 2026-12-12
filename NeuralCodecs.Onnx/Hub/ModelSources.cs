@@ -4,7 +4,7 @@ using NeuralCodecs.Core.Loading;
 
 namespace NeuralCodecs.Onnx.Hub;
 
-/// <summary>Default sources for every model, used by the <c>NeuralCodecs.Create*Async</c> overloads that download.</summary>
+/// <summary>Default sources for every model, used by the <c>OnnxModel.Create*Async</c> overloads that download.</summary>
 /// <remarks>
 /// The repositories and files are read from <c>Hub/model_sources.json</c>, which is embedded in the assembly.
 /// Set the <c>NEURALCODECS_MODEL_SOURCES</c> environment variable to a file with the same layout to replace

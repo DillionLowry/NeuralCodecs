@@ -10,7 +10,7 @@ namespace NeuralCodecs.Onnx;
 
 // Factories that download a model from Hugging Face before loading it. Each takes a ModelSource, where null uses
 // the model's default in ModelSources, and ModelDownloadOptions for the cache, token and progress.
-public static partial class NeuralCodecs
+public static partial class OnnxModel
 {
     /// <summary>Downloads a <see cref="Snac"/> codec and creates it.</summary>
     /// <param name="source">Files to download. Null uses <see cref="ModelSources.Snac24kHz"/></param>
@@ -500,7 +500,7 @@ public static partial class NeuralCodecs
             return;
 
         var resourceName = $"NeuralCodecs.Onnx.GenAIConfigs.{configName}.genai_config.json";
-        using var resource = typeof(NeuralCodecs).Assembly.GetManifestResourceStream(resourceName)
+        using var resource = typeof(OnnxModel).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' is missing.");
 
         // A temporary name per call lets concurrent loads of the same folder write without colliding. Each

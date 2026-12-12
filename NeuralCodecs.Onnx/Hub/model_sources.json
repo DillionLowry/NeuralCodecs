@@ -42,7 +42,7 @@
     },
     "Maya1": {
       "repo": "NeuralCodecs/maya1-ONNX",
-      "files": [ "*.json", "merges.txt", "model.onnx*" ]
+      "files": [ "*.json", "model.onnx*" ]
     },
     "NeuTts": {
       "repo": "NeuralCodecs/neutts-air-ONNX",
