@@ -5,16 +5,15 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Runtime
 {
-    /// <summary>
-    /// Methods for creating and manipulating OrtValue tensors.
-    /// Shape parameters use long[] to match ONNX Runtime conventions.
-    /// </summary>
+    /// <summary>Methods for creating and manipulating OrtValue tensors. Shape parameters use long[]
+    /// to match ONNX Runtime conventions.</summary>
     internal static class OrtTensor
     {
         /// <summary>Default CPU allocator for ORT tensor allocation.</summary>
         public static readonly OrtAllocator CpuAllocator = OrtAllocator.DefaultInstance;
 
-        /// <summary>Creates an OrtValue from a float array with the given shape. Pins the managed array for the lifetime of the OrtValue.</summary>
+        /// <summary>Creates an OrtValue from a float array with the given shape. Pins the managed
+        /// array for the lifetime of the OrtValue.</summary>
         /// <param name="data">Float array to wrap</param>
         /// <param name="shape">Tensor shape</param>
         /// <returns>OrtValue wrapping the array</returns>
@@ -22,7 +21,8 @@ namespace NeuralCodecs.Onnx.Runtime
         public static OrtValue FromFloat(float[] data, long[] shape)
             => OrtValue.CreateTensorValueFromMemory(data, shape);
 
-        /// <summary>Creates an OrtValue from a long array with the given shape. Pins the managed array for the lifetime of the OrtValue.</summary>
+        /// <summary>Creates an OrtValue from a long array with the given shape. Pins the managed
+        /// array for the lifetime of the OrtValue.</summary>
         /// <param name="data">Long array to wrap</param>
         /// <param name="shape">Tensor shape</param>
         /// <returns>OrtValue wrapping the array</returns>
@@ -30,9 +30,7 @@ namespace NeuralCodecs.Onnx.Runtime
         public static OrtValue FromLong(long[] data, long[] shape)
             => OrtValue.CreateTensorValueFromMemory(data, shape);
 
-        /// <summary>
-        /// Creates a 1D OrtValue from a long array.
-        /// </summary>
+        /// <summary>Creates a 1D OrtValue from a long array.</summary>
         /// <param name="data">Long array.</param>
         /// <returns>1D OrtValue.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -51,34 +49,29 @@ namespace NeuralCodecs.Onnx.Runtime
             return v;
         }
 
-        /// <summary>
-        /// Allocates a float tensor via ORT allocator.
-        /// </summary>
+        /// <summary>Allocates a float tensor via ORT allocator.</summary>
         /// <param name="shape">Tensor shape.</param>
         /// <returns>OrtValue with uninitialized float data.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue AllocFloat(long[] shape)
             => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Float, shape);
 
-        /// <summary>
-        /// Allocates a long tensor via ORT allocator.
-        /// </summary>
+        /// <summary>Allocates a long tensor via ORT allocator.</summary>
         /// <param name="shape">Tensor shape.</param>
         /// <returns>OrtValue with uninitialized long data.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue AllocLong(long[] shape)
             => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int64, shape);
 
-        /// <summary>
-        /// Allocates an int tensor via ORT allocator.
-        /// </summary>
+        /// <summary>Allocates an int tensor via ORT allocator.</summary>
         /// <param name="shape">Tensor shape.</param>
         /// <returns>OrtValue with uninitialized int data.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static OrtValue AllocInt(long[] shape)
             => OrtValue.CreateAllocatedTensorValue(CpuAllocator, TensorElementType.Int32, shape);
 
-        /// <summary>Gets the tensor shape. Disposes the type-info wrapper immediately. Call once and cache the result.</summary>
+        /// <summary>Gets the tensor shape. Disposes the type-info wrapper immediately. Call once
+        /// and cache the result.</summary>
         /// <param name="v">OrtValue tensor</param>
         /// <returns>Shape array</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -88,7 +81,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return info.Shape;
         }
 
-        /// <summary>Gets the 2D tensor dimensions and disposes the type-info in one call. Call once and cache the result.</summary>
+        /// <summary>Gets the 2D tensor dimensions and disposes the type-info in one call. Call once
+        /// and cache the result.</summary>
         /// <param name="v">2D OrtValue</param>
         /// <returns>Dimensions (d0, d1)</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -99,9 +93,7 @@ namespace NeuralCodecs.Onnx.Runtime
             return (s[0], s[1]);
         }
 
-        /// <summary>
-        /// Gets 3D tensor dimensions (d0, d1, d2).
-        /// </summary>
+        /// <summary>Gets 3D tensor dimensions (d0, d1, d2).</summary>
         /// <param name="v">3D OrtValue.</param>
         /// <returns>Dimensions (d0, d1, d2).</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -112,39 +104,32 @@ namespace NeuralCodecs.Onnx.Runtime
             return (s[0], s[1], s[2]);
         }
 
-        /// <summary>
-        /// Gets read-only float span from OrtValue without copying.
-        /// </summary>
+        /// <summary>Gets read-only float span from OrtValue without copying.</summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>Float span.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ReadOnlySpan<float> FloatSpan(OrtValue v) => v.GetTensorDataAsSpan<float>();
 
-        /// <summary>
-        /// Gets read-only long span from OrtValue without copying.
-        /// </summary>
+        /// <summary>Gets read-only long span from OrtValue without copying.</summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>Long span.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ReadOnlySpan<long> LongSpan(OrtValue v) => v.GetTensorDataAsSpan<long>();
 
-        /// <summary>
-        /// Gets mutable float span from OrtValue.
-        /// </summary>
+        /// <summary>Gets mutable float span from OrtValue.</summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>Mutable float span.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Span<float> MutableFloatSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<float>();
 
-        /// <summary>
-        /// Gets mutable long span from OrtValue.
-        /// </summary>
+        /// <summary>Gets mutable long span from OrtValue.</summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>Mutable long span.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Span<long> MutableLongSpan(OrtValue v) => v.GetTensorMutableDataAsSpan<long>();
 
-        /// <summary>Copies float data from an OrtValue to a new managed array. Use only when a float[] is needed. Prefer span methods otherwise.</summary>
+        /// <summary>Copies float data from an OrtValue to a new managed array. Use only when a
+        /// float[] is needed. Prefer span methods otherwise.</summary>
         /// <param name="v">OrtValue</param>
         /// <returns>New float array with the copied data</returns>
         public static float[] CopyFloatData(OrtValue v)
@@ -155,9 +140,7 @@ namespace NeuralCodecs.Onnx.Runtime
             return arr;
         }
 
-        /// <summary>
-        /// Copies long data from OrtValue to a new managed array.
-        /// </summary>
+        /// <summary>Copies long data from OrtValue to a new managed array.</summary>
         /// <param name="v">OrtValue.</param>
         /// <returns>New long array with copied data.</returns>
         public static long[] CopyLongData(OrtValue v)
@@ -168,10 +151,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return arr;
         }
 
-        /// <summary>
-        /// Allocates a new ORT-owned buffer of the same shape and copies src into it.
-        /// Reads shape once and copies through a mutable span. This creates no managed array.
-        /// </summary>
+        /// <summary>Allocates a new ORT-owned buffer of the same shape and copies src into it.
+        /// Reads shape once and copies through a mutable span. This creates no managed array.</summary>
         public static OrtValue CloneFloat(OrtValue src)
         {
             var info = src.GetTensorTypeAndShape();
@@ -181,10 +162,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
-        /// <summary>
-        /// Allocates a new ORT-owned buffer with <paramref name="shape"/> and copies src into it.
-        /// The shape must hold the same number of elements as src.
-        /// </summary>
+        /// <summary>Allocates a new ORT-owned buffer with <paramref name="shape"/> and copies src
+        /// into it. The shape must hold the same number of elements as src.</summary>
         public static OrtValue CloneFloat(OrtValue src, long[] shape)
         {
             var dst = AllocFloat(shape);
@@ -193,9 +172,7 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
-        /// <summary>
-        /// Allocates a new ORT-owned buffer of the same shape and copies src into it.
-        /// </summary>
+        /// <summary>Allocates a new ORT-owned buffer of the same shape and copies src into it.</summary>
         public static OrtValue CloneLong(OrtValue src)
         {
             var info = src.GetTensorTypeAndShape();
@@ -205,9 +182,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
-        /// <summary>
-        /// Element-wise add of two identically-shaped float OrtValues into a new ORT-allocated value.
-        /// </summary>
+        /// <summary>Element-wise add of two identically-shaped float OrtValues into a new
+        /// ORT-allocated value.</summary>
         /// <exception cref="ArgumentException">The shapes differ.</exception>
         public static OrtValue Add(OrtValue a, OrtValue b)
         {
@@ -226,8 +202,11 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
-        /// <summary>Concatenates [B, S, D] float OrtValues along axis 1 into a new ORT-allocated value. Up to 16 parts use stackalloc to avoid a heap allocation for the metadata array. The caller disposes the returned OrtValue.</summary>
-        /// <exception cref="ArgumentException">A part is not rank 3, or its batch or width differs from the first part</exception>
+        /// <summary>Concatenates [B, S, D] float OrtValues along axis 1 into a new ORT-allocated
+        /// value. Up to 16 parts use stackalloc to avoid a heap allocation for the metadata array.
+        /// The caller disposes the returned OrtValue.</summary>
+        /// <exception cref="ArgumentException">A part is not rank 3, or its batch or width differs
+        /// from the first part</exception>
         public static OrtValue ConcatSeq(ReadOnlySpan<OrtValue> parts)
         {
             if (parts.Length == 1) return CloneFloat(parts[0]);
@@ -259,11 +238,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return ConcatSeq(new ReadOnlySpan<OrtValue>(array));
         }
 
-
-        /// <summary>
-        /// Reads the [B, S, D] shape of each part into <paramref name="seqLens"/> and checks that B
-        /// and D agree.
-        /// </summary>
+        /// <summary>Reads the [B, S, D] shape of each part into <paramref name="seqLens"/> and
+        /// checks that B and D agree.</summary>
         private static (int B, int TotalS, int D) ReadConcatShapes(ReadOnlySpan<OrtValue> parts, Span<int> seqLens)
         {
             int totalS = 0, B = 0, D = 0;
@@ -282,9 +258,7 @@ namespace NeuralCodecs.Onnx.Runtime
             return (B, totalS, D);
         }
 
-        /// <summary>
-        /// Copies a [B, S, D] source into rows [seqOff, seqOff + S) of a [B, totalS, D] destination.
-        /// </summary>
+        /// <summary>Copies a [B, S, D] source into rows [seqOff, seqOff + S) of a [B, totalS, D] destination.</summary>
         private static void CopyAlongSeq(ReadOnlySpan<float> src, Span<float> dst, int B, int S, int seqOff, int totalS, int D)
         {
             int rowLen = S * D;
@@ -292,11 +266,8 @@ namespace NeuralCodecs.Onnx.Runtime
                 src.Slice(b * rowLen, rowLen).CopyTo(dst.Slice((b * totalS + seqOff) * D, rowLen));
         }
 
-
-        /// <summary>
-        /// Slices rows [startSeq, endSeq) from a [B, totalS, D] OrtValue.
-        /// It reads the shape once and copies once per batch item.
-        /// </summary>
+        /// <summary>Slices rows [startSeq, endSeq) from a [B, totalS, D] OrtValue. It reads the
+        /// shape once and copies once per batch item.</summary>
         public static OrtValue SliceSeq(OrtValue src, int startSeq, int endSeq)
         {
             var info = src.GetTensorTypeAndShape();
@@ -318,10 +289,8 @@ namespace NeuralCodecs.Onnx.Runtime
             return dst;
         }
 
-        /// <summary>
-        /// Repeats a [B, 1, D] OrtValue along axis 1 to produce [B, times, D].
-        /// It reads the shape once and uses a fixed-size source slice in the inner loop.
-        /// </summary>
+        /// <summary>Repeats a [B, 1, D] OrtValue along axis 1 to produce [B, times, D]. It reads
+        /// the shape once and uses a fixed-size source slice in the inner loop.</summary>
         public static OrtValue RepeatSeq(OrtValue frame, int times)
         {
             var info = frame.GetTensorTypeAndShape();

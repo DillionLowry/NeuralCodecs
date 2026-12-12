@@ -3,25 +3,18 @@ using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Computes the Kaldi-style filterbank features NeuCodec's semantic encoder expects. This matches
-/// SeamlessM4TFeatureExtractor as configured by facebook/w2v-bert-2.0.
-/// </summary>
+/// <summary>Computes the Kaldi-style filterbank features NeuCodec's semantic encoder expects. This
+/// matches SeamlessM4TFeatureExtractor as configured by facebook/w2v-bert-2.0.</summary>
 internal sealed class NeuCodecFeatureExtractor
 {
-    /// <summary>
-    /// Sample rate of the input audio, in Hz.
-    /// </summary>
+    /// <summary>Sample rate of the input audio, in Hz.</summary>
     public const int SampleRate = 16000;
 
-    /// <summary>
-    /// Values per feature frame: 80 mel bins for each of 2 stacked frames.
-    /// </summary>
+    /// <summary>Values per feature frame: 80 mel bins for each of 2 stacked frames.</summary>
     public const int FeatureSize = NumMelBins * Stride;
 
-    /// <summary>
-    /// Fewest samples <see cref="Extract"/> accepts: two 400-sample frames with a 160-sample hop.
-    /// </summary>
+    /// <summary>Fewest samples <see cref="Extract"/> accepts: two 400-sample frames with a
+    /// 160-sample hop.</summary>
     public const int MinSamples = FrameLength + HopLength;
 
     private const int FrameLength = 400;
@@ -41,9 +34,7 @@ internal sealed class NeuCodecFeatureExtractor
     private readonly double[] _window = new double[FrameLength];
     private readonly SparseFilterbank<double> _melFilters;
 
-    /// <summary>
-    /// Precomputes the analysis window and the mel filters.
-    /// </summary>
+    /// <summary>Precomputes the analysis window and the mel filters.</summary>
     public NeuCodecFeatureExtractor()
     {
         for (var i = 0; i < FrameLength; i++)
@@ -52,9 +43,7 @@ internal sealed class NeuCodecFeatureExtractor
         _melFilters = CreateMelFilters();
     }
 
-    /// <summary>
-    /// Extracts features from mono 16 kHz audio.
-    /// </summary>
+    /// <summary>Extracts features from mono 16 kHz audio.</summary>
     /// <returns>Row-major features with shape [frames, 160].</returns>
     public (float[] Features, int Frames) Extract(ReadOnlySpan<float> audio)
     {

@@ -3,9 +3,7 @@ using System.Text;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Special tokens used by OuteTTS prompt formatting.
-/// </summary>
+/// <summary>Special tokens used by OuteTTS prompt formatting.</summary>
 internal static class SpecialTokens
 {
     public const string BOS = "<|im_start|>";
@@ -50,14 +48,10 @@ internal static class SpecialTokens
     }
 }
 
-/// <summary>
-/// Formats prompts for OuteTTS model generation.
-/// </summary>
+/// <summary>Formats prompts for OuteTTS model generation.</summary>
 internal static partial class PromptFormatter
 {
-    /// <summary>
-    /// Creates a basic prompt for text-only generation (no speaker).
-    /// </summary>
+    /// <summary>Creates a basic prompt for text-only generation (no speaker).</summary>
     public static string CreateBasicPrompt(string text)
     {
         var normalized = NormalizeText(text);
@@ -79,9 +73,7 @@ internal static partial class PromptFormatter
         return CreatePromptWithSpeaker(text, speakerProfile);
     }
 
-    /// <summary>
-    /// Creates a prompt with speaker codes for voice cloning.
-    /// </summary>
+    /// <summary>Creates a prompt with speaker codes for voice cloning.</summary>
     /// <exception cref="ArgumentException">The profile fails <see cref="OuteTtsSpeakerProfile.Validate"/>.</exception>
     public static string CreatePromptWithSpeaker(string text, OuteTtsSpeakerProfile speaker)
     {
@@ -118,9 +110,7 @@ internal static partial class PromptFormatter
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Gets a basic prompt, or a prompt with speaker codes when a speaker profile is given.
-    /// </summary>
+    /// <summary>Gets a basic prompt, or a prompt with speaker codes when a speaker profile is given.</summary>
     /// <param name="text">Text to synthesize</param>
     /// <param name="speaker">Optional speaker profile</param>
     /// <returns>Formatted prompt string</returns>
@@ -165,17 +155,13 @@ internal static partial class PromptFormatter
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Formats a single word with its features and codes.
-    /// </summary>
+    /// <summary>Formats a single word with its features and codes.</summary>
     private static string FormatWord(OuteTtsWord word)
     {
         return FormatWordWithSuffix(word, "");
     }
 
-    /// <summary>
-    /// Formats a single word with its features and codes, appending a suffix if provided.
-    /// </summary>
+    /// <summary>Formats a single word with its features and codes, appending a suffix if provided.</summary>
     private static string FormatWordWithSuffix(OuteTtsWord word, string suffix)
     {
         var sb = new StringBuilder();
@@ -199,9 +185,7 @@ internal static partial class PromptFormatter
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Merges speaker text with input text, adding the appropriate separator.
-    /// </summary>
+    /// <summary>Merges speaker text with input text, adding the appropriate separator.</summary>
     private static (string mergedText, string separator) MergeSpeakerText(string inputText, string speakerText)
     {
         speakerText = speakerText.Trim();
@@ -231,9 +215,7 @@ internal static partial class PromptFormatter
         return (merged, resultSeparator.Trim());
     }
 
-    /// <summary>
-    /// Determines appropriate sentence separator based on text language.
-    /// </summary>
+    /// <summary>Determines appropriate sentence separator based on text language.</summary>
     private static string GetSeparator(string text)
     {
         bool hasHiragana = text.Any(c => c >= '\u3040' && c <= '\u309f');
@@ -249,9 +231,7 @@ internal static partial class PromptFormatter
             return ". ";
     }
 
-    /// <summary>
-    /// Applies Unicode normalization, punctuation replacement, and whitespace cleanup.
-    /// </summary>
+    /// <summary>Applies Unicode normalization, punctuation replacement, and whitespace cleanup.</summary>
     public static string NormalizeText(string text)
     {
         if (string.IsNullOrEmpty(text))
@@ -280,31 +260,44 @@ internal static partial class PromptFormatter
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\.{2,}")]
     private static partial System.Text.RegularExpressions.Regex MultiplePeriods();
+
     // Curly quotes are escaped so an encoding round-trip cannot turn them into ASCII.
     [System.Text.RegularExpressions.GeneratedRegex("[\"\u201C\u201D\u201E\u201F\u00AB\u00BB]")]
     private static partial System.Text.RegularExpressions.Regex DoubleQuotes();
+
     [System.Text.RegularExpressions.GeneratedRegex("['\u2018\u2019\u201B\u2039\u203A`\u00B4]")]
     private static partial System.Text.RegularExpressions.Regex SingleQuotes();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"[–—―−‐]")]
     private static partial System.Text.RegularExpressions.Regex Dashes();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"-{2,}")]
     private static partial System.Text.RegularExpressions.Regex MultipleDashes();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"[\x00-\x1F\x7F-\x9F\u00AD\u200B-\u200D\uFEFF]")]
     private static partial System.Text.RegularExpressions.Regex ControlCharacters();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
     private static partial System.Text.RegularExpressions.Regex Whitespace();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\s+([,.?!:;])")]
     private static partial System.Text.RegularExpressions.Regex WhitespaceBeforePunctuation();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"([,.?!:;])(?=[^\s,.?!:;])")]
     private static partial System.Text.RegularExpressions.Regex MissingWhitespaceAfterPunctuation();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"(\w)\s+'\s*(\w)")]
     private static partial System.Text.RegularExpressions.Regex WhitespaceAroundApostrophe();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"(\w)\s+'\s*([,.?!:;\s]|$)")]
     private static partial System.Text.RegularExpressions.Regex WhitespaceAroundDanglingApostrophe();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"(\w)\s*'\s*([tsdmreSNTDMRE])\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, "en-US")]
     private static partial System.Text.RegularExpressions.Regex WhitespaceInContractions();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"([?!])\1+")]
     private static partial System.Text.RegularExpressions.Regex RepeatedPunctuation();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
     private static partial System.Text.RegularExpressions.Regex ExtraWhitespace();
 }

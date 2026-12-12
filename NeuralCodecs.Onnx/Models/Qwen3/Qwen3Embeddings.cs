@@ -5,9 +5,7 @@ using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Embedding lookups backed by the Qwen3 text_embed, codec_embed and residual_embed graphs.
-/// </summary>
+/// <summary>Embedding lookups backed by the Qwen3 text_embed, codec_embed and residual_embed graphs.</summary>
 internal sealed class Qwen3Embeddings : IDisposable
 {
     private readonly OrtSession _text;

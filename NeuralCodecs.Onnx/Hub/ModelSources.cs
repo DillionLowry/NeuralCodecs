@@ -1,17 +1,16 @@
-using System.Text.RegularExpressions;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
+using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Hub;
 
-/// <summary>Default sources for every model, used by the <c>OnnxModel.Create*Async</c> overloads that download.</summary>
-/// <remarks>
-/// The repositories and files are read from <c>Hub/model_sources.json</c>, which is embedded in the assembly.
-/// Set the <c>NEURALCODECS_MODEL_SOURCES</c> environment variable to a file with the same layout to replace
-/// entries by name. The variable is read on first use. Each source selects the files the model reads at the
-/// precision NeuralCodecs is tested with, not the whole repository. Sources in the <c>NeuralCodecs</c> namespace
-/// are exports made for this library. Check each repository's license before use: several are non-commercial or gated.
-/// </remarks>
+/// <summary>Default sources for every model, used by the <c>OnnxModel.Create*Async</c> overloads
+/// that download.</summary>
+/// <remarks>Read from the embedded <c>Hub/model_sources.json</c>. A file named by the
+/// <c>NEURALCODECS_MODEL_SOURCES</c> environment variable, read on first use, replaces entries by
+/// name. Each source selects only the files read at the tested precision. <c>NeuralCodecs</c>
+/// repositories are exports made for this library. Check licenses before use: several are
+/// non-commercial or gated.</remarks>
 public static partial class ModelSources
 {
     private static readonly Lazy<ModelSourceCatalog> Catalog = new(ModelSourceCatalog.Load);
@@ -62,22 +61,19 @@ public static partial class ModelSources
     /// <summary>NeuTTS Air GenAI bf16 export, CUDA only and about 1.45 times faster. Apache-2.0.</summary>
     public static ModelSource NeuTtsBf16 => Get(nameof(NeuTtsBf16));
 
-    /// <summary>OmniVoice with the fp32 bidirectional core and the Higgs audio tokenizer. Weights CC-BY-NC, non-commercial.</summary>
+    /// <summary>OmniVoice with the fp32 bidirectional core and the Higgs audio tokenizer. Weights
+    /// CC-BY-NC, non-commercial.</summary>
     public static ModelSource OmniVoice => Get(nameof(OmniVoice));
 
     /// <summary>OmniVoice with the fp16 core, about 25% faster on CUDA. Weights CC-BY-NC, non-commercial.</summary>
     public static ModelSource OmniVoiceFp16 => Get(nameof(OmniVoiceFp16));
 
-    /// <summary>
-    /// Orpheus 3B 0.1 fine-tuned, fp16 for CUDA. Apache-2.0 with the Llama 3.2 license. The repository has no
-    /// GenAI config, so <c>CreateOrpheusAsync</c> adds the library's tested <c>genai_config.json</c>.
-    /// </summary>
+    /// <summary>Orpheus 3B 0.1 fine-tuned, fp16 for CUDA. Apache-2.0 with the Llama 3.2 license.
+    /// The repository has no GenAI config, so <c>CreateOrpheusAsync</c> adds the library's tested <c>genai_config.json</c>.</summary>
     public static ModelSource Orpheus => Get(nameof(Orpheus));
 
-    /// <summary>
-    /// OuteTTS 1.0 1B, fp16 for CUDA. CC-BY-NC-SA-4.0, non-commercial. The repository has no GenAI config, so
-    /// <c>CreateOuteTtsAsync</c> adds the library's tested <c>genai_config.json</c>.
-    /// </summary>
+    /// <summary>OuteTTS 1.0 1B, fp16 for CUDA. CC-BY-NC-SA-4.0, non-commercial. The repository has
+    /// no GenAI config, so <c>CreateOuteTtsAsync</c> adds the library's tested <c>genai_config.json</c>.</summary>
     public static ModelSource OuteTts => Get(nameof(OuteTts));
 
     /// <summary>Piper <c>en_US-lessac-medium</c> voice.</summary>
@@ -129,16 +125,19 @@ public static partial class ModelSources
     /// <summary>NeMo Nano codec 22 kHz, 1.89 kbps, 21.5 fps. NVIDIA Open Model License.</summary>
     public static ModelSource NeMoNano1_89Kbps => Get(nameof(NeMoNano1_89Kbps));
 
-    /// <summary>NeuCodec int8 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and log in with <c>hf auth login</c>.</summary>
+    /// <summary>NeuCodec int8 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and log
+    /// in with <c>hf auth login</c>.</summary>
     public static ModelSource NeuCodecDecoder => Get(nameof(NeuCodecDecoder));
 
-    /// <summary>NeuCodec fp32 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and log in with <c>hf auth login</c>.</summary>
+    /// <summary>NeuCodec fp32 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and log
+    /// in with <c>hf auth login</c>.</summary>
     public static ModelSource NeuCodecDecoderFp32 => Get(nameof(NeuCodecDecoderFp32));
 
     /// <summary>NeuCodec encoder. Apache-2.0.</summary>
     public static ModelSource NeuCodecEncoder => Get(nameof(NeuCodecEncoder));
 
-    /// <summary>Higgs audio tokenizer graphs from the OmniVoice export. Boson Higgs Audio 2 Community License.</summary>
+    /// <summary>Higgs audio tokenizer graphs from the OmniVoice export. Boson Higgs Audio 2
+    /// Community License.</summary>
     public static ModelSource HiggsAudioCodec => Get(nameof(HiggsAudioCodec));
 
     /// <summary>Shared Qwen3 TTS codec with <c>codec_encoder.onnx</c> and <c>vocoder.onnx</c>. Apache-2.0.</summary>
@@ -160,8 +159,10 @@ public static partial class ModelSources
         });
     }
 
-    /// <summary>Gets a Piper voice. Each voice carries the license of its dataset, listed in its model card.</summary>
-    /// <param name="voice">Voice name of the form <c>{language}_{REGION}-{name}-{quality}</c>, such as <c>en_GB-alba-medium</c></param>
+    /// <summary>Gets a Piper voice. Each voice carries the license of its dataset, listed in its
+    /// model card.</summary>
+    /// <param name="voice">Voice name of the form <c>{language}_{REGION}-{name}-{quality}</c>, such
+    /// as <c>en_GB-alba-medium</c></param>
     /// <returns>The source of the voice's model and config</returns>
     /// <exception cref="ArgumentException">The name does not have that form</exception>
     public static ModelSource PiperVoice(string voice)
@@ -185,7 +186,8 @@ public static partial class ModelSources
     }
 
     /// <summary>Gets one PocketTTS language bundle. CC-BY-4.0.</summary>
-    /// <param name="language">Bundle folder name, such as <c>english_2026-04</c>, <c>french_24l</c> or <c>german</c></param>
+    /// <param name="language">Bundle folder name, such as <c>english_2026-04</c>, <c>french_24l</c>
+    /// or <c>german</c></param>
     /// <param name="precision">Graphs to download: <see cref="ModelPrecision.Int8"/> or <see cref="ModelPrecision.Fp32"/></param>
     /// <returns>The source of the bundle</returns>
     /// <exception cref="ArgumentException">The language is empty or holds a path separator</exception>
@@ -207,7 +209,8 @@ public static partial class ModelSources
         });
     }
 
-    /// <summary>Gets the predefined voices of one PocketTTS language from the public <c>kyutai/pocket-tts-without-voice-cloning</c>. CC-BY-4.0.</summary>
+    /// <summary>Gets the predefined voices of one PocketTTS language from the public
+    /// <c>kyutai/pocket-tts-without-voice-cloning</c>. CC-BY-4.0.</summary>
     /// <param name="language">Bundle folder name, such as <c>english_2026-04</c></param>
     /// <returns>The source of the language's voice embeddings</returns>
     /// <exception cref="ArgumentException">The language is empty or holds a path separator</exception>
@@ -217,7 +220,8 @@ public static partial class ModelSources
             ["language"] = PocketTtsBundleName(language),
         });
 
-    /// <summary>Checks a bundle name. Names end in a date written yyyy-mm, and PocketTts also accepts yyyy_mm, so it is mapped the same way.</summary>
+    /// <summary>Checks a bundle name. Names end in a date written yyyy-mm, and PocketTts also
+    /// accepts yyyy_mm, so it is mapped the same way.</summary>
     private static string PocketTtsBundleName(string language)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(language);

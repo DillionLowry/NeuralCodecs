@@ -1,26 +1,17 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Kokoro settings. A null value uses the model default, shown in
-/// <see cref="KokoroTts.DefaultOptions"/>.
-/// </summary>
+/// <summary>Per-call Kokoro settings. A null value uses the model default, shown in <see cref="KokoroTts.DefaultOptions"/>.</summary>
 public sealed record KokoroGenerationOptions
 {
-    /// <summary>
-    /// Voice name from the voice bank. Default: <see cref="KokoroTts.DefaultVoice"/>.
-    /// </summary>
+    /// <summary>Voice name from the voice bank. Default: <see cref="KokoroTts.DefaultVoice"/>.</summary>
     public string? Voice { get; init; }
 
-    /// <summary>
-    /// Speech rate, from 0.5 to 2.0. Some exports accept only whole numbers and reject
-    /// fractional values at generation time. Default: 1.0.
-    /// </summary>
+    /// <summary>Speech rate, from 0.5 to 2.0. Some exports accept only whole numbers and reject
+    /// fractional values at generation time. Default: 1.0.</summary>
     public float? Speed { get; init; }
 
-    /// <summary>
-    /// espeak-ng language for phonemization. Default: the language of <see cref="Voice"/>,
-    /// from its first letter (see <see cref="KokoroLanguages.FromVoice"/>).
-    /// </summary>
+    /// <summary>espeak-ng language for phonemization. Default: the language of <see cref="Voice"/>,
+    /// from its first letter (see <see cref="KokoroLanguages.FromVoice"/>).</summary>
     public string? Language { get; init; }
 
     /// <summary>Treats the input as phonemes and skips phonemization. Default: false.</summary>

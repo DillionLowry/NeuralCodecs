@@ -2,12 +2,11 @@ using System.Text;
 
 namespace NeuralCodecs.Onnx.Utils;
 
-/// <summary>
-/// Helpers for building output file names.
-/// </summary>
+/// <summary>Helpers for building output file names.</summary>
 internal static class PathUtils
 {
-    /// <summary>Builds a file-name fragment from text. Letters and digits are kept, every other character becomes an underscore, and the result is cut to <paramref name="maxLength"/> characters.</summary>
+    /// <summary>Builds a file-name fragment from text. Letters and digits are kept, every other
+    /// character becomes an underscore, and the result is cut to <paramref name="maxLength"/> characters.</summary>
     /// <param name="text">Source text, such as the sentence being synthesized</param>
     /// <param name="maxLength">Maximum length of the result</param>
     /// <returns>A string that is safe in a file name on every platform</returns>

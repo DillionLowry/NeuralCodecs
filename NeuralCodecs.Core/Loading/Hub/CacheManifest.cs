@@ -2,10 +2,8 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Core.Loading;
 
-/// <summary>
-/// What a cached revision holds: the files each pattern matched, and the size and hashes of each file. It lets a
-/// cached source resolve without listing the repository again.
-/// </summary>
+/// <summary>What a cached revision holds: the files each pattern matched, and the size and hashes
+/// of each file. It lets a cached source resolve without listing the repository again.</summary>
 internal sealed class CacheManifest
 {
     /// <summary>Recorded file entry.</summary>
@@ -24,7 +22,8 @@ internal sealed class CacheManifest
 
     public Dictionary<string, FileEntry> Files { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Gets the files of <paramref name="source"/> when every pattern was resolved before and its files are on disk.</summary>
+    /// <summary>Gets the files of <paramref name="source"/> when every pattern was resolved before
+    /// and its files are on disk.</summary>
     public List<string>? TryResolve(ModelSource source, string directory)
     {
         var selected = new SortedSet<string>(StringComparer.Ordinal);

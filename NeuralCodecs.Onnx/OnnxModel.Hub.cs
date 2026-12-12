@@ -8,8 +8,9 @@ using NeuralCodecs.Onnx.Text;
 
 namespace NeuralCodecs.Onnx;
 
-// Factories that download a model from Hugging Face before loading it. Each takes a ModelSource, where null uses
-// the model's default in ModelSources, and ModelDownloadOptions for the cache, token and progress.
+// Factories that download a model from Hugging Face before loading it. Each takes a ModelSource,
+// where null uses the model's default in ModelSources, and ModelDownloadOptions for the cache,
+// token and progress.
 public static partial class OnnxModel
 {
     /// <summary>Downloads a <see cref="Snac"/> codec and creates it.</summary>
@@ -19,7 +20,8 @@ public static partial class OnnxModel
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
-    /// <exception cref="LoadException">The download failed, or the decoder is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or the decoder is not among the
+    /// downloaded files</exception>
     public static async Task<Snac> CreateSnacAsync(
         ModelSource? source = null,
         SnacConfig? config = null,
@@ -38,7 +40,8 @@ public static partial class OnnxModel
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
-    /// <exception cref="LoadException">The download failed, or the decoder is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or the decoder is not among the
+    /// downloaded files</exception>
     public static async Task<Dac> CreateDacAsync(
         ModelSource? source = null,
         DacConfig? config = null,
@@ -57,7 +60,8 @@ public static partial class OnnxModel
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
-    /// <exception cref="LoadException">The download failed, or the decoder is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or the decoder is not among the
+    /// downloaded files</exception>
     public static async Task<Mimi> CreateMimiAsync(
         ModelSource? source = null,
         MimiConfig? config = null,
@@ -76,7 +80,8 @@ public static partial class OnnxModel
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
-    /// <exception cref="LoadException">The download failed, or the decoder is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or the decoder is not among the
+    /// downloaded files</exception>
     public static async Task<NeMoNano> CreateNeMoNanoAsync(
         ModelSource? source = null,
         NeMoNanoConfig? config = null,
@@ -89,15 +94,21 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads a <see cref="NeuCodec"/>, optionally with its encoder, and creates it.</summary>
-    /// <param name="decoderSource">Decoder files. Null uses <see cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and log in with <c>hf auth login</c></param>
-    /// <param name="encoderSource">Encoder files, such as <see cref="ModelSources.NeuCodecEncoder"/>. Null creates a decoder-only codec</param>
+    /// <param name="decoderSource">Decoder files. Null uses <see
+    /// cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and
+    /// log in with <c>hf auth login</c></param>
+    /// <param name="encoderSource">Encoder files, such as <see
+    /// cref="ModelSources.NeuCodecEncoder"/>. Null creates a decoder-only codec</param>
     /// <param name="config">Codec settings. Null uses the defaults</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings for the encoder, and for the decoder when <paramref name="decoderRuntimeOptions"/> is null. Runs on CPU by default</param>
-    /// <param name="decoderRuntimeOptions">ONNX Runtime settings for the decoder only. Null uses <paramref name="runtimeOptions"/></param>
+    /// <param name="runtimeOptions">ONNX Runtime settings for the encoder, and for the decoder when
+    /// <paramref name="decoderRuntimeOptions"/> is null. Runs on CPU by default</param>
+    /// <param name="decoderRuntimeOptions">ONNX Runtime settings for the decoder only. Null uses
+    /// <paramref name="runtimeOptions"/></param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
-    /// <exception cref="LoadException">The download failed, or a model file is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or a model file is not among the
+    /// downloaded files</exception>
     public static async Task<NeuCodec> CreateNeuCodecAsync(
         ModelSource? decoderSource = null,
         ModelSource? encoderSource = null,
@@ -122,7 +133,8 @@ public static partial class OnnxModel
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
-    /// <exception cref="LoadException">The download failed, or acoustic_encoder.onnx is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or acoustic_encoder.onnx is not among
+    /// the downloaded files</exception>
     public static async Task<HiggsAudioCodec> CreateHiggsAudioCodecAsync(
         ModelSource? source = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -137,12 +149,14 @@ public static partial class OnnxModel
     /// <summary>Downloads a <see cref="ParakeetCtc"/> speech recognizer and creates it.</summary>
     /// <param name="source">Files to download. Null uses <see cref="ModelSources.ParakeetCtc"/></param>
     /// <param name="config">Export settings. Null uses <see cref="ParakeetConfig.Parakeet06B"/></param>
-    /// <param name="defaultOptions">Transcription settings used when a call leaves them unset. Null keeps the model defaults</param>
+    /// <param name="defaultOptions">Transcription settings used when a call leaves them unset. Null
+    /// keeps the model defaults</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the session is created</param>
     /// <returns>The loaded recognizer</returns>
-    /// <exception cref="LoadException">The download failed, or the model file is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or the model file is not among the
+    /// downloaded files</exception>
     public static async Task<ParakeetCtc> CreateParakeetCtcAsync(
         ModelSource? source = null,
         ParakeetConfig? config = null,
@@ -157,12 +171,14 @@ public static partial class OnnxModel
 
     /// <summary>Downloads a <see cref="NemotronStreamingAsr"/> speech recognizer and creates it.</summary>
     /// <param name="source">Files to download. Null uses <see cref="ModelSources.Nemotron"/></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the model loads</param>
     /// <returns>The loaded recognizer</returns>
-    /// <exception cref="LoadException">The download failed, or genai_config.json is not among the downloaded files</exception>
+    /// <exception cref="LoadException">The download failed, or genai_config.json is not among the
+    /// downloaded files</exception>
     public static async Task<NemotronStreamingAsr> CreateNemotronStreamingAsrAsync(
         ModelSource? source = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -176,8 +192,10 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="Chatterbox"/> and creates it.</summary>
-    /// <param name="source">Files to download. Null uses <see cref="ModelSources.Chatterbox"/>. Pass <see cref="ModelSources.ChatterboxTurbo"/> for Turbo</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="source">Files to download. Null uses <see cref="ModelSources.Chatterbox"/>.
+    /// Pass <see cref="ModelSources.ChatterboxTurbo"/> for Turbo</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded model</returns>
@@ -195,7 +213,8 @@ public static partial class OnnxModel
     /// <summary>Downloads <see cref="KittenTts"/> and creates it.</summary>
     /// <param name="espeakDataPath">Directory containing the espeak-ng library and data</param>
     /// <param name="source">Files to download. Null uses <see cref="ModelSources.KittenTtsMini"/></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the session is created</param>
     /// <returns>The loaded model</returns>
@@ -214,13 +233,16 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="KokoroTts"/> and creates it.</summary>
-    /// <param name="source">Files to download, with exactly one .onnx file and the voices folder. Null uses <see cref="ModelSources.Kokoro"/></param>
+    /// <param name="source">Files to download, with exactly one .onnx file and the voices folder.
+    /// Null uses <see cref="ModelSources.Kokoro"/></param>
     /// <param name="espeakConfig">espeak-ng library and data paths. Null uses the defaults</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the session is created</param>
     /// <returns>The loaded model</returns>
-    /// <exception cref="LoadException">The download failed, it holds more than one .onnx file, or a model file is missing</exception>
+    /// <exception cref="LoadException">The download failed, it holds more than one .onnx file, or a
+    /// model file is missing</exception>
     public static async Task<KokoroTts> CreateKokoroTtsAsync(
         ModelSource? source = null,
         EspeakConfig? espeakConfig = null,
@@ -235,9 +257,11 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="Maya1"/> and its SNAC decoder and creates the model.</summary>
-    /// <param name="source">Language model files. Null uses <see cref="ModelSources.Maya1"/>, an fp16 export that needs CUDA to run at a usable speed</param>
+    /// <param name="source">Language model files. Null uses <see cref="ModelSources.Maya1"/>, an
+    /// fp16 export that needs CUDA to run at a usable speed</param>
     /// <param name="snacSource">SNAC 24 kHz files. Null downloads the decoder of <see cref="ModelSources.Snac24kHz"/></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the model loads</param>
     /// <returns>The loaded model</returns>
@@ -256,9 +280,13 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="NeuTts"/> and its NeuCodec decoder and creates the model.</summary>
-    /// <param name="source">Language model files. Null uses <see cref="ModelSources.NeuTts"/> (fp32). <see cref="ModelSources.NeuTtsBf16"/> is faster on CUDA</param>
-    /// <param name="codecSource">NeuCodec decoder files. Null uses <see cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and log in with <c>hf auth login</c></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults, which run on CPU. The codec decoder keeps its own device, CPU</param>
+    /// <param name="source">Language model files. Null uses <see cref="ModelSources.NeuTts"/>
+    /// (fp32). <see cref="ModelSources.NeuTtsBf16"/> is faster on CUDA</param>
+    /// <param name="codecSource">NeuCodec decoder files. Null uses <see
+    /// cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and
+    /// log in with <c>hf auth login</c></param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults,
+    /// which run on CPU. The codec decoder keeps its own device, CPU</param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the model loads</param>
@@ -280,8 +308,10 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="OmniVoiceTts"/> and creates it.</summary>
-    /// <param name="source">Files to download, with one omnivoice_core.onnx. Null uses <see cref="ModelSources.OmniVoice"/>. <see cref="ModelSources.OmniVoiceFp16"/> is faster on CUDA</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="source">Files to download, with one omnivoice_core.onnx. Null uses <see
+    /// cref="ModelSources.OmniVoice"/>. <see cref="ModelSources.OmniVoiceFp16"/> is faster on CUDA</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
@@ -301,9 +331,11 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="Orpheus"/> and its SNAC decoder and creates the model.</summary>
-    /// <param name="source">Language model files. Null uses <see cref="ModelSources.Orpheus"/>, an fp16 export that needs CUDA to run at a usable speed, with the library's GenAI config</param>
+    /// <param name="source">Language model files. Null uses <see cref="ModelSources.Orpheus"/>, an
+    /// fp16 export that needs CUDA to run at a usable speed, with the library's GenAI config</param>
     /// <param name="snacSource">SNAC 24 kHz files. Null downloads the decoder of <see cref="ModelSources.Snac24kHz"/></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the model loads</param>
     /// <returns>The loaded model</returns>
@@ -321,9 +353,13 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads <see cref="OuteTts"/> and its DAC speech codec and creates the model.</summary>
-    /// <param name="source">Language model files. Null uses <see cref="ModelSources.OuteTts"/> (1B, non-commercial), an fp16 export that needs CUDA to run at a usable speed, with the library's GenAI config</param>
-    /// <param name="dacSource">DAC speech codec files. Null uses <see cref="ModelSources.DacSpeech"/>. Its encoder enables speaker profiles</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="source">Language model files. Null uses <see cref="ModelSources.OuteTts"/> (1B,
+    /// non-commercial), an fp16 export that needs CUDA to run at a usable speed, with the library's
+    /// GenAI config</param>
+    /// <param name="dacSource">DAC speech codec files. Null uses <see
+    /// cref="ModelSources.DacSpeech"/>. Its encoder enables speaker profiles</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the model loads</param>
     /// <returns>The loaded model</returns>
@@ -343,8 +379,10 @@ public static partial class OnnxModel
 
     /// <summary>Downloads a Piper voice and creates a <see cref="PiperSynthesizer"/>.</summary>
     /// <param name="espeakDataPath">espeak-ng data directory</param>
-    /// <param name="source">Files to download, with exactly one .onnx file and its .onnx.json. Null uses <see cref="ModelSources.Piper"/>. <see cref="ModelSources.PiperVoice"/> selects another voice</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="source">Files to download, with exactly one .onnx file and its .onnx.json. Null
+    /// uses <see cref="ModelSources.Piper"/>. <see cref="ModelSources.PiperVoice"/> selects another voice</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the session is created</param>
     /// <returns>The loaded synthesizer</returns>
@@ -364,18 +402,21 @@ public static partial class OnnxModel
 
     /// <summary>Downloads a PocketTTS language bundle and its predefined voices and creates <see cref="PocketTts"/>.</summary>
     /// <param name="language">Bundle to load, such as <c>english_2026-04</c> or <c>french_24l</c></param>
-    /// <param name="precision">Precision of the generator and decoder graphs: <see cref="ModelPrecision.Int8"/> or <see cref="ModelPrecision.Fp32"/></param>
-    /// <param name="source">Files to download, with one bundle.json. Null uses <see cref="ModelSources.PocketTts"/> for <paramref name="language"/> and <paramref name="precision"/></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
-    /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files. Null downloads them when <paramref name="downloadVoices"/> is true</param>
-    /// <param name="downloadVoices">
-    /// Downloads <see cref="ModelSources.PocketTtsVoices"/> when <paramref name="voicesDirectory"/> is null. Pass false to use only
-    /// voices cloned from audio
-    /// </param>
+    /// <param name="precision">Precision of the generator and decoder graphs: <see
+    /// cref="ModelPrecision.Int8"/> or <see cref="ModelPrecision.Fp32"/></param>
+    /// <param name="source">Files to download, with one bundle.json. Null uses <see
+    /// cref="ModelSources.PocketTts"/> for <paramref name="language"/> and <paramref name="precision"/></param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
+    /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files. Null
+    /// downloads them when <paramref name="downloadVoices"/> is true</param>
+    /// <param name="downloadVoices">Downloads <see cref="ModelSources.PocketTtsVoices"/> when
+    /// <paramref name="voicesDirectory"/> is null. Pass false to use only voices cloned from audio</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded model</returns>
-    /// <exception cref="LoadException">A download failed, or bundle.json is not among the downloaded files</exception>
+    /// <exception cref="LoadException">A download failed, or bundle.json is not among the
+    /// downloaded files</exception>
     public static async Task<PocketTts> CreatePocketTtsAsync(
         string language = PocketTts.DefaultLanguage,
         ModelPrecision precision = ModelPrecision.Int8,
@@ -397,7 +438,9 @@ public static partial class OnnxModel
     }
 
     /// <summary>Downloads a Qwen3 TTS export variant and its codec and creates the model.</summary>
-    /// <param name="source">Variant files, with one config.json. Null uses <see cref="ModelSources.Qwen3Tts"/> for 0.6B Base: <c>cuda_fp16</c> when CUDA is requested and available, otherwise <c>cpu_fp32</c></param>
+    /// <param name="source">Variant files, with one config.json. Null uses <see
+    /// cref="ModelSources.Qwen3Tts"/> for 0.6B Base: <c>cuda_fp16</c> when CUDA is requested and
+    /// available, otherwise <c>cpu_fp32</c></param>
     /// <param name="codecSource">Codec files. Null uses <see cref="ModelSources.Qwen3TtsCodec"/></param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
@@ -423,7 +466,8 @@ public static partial class OnnxModel
 
     /// <summary>Downloads <see cref="Supertonic"/> and creates it.</summary>
     /// <param name="source">Files to download, with one tts.json. Null uses <see cref="ModelSources.Supertonic"/></param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded model</returns>
@@ -439,11 +483,8 @@ public static partial class OnnxModel
         return await Task.Run(() => new Supertonic(directory, runtimeOptions), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Downloads a GenAI model and adds the library's <c>genai_config.json</c> when the download has none. The
-    /// Hugging Face cache is never written, so a snapshot without a config is downloaded into the NeuralCodecs
-    /// cache, where the config can be added.
-    /// </summary>
+    /// <summary>Downloads a GenAI model and adds <c>genai_config.json</c> if it has none. A Hugging
+    /// Face cache snapshot without one is downloaded again, since that cache is read only.</summary>
     internal static async Task<DownloadedModel> DownloadGenAiModelAsync(
         ModelSource source,
         string configName,
@@ -468,20 +509,20 @@ public static partial class OnnxModel
 
     private static async Task<string> DownloadSnacDecoderAsync(ModelSource? source, ModelDownloadOptions? options, CancellationToken cancellationToken)
     {
-        // The language model TTS models only decode SNAC codes, so they skip the encoder. The default is built
-        // here rather than in a static field, so a bad source override cannot break the type initializer.
+        // The language model TTS models only decode SNAC, so they skip the encoder. Built here so a
+        // bad source override cannot break the type initializer.
         source ??= ModelSources.Snac24kHz with { Files = ["config.json", "onnx/decoder_model.onnx"] };
         var snac = await DownloadAsync(source, options, cancellationToken).ConfigureAwait(false);
         return ResolveEncoderDecoder(snac.Directory, "SNAC").Decoder;
     }
 
-    /// <summary>
-    /// Writes the library's tested <c>genai_config.json</c> into a download folder. The Orpheus and OuteTTS
-    /// repositories ship without one. A config the download itself holds is never replaced.
-    /// </summary>
+    /// <summary>Writes the library's tested <c>genai_config.json</c> into a download folder. The
+    /// Orpheus and OuteTTS repositories ship without one. A config the download itself holds is
+    /// never replaced.</summary>
     /// <param name="model">The download</param>
     /// <param name="configName">Folder name under Documentation/GenAIConfigs</param>
-    /// <param name="options">Download settings. With <see cref="ModelDownloadOptions.ForceDownload"/>, a config written earlier is replaced</param>
+    /// <param name="options">Download settings. With <see
+    /// cref="ModelDownloadOptions.ForceDownload"/>, a config written earlier is replaced</param>
     internal static void WriteGenAiConfig(DownloadedModel model, string configName, ModelDownloadOptions? options)
     {
         if (model.Files.Contains(GenAiConfigFileName, StringComparer.Ordinal))
@@ -503,8 +544,8 @@ public static partial class OnnxModel
         using var resource = typeof(OnnxModel).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' is missing.");
 
-        // A temporary name per call lets concurrent loads of the same folder write without colliding. Each
-        // writes the same content, and the move replaces the target atomically.
+        // A temporary name per call lets concurrent loads of the same folder write without
+        // colliding. Each writes the same content, and the move replaces the target atomically.
         var temp = $"{target}.{Guid.NewGuid():N}.tmp";
         try
         {

@@ -6,10 +6,8 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Holds the streaming state tensors for one ONNX graph. Tensors are allocated by ONNX Runtime so a
-/// graph output that passes an input through remains valid after the input is released.
-/// </summary>
+/// <summary>Holds the streaming state tensors for one ONNX graph. Tensors are allocated by ONNX
+/// Runtime so a graph output that passes an input through remains valid after the input is released.</summary>
 internal sealed class PocketTtsState : IDisposable
 {
     private readonly OrtValue[] _values;
@@ -26,9 +24,7 @@ internal sealed class PocketTtsState : IDisposable
 
     public ReadOnlySpan<OrtValue> Values => _values;
 
-    /// <summary>
-    /// Cache positions already used: the first <c>step</c> counter. Zero without one.
-    /// </summary>
+    /// <summary>Cache positions already used: the first <c>step</c> counter. Zero without one.</summary>
     public long Position
     {
         get
@@ -66,9 +62,7 @@ internal sealed class PocketTtsState : IDisposable
         }
     }
 
-    /// <summary>
-    /// Loads a saved model state, resizing tensors to the shapes in the bundle manifest.
-    /// </summary>
+    /// <summary>Loads a saved model state, resizing tensors to the shapes in the bundle manifest.</summary>
     public static PocketTtsState FromSafeTensors(string path, PocketTtsStateEntry[] entries)
     {
         var modules = SafeTensorFile.ReadModules(path);
@@ -101,22 +95,18 @@ internal sealed class PocketTtsState : IDisposable
         }
     }
 
-    /// <summary>
-    /// Creates a view of this state. Tensors are shared until a run replaces them.
-    /// </summary>
+    /// <summary>Creates a view of this state. Tensors are shared until a run replaces them.</summary>
     public PocketTtsState Borrow() =>
         new(_entries, (OrtValue[])_values.Clone(), new bool[_values.Length]);
 
-    /// <summary>
-    /// Takes ownership of the state outputs and clears them from <paramref name="outputs"/>.
-    /// </summary>
+    /// <summary>Takes ownership of the state outputs and clears them from <paramref name="outputs"/>.</summary>
     public void Adopt(OrtValue?[] outputs, int outputOffset)
     {
         for (var i = 0; i < _entries.Length; i++)
         {
             var index = outputOffset + _entries[i].Index;
             if ((uint)index >= (uint)outputs.Length)
-            { 
+            {
                 throw new InvalidOperationException(
                     $"State output {index} is missing: the run returned {outputs.Length} outputs.");
             }
@@ -202,9 +192,7 @@ internal sealed class PocketTtsState : IDisposable
         }
     }
 
-    /// <summary>
-    /// Copies equal-sized tensors directly, otherwise copies the overlapping region.
-    /// </summary>
+    /// <summary>Copies equal-sized tensors directly, otherwise copies the overlapping region.</summary>
     private static void AdaptValues<T>(ReadOnlySpan<T> source, long[] sourceShape, Span<T> target, long[] targetShape)
     {
         if (source.Length == target.Length)
@@ -257,9 +245,7 @@ internal sealed class PocketTtsState : IDisposable
     }
 }
 
-/// <summary>
-/// One tensor read from a safetensors file.
-/// </summary>
+/// <summary>One tensor read from a safetensors file.</summary>
 internal sealed class SafeTensor(string dataType, long[] shape, byte[] data)
 {
     public long[] Shape { get; } = shape;
@@ -330,9 +316,7 @@ internal sealed class SafeTensor(string dataType, long[] shape, byte[] data)
     private NotSupportedException UnsupportedType() => new($"Unsupported safetensors type '{dataType}'.");
 }
 
-/// <summary>
-/// Reads PocketTTS voice state files, whose tensor names have the form module/key.
-/// </summary>
+/// <summary>Reads PocketTTS voice state files, whose tensor names have the form module/key.</summary>
 internal static class SafeTensorFile
 {
     public static Dictionary<string, Dictionary<string, SafeTensor>> ReadModules(string path)

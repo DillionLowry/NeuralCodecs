@@ -4,11 +4,10 @@ namespace NeuralCodecs.Onnx.Models;
 
 internal static class VocabLoader
 {
-    /// <summary>
-    /// Loads the vocabulary from a config.json (<c>vocab</c>) or tokenizer.json (<c>model.vocab</c>).
-    /// </summary>
+    /// <summary>Loads the vocabulary from a config.json ( <c>vocab</c>) or tokenizer.json ( <c>model.vocab</c>).</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    /// <exception cref="InvalidDataException">The file is not JSON, has no vocabulary, or an entry is not a token id.</exception>
+    /// <exception cref="InvalidDataException">The file is not JSON, has no vocabulary, or an entry
+    /// is not a token id.</exception>
     public static Dictionary<string, int> LoadFromFile(string path)
     {
         if (!File.Exists(path))
@@ -18,9 +17,7 @@ internal static class VocabLoader
             : throw new InvalidDataException($"{path} has no Kokoro vocabulary: expected a \"vocab\" object or \"model.vocab\".");
     }
 
-    /// <summary>
-    /// Loads the vocabulary, or returns false when the file has no <c>vocab</c> object.
-    /// </summary>
+    /// <summary>Loads the vocabulary, or returns false when the file has no <c>vocab</c> object.</summary>
     /// <exception cref="InvalidDataException">The file is not JSON, or an entry is not a token id.</exception>
     public static bool TryLoad(string path, out Dictionary<string, int> vocab)
     {

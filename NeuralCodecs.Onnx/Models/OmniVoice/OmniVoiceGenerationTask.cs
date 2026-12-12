@@ -2,9 +2,7 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Texts and resolved per-item settings of one OmniVoice generation.
-/// </summary>
+/// <summary>Texts and resolved per-item settings of one OmniVoice generation.</summary>
 internal sealed class GenerationTask
 {
     public required int BatchSize { get; init; }

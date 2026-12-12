@@ -45,15 +45,11 @@ public class MlpBlock : Module<Tensor, Tensor>
     }
 
     /// <summary>
-    /// Processes the input tensor through a series of transformations, including a fused projection,  activation,
-    /// and output projection, to produce the final output tensor.
+    /// Splits a fused projection of the input into gate and up parts, multiplies SiLU(gate) by up and
+    /// projects the result.
     /// </summary>
-    /// <remarks>This method performs a fused projection to split the input into gate and up
-    /// components, applies the SiLU activation  function to the gate, multiplies it with the up component, and then
-    /// processes the result through an output projection.</remarks>
-    /// <param name="x">The input tensor to be processed. Must be compatible with the expected dimensions of the model.</param>
-    /// <returns>A tensor representing the transformed output after applying the fused projection, activation, and output
-    /// projection.</returns>
+    /// <param name="x">Input tensor.</param>
+    /// <returns>Output tensor.</returns>
     public override Tensor forward(Tensor x)
     {
         using var scope = NewDisposeScope();

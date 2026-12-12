@@ -1,39 +1,25 @@
 namespace NeuralCodecs.Core.Exceptions
 {
-    /// <summary>
-    /// Exception thrown when configuration validation or processing fails.
-    /// </summary>
+    /// <summary>Exception thrown when configuration validation or processing fails.</summary>
     public class ConfigurationException : NeuralCodecException
     {
-        /// <summary>
-        /// Gets the name of the config property that caused the error
-        /// </summary>
+        /// <summary>Gets the name of the config property that caused the error</summary>
         public string? PropertyName { get; }
 
-        /// <summary>
-        /// Gets the value of the config property that caused the error
-        /// </summary>
+        /// <summary>Gets the value of the config property that caused the error</summary>
         public string? PropertyValue { get; }
 
-        /// <summary>
-        /// Gets the type of the configuration
-        /// </summary>
+        /// <summary>Gets the type of the configuration</summary>
         public string? ConfigType { get; }
 
-        /// <summary>
-        /// Creates a new configuration exception
-        /// </summary>
+        /// <summary>Creates a new configuration exception</summary>
         public ConfigurationException(string message) : base(message) { }
 
-        /// <summary>
-        /// Creates a new configuration exception with a message and inner exception
-        /// </summary>
+        /// <summary>Creates a new configuration exception with a message and inner exception</summary>
         public ConfigurationException(string message, Exception innerException)
             : base(message, innerException) { }
 
-        /// <summary>
-        /// Creates a new configuration exception with context
-        /// </summary>
+        /// <summary>Creates a new configuration exception with context</summary>
         public ConfigurationException(string message, string? propertyName,
             string? propertyValue = null, string? configType = null)
             : base(message)
@@ -47,9 +33,7 @@ namespace NeuralCodecs.Core.Exceptions
             if (configType != null) WithDiagnostic("ConfigType", configType);
         }
 
-        /// <summary>
-        /// Creates a new configuration exception with context and inner exception
-        /// </summary>
+        /// <summary>Creates a new configuration exception with context and inner exception</summary>
         public ConfigurationException(string message, Exception innerException,
             string? propertyName, string? propertyValue = null, string? configType = null)
             : base(message, innerException)

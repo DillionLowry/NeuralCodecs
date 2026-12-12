@@ -1,15 +1,11 @@
-using NeuralCodecs.Onnx.Config;
 using Microsoft.ML.OnnxRuntimeGenAI;
+using NeuralCodecs.Onnx.Config;
 using TensorPrimitives = System.Numerics.Tensors.TensorPrimitives;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Picks the next OuteTTS token from raw model logits, with the sampling OuteTTS recommends: a
-/// repetition penalty over a recent token window, then temperature, top-k, top-p and min-p. ONNX
-/// Runtime GenAI applies its repetition penalty to the whole sequence and has no min-p, so OuteTTS
-/// uses this when either is set.
-/// </summary>
+/// <summary>Samples the next OuteTTS token with a windowed repetition penalty, temperature, top-k,
+/// top-p and min-p, which GenAI cannot do.</summary>
 internal sealed class OuteTtsSampler
 {
     private readonly bool _doSample;
@@ -40,15 +36,11 @@ internal sealed class OuteTtsSampler
         _random = options.Seed is int seed ? new Random(seed) : new Random();
     }
 
-    /// <summary>
-    /// Picks the next token from the last position of <paramref name="logits"/>.
-    /// </summary>
-    /// <param name="logits">
-    /// Model logits have shape [batch, positions, vocab]. Only the last row of batch 0 is used.
-    /// </param>
-    /// <param name="sequence">
-    /// Every token so far, prompt included. The penalty window is taken from its end.
-    /// </param>
+    /// <summary>Picks the next token from the last position of <paramref name="logits"/>.</summary>
+    /// <param name="logits">Model logits have shape [batch, positions, vocab]. Only the last row of
+    /// batch 0 is used.</param>
+    /// <param name="sequence">Every token so far, prompt included. The penalty window is taken from
+    /// its end.</param>
     /// <param name="blocked">Token ids that cannot be picked.</param>
     public int Next(Tensor logits, ReadOnlySpan<int> sequence, ReadOnlySpan<int> blocked = default)
     {
@@ -56,9 +48,7 @@ internal sealed class OuteTtsSampler
         return Next(row, sequence, blocked);
     }
 
-    /// <summary>
-    /// Picks the next token from one row of logits. The row is modified.
-    /// </summary>
+    /// <summary>Picks the next token from one row of logits. The row is modified.</summary>
     internal int Next(Span<float> row, ReadOnlySpan<int> sequence, ReadOnlySpan<int> blocked = default)
     {
         foreach (var token in blocked)
@@ -163,11 +153,9 @@ internal sealed class OuteTtsSampler
         return _row;
     }
 
-    /// <summary>
-    /// Penalizes each distinct token in the last <see
-    /// cref="OuteTtsGenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are divided
-    /// by the penalty and negative ones multiplied. A range of zero or less uses the whole sequence.
-    /// </summary>
+    /// <summary>Penalizes each distinct token in the last <see
+    /// cref="OuteTtsGenerationOptions.RepetitionPenaltyRange"/> tokens once: positive logits are
+    /// divided by the penalty and negative ones multiplied. A range of zero or less uses the whole sequence.</summary>
     private void ApplyRepetitionPenalty(Span<float> row, ReadOnlySpan<int> sequence)
     {
         var penalty = _repetitionPenalty;
@@ -186,10 +174,8 @@ internal sealed class OuteTtsSampler
         }
     }
 
-    /// <summary>
-    /// Fills <see cref="_candidates"/> with the top-k token ids, or every id when top-k is off,
-    /// sorted by descending logit.
-    /// </summary>
+    /// <summary>Fills <see cref="_candidates"/> with the top-k token ids, or every id when top-k is
+    /// off, sorted by descending logit.</summary>
     private int SelectCandidates(ReadOnlySpan<float> row)
     {
         var vocab = row.Length;

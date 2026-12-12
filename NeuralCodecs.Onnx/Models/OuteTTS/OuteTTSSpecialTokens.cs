@@ -1,8 +1,6 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// OuteTTS 1.0 special token IDs and context size.
-/// </summary>
+/// <summary>OuteTTS 1.0 special token IDs and context size.</summary>
 internal static class OuteTtsSpecialTokens
 {
     /// <summary>Beginning-of-sequence marker.</summary>
@@ -23,8 +21,7 @@ internal static class OuteTtsSpecialTokens
     /// <summary>Audio output end marker.</summary>
     public const int AudioEndTokenId = 133318;
 
-    /// <summary>
-    /// Trained context length, before RoPE scaling. Prompt and generated tokens must fit in it.
-    /// </summary>
+    /// <summary>Trained context length, before RoPE scaling. Prompt and generated tokens must fit
+    /// in it.</summary>
     public const int TrainedContextLength = 8192;
 }

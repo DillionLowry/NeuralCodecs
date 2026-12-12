@@ -9,8 +9,7 @@ using DeviceType = NeuralCodecs.Core.Configuration.DeviceType;
 namespace NeuralCodecs.Torch.Config.SNAC;
 
 /// <summary>
-/// Validates SNAC (Simplified Neural Audio Codec) configuration and model implementations.
-/// Ensures both the configuration parameters and the model's runtime behavior meet expected requirements.
+/// Validates a SNAC (Simplified Neural Audio Codec) configuration and the model's runtime behavior.
 /// </summary>
 public class SNACValidator : IModelValidator<SNACConfig>
 {

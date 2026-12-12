@@ -1,33 +1,25 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Utils;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
-using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.
-/// </summary>
-/// <remarks>
-/// Thread safety: an instance and a <see cref="PocketTtsVoice"/> can be shared across concurrent
-/// calls. Calls share the inference sessions and keep their own state and random number generator.
-/// <see cref="Dispose"/> waits for running calls. Calls that start afterwards throw
-/// <see cref="ObjectDisposedException"/>. An open stream keeps the sessions alive until it is
-/// disposed, and its next frame throws <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>Runs Kyutai Pocket TTS ONNX bundles with voice conditioning and streaming output.</summary>
+/// <remarks>An instance and a <see cref="PocketTtsVoice"/> are safe for concurrent use. <see
+/// cref="Dispose"/> waits for running calls. An open stream keeps the sessions alive, but its next
+/// frame throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions>
 {
-    /// <summary>
-    /// Language bundle loaded when none is given.
-    /// </summary>
+    /// <summary>Language bundle loaded when none is given.</summary>
     public const string DefaultLanguage = "english_2026-04";
 
     private const double TokensPerSecondEstimate = 3.0;
@@ -59,21 +51,14 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     private readonly LifetimeGuard _lifetime = new(typeof(PocketTts));
 
     /// <summary>Loads a PocketTTS language bundle.</summary>
-    /// <param name="modelsDirectory">
-    /// A bundle directory, or a directory containing one folder per language.
-    /// </param>
-    /// <param name="language">
-    /// Language bundle to load. A date written with underscores, as in english_2026_04, also
-    /// matches the bundle name english_2026-04.
-    /// </param>
-    /// <param name="precision">
-    /// Precision of the generator and decoder graphs: <see cref="ModelPrecision.Int8"/> for the
-    /// quantized graphs, or <see cref="ModelPrecision.Fp32"/>. Int8 uses an Fp32 graph where the
-    /// bundle has no quantized one.
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
-    /// </param>
+    /// <param name="modelsDirectory">A bundle directory, or a directory containing one folder per language.</param>
+    /// <param name="language">Language bundle to load. A date written with underscores, as in
+    /// english_2026_04, also matches the bundle name english_2026-04.</param>
+    /// <param name="precision">Precision of the generator and decoder graphs: <see
+    /// cref="ModelPrecision.Int8"/> for the quantized graphs, or <see cref="ModelPrecision.Fp32"/>.
+    /// Int8 uses an Fp32 graph where the bundle has no quantized one.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
     /// <exception cref="LoadException">The bundle is missing or cannot be loaded.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="precision"/> is not Int8 or Fp32.</exception>
@@ -124,7 +109,8 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
             _flowMainInputs = ["sequence", "text_embeddings", .. _bundle.FlowState.Select(entry => entry.InputName)];
             _decoderInputs = ["latent", .. _bundle.MimiState.Select(entry => entry.InputName)];
 
-            // Native handles are created last, inside the try, so a failure disposes everything built so far.
+            // Native handles are created last, inside the try, so a failure disposes everything
+            // built so far.
             _runOptions = new RunOptions();
             try
             {
@@ -148,52 +134,39 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         }
     }
 
-    /// <summary>
-    /// Name of the loaded language bundle.
-    /// </summary>
+    /// <summary>Name of the loaded language bundle.</summary>
     public string Language { get; }
-    /// <summary>
-    /// Sample rate of the generated audio.
-    /// </summary>
+
+    /// <summary>Sample rate of the generated audio.</summary>
     public int SampleRate => _bundle.SampleRate;
-    /// <summary>
-    /// Latent frames per second.
-    /// </summary>
+
+    /// <summary>Latent frames per second.</summary>
     public double FrameRate => _bundle.FrameRate;
-    /// <summary>
-    /// Audio samples decoded from each latent frame.
-    /// </summary>
+
+    /// <summary>Audio samples decoded from each latent frame.</summary>
     public int SamplesPerFrame => _bundle.SamplesPerFrame;
-    /// <summary>
-    /// Number of values in each latent frame.
-    /// </summary>
+
+    /// <summary>Number of values in each latent frame.</summary>
     public int LatentDim => _bundle.LatentDim;
-    /// <summary>
-    /// Names of the voices that ship with the bundle.
-    /// </summary>
+
+    /// <summary>Names of the voices that ship with the bundle.</summary>
     public IReadOnlyList<string> PredefinedVoices => Array.AsReadOnly(_bundle.PredefinedVoices);
 
-    /// <summary>
-    /// Splits text into the chunks that are generated one at a time.
-    /// </summary>
+    /// <summary>Splits text into the chunks that are generated one at a time.</summary>
     public IReadOnlyList<string> SplitText(string text)
     {
         using var lifetime = _lifetime.Enter();
         return _text.SplitIntoChunks(text);
     }
 
-    /// <summary>
-    /// Returns the token IDs the model receives for one text chunk.
-    /// </summary>
+    /// <summary>Returns the token IDs the model receives for one text chunk.</summary>
     public long[] Tokenize(string chunk)
     {
         using var lifetime = _lifetime.Enter();
         return _text.Tokenize(chunk);
     }
 
-    /// <summary>
-    /// Encodes 24 kHz mono audio to flat voice embeddings shaped (frames, conditioning dimension).
-    /// </summary>
+    /// <summary>Encodes 24 kHz mono audio to flat voice embeddings shaped (frames, conditioning dimension).</summary>
     public float[] EncodeVoice(float[] audio)
     {
         using var lifetime = _lifetime.Enter();
@@ -206,9 +179,8 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
 
-    /// <summary>
-    /// Prepares a voice from a predefined name, a .safetensors voice state, or a WAV reference clip.
-    /// </summary>
+    /// <summary>Prepares a voice from a predefined name, a .safetensors voice state, or a WAV
+    /// reference clip.</summary>
     public PocketTtsVoice CreateVoice(string voice)
     {
         using var lifetime = _lifetime.Enter();
@@ -219,9 +191,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
             : CreateVoice(AudioFile.ReadWavMono(path, SampleRate));
     }
 
-    /// <summary>
-    /// Returns the file of a predefined voice name or a voice path, without reading it.
-    /// </summary>
+    /// <summary>Returns the file of a predefined voice name or a voice path, without reading it.</summary>
     /// <exception cref="ArgumentException">The voice is empty.</exception>
     /// <exception cref="FileNotFoundException">There is no file for the voice.</exception>
     private string LocateVoice(string voice)
@@ -236,18 +206,14 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
             : throw new FileNotFoundException($"Voice '{voice}' is not a predefined voice or an existing file.", voice);
     }
 
-    /// <summary>
-    /// Prepares a voice from 24 kHz mono reference audio.
-    /// </summary>
+    /// <summary>Prepares a voice from 24 kHz mono reference audio.</summary>
     public PocketTtsVoice CreateVoice(float[] audio)
     {
         using var lifetime = _lifetime.Enter();
         return CreateVoiceFromEmbeddings(EncodeVoice(audio));
     }
 
-    /// <summary>
-    /// Prepares a voice from embeddings returned by <see cref="EncodeVoice"/>.
-    /// </summary>
+    /// <summary>Prepares a voice from embeddings returned by <see cref="EncodeVoice"/>.</summary>
     public PocketTtsVoice CreateVoiceFromEmbeddings(float[] embeddings)
     {
         using var lifetime = _lifetime.Enter();
@@ -283,15 +249,11 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         }
     }
 
-    /// <summary>
-    /// Default generation settings of this model. Unset values in the options passed to a
-    /// generation method are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.</summary>
     public PocketTtsGenerationOptions DefaultOptions => PocketTtsGenerationOptions.ModelDefaults;
 
-    /// <summary>
-    /// Checks the text and options and returns the options merged with <see cref="DefaultOptions"/>.
-    /// </summary>
+    /// <summary>Checks the text and options and returns the options merged with <see cref="DefaultOptions"/>.</summary>
     /// <exception cref="ArgumentException">The text is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     private PocketTtsGenerationOptions Resolve(string text, PocketTtsGenerationOptions? options)
@@ -303,12 +265,10 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         return merged;
     }
 
-    /// <summary>
-    /// Runs <paramref name="run"/> with the voice of <paramref name="options"/>: <see
+    /// <summary>Runs <paramref name="run"/> with the voice of <paramref name="options"/>: <see
     /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, then <see
     /// cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>. A voice prepared
-    /// here is released afterwards.
-    /// </summary>
+    /// here is released afterwards.</summary>
     private T WithVoice<T>(PocketTtsGenerationOptions options, Func<PocketTtsVoice, T> run)
     {
         var (voice, owned) = ResolveVoice(options);
@@ -323,11 +283,9 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         }
     }
 
-    /// <summary>
-    /// Generates latent frames for <paramref name="text"/> without decoding them. The result holds
-    /// <see cref="LatentDim"/> values per frame. Decode it with <see cref="DecodeLatents"/>. The
-    /// voice is chosen as in <see cref="Generate"/>.
-    /// </summary>
+    /// <summary>Generates latent frames for <paramref name="text"/> without decoding them. The
+    /// result holds <see cref="LatentDim"/> values per frame. Decode it with <see
+    /// cref="DecodeLatents"/>. The voice is chosen as in <see cref="Generate"/>.</summary>
     public float[] GenerateLatents(
         string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -346,11 +304,10 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         });
     }
 
-    /// <summary>
-    /// Generates speech for <paramref name="text"/>. Frames are decoded on a background task while
-    /// later frames are generated. The voice is <see cref="PocketTtsGenerationOptions.PreparedVoice"/>,
-    /// then <see cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>.
-    /// </summary>
+    /// <summary>Generates speech for <paramref name="text"/>. Frames are decoded on a background
+    /// task while later frames are generated. The voice is <see
+    /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, then <see
+    /// cref="PocketTtsGenerationOptions.Voice"/>, then <see cref="DefaultVoice"/>.</summary>
     /// <exception cref="ArgumentException">The text is empty, or a chunk does not fit beside the voice.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="FileNotFoundException">The voice is not a predefined voice or an existing file.</exception>
@@ -400,29 +357,26 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         return [.. audio];
     }
 
-    /// <summary>
-    /// The first predefined voice in the bundle, used when no voice is given.
-    /// </summary>
+    /// <summary>The first predefined voice in the bundle, used when no voice is given.</summary>
     public string DefaultVoice => _bundle.PredefinedVoices.Length > 0
         ? _bundle.PredefinedVoices[0]
         : throw new InvalidOperationException(
             "This Pocket TTS bundle has no predefined voices. Set PocketTtsGenerationOptions.Voice or PreparedVoice.");
 
-    /// <summary>
-    /// Streams audio with an adaptive playback buffer. The first chunk holds <see
-    /// cref="PocketTtsGenerationOptions.FirstChunkFrames"/> frames. Chunks grow up to <see
-    /// cref="PocketTtsGenerationOptions.MaxChunkFrames"/> while at least <see
+    /// <summary>Streams audio with an adaptive playback buffer: chunks grow from <see
+    /// cref="PocketTtsGenerationOptions.FirstChunkFrames"/> to <see
+    /// cref="PocketTtsGenerationOptions.MaxChunkFrames"/> while <see
     /// cref="PocketTtsGenerationOptions.TargetBufferSeconds"/> of audio is ahead of playback. The
-    /// voice is chosen as in <see cref="Generate"/>. With a <see
-    /// cref="PocketTtsGenerationOptions.PreparedVoice"/>, this call checks every chunk against the
-    /// cache size. For a voice name or path, this call checks that the voice file exists. The file
-    /// is read and the chunks are checked when enumeration starts, so an unreadable file or a chunk
-    /// that does not fit throws then, before any audio.
-    /// </summary>
-    /// <exception cref="ArgumentException">The text or voice is empty, or a chunk does not fit beside the voice.</exception>
+    /// voice is chosen as in <see cref="Generate"/>. A prepared voice is checked against every
+    /// chunk at the call. A named or path voice is checked for existence then, and read when
+    /// enumeration starts, so other errors throw before any audio.</summary>
+    /// <exception cref="ArgumentException">The text or voice is empty, or a chunk does not fit
+    /// beside the voice.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
-    /// <exception cref="FileNotFoundException">The voice is not a predefined voice or an existing file, or the file of a predefined voice is missing.</exception>
-    /// <exception cref="InvalidOperationException">No voice is given and the bundle has no predefined voices.</exception>
+    /// <exception cref="FileNotFoundException">The voice is not a predefined voice or an existing
+    /// file, or the file of a predefined voice is missing.</exception>
+    /// <exception cref="InvalidOperationException">No voice is given and the bundle has no
+    /// predefined voices.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PocketTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         var merged = Resolve(text, options);
@@ -458,10 +412,8 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
             ? (prepared, false)
             : (CreateVoice(options.Voice ?? DefaultVoice), true);
 
-    /// <summary>
-    /// Decodes latent frames from <see cref="GenerateLatents"/> to audio, <paramref
-    /// name="chunkFrames"/> frames at a time.
-    /// </summary>
+    /// <summary>Decodes latent frames from <see cref="GenerateLatents"/> to audio, <paramref
+    /// name="chunkFrames"/> frames at a time.</summary>
     public float[] DecodeLatents(float[] latents, int chunkFrames = 15)
     {
         using var lifetime = _lifetime.Enter();
@@ -481,10 +433,8 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         return [.. audio];
     }
 
-    /// <summary>
-    /// Waits for running calls, then releases the inference sessions. An open stream delays the
-    /// release until the stream is disposed.
-    /// </summary>
+    /// <summary>Waits for running calls, then releases the inference sessions. An open stream
+    /// delays the release until the stream is disposed.</summary>
     public void Dispose()
     {
         // Open streams hold leases, so the release waits for the last one.
@@ -554,9 +504,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     // The token ids and frame limits of one text chunk.
     private sealed record ChunkPlan(long[] Ids, int FrameLimit, int FramesAfterEos);
 
-    /// <summary>
-    /// Splits the text and checks every chunk against the model's cache before any is generated.
-    /// </summary>
+    /// <summary>Splits the text and checks every chunk against the model's cache before any is generated.</summary>
     /// <exception cref="ArgumentException">A chunk does not fit beside the voice.</exception>
     private List<ChunkPlan> PlanChunks(string text, PocketTtsVoice voice, PocketTtsGenerationOptions options)
     {
@@ -658,9 +606,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         }
     }
 
-    /// <summary>
-    /// Runs the main flow graph, advances its state, and optionally returns conditioning.
-    /// </summary>
+    /// <summary>Runs the main flow graph, advances its state, and optionally returns conditioning.</summary>
     private OrtValue? RunFlowMain(
         OrtValue sequence, OrtValue textEmbeddings, PocketTtsState state, bool keepConditioning, out float eosLogit)
     {
@@ -736,10 +682,8 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         return result;
     }
 
-    /// <summary>
-    /// Adds a batch dimension to [tokens, dim] text embeddings. Returns null when the conditioner
-    /// already returned [1, tokens, dim], so the caller uses the original value.
-    /// </summary>
+    /// <summary>Adds a batch dimension to [tokens, dim] text embeddings. Returns null when the
+    /// conditioner already returned [1, tokens, dim], so the caller uses the original value.</summary>
     private static OrtValue? WithBatchDimension(OrtValue value)
     {
         var shape = value.GetTensorTypeAndShape().Shape;

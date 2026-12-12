@@ -1,18 +1,14 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Mono audio processing matching omnivoice.utils.audio, including the pydub silence rules. Loading
-/// and resampling are in <see cref="NeuralCodecs.Core.Audio.AudioFile"/> and <see cref="NeuralCodecs.Core.Audio.AudioResampler"/>.
-/// </summary>
+/// <summary>Mono audio processing matching omnivoice.utils.audio, including the pydub silence
+/// rules. Loading and resampling are in <see cref="NeuralCodecs.Core.Audio.AudioFile"/> and <see cref="NeuralCodecs.Core.Audio.AudioResampler"/>.</summary>
 internal static class OmniVoiceAudio
 {
     private const double MaxAmplitude = 32768.0;
     private const int EdgeChunkMs = 10;
     private const int SeekStepMs = 10;
 
-    /// <summary>
-    /// Removes middle silences longer than midSil ms and trims edge silences.
-    /// </summary>
+    /// <summary>Removes middle silences longer than midSil ms and trims edge silences.</summary>
     public static float[] RemoveSilence(float[] audio, int sampleRate, int midSil, int leadSil, int trailSil)
     {
         const double thresholdDb = -50;
@@ -49,9 +45,7 @@ internal static class OmniVoiceAudio
         return FromPcm(wave);
     }
 
-    /// <summary>
-    /// Trims audio over trimThreshold seconds at a silence near maxDuration.
-    /// </summary>
+    /// <summary>Trims audio over trimThreshold seconds at a silence near maxDuration.</summary>
     public static float[] TrimLongAudio(
         float[] audio, int sampleRate, double maxDuration = 15.0, double minDuration = 3.0, double trimThreshold = 20.0)
     {
@@ -106,9 +100,7 @@ internal static class OmniVoiceAudio
         return padded;
     }
 
-    /// <summary>
-    /// Joins chunks with a fade-out, a silence gap, and a fade-in.
-    /// </summary>
+    /// <summary>Joins chunks with a fade-out, a silence gap, and a fade-in.</summary>
     public static float[] CrossFadeChunks(IReadOnlyList<float[]> chunks, int sampleRate, double silenceDuration = 0.3)
     {
         if (chunks.Count == 1)

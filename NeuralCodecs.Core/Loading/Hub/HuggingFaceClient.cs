@@ -72,7 +72,8 @@ internal sealed class HuggingFaceClient : HostClient
             using var response = await SendAsync(HttpMethod.Get, next, null, cancellationToken).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound && folder.Length > 0)
             {
-                // A missing folder lists nothing, so the pattern reports no match. Check the repository first.
+                // A missing folder lists nothing, so the pattern reports no match. Check the
+                // repository first.
                 await EnsureRevisionExistsAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }

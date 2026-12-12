@@ -8,8 +8,13 @@ using System.Globalization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Runs the Qwen3 talker graph, <c>talker.onnx</c>, with a fixed-capacity KV cache for one or more sequences. Static refers to that cache, which is allocated once and written in place.</summary>
-/// <remarks>Each layer's key and value buffer [rows, KV, capacity, D] is bound as both past input and present output, and the GroupQueryAttention operator writes each new position in place. Positions are cache indices. <see cref="Prefill"/> runs one row's prompt through tensors over that row, so rows can have prompts of different lengths. <see cref="Step"/> runs the first n rows together, each at its own position. On CUDA with <see cref="OrtDeviceCopy"/>, decode steps read and write fixed GPU buffers and replay a captured CUDA graph, one per batch size. The buffers only grow, so the graphs stay valid until a request needs more rows or positions than any before. On CPU, or when CUDA graphs are unavailable, every call runs normally with the cache in the session's memory.</remarks>
+/// <summary>Runs <c>talker.onnx</c> for one or more sequences with a KV cache that is allocated
+/// once at a fixed capacity and written in place.</summary>
+/// <remarks>Each layer's [rows, KV, capacity, D] buffer is both past input and present output. <see
+/// cref="Prefill"/> runs one row's prompt, so prompt lengths can differ. <see cref="Step"/> runs
+/// the first n rows together, each at its own position. On CUDA with <see cref="OrtDeviceCopy"/>,
+/// decode steps use fixed GPU buffers and replay one captured CUDA graph per batch size. Buffers
+/// only grow, so graphs stay valid until a request needs more rows or positions.</remarks>
 internal sealed class Qwen3StaticTalker : IDisposable
 {
     private const string EmbedsInput = "inputs_embeds";
@@ -36,6 +41,7 @@ internal sealed class Qwen3StaticTalker : IDisposable
     // Sized by Reserve. With CUDA graphs, host values are staged through OrtDeviceCopy into fixed
     // device buffers. Without, the host buffers are bound directly.
     private RowBuffer[] _cache = [];
+
     private RowBuffer? _lengthsHost, _logitsHost, _hiddenHost;
     private RowBuffer? _embedsDevice, _lengthsDevice, _logitsDevice, _hiddenDevice;
     private OrtValue? _lengthsHostAll, _logitsHostAll, _hiddenHostAll;
@@ -92,11 +98,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
     /// <summary>Gets the most cache positions one row can use, from the graph's rotary tables.</summary>
     public int MaxPositions => _maxCapacity;
 
-    /// <summary>
-    /// Returns how many rows of <paramref name="positions"/> positions fit in the KV buffers, at
-    /// most <see cref="MaxBatch"/>. Each layer's buffer is one allocation of at most
-    /// <see cref="RowBuffer.MaxBytes"/>, which limits fp32 caches with many rows and positions.
-    /// </summary>
+    /// <summary>Returns how many rows of <paramref name="positions"/> positions fit, at most <see
+    /// cref="MaxBatch"/>. A layer's buffer is one allocation of at most <see cref="RowBuffer.MaxBytes"/>.</summary>
     public int RowsThatFit(int positions) =>
         (int)Math.Min(MaxBatch, RowBuffer.MaxBytes / CacheRowBytes(RoundCapacity(positions)));
 
@@ -106,10 +109,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
     private int RoundCapacity(int positions) =>
         Math.Min(_maxCapacity, (positions + CapacityStep - 1) / CapacityStep * CapacityStep);
 
-    /// <summary>
-    /// Gets the positions of the rows for the next <see cref="Step"/>, one per row. A position is
-    /// the cache index the step writes, which is the row's length before the step.
-    /// </summary>
+    /// <summary>The cache index each row writes in the next <see cref="Step"/>, which is its length
+    /// before the step.</summary>
     public Span<int> Positions => _lengthsHostAll!.GetTensorMutableDataAsSpan<int>();
 
     /// <summary>Gets the logits [V] of a row from the last <see cref="Prefill"/> or <see cref="Step"/>.</summary>
@@ -118,7 +119,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
     /// <summary>Gets the hidden state [H] of a row from the last <see cref="Prefill"/> or <see cref="Step"/>.</summary>
     public ReadOnlySpan<float> Hidden(int row) => _hiddenHostAll!.GetTensorDataAsSpan<float>().Slice(row * _hiddenSize, _hiddenSize);
 
-    /// <summary>Opens the talker graph. On CUDA with <see cref="OrtDeviceCopy"/> the session captures CUDA graphs. If that session cannot be created on CUDA, the talker runs without CUDA graphs.</summary>
+    /// <summary>Opens the talker graph. CUDA graphs are used on CUDA with <see
+    /// cref="OrtDeviceCopy"/>, unless that session cannot be created.</summary>
     /// <param name="path">The talker graph file</param>
     /// <param name="runtimeOptions">Resolved runtime options</param>
     /// <param name="hiddenSize">Hidden size of the talker</param>
@@ -161,9 +163,13 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
     };
 
-    /// <summary>Makes room for <paramref name="rows"/> rows of <paramref name="positions"/> cache positions. Growing reallocates the buffers, and with CUDA graphs moves decode steps to new graphs. The buffers keep the larger of the old and new rows and positions, unless that does not fit.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="rows"/> exceeds <see cref="MaxBatch"/> or <see cref="RowsThatFit"/></exception>
-    /// <exception cref="NotSupportedException">The rotary tables of the graph are shorter than <paramref name="positions"/></exception>
+    /// <summary>Makes room for <paramref name="rows"/> rows of <paramref name="positions"/>
+    /// positions. Growing reallocates the buffers and starts new CUDA graphs. The old size is kept
+    /// in each dimension when it fits.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="rows"/> exceeds <see
+    /// cref="MaxBatch"/> or <see cref="RowsThatFit"/></exception>
+    /// <exception cref="NotSupportedException">The rotary tables of the graph are shorter than
+    /// <paramref name="positions"/></exception>
     public void Reserve(int rows, int positions)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rows);
@@ -218,11 +224,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
     }
 
-    /// <summary>
-    /// Runs the prompt [1, length, H] of row <paramref name="row"/> from position 0, and keeps the
-    /// logits and hidden state of its last position for <see cref="Logits"/> and <see cref="Hidden"/>.
-    /// <see cref="Reserve"/> must have made room for the row and the prompt.
-    /// </summary>
+    /// <summary>Runs the [1, length, H] prompt of row <paramref name="row"/> from position 0 and
+    /// keeps its last logits and hidden state. Call <see cref="Reserve"/> first.</summary>
     public void Prefill(int row, OrtValue inputsEmbeds, int length)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, _rows);
@@ -261,7 +264,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
         }
     }
 
-    /// <summary>Runs one decode step for the first <paramref name="rows"/> rows, with embeddings [rows, 1, H] in host or GPU memory, at the positions in <see cref="Positions"/>. Afterwards <see cref="Logits"/> and <see cref="Hidden"/> return each row's output.</summary>
+    /// <summary>Runs one decode step for the first <paramref name="rows"/> rows at <see
+    /// cref="Positions"/>. Results are read from <see cref="Logits"/> and <see cref="Hidden"/>.</summary>
     /// <param name="rows">Rows to run</param>
     /// <param name="embeddings">Input embeddings [rows, 1, H]</param>
     /// <param name="gate">Held exclusively while the step's graph may be captured</param>
@@ -271,7 +275,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
         var step = GetStep(rows);
         if (UsesCudaGraph)
         {
-            // One copy call needs all sources in one memory location, and the embeddings may be on the GPU.
+            // One copy call needs all sources in one memory location, and the embeddings may be on
+            // the GPU.
             OrtDeviceCopy.Copy([embeddings], [step.DeviceEmbeds!]);
             OrtDeviceCopy.Copy([step.HostLengths], [step.DeviceLengths!]);
             using (step.Runs++ < CudaGraphCaptureGate.CaptureRuns ? gate.EnterCapture() : default)

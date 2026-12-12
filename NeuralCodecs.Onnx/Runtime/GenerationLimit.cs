@@ -2,16 +2,16 @@ using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Reports generation that stopped at its length limit instead of at the end of speech.
-/// </summary>
+/// <summary>Reports generation that stopped at its length limit instead of at the end of speech.</summary>
 internal static class GenerationLimit
 {
-    /// <summary>Warns when <paramref name="tokens"/> fill <paramref name="limit"/> without ending in <paramref name="stopTokenId"/>.</summary>
+    /// <summary>Warns when <paramref name="tokens"/> fill <paramref name="limit"/> without ending
+    /// in <paramref name="stopTokenId"/>.</summary>
     /// <param name="model">Model name for the message</param>
     /// <param name="tokens">Generated tokens, without the prompt and without end tokens</param>
     /// <param name="limit">Tokens the generation could produce after the prompt</param>
-    /// <param name="stopTokenId">A token that ends speech and is kept in <paramref name="tokens"/>, or null if every end token is left out</param>
+    /// <param name="stopTokenId">A token that ends speech and is kept in <paramref name="tokens"/>,
+    /// or null if every end token is left out</param>
     /// <returns>True when the limit was reached</returns>
     public static bool WarnIfReached(string model, ReadOnlySpan<long> tokens, int limit, long? stopTokenId = null)
     {
@@ -28,9 +28,7 @@ internal static class GenerationLimit
             "Increase MaxNewTokens if the model's context allows it, or shorten the text.");
 }
 
-/// <summary>
-/// Carries how a generation ended out of an iterator, which cannot return it directly.
-/// </summary>
+/// <summary>Carries how a generation ended out of an iterator, which cannot return it directly.</summary>
 internal sealed class GenerationOutcome
 {
     private volatile bool _reachedLengthLimit;

@@ -2,11 +2,9 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Orpheus settings. A null value uses the model default, shown in
-/// <see cref="Orpheus.DefaultOptions"/>: temperature 0.6, top-k 50, top-p 0.9, repetition
-/// penalty 1.15 and sampling on. Keep the repetition penalty at 1.1 or higher.
-/// </summary>
+/// <summary>Per-call Orpheus settings. A null value uses the model default, shown in <see
+/// cref="Orpheus.DefaultOptions"/>: temperature 0.6, top-k 50, top-p 0.9, repetition penalty 1.15
+/// and sampling on. Keep the repetition penalty at 1.1 or higher.</summary>
 public sealed record OrpheusGenerationOptions : SamplingOptions
 {
     /// <summary>Voice name from <see cref="OrpheusVoices"/>, ignoring case. Default: "tara".</summary>
@@ -18,36 +16,27 @@ public sealed record OrpheusGenerationOptions : SamplingOptions
     /// <summary>Fewest tokens generated after the prompt before an end token is allowed. Default: 0.</summary>
     public int? MinNewTokens { get; init; }
 
-    /// <summary>
-    /// Token that ends generation. Default: 128258, the end-of-speech token. 0 or less disables it,
-    /// and generation then runs to an end token from genai_config.json or <see cref="MaxNewTokens"/>.
-    /// </summary>
+    /// <summary>Token that ends generation. Default: 128258, the end-of-speech token. 0 or less
+    /// disables it, and generation then runs to an end token from genai_config.json or <see cref="MaxNewTokens"/>.</summary>
     public int? StopTokenId { get; init; }
 
-    /// <summary>
-    /// Whether to wrap the prompt in the Orpheus start and end-of-human special tokens. The
-    /// fine-tuned checkpoints expect them. Default: true.
-    /// </summary>
+    /// <summary>Whether to wrap the prompt in the Orpheus start and end-of-human special tokens.
+    /// The fine-tuned checkpoints expect them. Default: true.</summary>
     public bool? UseSpecialTokens { get; init; }
 
     /// <summary>
     /// SNAC frames (7 tokens, about 85 ms) per chunk from <see cref="Orpheus.GenerateStreamAsync"/>.
-    /// Default: 24, about 2 s.
-    /// </summary>
+    /// Default: 24, about 2 s.</summary>
     public int? StreamChunkFrames { get; init; }
 
-    /// <summary>
-    /// Beam search settings. Default: null, which samples or picks the most likely token. Streaming
-    /// methods return output only after a beam search finishes.
-    /// </summary>
+    /// <summary>Beam search settings. Default: null, which samples or picks the most likely token.
+    /// Streaming methods return output only after a beam search finishes.</summary>
     public BeamSearchOptions? Beams { get; init; }
 
-    /// <summary>
-    /// Whether to share the past and present KV cache buffers. Default: null, which uses the
-    /// export's genai_config.json value (true for GroupQueryAttention exports). On an RTX 3090,
+    /// <summary>Whether to share the past and present KV cache buffers. Default: null, which uses
+    /// the export's genai_config.json value (true for GroupQueryAttention exports). On an RTX 3090,
     /// sharing measured 97 vs 91 tok/s on the fp16 exports, and 181 vs 38 tok/s on the
-    /// onnx-community q4f16 export.
-    /// </summary>
+    /// onnx-community q4f16 export.</summary>
     public bool? PastPresentShareBuffer { get; init; }
 
     /// <summary>Creates options with every value unset.</summary>

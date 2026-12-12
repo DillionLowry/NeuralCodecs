@@ -3,15 +3,11 @@ using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Builds a speaker profile from reference audio and word timings, following
-/// <c>AudioProcessor.create_speaker_from_dict</c> and <c>DacInterface.encode</c> of outetts 0.4.4.
-/// </summary>
+/// <summary>Builds a speaker profile from reference audio and word timings, following
+/// <c>AudioProcessor.create_speaker_from_dict</c> and <c>DacInterface.encode</c> of outetts 0.4.4.</summary>
 internal static class SpeakerProfileBuilder
 {
-    /// <summary>
-    /// Sample rate of the DAC speech codec.
-    /// </summary>
+    /// <summary>Sample rate of the DAC speech codec.</summary>
     public const int SampleRate = OuteTtsAudio.SampleRate;
 
     private const int FramesPerSecond = 75;
@@ -99,9 +95,7 @@ internal static class SpeakerProfileBuilder
         return profile;
     }
 
-    /// <summary>
-    /// Checks the audio length and the word timings.
-    /// </summary>
+    /// <summary>Checks the audio length and the word timings.</summary>
     internal static void CheckInput(int samples, IReadOnlyList<OuteTtsSpeakerWord> words)
     {
         if (samples == 0)

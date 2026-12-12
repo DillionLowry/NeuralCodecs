@@ -2,23 +2,17 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call PocketTTS settings. A null value uses the model default, shown in
-/// <see cref="PocketTts.DefaultOptions"/>.
-/// </summary>
+/// <summary>Per-call PocketTTS settings. A null value uses the model default, shown in <see cref="PocketTts.DefaultOptions"/>.</summary>
 public sealed record PocketTtsGenerationOptions
 {
     /// <summary>
     /// Voice: a predefined voice name, a .safetensors voice state, or a WAV reference clip. It is
     /// prepared for the call and released after it. Ignored when <see cref="PreparedVoice"/> is
-    /// set. Default: <see cref="PocketTts.DefaultVoice"/>.
-    /// </summary>
+    /// set. Default: <see cref="PocketTts.DefaultVoice"/>.</summary>
     public string? Voice { get; init; }
 
-    /// <summary>
-    /// A voice prepared with <see cref="PocketTts.CreateVoice(string)"/>, reused across calls
-    /// without re-encoding. The caller owns it and must dispose it. Default: null.
-    /// </summary>
+    /// <summary>A voice prepared with <see cref="PocketTts.CreateVoice(string)"/>, reused across
+    /// calls without re-encoding. The caller owns it and must dispose it. Default: null.</summary>
     public PocketTtsVoice? PreparedVoice { get; init; }
 
     /// <summary>Latent noise temperature. Zero produces deterministic output. Default: 0.7.</summary>
@@ -30,29 +24,21 @@ public sealed record PocketTtsGenerationOptions
     /// <summary>Seeds latent noise. Default: null, which uses a shared random source.</summary>
     public int? Seed { get; init; }
 
-    /// <summary>
-    /// Frame limit per text chunk. Default: null, which estimates the limit from the text length.
-    /// The voice, a chunk's text tokens and its frames share the model's cache (1000 positions in
-    /// the published bundles), so a limit that does not fit beside the voice and the text is
-    /// rejected. An estimate is shortened to what fits.
-    /// </summary>
+    /// <summary>Frame limit per text chunk. Default: null, which estimates it from the text length.
+    /// It shares the model's cache with the voice and text, so an explicit limit that does not fit
+    /// is rejected.</summary>
     public int? MaxFrames { get; init; }
 
-    /// <summary>
-    /// Frames generated after end of speech. Default: null, which uses the bundle or text-length
-    /// default.
-    /// </summary>
+    /// <summary>Frames generated after end of speech. Default: null, which uses the bundle or
+    /// text-length default.</summary>
     public int? FramesAfterEos { get; init; }
 
-    /// <summary>
-    /// Frames decoded for the first chunk of <see cref="PocketTts.GenerateStreamAsync"/>. Default: 2.
-    /// </summary>
+    /// <summary>Frames decoded for the first chunk of <see cref="PocketTts.GenerateStreamAsync"/>.
+    /// Default: 2.</summary>
     public int? FirstChunkFrames { get; init; }
 
-    /// <summary>
-    /// Seconds of decoded audio that streaming keeps ahead of playback before it decodes larger
-    /// chunks. Default: 0.2.
-    /// </summary>
+    /// <summary>Seconds of decoded audio that streaming keeps ahead of playback before it decodes
+    /// larger chunks. Default: 0.2.</summary>
     public double? TargetBufferSeconds { get; init; }
 
     /// <summary>Most frames decoded per streaming chunk. Default: 15.</summary>
@@ -107,9 +93,7 @@ public sealed record PocketTtsGenerationOptions
     }
 }
 
-/// <summary>
-/// A prepared voice that can be reused across generations.
-/// </summary>
+/// <summary>A prepared voice that can be reused across generations.</summary>
 public sealed class PocketTtsVoice : IDisposable
 {
     private readonly PocketTtsState _state;
@@ -128,10 +112,7 @@ public sealed class PocketTtsVoice : IDisposable
         }
     }
 
-    /// <summary>
-    /// Releases the voice state. Using the voice afterwards throws <see
-    /// cref="ObjectDisposedException"/>.
-    /// </summary>
+    /// <summary>Releases the voice state. Using the voice afterwards throws <see cref="ObjectDisposedException"/>.</summary>
     public void Dispose()
     {
         _disposed = true;

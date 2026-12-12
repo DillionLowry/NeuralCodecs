@@ -7,9 +7,8 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Creates inference sessions from <see cref="OnnxRuntimeOptions"/>, falling back to CPU when CUDA cannot be used.
-/// </summary>
+/// <summary>Creates inference sessions from <see cref="OnnxRuntimeOptions"/>, falling back to CPU
+/// when CUDA cannot be used.</summary>
 public static class OnnxSessionFactory
 {
     private const string CudaProvider = "CUDAExecutionProvider";
@@ -24,8 +23,11 @@ public static class OnnxSessionFactory
     /// <summary>Gets whether the loaded ONNX Runtime includes the CUDA provider.</summary>
     public static bool IsCudaAvailable => OrtEnv.Instance().GetAvailableProviders().Contains(CudaProvider);
 
-    /// <summary>Raised when a session that asked for CUDA runs on CPU instead, either when it is created or, for the Qwen3 codec decoders, after the GPU runs out of memory. The sender is null, and handlers run on the thread that creates or runs the session.</summary>
-    /// <remarks>A trace warning is also written. Exceptions thrown by a handler are traced and swallowed. Sessions created by ONNX Runtime GenAI do not raise this event.</remarks>
+    /// <summary>Raised when a session that asked for CUDA runs on CPU instead, either when it is
+    /// created or, for the Qwen3 codec decoders, after the GPU runs out of memory. The sender is
+    /// null, and handlers run on the thread that creates or runs the session.</summary>
+    /// <remarks>A trace warning is also written. Exceptions thrown by a handler are traced and
+    /// swallowed. Sessions created by ONNX Runtime GenAI do not raise this event.</remarks>
     public static event EventHandler<CpuFallbackEventArgs>? CpuFallback;
 
     internal static void RaiseCpuFallback(string modelPath, DeviceConfiguration requestedDevice, CpuFallbackReason reason, string message)
@@ -103,8 +105,12 @@ public static class OnnxSessionFactory
         return Record(new InferenceSession(modelPath, cpuOptions), DeviceConfiguration.CPU);
     }
 
-    /// <summary>Gets the device a session from this factory runs on. This is CPU when a CUDA request fell back, so I/O-bound outputs should be placed with it rather than with the requested device.</summary>
-    /// <returns>The device, or null for a session that uses <see cref="OnnxRuntimeOptions.ExecutionProviderName"/> or was not created by this factory. Bind outputs of such sessions to CPU memory</returns>
+    /// <summary>Gets the device a session from this factory runs on. This is CPU when a CUDA
+    /// request fell back, so I/O-bound outputs should be placed with it rather than with the
+    /// requested device.</summary>
+    /// <returns>The device, or null for a session that uses <see
+    /// cref="OnnxRuntimeOptions.ExecutionProviderName"/> or was not created by this factory. Bind
+    /// outputs of such sessions to CPU memory</returns>
     public static DeviceConfiguration? GetDevice(InferenceSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -114,10 +120,8 @@ public static class OnnxSessionFactory
     /// <summary>Gets whether a session created by this factory runs on CUDA.</summary>
     public static bool RunsOnCuda(InferenceSession session) => GetDevice(session)?.Type == DeviceType.CUDA;
 
-    /// <summary>
-    /// Creates memory info for the device a session runs on: CUDA device memory on the session's
-    /// device index for a CUDA session, and CPU memory otherwise.
-    /// </summary>
+    /// <summary>Creates memory info for the device a session runs on: CUDA device memory on the
+    /// session's device index for a CUDA session, and CPU memory otherwise.</summary>
     public static OrtMemoryInfo CreateDeviceMemoryInfo(InferenceSession session) =>
         GetDevice(session) is { Type: DeviceType.CUDA } device
             ? new OrtMemoryInfo("Cuda", OrtAllocatorType.DeviceAllocator, device.Index, OrtMemType.Default)
@@ -189,11 +193,10 @@ public static class OnnxSessionFactory
         }
     }
 
-    /// <summary>
-    /// Rejects a CUDA <c>device_id</c> provider option that differs from <see cref="OnnxRuntimeOptions.Device"/>.
-    /// The factory records <see cref="OnnxRuntimeOptions.Device"/> as the session's device, so a conflicting
-    /// <c>device_id</c> would place the session on one GPU and its I/O bindings on another.
-    /// </summary>
+    /// <summary>Rejects a CUDA <c>device_id</c> provider option that differs from <see
+    /// cref="OnnxRuntimeOptions.Device"/>. The factory records <see
+    /// cref="OnnxRuntimeOptions.Device"/> as the session's device, so a conflicting
+    /// <c>device_id</c> would place the session on one GPU and its I/O bindings on another.</summary>
     internal static void ValidateCudaDeviceId(IReadOnlyDictionary<string, string>? providerOptions, int index)
     {
         if (providerOptions is null || !providerOptions.TryGetValue("device_id", out var deviceId))

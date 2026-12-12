@@ -5,22 +5,14 @@ using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Supertonic text-to-speech model using ONNX Runtime.
-/// The model has a duration predictor, text encoder, vector estimator, and vocoder.
-/// </summary>
-/// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference sessions
-/// and keep their own inputs, outputs and random number generator. <see cref="Dispose()"/> waits
-/// for running calls. Calls that start afterwards throw <see cref="ObjectDisposedException"/>.
-/// An open stream keeps the sessions alive until it is disposed. Its next chunk throws
-/// <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>Supertonic text-to-speech model using ONNX Runtime. The model has a duration predictor,
+/// text encoder, vector estimator, and vocoder.</summary>
+/// <remarks>Safe for concurrent use. <see cref="Dispose()"/> waits for running calls. An open
+/// stream keeps the sessions alive, but its next chunk throws <see cref="ObjectDisposedException"/>.</remarks>
 public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
 {
     private readonly InferenceSession _dpSession;
@@ -41,10 +33,10 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     public int SampleRate => _config.SampleRate;
 
     /// <summary>Loads Supertonic from a model directory.</summary>
-    /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and config files</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
-    /// </param>
+    /// <param name="modelDirectory">Path to the directory containing Supertonic ONNX models and
+    /// config files</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
     public Supertonic(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelDirectory))
@@ -141,7 +133,8 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
 
             if (ttlDims is null || dpDims is null)
             {
-                // Each file holds one voice, so the batch buffers are bsz copies of the first file's size.
+                // Each file holds one voice, so the batch buffers are bsz copies of the first
+                // file's size.
                 ttlDims = fileTtlDims;
                 dpDims = fileDpDims;
                 ttlFlat = new float[checked(bsz * ttlData.Length)];
@@ -164,10 +157,8 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         return new SupertonicVoiceStyle(ttlFlat, ttlShape, dpFlat, dpShape);
     }
 
-    /// <summary>
-    /// Reads one style tensor ({"dims": [1, a, b], "data": [[[...]]]}) and checks that its data
-    /// matches its dims.
-    /// </summary>
+    /// <summary>Reads one style tensor ({"dims": [1, a, b], "data": [[[...]]]}) and checks that its
+    /// data matches its dims.</summary>
     private static (float[] Data, long[] Dims) ReadStyleTensor(JsonElement root, string name, string path)
     {
         if (!root.TryGetProperty(name, out var tensor)
@@ -225,14 +216,12 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         return [.. result];
     }
 
-    #endregion
+    #endregion Voice Style Loading
 
     #region Speech Generation
 
-    /// <summary>
-    /// Default generation settings. Unset values in the options passed to a
-    /// generation method use these.
-    /// </summary>
+    /// <summary>Default generation settings. Unset values in the options passed to a generation
+    /// method use these.</summary>
     public SupertonicGenerationOptions DefaultOptions => SupertonicGenerationOptions.ModelDefaults;
 
     private SupertonicGenerationOptions Resolve(SupertonicGenerationOptions? options)
@@ -242,14 +231,12 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         return merged;
     }
 
-    /// <summary>
-    /// Generates speech. Long texts are split into chunks of at most <see
+    /// <summary>Generates speech. Long texts are split into chunks of at most <see
     /// cref="SupertonicGenerationOptions.MaxChunkLength"/> characters, joined with <see
     /// cref="SupertonicGenerationOptions.SilenceDuration"/> of silence. The voice comes from <see
     /// cref="SupertonicGenerationOptions.VoiceStyle"/>, then <see
     /// cref="SupertonicGenerationOptions.VoiceStylePath"/>, then the default voice (M1.json in a
-    /// voice_styles folder inside or next to the model directory).
-    /// </summary>
+    /// voice_styles folder inside or next to the model directory).</summary>
     /// <exception cref="ArgumentException">The text is empty, or the voice style does not fit the model.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     /// <exception cref="InvalidOperationException">No voice style was set and no default was found.</exception>
@@ -310,7 +297,8 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
                 : Directory.EnumerateFiles(directory, "*.json").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
             if (path is not null)
             {
-                // Concurrent first calls may both load the file. All of them return the first stored style.
+                // Concurrent first calls may both load the file. All of them return the first
+                // stored style.
                 var loaded = LoadVoiceStyle(path);
                 return Interlocked.CompareExchange(ref _defaultVoiceStyle, loaded, null) ?? loaded;
             }
@@ -354,10 +342,8 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Generates text chunks in turn, each cut to its predicted duration. Each chunk after the
-    /// first starts with <see cref="SupertonicGenerationOptions.SilenceDuration"/> of silence.
-    /// </summary>
+    /// <summary>Generates text chunks in turn, each cut to its predicted duration. Each chunk after
+    /// the first starts with <see cref="SupertonicGenerationOptions.SilenceDuration"/> of silence.</summary>
     private IEnumerable<float[]> GenerateChunks(
         string text, SupertonicVoiceStyle voiceStyle, SupertonicGenerationOptions options, CancellationToken cancellationToken)
     {
@@ -379,23 +365,19 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         }
     }
 
-    #endregion
+    #endregion Speech Generation
 
     #region Batch Generation
 
-    /// <summary>
-    /// Generates several texts in one batch, one voice per text. Batch mode does not split long
-    /// texts. The voice style must hold one voice per text, as <see cref="LoadVoiceStyles"/>
-    /// returns, and comes from <see cref="SupertonicGenerationOptions.VoiceStyle"/> or <see
-    /// cref="SupertonicGenerationOptions.VoiceStylePath"/>.
-    /// </summary>
+    /// <summary>Generates several texts in one batch, one voice per text. Batch mode does not split
+    /// long texts. The voice style must hold one voice per text, as <see cref="LoadVoiceStyles"/>
+    /// returns, and comes from <see cref="SupertonicGenerationOptions.VoiceStyle"/> or <see cref="SupertonicGenerationOptions.VoiceStylePath"/>.</summary>
     /// <param name="texts">The texts to speak.</param>
     /// <param name="options">Settings shared by every text.</param>
     /// <param name="cancellationToken">Stops between denoising steps.</param>
     /// <returns>The audio of each text, in order, cut to its predicted duration.</returns>
-    /// <exception cref="ArgumentException">
-    /// There are no texts, no voice style is set, or its batch size differs from the number of texts.
-    /// </exception>
+    /// <exception cref="ArgumentException">There are no texts, no voice style is set, or its batch
+    /// size differs from the number of texts.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public IReadOnlyList<AudioResult> GenerateBatch(
         IReadOnlyList<string> texts,
@@ -452,7 +434,7 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     private int SpeechLength(float duration, int available) =>
         (int)Math.Clamp((long)(SampleRate * duration), 0, available);
 
-    #endregion
+    #endregion Batch Generation
 
     #region Core Inference
 
@@ -463,16 +445,16 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
     private static readonly string[] DurationOutputs = ["duration"];
     private static readonly string[] TextEncoderInputs = ["text_ids", "style_ttl", "text_mask"];
     private static readonly string[] TextEncoderOutputs = ["text_emb"];
+
     private static readonly string[] VectorEstimatorInputs =
         ["noisy_latent", "text_emb", "style_ttl", "text_mask", "latent_mask", "total_step", "current_step"];
+
     private static readonly string[] VectorEstimatorOutputs = ["denoised_latent"];
     private static readonly string[] VocoderInputs = ["latent"];
     private static readonly string[] VocoderOutputs = ["wav_tts"];
 
-    /// <summary>
-    /// Runs duration prediction, text encoding, denoising, and the vocoder for one batch.
-    /// Every input uses an OrtValue backed by a managed buffer reused across denoising steps.
-    /// </summary>
+    /// <summary>Runs duration prediction, text encoding, denoising, and the vocoder for one batch.
+    /// Every input uses an OrtValue backed by a managed buffer reused across denoising steps.</summary>
     /// <param name="textList">One text per item of the batch.</param>
     /// <param name="style">Voice style with the same batch size.</param>
     /// <param name="totalStep">Number of denoising steps.</param>
@@ -555,10 +537,8 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         return (wav, duration);
     }
 
-    /// <summary>
-    /// Samples masked Gaussian noise with layout [batch, latentDim, latentLength].
-    /// Matches the reference implementation's value order so seeded output stays the same.
-    /// </summary>
+    /// <summary>Samples masked Gaussian noise with layout [batch, latentDim, latentLength]. Matches
+    /// the reference implementation's value order so seeded output stays the same.</summary>
     private (float[] noisyLatent, int latentDim, int latentLength, float[] latentMask) SampleNoisyLatent(
         float[] duration, int bsz, Random random)
     {
@@ -640,13 +620,11 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         return result;
     }
 
-    #endregion
+    #endregion Core Inference
 
     #region IDisposable
 
-    /// <summary>
-    /// Releases the managed resources when <paramref name="disposing"/> is true.
-    /// </summary>
+    /// <summary>Releases the managed resources when <paramref name="disposing"/> is true.</summary>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
@@ -664,14 +642,12 @@ public class Supertonic : ITextToSpeech<SupertonicGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Releases the model sessions.
-    /// </summary>
+    /// <summary>Releases the model sessions.</summary>
     public void Dispose()
     {
         Dispose(true);
         GC.SuppressFinalize(this);
     }
 
-    #endregion
+    #endregion IDisposable
 }

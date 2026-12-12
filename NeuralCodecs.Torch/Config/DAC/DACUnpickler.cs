@@ -9,13 +9,11 @@ using static TorchSharp.torch;
 namespace NeuralCodecs.Torch.Config.DAC;
 
 /// <summary>
-/// Provides functionality to unpickle and load DAC (Descript Audio Codec) model weights and configurations
-/// from PyTorch-compatible pickle files and safetensors format.
+/// Loads DAC (Descript Audio Codec) model weights and configuration from PyTorch .pth pickle files and
+/// safetensors files.
 /// </summary>
 /// <remarks>
-/// This class is based on TorchSharp.PyBridge.PytorchUnpickler and handles the deserialization of DAC models
-/// that have been saved in Python PyTorch format. It supports both traditional pickle-based .pth files
-/// and the newer safetensors format.
+/// Based on TorchSharp.PyBridge.PytorchUnpickler.
 /// </remarks>
 public class DACUnpickler
 {
@@ -102,8 +100,8 @@ public class DACUnpickler
     }
 
     /// <summary>
-    /// Represents an ordered dictionary specifically designed for DAC model state dictionaries.
-    /// Extends <see cref="Hashtable"/> to provide tensor conversion capabilities.
+    /// An ordered dictionary for DAC model state dictionaries. Extends <see cref="Hashtable"/> with tensor
+    /// conversion.
     /// </summary>
     private class DACOrderedDict : Hashtable
     {
@@ -237,8 +235,7 @@ public class DACUnpickler
     }
 
     /// <summary>
-    /// Object constructor that creates tensor objects during the unpickling process.
-    /// Implements <see cref="IObjectConstructor"/> to handle PyTorch tensor reconstruction.
+    /// Reconstructs PyTorch tensors during unpickling.
     /// </summary>
     private class NCTensorObjectConstructor : IObjectConstructor
     {
@@ -270,8 +267,7 @@ public class DACUnpickler
     }
 
     /// <summary>
-    /// Object constructor that creates <see cref="DACOrderedDict"/> instances during unpickling.
-    /// Implements <see cref="IObjectConstructor"/> to handle ordered dictionary reconstruction.
+    /// Creates <see cref="DACOrderedDict"/> instances during unpickling.
     /// </summary>
     private class DACDictConstructor : IObjectConstructor
     {

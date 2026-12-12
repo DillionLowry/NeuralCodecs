@@ -1,12 +1,9 @@
 using NAudio.Wave;
 
-// TODO: update to use span throughout
 namespace NAudio.Extras
 {
-    /// <summary>
-    /// Pitch-shifting audio using a phase vocoder algorithm implementation. This is a basic
-    /// implementation for the Orpheus engine.
-    /// </summary>
+    /// <summary>Pitch-shifting audio using a phase vocoder algorithm implementation. This is a
+    /// basic implementation for the Orpheus engine.</summary>
     public class PitchShiftingSampleProvider : ISampleProvider
     {
         private readonly ISampleProvider _sourceProvider;
@@ -19,9 +16,7 @@ namespace NAudio.Extras
         private int _outputBufferPos;
         private int _outputBufferLength;
 
-        /// <summary>
-        /// Creates a pitch-shifting sample provider.
-        /// </summary>
+        /// <summary>Creates a pitch-shifting sample provider.</summary>
         /// <param name="sourceProvider">Source provider</param>
         /// <param name="pitchFactor">Pitch factor, 1.0 is unchanged</param>
         /// <param name="windowSize">Window size, larger is higher quality but adds latency</param>
@@ -46,19 +41,13 @@ namespace NAudio.Extras
             FillInputBuffer();
         }
 
-        /// <summary>
-        /// The WaveFormat of this sample provider
-        /// </summary>
+        /// <summary>The WaveFormat of this sample provider</summary>
         public WaveFormat WaveFormat => _waveFormat;
 
-        /// <summary>
-        /// Gets the current pitch factor
-        /// </summary>
+        /// <summary>Gets the current pitch factor</summary>
         public float PitchFactor => _pitchFactor;
 
-        /// <summary>
-        /// Process the next frame of audio
-        /// </summary>
+        /// <summary>Process the next frame of audio</summary>
         /// <returns>True if successfully processed a frame, false if no more input available</returns>
         private bool ProcessNextFrame()
         {
@@ -69,9 +58,8 @@ namespace NAudio.Extras
                     return false; // No more input data
             }
 
-            // Implement simplified pitch shifting:
-            // 1. For speeding up (factor > 1), we skip samples
-            // 2. For slowing down (factor < 1), we repeat samples
+            // For speeding up (factor > 1), we skip samples
+            // For slowing down (factor < 1), we repeat samples
             if (_pitchFactor >= 1.0f)
             {
                 int stepSize = (int)Math.Floor(_pitchFactor);
@@ -104,9 +92,7 @@ namespace NAudio.Extras
             return true;
         }
 
-        /// <summary>
-        /// Fills the input buffer with more samples
-        /// </summary>
+        /// <summary>Fills the input buffer with more samples</summary>
         /// <returns>True if successfully filled buffer, false if no more input available</returns>
         private bool FillInputBuffer()
         {
@@ -119,9 +105,7 @@ namespace NAudio.Extras
             return read == toRead;
         }
 
-        /// <summary>
-        /// Reads samples from this provider.
-        /// </summary>
+        /// <summary>Reads samples from this provider.</summary>
         /// <param name="buffer">Buffer to write to</param>
         /// <param name="offset">Offset within the buffer</param>
         /// <param name="count">Number of samples requested</param>
@@ -131,9 +115,7 @@ namespace NAudio.Extras
             return Read(buffer.AsSpan(offset, count));
         }
 
-        /// <summary>
-        /// Reads samples from this sample provider
-        /// </summary>
+        /// <summary>Reads samples from this sample provider</summary>
         /// <param name="buffer">Span to write samples to</param>
         /// <returns>Number of samples read</returns>
         public int Read(Span<float> buffer)
@@ -152,9 +134,7 @@ namespace NAudio.Extras
                 }
                 else
                 {
-                    // Process more input data if needed
-                    if (!ProcessNextFrame())
-                        break; // No more frames to process
+                    if (!ProcessNextFrame()) break;
                 }
             }
 

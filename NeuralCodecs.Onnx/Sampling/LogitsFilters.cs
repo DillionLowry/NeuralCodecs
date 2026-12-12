@@ -2,10 +2,8 @@ using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Sampling;
 
-/// <summary>
-/// Reusable buffers for the single-row operations in <see cref="LogitsFilters"/>. Each buffer is
-/// reallocated only when the vocabulary size changes.
-/// </summary>
+/// <summary>Reusable buffers for the single-row operations in <see cref="LogitsFilters"/>. Each
+/// buffer is reallocated only when the vocabulary size changes.</summary>
 internal sealed class RowBuffers
 {
     private float[] _values = [];
@@ -29,15 +27,12 @@ internal sealed class RowBuffers
     }
 }
 
-/// <summary>
-/// Single-row logits filters and sampling with the semantics of the Hugging Face logits warpers.
-/// Filtered tokens are set to negative infinity.
-/// </summary>
+/// <summary>Single-row logits filters and sampling with the semantics of the Hugging Face logits
+/// warpers. Filtered tokens are set to negative infinity.</summary>
 internal static class LogitsFilters
 {
-    /// <summary>
-    /// Divides the logits by <paramref name="temperature"/>. Values at or below 0, and 1, leave them unchanged.
-    /// </summary>
+    /// <summary>Divides the logits by <paramref name="temperature"/>. Values at or below 0, and 1,
+    /// leave them unchanged.</summary>
     public static void ApplyTemperature(Span<float> logits, float temperature)
     {
         if (temperature <= 0 || Math.Abs(temperature - 1.0f) < 1e-6f)
@@ -46,10 +41,8 @@ internal static class LogitsFilters
         TensorPrimitives.Divide(logits, temperature, logits);
     }
 
-    /// <summary>
-    /// Keeps the logits at or above the <paramref name="topK"/>-th largest value, so ties at the
-    /// threshold are kept. Zero or less, or a value of at least the row length, keeps every token.
-    /// </summary>
+    /// <summary>Keeps the logits at or above the <paramref name="topK"/>-th largest value, so ties
+    /// at the threshold are kept. Zero or less, or a value of at least the row length, keeps every token.</summary>
     public static void ApplyTopK(Span<float> logits, int topK, RowBuffers buffers)
     {
         if (topK <= 0 || topK >= logits.Length)
@@ -66,10 +59,8 @@ internal static class LogitsFilters
         }
     }
 
-    /// <summary>
-    /// Keeps the smallest set of most likely tokens whose probabilities add up to at least
-    /// <paramref name="topP"/>, including the token that crosses it. One or more keeps every token.
-    /// </summary>
+    /// <summary>Keeps the smallest set of most likely tokens whose probabilities add up to at least
+    /// <paramref name="topP"/>, including the token that crosses it. One or more keeps every token.</summary>
     public static void ApplyTopP(Span<float> logits, float topP, RowBuffers buffers)
     {
         if (topP >= 1.0f)
@@ -79,12 +70,10 @@ internal static class LogitsFilters
         var probs = buffers.Probabilities(vocabSize);
         Softmax(logits, probs);
 
-        // Only tokens with nonzero probability can be kept before the cutoff, so only they are
-        // sorted. Tokens below (1 - topP) / vocabSize together hold less than 1 - topP, so the
-        // cutoff is normally found among the tokens at or above that floor, which are the first
-        // entries of the full order. If rounding leaves their total short, every nonzero token is
-        // sorted. Each key holds the inverted bits of a positive probability above the token
-        // index, so an ascending sort orders by descending probability, then ascending index.
+        // Only nonzero probabilities can be kept. Tokens below (1 - topP) / vocabSize sum to less
+        // than 1 - topP, so sorting those above that floor is normally enough. Otherwise all are
+        // sorted. Each key is the inverted probability bits over the token index, so ascending
+        // order is descending probability, then ascending index.
         var candidates = buffers.Candidates(vocabSize);
         var floor = (1f - topP) / vocabSize;
         var sorted = SortCandidates(probs, floor, candidates);
@@ -109,10 +98,8 @@ internal static class LogitsFilters
         }
     }
 
-    /// <summary>
-    /// Writes the softmax of <paramref name="logits"/> to <paramref name="probabilities"/>.
-    /// Filtered logits give zero.
-    /// </summary>
+    /// <summary>Writes the softmax of <paramref name="logits"/> to <paramref
+    /// name="probabilities"/>. Filtered logits give zero.</summary>
     private static void Softmax(ReadOnlySpan<float> logits, Span<float> probabilities)
     {
         TensorPrimitives.Subtract(logits, TensorPrimitives.Max(logits), probabilities);
@@ -120,10 +107,8 @@ internal static class LogitsFilters
         TensorPrimitives.Divide(probabilities, TensorPrimitives.Sum(probabilities), probabilities);
     }
 
-    /// <summary>
-    /// Sorts the keys of the tokens whose probability is positive and at least
-    /// <paramref name="floor"/>, in descending order of probability, then ascending index.
-    /// </summary>
+    /// <summary>Sorts the keys of the tokens whose probability is positive and at least <paramref
+    /// name="floor"/>, in descending order of probability, then ascending index.</summary>
     private static Span<ulong> SortCandidates(ReadOnlySpan<float> probs, float floor, ulong[] candidates)
     {
         int count = 0;
@@ -137,10 +122,8 @@ internal static class LogitsFilters
         return sorted;
     }
 
-    /// <summary>
-    /// Returns the position in <paramref name="sorted"/> where the running total first reaches
-    /// <paramref name="topP"/>, or -1 when it never does.
-    /// </summary>
+    /// <summary>Returns the position in <paramref name="sorted"/> where the running total first
+    /// reaches <paramref name="topP"/>, or -1 when it never does.</summary>
     private static int FindCutoff(ReadOnlySpan<float> probs, ReadOnlySpan<ulong> sorted, float topP)
     {
         float cumProb = 0f;
@@ -153,11 +136,9 @@ internal static class LogitsFilters
         return -1;
     }
 
-    /// <summary>
-    /// Removes tokens whose probability is below <paramref name="minP"/> times the largest
+    /// <summary>Removes tokens whose probability is below <paramref name="minP"/> times the largest
     /// probability. In log space that is every logit below <c>max + ln(minP)</c>. Zero or less
-    /// keeps every token.
-    /// </summary>
+    /// keeps every token.</summary>
     public static void ApplyMinP(Span<float> logits, float minP)
     {
         if (minP <= 0f)
@@ -171,10 +152,10 @@ internal static class LogitsFilters
         }
     }
 
-    /// <summary>
-    /// Samples a token index from the softmax of the logits. The running total is accumulated in double precision.
-    /// </summary>
-    /// <returns>The sampled index, or null when no logit is finite (every token was filtered, or the logits are NaN).</returns>
+    /// <summary>Samples a token index from the softmax of the logits. The running total is
+    /// accumulated in double precision.</summary>
+    /// <returns>The sampled index, or null when no logit is finite (every token was filtered, or
+    /// the logits are NaN).</returns>
     public static int? SampleMultinomial(ReadOnlySpan<float> logits, Random random, RowBuffers buffers)
     {
         var vocabSize = logits.Length;
@@ -202,14 +183,13 @@ internal static class LogitsFilters
                 return i;
         }
 
-        // Rounding left the running total below the sample, so return the last token that had nonzero probability.
+        // Rounding left the running total below the sample, so return the last token that had
+        // nonzero probability.
         return lastCandidate;
     }
 
-    /// <summary>
-    /// Returns the k-th largest value in <paramref name="buffer"/>, reordering it. Uses a Hoare
-    /// partition quickselect: average O(n), worst case O(n²).
-    /// </summary>
+    /// <summary>Returns the k-th largest value in <paramref name="buffer"/>, reordering it. Uses a
+    /// Hoare partition quickselect: average O(n), worst case O(n²).</summary>
     private static float KthLargest(Span<float> buffer, int k)
     {
         // The k-th largest value is at index n-k in ascending order.

@@ -1,9 +1,9 @@
-using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using NeuralCodecs.Core.Configuration;
-using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Operations;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -15,14 +15,10 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Piper text-to-speech.</summary>
-/// <remarks>
-/// Thread safety: <see cref="Generate"/> and <see cref="GenerateStreamAsync"/> are safe for
-/// concurrent use. Each call has its own sentence queue and buffers and shares the inference session.
-/// <see cref="StartGeneration"/> and <see cref="TryGenerateNext"/> use one sentence queue per instance,
-/// so call them from one thread at a time. <see cref="Dispose"/> waits for running calls. Calls that
-/// start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the session alive
-/// until it is disposed, and its next sentence throws <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <remarks><see cref="Generate"/> and <see cref="GenerateStreamAsync"/> are safe for concurrent
+/// use. <see cref="StartGeneration"/> and <see cref="TryGenerateNext"/> share one queue per
+/// instance, so use them from one thread. <see cref="Dispose"/> waits for running calls. An open
+/// stream's next sentence then throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 {
     private const long PadId = 0;
@@ -60,9 +56,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     // Sequences for Generate and GenerateStreamAsync, one per running call.
     private readonly ScratchPool<PiperSequence> _sequences = new(() => new PiperSequence());
 
-    /// <summary>
-    /// The queued sentences, model inputs and output buffers of one generation.
-    /// </summary>
+    /// <summary>The queued sentences, model inputs and output buffers of one generation.</summary>
     private sealed class PiperSequence
     {
         public readonly Queue<(int[] Phonemes, long[] Ids)> Queue = new();
@@ -70,6 +64,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
 
         // Noise, length and noise width scales, in the order of the scales input.
         public readonly float[] Scales = new float[3];
+
         public readonly long[] Speaker = new long[1];
         public long[] Ids = new long[256];
         public float[] Samples = [];
@@ -126,17 +121,14 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         _phonemeIdMap = phonemeIdMap;
     }
 
-    /// <summary>
-    /// Loads a Piper voice.
-    /// </summary>
+    /// <summary>Loads a Piper voice.</summary>
     /// <param name="modelPath">Piper voice ONNX file.</param>
     /// <param name="configPath">Voice JSON. Null uses the model path plus .json.</param>
     /// <param name="espeakDataPath">Directory containing espeak-ng-data.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
-    /// <exception cref="LoadException">
-    /// A file is missing or cannot be loaded, the voice config is unusable, or the model is not a
-    /// Piper voice.
-    /// </exception>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
+    /// <exception cref="LoadException">A file is missing or cannot be loaded, the voice config is
+    /// unusable, or the model is not a Piper voice.</exception>
     public PiperSynthesizer(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
         : this(Load(modelPath, configPath, espeakDataPath, runtimeOptions))
     {
@@ -220,16 +212,12 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
             throw new LoadException($"'{modelPath}' is not a Piper voice: its audio output is not a float tensor.", "Piper", modelPath);
     }
 
-    /// <summary>
-    /// Default generation settings: speaker 0 and the scales from the voice config. Unset values in
-    /// the options passed to a generation method are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings: speaker 0 and the scales from the voice config. Unset
+    /// values in the options passed to a generation method are taken from here.</summary>
     public PiperGenerationOptions DefaultOptions { get; }
 
-    /// <summary>
-    /// Phonemizes <paramref name="text"/> and queues its sentences for <see cref="TryGenerateNext"/>,
-    /// replacing any queued sentences.
-    /// </summary>
+    /// <summary>Phonemizes <paramref name="text"/> and queues its sentences for <see
+    /// cref="TryGenerateNext"/>, replacing any queued sentences.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The speaker ID or a scale is out of range.</exception>
     public void StartGeneration(string text, PiperGenerationOptions? options = null)
     {
@@ -253,10 +241,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         sequence.Speaker[0] = OptionChecks.Required(options.SpeakerId);
     }
 
-    /// <summary>
-    /// Merges <paramref name="options"/> with <see cref="DefaultOptions"/> and checks the speaker
-    /// and scale settings.
-    /// </summary>
+    /// <summary>Merges <paramref name="options"/> with <see cref="DefaultOptions"/> and checks the
+    /// speaker and scale settings.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A setting is out of range.</exception>
     private PiperGenerationOptions Resolve(PiperGenerationOptions? options)
     {
@@ -272,10 +258,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         return merged;
     }
 
-    /// <summary>
-    /// Generates all sentences and returns the concatenated audio. A generation started with
-    /// <see cref="StartGeneration"/> is not affected.
-    /// </summary>
+    /// <summary>Generates all sentences and returns the concatenated audio. A generation started
+    /// with <see cref="StartGeneration"/> is not affected.</summary>
     public AudioResult Generate(string text, PiperGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
@@ -286,9 +270,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         return new AudioResult(audio.ToArray(), SampleRate);
     }
 
-    /// <summary>
-    /// Streams one result per sentence. Each stream has its own sentence queue.
-    /// </summary>
+    /// <summary>Streams one result per sentence. Each stream has its own sentence queue.</summary>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, PiperGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
@@ -323,10 +305,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Generates the next queued sentence. The chunk is valid until the next call. Returns false
-    /// with an empty chunk when no sentences remain.
-    /// </summary>
+    /// <summary>Generates the next queued sentence. The chunk is valid until the next call. Returns
+    /// false with an empty chunk when no sentences remain.</summary>
     /// <exception cref="CodecException">ONNX Runtime failed, or the audio output has an unexpected shape.</exception>
     public bool TryGenerateNext(out PiperAudioChunk chunk)
     {
@@ -431,9 +411,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         return true;
     }
 
-    /// <summary>
-    /// The audio output, which must be float with every axis before the samples of size 1.
-    /// </summary>
+    /// <summary>The audio output, which must be float with every axis before the samples of size 1.</summary>
     private static ReadOnlySpan<float> ReadAudio(OrtValue output)
     {
         var info = output.GetTensorTypeAndShape();
@@ -448,11 +426,9 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
         return output.GetTensorDataAsSpan<float>();
     }
 
-    /// <summary>
-    /// Converts a second output holding the frames of each phoneme id (the VITS duration <c>Ceil</c>
-    /// tensor exposed by upstream's alignment patch) into sample counts. An output of another type or
-    /// size is not an alignment and yields none.
-    /// </summary>
+    /// <summary>Converts a second output holding the frames of each phoneme id (the VITS duration
+    /// <c>Ceil</c> tensor exposed by upstream's alignment patch) into sample counts. An output of
+    /// another type or size is not an alignment and yields none.</summary>
     private int ReadAlignments(PiperSequence sequence, OrtValue output, int idCount)
     {
         var info = output.GetTensorTypeAndShape();
@@ -534,10 +510,8 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     private static int? GetCodepoint(string s) =>
         string.IsNullOrEmpty(s) ? null : Rune.GetRuneAt(s, 0).Value;
 
-    /// <summary>
-    /// Waits for running calls, then releases the session and run options. An open stream delays
-    /// the release until it is disposed.
-    /// </summary>
+    /// <summary>Waits for running calls, then releases the session and run options. An open stream
+    /// delays the release until it is disposed.</summary>
     public void Dispose()
     {
         _lifetime.TryDispose(() =>

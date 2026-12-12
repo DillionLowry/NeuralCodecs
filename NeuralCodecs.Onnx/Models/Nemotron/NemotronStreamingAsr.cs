@@ -1,8 +1,7 @@
-using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Asr;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using System.Text;
@@ -12,23 +11,14 @@ using GenAiTokenizer = Microsoft.ML.OnnxRuntimeGenAI.Tokenizer;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Nemotron 3.5 multilingual streaming ASR on the ONNX Runtime GenAI streaming processor.
-/// Input is mono float PCM at 16 kHz. <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>
-/// resamples other rates.
-/// </summary>
-/// <remarks>
-/// Thread safety: the instance is safe for concurrent use. Each stream has its own encoder and
-/// decoder state. Streams may run on different threads, but one stream must not be used from
-/// more than one thread at a time. Disposing the instance waits for running calls on its streams,
-/// then disposes the open streams, which hold native references to the model. Calls that start
-/// afterwards throw <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>Nemotron 3.5 multilingual streaming ASR on the ONNX Runtime GenAI streaming processor.
+/// Input is mono float PCM at 16 kHz. <see cref="Transcribe(ReadOnlySpan{float}, int,
+/// CancellationToken)"/> resamples other rates.</summary>
+/// <remarks>Safe for concurrent use, but use each stream from one thread at a time. Disposal waits
+/// for running calls and disposes open streams, which hold native references to the model.</remarks>
 public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
 {
-    /// <summary>
-    /// Sample rate the model expects, in Hz.
-    /// </summary>
+    /// <summary>Sample rate the model expects, in Hz.</summary>
     public const int SampleRate = 16000;
 
     private readonly GenAiModel _model;
@@ -40,7 +30,8 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
 
     /// <summary>Loads the Nemotron streaming recognizer from a GenAI model directory.</summary>
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
     /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default.</param>
     /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
     public NemotronStreamingAsr(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null, int? languageIndex = null)
@@ -71,10 +62,8 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         }
     }
 
-    /// <summary>
-    /// Starts an independent stream with its own encoder and decoder state. Disposing this
-    /// instance also disposes the stream.
-    /// </summary>
+    /// <summary>Starts an independent stream with its own encoder and decoder state. Disposing this
+    /// instance also disposes the stream.</summary>
     public NemotronAsrStream CreateStream()
     {
         using var lifetime = _lifetime.Enter();
@@ -93,18 +82,14 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
             _streams.Remove(stream);
     }
 
-    /// <summary>
-    /// Transcribes a complete mono 16 kHz clip.
-    /// </summary>
+    /// <summary>Transcribes a complete mono 16 kHz clip.</summary>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
     public Transcription Transcribe(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default) =>
         Transcribe(audio, SampleRate, cancellationToken);
 
-    /// <summary>
-    /// Transcribes a complete mono clip, resampling it to 16 kHz first when
-    /// <paramref name="sampleRate"/> differs.
-    /// </summary>
+    /// <summary>Transcribes a complete mono clip, resampling it to 16 kHz first when <paramref
+    /// name="sampleRate"/> differs.</summary>
     /// <param name="audio">Mono samples.</param>
     /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
@@ -127,19 +112,15 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         };
     }
 
-    /// <summary>
-    /// Transcribes a complete mono 16 kHz clip on the thread pool. See
-    /// <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.
-    /// </summary>
+    /// <summary>Transcribes a complete mono 16 kHz clip on the thread pool. See <see
+    /// cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.</summary>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
     public Task<Transcription> TranscribeAsync(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
         TranscribeAsync(audio, SampleRate, cancellationToken);
 
-    /// <summary>
-    /// Transcribes a complete mono clip on the thread pool, resampling it to 16 kHz first when
-    /// <paramref name="sampleRate"/> differs.
-    /// </summary>
+    /// <summary>Transcribes a complete mono clip on the thread pool, resampling it to 16 kHz first
+    /// when <paramref name="sampleRate"/> differs.</summary>
     /// <param name="audio">Mono samples.</param>
     /// <param name="sampleRate">Sample rate of <paramref name="audio"/> in Hz.</param>
     /// <param name="cancellationToken">Checked between audio slices and decoding steps.</param>
@@ -151,10 +132,8 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         return Task.Run(() => Transcribe(audio.Span, sampleRate, cancellationToken), cancellationToken);
     }
 
-    /// <summary>
-    /// Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>, then
-    /// transcribes it.
-    /// </summary>
+    /// <summary>Reads, downmixes, and resamples an audio file with <see cref="AudioFile.Load"/>,
+    /// then transcribes it.</summary>
     /// <exception cref="ArgumentException"><paramref name="audioFilePath"/> is null or empty.</exception>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     public Transcription TranscribeFile(string audioFilePath, CancellationToken cancellationToken = default)
@@ -167,9 +146,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         return Transcribe(AudioFile.Load(audioFilePath, SampleRate), cancellationToken);
     }
 
-    /// <summary>
-    /// Transcribes an audio file on the thread pool. See <see cref="TranscribeFile"/>.
-    /// </summary>
+    /// <summary>Transcribes an audio file on the thread pool. See <see cref="TranscribeFile"/>.</summary>
     public Task<Transcription> TranscribeFileAsync(string audioFilePath, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
@@ -177,17 +154,13 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
         return Task.Run(() => TranscribeFile(audioFilePath, cancellationToken), cancellationToken);
     }
 
-    /// <summary>
-    /// Transcribes mono PCM audio. See <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.
-    /// </summary>
+    /// <summary>Transcribes mono PCM audio. See <see cref="Transcribe(ReadOnlySpan{float}, int, CancellationToken)"/>.</summary>
     public Transcription Transcribe(ReadOnlyMemory<float> audio, CancellationToken cancellationToken = default) =>
         Transcribe(audio.Span, SampleRate, cancellationToken);
 
     int IAutomaticSpeechRecognition.SampleRate => SampleRate;
 
-    /// <summary>
-    /// Disposes the open streams, then releases the model and tokenizer.
-    /// </summary>
+    /// <summary>Disposes the open streams, then releases the model and tokenizer.</summary>
     public void Dispose()
     {
         // Waits for running Push and Flush calls, so no stream is disposed under them.
@@ -208,17 +181,16 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     private static partial Regex WhitespaceRegex();
 }
 
-/// <summary>
-/// Incremental transcription state for one continuous audio stream.
-/// </summary>
+/// <summary>Incremental transcription state for one continuous audio stream.</summary>
 public sealed partial class NemotronAsrStream : IDisposable
 {
     // Small writes are buffered, so bounded slices keep each completed chunk observable.
     private const int MaxPushSamples = 1600;
 
-    // Keeps the owner alive while the stream is open. The native streaming processor holds a
-    // plain reference to the model, so the model must outlive the stream.
+    // Keeps the owner alive while the stream is open. The native streaming processor holds a plain
+    // reference to the model, so the model must outlive the stream.
     private readonly NemotronStreamingAsr _owner;
+
     private readonly TokenizerStream _tokenizerStream;
     private readonly StreamingProcessor _processor;
     private readonly GeneratorParams _generatorParams;
@@ -236,10 +208,9 @@ public sealed partial class NemotronAsrStream : IDisposable
         try
         {
             _processor = new StreamingProcessor(model);
-            // The export's genai_config enables Silero VAD by default. On CUDA, GenAI (confirmed through
-            // 0.20.0) crashes the process on the first chunk. SileroVadState wraps host buffers with the
-            // model's device memory info and reads outputs as host memory. VAD works on CPU, but it stays
-            // off on every device so transcripts do not depend on the execution provider.
+            // The export enables Silero VAD by default, but on CUDA GenAI (through 0.20.0) crashes
+            // on the first chunk. VAD stays off on every device so transcripts do not depend on the
+            // execution provider.
             _processor.SetOption("use_vad", "false");
             _generatorParams = new GeneratorParams(model);
             _generator = new Generator(model, _generatorParams);
@@ -256,19 +227,13 @@ public sealed partial class NemotronAsrStream : IDisposable
         }
     }
 
-    /// <summary>
-    /// The most recent locale tag emitted by the model, such as en-US.
-    /// </summary>
+    /// <summary>The most recent locale tag emitted by the model, such as en-US.</summary>
     public string? DetectedLanguage { get; private set; }
 
-    /// <summary>
-    /// Feeds mono 16 kHz samples and returns any newly decoded text.
-    /// </summary>
+    /// <summary>Feeds mono 16 kHz samples and returns any newly decoded text.</summary>
     /// <param name="audio">Mono samples at <see cref="NemotronStreamingAsr.SampleRate"/>.</param>
-    /// <param name="cancellationToken">
-    /// Checked between audio slices and decoding steps. A canceled stream has consumed part of the
-    /// audio, so it rejects further calls.
-    /// </param>
+    /// <param name="cancellationToken">Checked between audio slices and decoding steps. A canceled
+    /// stream has consumed part of the audio, so it rejects further calls.</param>
     /// <exception cref="InvalidOperationException">The stream was flushed or canceled.</exception>
     public string Push(ReadOnlySpan<float> audio, CancellationToken cancellationToken = default)
     {
@@ -287,9 +252,7 @@ public sealed partial class NemotronAsrStream : IDisposable
         return text.ToString();
     }
 
-    /// <summary>
-    /// Processes buffered audio and returns the final text. The stream cannot be reused afterward.
-    /// </summary>
+    /// <summary>Processes buffered audio and returns the final text. The stream cannot be reused afterward.</summary>
     /// <param name="cancellationToken">Checked between decoding steps.</param>
     /// <exception cref="InvalidOperationException">The stream was canceled.</exception>
     public string Flush(CancellationToken cancellationToken = default)
@@ -346,9 +309,7 @@ public sealed partial class NemotronAsrStream : IDisposable
         }
     }
 
-    /// <summary>
-    /// Releases the generator, processor and tokenizer stream of this stream.
-    /// </summary>
+    /// <summary>Releases the generator, processor and tokenizer stream of this stream.</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)

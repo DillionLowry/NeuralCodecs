@@ -11,7 +11,8 @@ public enum CpuFallbackReason
     /// <summary>Creating the CUDA session failed, for example because of a missing CUDA or cuDNN library.</summary>
     CudaSessionFailed,
 
-    /// <summary>A run on the GPU ran out of memory, and the session was reopened on CPU for the rest of its life.</summary>
+    /// <summary>A run on the GPU ran out of memory, and the session was reopened on CPU for the
+    /// rest of its life.</summary>
     GpuOutOfMemory
 }
 

@@ -4,9 +4,7 @@ namespace NeuralCodecs.Core.Utils
 {
     internal static class ModelFileTypeExtensions
     {
-        /// <summary>
-        /// Gets the default extension for a given model file type
-        /// </summary>
+        /// <summary>Gets the default extension for a given model file type</summary>
         public static string GetDefaultExtension(this ModelFileType fileType)
         {
             return fileType switch

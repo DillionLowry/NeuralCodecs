@@ -2,11 +2,11 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using System.Diagnostics;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>A session that reopens its model on CPU after the first GPU run fails with out-of-memory. The Qwen3 codec decoder uses it because its memory grows with the audio length.</summary>
+/// <summary>A session that reopens its model on CPU after the first GPU run fails with
+/// out-of-memory. The Qwen3 codec decoder uses it because its memory grows with the audio length.</summary>
 /// <remarks>Safe for concurrent runs. Concurrent failures create the CPU session once.</remarks>
 internal sealed class CpuFallbackSession : IDisposable
 {
@@ -34,9 +34,7 @@ internal sealed class CpuFallbackSession : IDisposable
     /// <summary>Gets the input metadata of the model.</summary>
     public IReadOnlyDictionary<string, NodeMetadata> InputMetadata => _session.InputMetadata;
 
-    /// <summary>
-    /// Runs the model and returns every output, moving to CPU first if the GPU is out of memory.
-    /// </summary>
+    /// <summary>Runs the model and returns every output, moving to CPU first if the GPU is out of memory.</summary>
     public IDisposableReadOnlyCollection<OrtValue> Run(RunOptions runOptions, IReadOnlyDictionary<string, OrtValue> feeds)
     {
         var cpu = _cpuSession;

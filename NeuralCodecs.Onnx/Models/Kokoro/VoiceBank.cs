@@ -2,9 +2,7 @@ using NeuralCodecs.Onnx.Utils;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// The style banks of a Kokoro voices file, keyed by voice name.
-/// </summary>
+/// <summary>The style banks of a Kokoro voices file, keyed by voice name.</summary>
 internal sealed class VoiceBank
 {
     private readonly Dictionary<string, StyleBank> _voices;
@@ -25,10 +23,9 @@ internal sealed class VoiceBank
             ? bank
             : throw new ArgumentException($"Voice {name} not found in available voices");
 
-    /// <summary>
-    /// Loads voices from an .npz archive or a directory of raw float32 .bin files.
-    /// </summary>
-    /// <exception cref="InvalidDataException">The archive or a voice in it is malformed, or no voices were found.</exception>
+    /// <summary>Loads voices from an .npz archive or a directory of raw float32 .bin files.</summary>
+    /// <exception cref="InvalidDataException">The archive or a voice in it is malformed, or no
+    /// voices were found.</exception>
     public static VoiceBank Load(string path)
     {
         var voices = new Dictionary<string, StyleBank>(StringComparer.Ordinal);
@@ -53,9 +50,7 @@ internal sealed class VoiceBank
     }
 }
 
-/// <summary>
-/// One voice's style vectors, one row per phoneme count.
-/// </summary>
+/// <summary>One voice's style vectors, one row per phoneme count.</summary>
 internal sealed class StyleBank
 {
     private const int StyleDimension = 256;
@@ -69,10 +64,9 @@ internal sealed class StyleBank
     public int[] Shape { get; }
     public float[] Data { get; }
 
-    /// <summary>
-    /// Gets the style for a phoneme count, using the reference pipeline's pack[count - 1] index.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenCount"/> is below 1 or above the bank's row count.</exception>
+    /// <summary>Gets the style for a phoneme count, using the reference pipeline's pack[count - 1] index.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenCount"/> is below 1 or
+    /// above the bank's row count.</exception>
     public Memory<float> StyleMemory(int tokenCount)
     {
         var styleLen = Shape[^1];

@@ -4,76 +4,76 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Parakeet settings: decoding, the details of the result, windowing of long audio and
-/// batching. A null value uses the defaults of the model, shown in <see
-/// cref="ParakeetCtc.DefaultOptions"/>.
-/// </summary>
+/// <summary>Per-call Parakeet settings: decoding, the details of the result, windowing of long
+/// audio and batching. A null value uses the defaults of the model, shown in <see cref="ParakeetCtc.DefaultOptions"/>.</summary>
 public sealed record ParakeetTranscriptionOptions
 {
     /// <summary>Decoding strategy. Default: <see cref="DecodingStrategy.Greedy"/>.</summary>
     public DecodingStrategy? Strategy { get; init; }
 
-    /// <summary>Number of prefixes kept per frame by beam search. Ignored by greedy decoding. Default: 1.</summary>
+    /// <summary>
+    /// Number of prefixes kept per frame by beam search. Ignored by greedy decoding.
+    /// Default: 1.</summary>
     public int? BeamWidth { get; init; }
 
-    /// <summary>
-    /// Length normalization exponent for beam search. Each final hypothesis score is the CTC log
-    /// probability divided by <c>max(1, tokens)^LengthPenalty</c>. Zero ranks by raw log
-    /// probability, which is the standard for CTC. Default: 0.
-    /// </summary>
+    /// <summary>Length normalization exponent for beam search. Each final hypothesis score is the
+    /// CTC log probability divided by <c>max(1, tokens)^LengthPenalty</c>. Zero ranks by raw log
+    /// probability, which is the standard for CTC. Default: 0.</summary>
     public float? LengthPenalty { get; init; }
 
     /// <summary>
     /// Maximum number of hypotheses in <see cref="Transcription.Alternatives"/>, best first. Beam
-    /// search returns up to <see cref="BeamWidth"/>, greedy decoding returns one. Default: 1.
-    /// </summary>
+    /// search returns up to <see cref="BeamWidth"/>, greedy decoding returns one.
+    /// Default: 1.</summary>
     public int? MaxAlternatives { get; init; }
 
-    /// <summary>
-    /// Words whose mean token confidence is below this value are removed from the transcription.
-    /// Zero keeps every word. Default: 0.
-    /// </summary>
+    /// <summary>Words whose mean token confidence is below this value are removed from the
+    /// transcription. Zero keeps every word. Default: 0.</summary>
     public float? ConfidenceThreshold { get; init; }
 
     /// <summary>
     /// Whether the detailed result includes the frame-level CTC alignment of the best hypothesis.
-    /// Default: false.
-    /// </summary>
+    /// Default: false.</summary>
     public bool? PreserveAlignments { get; init; }
 
     /// <summary>
-    /// Whether the detailed result includes words and tokens with start and end times. Default: false.
-    /// </summary>
+    /// Whether the detailed result includes words and tokens with start and end times.
+    /// Default: false.</summary>
     public bool? ReturnTimestamps { get; init; }
 
-    /// <summary>
-    /// Whether the detailed result includes confidence scores: one for the transcription and, with
-    /// <see cref="ReturnTimestamps"/>, one per word and token. A token's confidence is its mean
-    /// frame probability. Default: false.
-    /// </summary>
+    /// <summary>Whether the detailed result includes confidence scores: one for the transcription
+    /// and, with <see cref="ReturnTimestamps"/>, one per word and token. A token's confidence is
+    /// its mean frame probability. Default: false.</summary>
     public bool? ReturnConfidenceScores { get; init; }
 
-    /// <summary>Longest audio, in seconds, encoded in one pass. Longer audio is split into overlapping windows of this length. Only the middle of each window is kept and decoded as one utterance, so words are not cut at window boundaries.</summary>
-    /// <remarks>Encoder memory grows with the square of the window length. On the 0.6B export, a 390 s window needs about 9 GB more than a 60 s one. Zero runs the whole audio in one pass. Default: 60.</remarks>
+    /// <summary>Longest audio, in seconds, encoded in one pass. Longer audio is split into
+    /// overlapping windows, keeping the middle of each, so words are not cut.</summary>
+    /// <remarks>
+    /// Encoder memory grows with the square of the window length. On the 0.6B export, a 390 s
+    /// window needs about 9 GB more than a 60 s one. Zero runs the whole audio in one pass.
+    /// Default: 60.</remarks>
     public float? MaxDuration { get; init; }
 
-    /// <summary>Audio, in seconds, that each window overlaps on each side. Overlap is encoded for context but not decoded from that window. Must be less than half of <see cref="MaxDuration"/>. Default: null, which uses 5 s or a sixth of <see cref="MaxDuration"/> if smaller.</summary>
+    /// <summary>Audio, in seconds, that each window overlaps on each side. Overlap is encoded for
+    /// context but not decoded from that window. Must be less than half of <see
+    /// cref="MaxDuration"/>. Default: null, which uses 5 s or a sixth of <see cref="MaxDuration"/>
+    /// if smaller.</summary>
     public float? OverlapDuration { get; init; }
 
-    /// <summary>
-    /// Shortest audio, in seconds, that can be transcribed. Shorter non-empty audio throws <see
-    /// cref="ArgumentException"/>. Default: 0.1.
-    /// </summary>
+    /// <summary>Shortest audio, in seconds, that can be transcribed. Shorter non-empty audio throws
+    /// <see cref="ArgumentException"/>. Default: 0.1.</summary>
     public float? MinDuration { get; init; }
 
-    /// <summary>Number of audio files or long-audio windows run through the model together. Batch file transcription groups items of similar length and pads shorter items to the longest in their batch. The encoder sees padding (see <see cref="PaddingValue"/>), so batching trades a little accuracy on shorter items for throughput. Default: 1.</summary>
+    /// <summary>Files or long-audio windows run together, grouped by length. The encoder sees
+    /// padding, so batching trades a little accuracy for throughput. Default: 1.</summary>
     public int? BatchSize { get; init; }
 
     /// <summary>Side on which shorter items of a batch are padded. Default: <see cref="Core.Configuration.PaddingSide.Right"/>.</summary>
     public PaddingSide? PaddingSide { get; init; }
 
-    /// <summary>Feature value written into padded frames of a batch. Features are normalized per utterance, so 0 is the mean. The ONNX export returns NaN for masked padded frames, so padding stays visible to the encoder and batched output can differ slightly from unbatched. Default: 0.</summary>
+    /// <summary>
+    /// Feature value of padded frames. Features are normalized per utterance, so 0 is the mean.
+    /// Default: 0.</summary>
     public float? PaddingValue { get; init; }
 
     /// <summary>The defaults of every Parakeet model.</summary>

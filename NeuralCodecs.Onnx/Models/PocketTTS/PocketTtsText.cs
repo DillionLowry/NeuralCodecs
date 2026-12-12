@@ -3,9 +3,7 @@ using System.Text;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Normalizes prompts and splits long text into chunks the model can generate.
-/// </summary>
+/// <summary>Normalizes prompts and splits long text into chunks the model can generate.</summary>
 internal sealed class PocketTtsText
 {
     private readonly SentencePieceTokenizer _tokenizer;
@@ -24,14 +22,10 @@ internal sealed class PocketTtsText
 
     public int[] Encode(string text) => [.. _tokenizer.EncodeToIds(text)];
 
-    /// <summary>
-    /// Returns token IDs for a chunk, applying the prompt rules first.
-    /// </summary>
+    /// <summary>Returns token IDs for a chunk, applying the prompt rules first.</summary>
     public long[] Tokenize(string text) => [.. Encode(PreparePrompt(text).Text).Select(id => (long)id)];
 
-    /// <summary>
-    /// Applies the model's prompt rules and estimates how many frames to keep after end of speech.
-    /// </summary>
+    /// <summary>Applies the model's prompt rules and estimates how many frames to keep after end of speech.</summary>
     public (string Text, int FramesAfterEos) PreparePrompt(string text)
     {
         text = text.Trim();
@@ -57,9 +51,8 @@ internal sealed class PocketTtsText
         return (text, framesAfterEos);
     }
 
-    /// <summary>
-    /// Groups sentences into chunks of at most the bundle's token limit where punctuation allows it.
-    /// </summary>
+    /// <summary>Groups sentences into chunks of at most the bundle's token limit where punctuation
+    /// allows it.</summary>
     public List<string> SplitIntoChunks(string text)
     {
         var tokens = Encode(PreparePrompt(text).Text.Trim());

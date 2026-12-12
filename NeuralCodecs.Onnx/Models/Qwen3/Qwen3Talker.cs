@@ -1,5 +1,4 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Sampling;
@@ -7,7 +6,12 @@ using NeuralCodecs.Onnx.Sampling;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Generates code frames with the Qwen3 talker and code predictor graphs.</summary>
-/// <remarks>Each frame takes one talker step and one code predictor call for all sequences together. The first code of each frame is sampled on the host with repetition penalty and suppressed tokens, and the code predictor samples the other codes in the graph. Each sequence draws from its own <see cref="Random"/> in the same order as when it runs alone: the first code, then the code predictor's uniforms. A sequence that reaches the end token or its frame limit completes at once, and its row keeps running until every sequence is done. The KV cache and the captured CUDA graphs belong to the instance, so <see cref="Run"/> must not be called concurrently. <see cref="Qwen3GenerationScheduler"/> calls it from one thread at a time.</remarks>
+/// <remarks>Each frame is one talker step and one code predictor call for all sequences. The host
+/// samples the first code, with repetition penalty and suppressed tokens, and the graph samples the
+/// rest. Each sequence uses its <see cref="Random"/> in the same order as when run alone. A
+/// finished sequence completes at once, but its row keeps running until the loop ends. <see
+/// cref="Run"/> is not safe to call concurrently. <see cref="Qwen3GenerationScheduler"/> calls it
+/// from one thread.</remarks>
 internal sealed class Qwen3Talker : IDisposable
 {
     private readonly Qwen3TtsConfig.TalkerConfig _config;
@@ -49,10 +53,8 @@ internal sealed class Qwen3Talker : IDisposable
     /// <summary>Gets whether the talker's decode steps and the code predictor replay captured CUDA graphs.</summary>
     internal (bool Talker, bool CodePredictor) UsesCudaGraphs => (_talker.UsesCudaGraph, _frame.UsesCudaGraph);
 
-    /// <summary>
-    /// Gets the gate that the model's other GPU runs enter, so they stay off the device while a
-    /// graph of this talker is captured.
-    /// </summary>
+    /// <summary>Gets the gate that the model's other GPU runs enter, so they stay off the device
+    /// while a graph of this talker is captured.</summary>
     public CudaGraphCaptureGate CaptureGate { get; } = null!;
 
     /// <summary>Gets the embedding lookups.</summary>
@@ -61,16 +63,15 @@ internal sealed class Qwen3Talker : IDisposable
     /// <summary>Gets the largest number of sequences one <see cref="Run"/> call accepts.</summary>
     public int MaxBatch { get; }
 
-    /// <summary>
-    /// Returns how many sequences of <paramref name="positions"/> cache positions fit in one
-    /// <see cref="Run"/> call.
-    /// </summary>
+    /// <summary>Returns how many sequences of <paramref name="positions"/> cache positions fit in
+    /// one <see cref="Run"/> call.</summary>
     public int RowsThatFit(int positions) => Math.Min(MaxBatch, _talker.RowsThatFit(positions));
 
     /// <summary>Checks the shape, frame limit and length of a prompt.</summary>
     /// <exception cref="ArgumentException">The prompt has the wrong shape.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The frame limit is negative.</exception>
-    /// <exception cref="NotSupportedException">The prompt and frame limit need more positions than the talker has.</exception>
+    /// <exception cref="NotSupportedException">The prompt and frame limit need more positions than
+    /// the talker has.</exception>
     public void CheckPrompt(TalkerPrompt prompt)
     {
         ArgumentNullException.ThrowIfNull(prompt);
@@ -86,7 +87,8 @@ internal sealed class Qwen3Talker : IDisposable
         }
     }
 
-    /// <summary>Generates the codes of checked jobs that fit in the KV buffers together, in one loop. Each job completes when its sequence ends or its token is canceled. A failure of the loop throws, and the caller fails the jobs that have not completed.</summary>
+    /// <summary>Generates the codes of checked jobs in one loop. Each job completes when its
+    /// sequence ends or is canceled. If the loop throws, the caller fails the unfinished jobs.</summary>
     /// <param name="jobs">The jobs, at most <see cref="RowsThatFit"/> for the largest of them</param>
     /// <param name="shutdown">Stops the whole loop at the next step</param>
     public void Run(IReadOnlyList<TalkerJob> jobs, CancellationToken shutdown)
@@ -214,8 +216,8 @@ internal sealed class Qwen3Talker : IDisposable
                 _talker.Step(rows, nextEmbeddings, CaptureGate);
             }
 
-            // Every sequence ends with the end token, its frame limit or a cancellation, which all
-            // complete the job. This covers the rows of a loop that stopped with none producing.
+            // Every exit of a sequence completes its job, including rows of a loop that stopped
+            // with none producing.
             foreach (var sequence in sequences)
             {
                 if (!sequence.Done)
@@ -238,10 +240,7 @@ internal sealed class Qwen3Talker : IDisposable
         sequence.Job.Succeed((sequence.Codes[..(sequence.Frames * sequence.Groups)], sequence.Frames, sequence.Groups));
     }
 
-    /// <summary>
-    /// Sends the frames since the last chunk. A chunk handler that throws fails only its own job,
-    /// and the sequence then stops.
-    /// </summary>
+    /// <summary>Sends the frames since the last chunk. A throwing chunk handler fails only its own job.</summary>
     private static void Emit(Sequence sequence, bool isLast)
     {
         var groups = sequence.Groups;
@@ -259,10 +258,8 @@ internal sealed class Qwen3Talker : IDisposable
         }
     }
 
-    /// <summary>
-    /// Builds the suppressed first-code tokens: the 1,024 control tokens at the end of the
-    /// vocabulary, except the end token.
-    /// </summary>
+    /// <summary>Builds the suppressed first-code tokens: the 1,024 control tokens at the end of the
+    /// vocabulary, except the end token.</summary>
     private static int[] BuildSuppressTokens(int vocabSize, int eosId) =>
         [.. Enumerable.Range(vocabSize - 1024, 1024).Where(token => token != eosId)];
 
@@ -308,6 +305,7 @@ internal sealed class Qwen3Talker : IDisposable
 
         /// <summary>Cache index of the last position written for this sequence.</summary>
         public int Position { get; set; }
+
         public int Frames { get; set; }
         public bool Done { get; set; }
 

@@ -1,8 +1,7 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
-using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -15,7 +14,9 @@ using System.Text.Json;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>NeuTTS voice-cloning text-to-speech with a NeuCodec decoder.</summary>
-/// <remarks>Safe for concurrent use. Each call creates its own generator. The model, tokenizer, phonemizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and later calls throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>. On CUDA, concurrent seeded calls can return different speech than the same calls run one at a time, because overlapping calls get slightly different attention kernel logits.</remarks>
+/// <remarks>Safe for concurrent use. <see cref="Dispose()"/> waits for running calls, and an open
+/// stream's next step then throws <see cref="ObjectDisposedException"/>. On CUDA, concurrent seeded
+/// calls can differ from sequential ones because attention logits vary slightly.</remarks>
 public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 {
     private readonly Model _model;
@@ -23,8 +24,10 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
     private readonly int[] _endTokenIds;
     private readonly NeuTtsPhonemizer _phonemizer;
     private readonly NeuCodec _neuCodecDecoder;
+
     // Null when the model was passed in loaded.
     private readonly string? _modelPath;
+
     private readonly bool _ownsModel;
     private readonly bool _ownsDecoder;
     private readonly LifetimeGuard _lifetime = new(typeof(NeuTts));
@@ -33,18 +36,20 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
     private const string TEXT_PROMPT_END_TAG = "<|TEXT_PROMPT_END|>";
     private const string SPEECH_GENERATION_START_TAG = "<|SPEECH_GENERATION_START|>";
 
-    /// <summary>
-    /// Sample rate of the generated audio.
-    /// </summary>
+    /// <summary>Sample rate of the generated audio.</summary>
     public int SampleRate => NeuCodec.SampleRate;
 
     /// <summary>Loads NeuTTS from a GenAI model directory and a NeuCodec decoder file.</summary>
     /// <param name="modelPath">GenAI model directory with genai_config.json. Use an FP32 export</param>
     /// <param name="codecModelPath">NeuCodec ONNX decoder file</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults, which run on CPU. The codec decoder takes the other settings but keeps its own device, CPU, where its int8 export is fastest</param>
-    /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults. espeak-ng is initialized once per process, so these settings are ignored if another phonemizer (for example from Kokoro, Piper, KittenTTS or another NeuTTS instance) was created first</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults,
+    /// which run on CPU. The codec decoder takes the other settings but keeps its own device, CPU,
+    /// where its int8 export is fastest</param>
+    /// <param name="espeakConfig">espeak-ng settings, ignored if any model in the process already
+    /// initialized espeak-ng. Null uses the defaults</param>
     /// <exception cref="ArgumentException">A path is null or empty</exception>
-    /// <exception cref="LoadException">The model directory or codec file does not exist, or the model, tokenizer, phonemizer or codec cannot be loaded</exception>
+    /// <exception cref="LoadException">The model directory or codec file does not exist, or the
+    /// model, tokenizer, phonemizer or codec cannot be loaded</exception>
     public NeuTts(string modelPath, string codecModelPath, OnnxRuntimeOptions? runtimeOptions = null, EspeakConfig? espeakConfig = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelPath);
@@ -89,11 +94,16 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
     /// <summary>Creates NeuTTS from a loaded GenAI model and a NeuCodec decoder file.</summary>
     /// <param name="model">The GenAI model. Use an FP32 export</param>
     /// <param name="codecModelPath">NeuCodec ONNX decoder file. The decoder runs on CPU by default</param>
-    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership passes only when the constructor succeeds. If it throws, the caller still owns the model</param>
-    /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults. espeak-ng is initialized once per process, so these settings are ignored if another phonemizer (for example from Kokoro, Piper, KittenTTS or another NeuTTS instance) was created first</param>
-    /// <param name="codecRuntimeOptions">ONNX Runtime settings for the codec decoder. Unset values use the decoder's defaults, so it runs on CPU unless <see cref="OnnxRuntimeOptions.Device"/> is set</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership
+    /// passes only when the constructor succeeds. If it throws, the caller still owns the model</param>
+    /// <param name="espeakConfig">espeak-ng settings, ignored if any model in the process already
+    /// initialized espeak-ng. Null uses the defaults</param>
+    /// <param name="codecRuntimeOptions">ONNX Runtime settings for the codec decoder. Unset values
+    /// use the decoder's defaults, so it runs on CPU unless <see cref="OnnxRuntimeOptions.Device"/>
+    /// is set</param>
     /// <exception cref="ArgumentException">The codec path is null or empty</exception>
-    /// <exception cref="LoadException">The codec file does not exist, or the tokenizer, phonemizer or codec cannot be loaded</exception>
+    /// <exception cref="LoadException">The codec file does not exist, or the tokenizer, phonemizer
+    /// or codec cannot be loaded</exception>
     public NeuTts(Model model, string codecModelPath, bool ownsModel = true, EspeakConfig? espeakConfig = null, OnnxRuntimeOptions? codecRuntimeOptions = null)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -128,8 +138,10 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
     /// <param name="decoder">The NeuCodec decoder</param>
     /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/></param>
     /// <param name="ownsDecoder">Whether this instance disposes <paramref name="decoder"/></param>
-    /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults. espeak-ng is initialized once per process, so these settings are ignored if another phonemizer (for example from Kokoro, Piper, KittenTTS or another NeuTTS instance) was created first</param>
-    /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the model nor the decoder is disposed, and the caller still owns both.</remarks>
+    /// <param name="espeakConfig">espeak-ng settings, ignored if any model in the process already
+    /// initialized espeak-ng. Null uses the defaults</param>
+    /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the
+    /// model nor the decoder is disposed, and the caller still owns both.</remarks>
     /// <exception cref="LoadException">The tokenizer or phonemizer cannot be created</exception>
     public NeuTts(Model model, NeuCodec decoder, bool ownsModel = true, bool ownsDecoder = true, EspeakConfig? espeakConfig = null)
     {
@@ -202,20 +214,19 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         return sequences[0].Length;
     }
 
-    /// <summary>
-    /// Number of prompt tokens generation sends for this text and voice. It must be below
-    /// <see cref="MaxContextTokens"/>.
-    /// </summary>
+    /// <summary>Number of prompt tokens generation sends for this text and voice. It must be below
+    /// <see cref="MaxContextTokens"/>.</summary>
     internal int CountPromptTokens(string text, NeuTtsVoice voice) =>
         CountTokens(ApplyChatTemplate(voice, text));
 
-    /// <summary>
-    /// Upper bound on the speech codes generated per character of phonemized input. The FP32
-    /// export generated 2.0 to 3.5 across sampled texts and seeds.
-    /// </summary>
+    /// <summary>Upper bound on the speech codes generated per character of phonemized input. The
+    /// FP32 export generated 2.0 to 3.5 across sampled texts and seeds.</summary>
     private const int SpeechCodesPerPhoneme = 4;
 
-    /// <summary>Splits <paramref name="text"/> into parts whose estimated speech fits <see cref="NeuTtsGenerationOptions.MaxNewTokens"/>, and whose prompt plus estimated speech fits <see cref="MaxContextTokens"/>. Splits fall at sentence, clause, then word boundaries (see <see cref="TextChunker.ChunkText"/>). Text that fits is returned unchanged as one part, as is any text when <see cref="NeuTtsGenerationOptions.SplitLongText"/> is false or the reference prompt alone fills the context.</summary>
+    /// <summary>Splits <paramref name="text"/> at sentence, clause or word boundaries so each
+    /// part's speech fits <see cref="NeuTtsGenerationOptions.MaxNewTokens"/> and the context.
+    /// Returns one part when it fits, when <see cref="NeuTtsGenerationOptions.SplitLongText"/> is
+    /// false or when the reference prompt alone fills the context.</summary>
     /// <param name="text">Text to split</param>
     /// <param name="options">Merged options with a voice</param>
     internal string[] SplitToFit(string text, NeuTtsGenerationOptions options)
@@ -278,25 +289,23 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
     private const int FirstSpeechTokenId = 151671;
     private const int LastSpeechTokenId = 217206;
 
-    /// <summary>
-    /// Most non-speech tokens allowed in a row. A healthy model emits speech tokens from the start
-    /// and ends with <c>&lt;|SPEECH_GENERATION_END|&gt;</c>.
-    /// </summary>
+    /// <summary>Most non-speech tokens allowed in a row. A healthy model emits speech tokens from
+    /// the start and ends with <c>&lt;|SPEECH_GENERATION_END|&gt;</c>.</summary>
     internal const int MaxNonSpeechRun = 32;
 
-    /// <summary>
-    /// Context of the reference implementation in tokens. The prompt and the generated tokens
-    /// stay within it.
-    /// </summary>
+    /// <summary>Context of the reference implementation in tokens. The prompt and the generated
+    /// tokens stay within it.</summary>
     internal const int MaxContextTokens = 2048;
 
-    // In Fp16Mode, this many consecutive repeats of one token is treated as mode collapse and
-    // ends generation. Shared by the batch and streaming paths so both stop at the same point.
+    // In Fp16Mode, this many consecutive repeats of one token is treated as mode collapse and ends
+    // generation. Shared by the batch and streaming paths so both stop at the same point.
     private const int MaxConsecutiveDuplicates = 20;
 
     private static bool IsSpeechToken(long token) => token is >= FirstSpeechTokenId and <= LastSpeechTokenId;
 
-    /// <summary>Speech code <c>n</c> is token <c>&lt;|speech_n|&gt;</c>. The 65536 speech tokens have consecutive ids, so codes are read from token ids without detokenizing. Checks that the export's tokenizer has that layout.</summary>
+    /// <summary>Speech code <c>n</c> is token <c>&lt;|speech_n|&gt;</c>. The 65536 speech tokens
+    /// have consecutive ids, so codes are read from token ids without detokenizing. Checks that the
+    /// export's tokenizer has that layout.</summary>
     /// <exception cref="LoadException">The tokenizer has a different speech token layout</exception>
     private static void VerifySpeechTokenLayout(Tokenizer tokenizer, string? modelPath)
     {
@@ -313,30 +322,26 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Generation stopped at its length limit, which cuts the speech off before its end.
-    /// </summary>
+    /// <summary>Generation stopped at its length limit, which cuts the speech off before its end.</summary>
     private static void WarnTruncated(int promptLength, int maxLength) =>
         Trace.TraceWarning(
             $"NeuTTS stopped at {maxLength} tokens ({promptLength} of them prompt) before the end of speech, so the audio is cut off. " +
             $"The limit is the prompt plus MaxNewTokens, at most the {MaxContextTokens}-token context. Increase MaxNewTokens or shorten the text.");
 
-    // genai_config.json lists this as an end token, so GenAI stops on it. The loops also stop on
-    // it in case an export does not list it.
+    // genai_config.json lists this as an end token, so GenAI stops on it. The loops also stop on it
+    // in case an export does not list it.
     private const int SpeechGenerationEndTokenId = 151670;
 
-    /// <summary>
-    /// Fails generation when <see cref="MaxNonSpeechRun"/> non-speech tokens follow each other.
-    /// Exports that produce NaN logits sample arbitrary non-speech tokens, either from the start
-    /// or after some speech, and would otherwise run until the length limit and return noise.
-    /// </summary>
+    /// <summary>Fails generation after <see cref="MaxNonSpeechRun"/> consecutive non-speech tokens,
+    /// which exports with NaN logits produce until the length limit.</summary>
     internal sealed class SpeechGuard(string? modelPath)
     {
         private int _nonSpeechRun;
         private int _speechTokens;
 
         /// <summary>Records a generated token that is not an end token.</summary>
-        /// <exception cref="InvalidOperationException">The token ends a run of non-speech tokens that is too long.</exception>
+        /// <exception cref="InvalidOperationException">The token ends a run of non-speech tokens
+        /// that is too long.</exception>
         public void Add(long token)
         {
             if (IsSpeechToken(token))
@@ -361,10 +366,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 
     #region Token Generation
 
-    /// <summary>
-    /// Default generation settings of this model. Unset values in the options passed to a
-    /// generation method are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.</summary>
     public NeuTtsGenerationOptions DefaultOptions => NeuTtsGenerationOptions.ModelDefaults;
 
     /// <summary>Checks the arguments shared by every generation method and returns the merged options.</summary>
@@ -390,21 +393,23 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 
     internal const long MaxSpeechCode = LastSpeechTokenId - FirstSpeechTokenId;
 
-    /// <summary>
-    /// Wraps an ONNX Runtime or GenAI failure in <see cref="CodecException"/>. The exceptions this
-    /// class throws on purpose pass through.
-    /// </summary>
+    /// <summary>Wraps an ONNX Runtime or GenAI failure in <see cref="CodecException"/>. The
+    /// exceptions this class throws on purpose pass through.</summary>
     private static bool IsRuntimeFailure(Exception ex) =>
         ex is not (CodecException or ArgumentException or InvalidOperationException or OperationCanceledException);
 
     private static CodecException RuntimeFailure(string step, Exception ex, string text) =>
         new($"NeuTTS {step} failed: {ex.Message}", "NeuTTS", CodecOperation.Decoding, text, ex);
 
-    /// <summary>Generates tokens for <paramref name="text"/> in the voice of <see cref="NeuTtsGenerationOptions.Voice"/>. Returns every generated token ID. Use <see cref="ExtractSpeechCodes(long[])"/> to get the speech codes.</summary>
-    /// <remarks>The text is sent as one prompt, so speech that does not fit the length limit is cut off. <see cref="GenerateWithCodes"/> splits long text instead.</remarks>
+    /// <summary>Generates tokens for <paramref name="text"/> in the voice of <see
+    /// cref="NeuTtsGenerationOptions.Voice"/>. Returns every generated token ID. Use <see
+    /// cref="ExtractSpeechCodes(long[])"/> to get the speech codes.</summary>
+    /// <remarks>The text is sent as one prompt, so speech that does not fit the length limit is cut
+    /// off. <see cref="GenerateWithCodes"/> splits long text instead.</remarks>
     /// <exception cref="ArgumentException">The text is empty, or the prompt fills the context</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
-    /// <exception cref="InvalidOperationException">The options set no voice, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>
+    /// <exception cref="InvalidOperationException">The options set no voice, or the model stopped
+    /// generating speech, which an FP16 export with NaN logits does</exception>
     /// <exception cref="CodecException">ONNX Runtime GenAI failed</exception>
     /// <param name="text">Text to speak</param>
     /// <param name="options">Generation options with the voice</param>
@@ -422,7 +427,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         }
     }
 
-    // outcome is set when the length limit is reached and never cleared, so one instance can collect several parts.
+    // outcome is set when the length limit is reached and never cleared, so one instance can
+    // collect several parts.
     private long[] GenerateTokensCore(
         string text, NeuTtsGenerationOptions options, CancellationToken cancellationToken, GenerationOutcome? outcome = null)
     {
@@ -451,8 +457,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
             long lastToken = -1;
             int duplicateCount = 0;
 
-            // GenAI stops at max_length (prompt included) or on an end token. The token that
-            // fills max_length is kept, end tokens are not returned.
+            // GenAI stops at max_length (prompt included) or on an end token. The token that fills
+            // max_length is kept, end tokens are not returned.
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -507,7 +513,9 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 
     #region Async Token Generation
 
-    /// <summary>Yields each speech code as it is generated, in the voice of <see cref="NeuTtsGenerationOptions.Voice"/>. Other generated tokens are skipped. The arguments are checked when this is called. The text is sent as one prompt, as in <see cref="GenerateTokens"/>.</summary>
+    /// <summary>Yields each speech code as it is generated, in the voice of <see
+    /// cref="NeuTtsGenerationOptions.Voice"/>. Other generated tokens are skipped. The arguments
+    /// are checked when this is called. The text is sent as one prompt, as in <see cref="GenerateTokens"/>.</summary>
     /// <exception cref="ArgumentException">The text is empty</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
     /// <exception cref="InvalidOperationException">The options set no voice</exception>
@@ -520,7 +528,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         return StreamSpeechCodes(text, merged, cancellationToken);
     }
 
-    // outcome is set when the length limit is reached and never cleared, so one instance can collect several parts.
+    // outcome is set when the length limit is reached and never cleared, so one instance can
+    // collect several parts.
     private async IAsyncEnumerable<long> StreamSpeechCodes(
         string text,
         NeuTtsGenerationOptions options,
@@ -552,8 +561,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
             long lastToken = -1;
             int duplicateCount = 0;
 
-            // Same loop as GenerateTokens. Each speech token is yielded as its code as soon
-            // as it is generated.
+            // Same loop as GenerateTokens. Each speech token is yielded as its code as soon as it
+            // is generated.
             while (!generator.IsDone())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -612,7 +621,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         }
     }
 
-    /// <summary>Builds and tokenizes a prompt inside the lifetime guard, for code that cannot hold the guard.</summary>
+    /// <summary>Builds and tokenizes a prompt inside the lifetime guard, for code that cannot hold
+    /// the guard.</summary>
     private Sequences EncodePrompt(NeuTtsVoice voice, string text)
     {
         using var lifetime = _lifetime.Enter();
@@ -639,8 +649,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
             }
         }
 
-        // The parts form one signal, so the last result carries the flag for all of them, even
-        // when no audio is left.
+        // The parts form one signal, so the last result carries the flag for all of them, even when
+        // no audio is left.
         var rest = stream.Flush();
         if (rest.Length > 0 || outcome.ReachedLengthLimit)
             yield return new AudioResult(PostProcessStreamed(rest, options), SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
@@ -657,11 +667,15 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 
     #region Generation Methods
 
-    /// <summary>Generates speech for <paramref name="text"/> in the voice of <see cref="NeuTtsGenerationOptions.Voice"/>, and returns the audio with the speech codes as a one-codebook grid. Post-processing follows <see cref="NeuTtsGenerationOptions.ApplyPostProcessing"/>.</summary>
-    /// <remarks>Text whose prompt and estimated speech do not fit the length limit is split at sentence, clause or word boundaries and generated one part at a time, unless <see cref="NeuTtsGenerationOptions.SplitLongText"/> is false. The speech codes of all parts are decoded together.</remarks>
+    /// <summary>Generates speech for <paramref name="text"/> in the voice of <see
+    /// cref="NeuTtsGenerationOptions.Voice"/>, and returns the audio with the speech codes as a
+    /// one-codebook grid. Post-processing follows <see cref="NeuTtsGenerationOptions.ApplyPostProcessing"/>.</summary>
+    /// <remarks>Text that does not fit the length limit is split and generated in parts, then
+    /// decoded together, unless <see cref="NeuTtsGenerationOptions.SplitLongText"/> is false.</remarks>
     /// <exception cref="ArgumentException">The text is empty</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
-    /// <exception cref="InvalidOperationException">The options set no voice, a generated code is out of range, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>
+    /// <exception cref="InvalidOperationException">The options set no voice, a generated code is
+    /// out of range, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>
     /// <exception cref="CodecException">ONNX Runtime or GenAI failed during generation or decoding</exception>
     public SpeechGenerationResult GenerateWithCodes(
         string text, NeuTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -697,17 +711,18 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Generates speech in the voice of <see cref="NeuTtsGenerationOptions.Voice"/>. NeuTTS has no
-    /// built-in voice, so the voice is required. See <see cref="GenerateWithCodes"/>.
-    /// </summary>
+    /// <summary>Generates speech in the voice of <see cref="NeuTtsGenerationOptions.Voice"/>.
+    /// NeuTTS has no built-in voice, so the voice is required. See <see cref="GenerateWithCodes"/>.</summary>
     public AudioResult Generate(string text, NeuTtsGenerationOptions? options = null, CancellationToken cancellationToken = default) =>
         GenerateWithCodes(text, options, cancellationToken).Audio;
 
-    /// <summary>Streams audio in chunks of 25 speech codes (0.5 s). Each chunk is decoded with the surrounding codes and crossfaded into the next, as in upstream NeuTTS streaming. A chunk is returned once six more codes exist. Post-processing follows <see cref="NeuTtsGenerationOptions.ApplyPostProcessing"/>. Long text is split as in <see cref="GenerateWithCodes"/>, and the parts stream as one continuous signal. The arguments are checked when this is called.</summary>
+    /// <summary>Streams audio in chunks of 25 speech codes (0.5 s), crossfaded as in upstream
+    /// NeuTTS streaming. Long text is split as in <see cref="GenerateWithCodes"/> and streams as
+    /// one signal. Arguments are checked at the call.</summary>
     /// <exception cref="ArgumentException">The text is empty</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
-    /// <exception cref="InvalidOperationException">The options set no voice, a generated code is out of range, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>
+    /// <exception cref="InvalidOperationException">The options set no voice, a generated code is
+    /// out of range, or the model stopped generating speech, which an FP16 export with NaN logits does</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(
         string text, NeuTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -719,20 +734,16 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 
     #region Speech Code Extraction
 
-    /// <summary>
-    /// Returns the speech code of every speech token in <paramref name="generatedTokens"/>, in
-    /// order. Other tokens are skipped.
-    /// </summary>
+    /// <summary>Returns the speech code of every speech token in <paramref
+    /// name="generatedTokens"/>, in order. Other tokens are skipped.</summary>
     public long[] ExtractSpeechCodes(long[] generatedTokens)
     {
         using var lifetime = _lifetime.Enter();
         return ExtractSpeechCodes(generatedTokens.AsSpan());
     }
 
-    /// <summary>
-    /// Returns the speech code of every <c>&lt;|speech_n|&gt;</c> token in
-    /// <paramref name="generatedTokens"/>, in order. Other tokens are skipped.
-    /// </summary>
+    /// <summary>Returns the speech code of every <c>&lt;|speech_n|&gt;</c> token in <paramref
+    /// name="generatedTokens"/>, in order. Other tokens are skipped.</summary>
     public long[] ExtractSpeechCodes(ReadOnlySpan<long> generatedTokens)
     {
         using var lifetime = _lifetime.Enter();
@@ -759,9 +770,7 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
 
     #region Utility Methods
 
-    /// <summary>
-    /// Decodes token IDs to text with the model tokenizer.
-    /// </summary>
+    /// <summary>Decodes token IDs to text with the model tokenizer.</summary>
     internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         using var lifetime = _lifetime.Enter();
@@ -776,18 +785,14 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Counts the tokens, the speech tokens among them, and the rest.
-    /// </summary>
+    /// <summary>Counts the tokens, the speech tokens among them, and the rest.</summary>
     internal (int totalTokens, int speechTokens, int textTokens) GetTokenStats(long[] tokens)
     {
         using var lifetime = _lifetime.Enter();
         return GetTokenStats(tokens.AsSpan());
     }
 
-    /// <summary>
-    /// Counts the tokens, the speech tokens among them, and the rest.
-    /// </summary>
+    /// <summary>Counts the tokens, the speech tokens among them, and the rest.</summary>
     internal (int totalTokens, int speechTokens, int textTokens) GetTokenStats(ReadOnlySpan<long> tokens)
     {
         using var lifetime = _lifetime.Enter();
@@ -801,22 +806,20 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         return (tokens.Length, speechTokens, textTokens);
     }
 
-    /// <summary>
-    /// Returns the en-us phonemes NeuTTS feeds to the model for <paramref name="text"/>.
-    /// </summary>
+    /// <summary>Returns the en-us phonemes NeuTTS feeds to the model for <paramref name="text"/>.</summary>
     public string Phonemize(string text)
     {
         using var lifetime = _lifetime.Enter();
         return ToPhones(text);
     }
 
-
-
-    /// <summary>Loads reference codes from a .json file (an array of integers) or a .bin file (raw int64 values in machine byte order).</summary>
+    /// <summary>Loads reference codes from a .json file (an array of integers) or a .bin file (raw
+    /// int64 values in machine byte order).</summary>
     /// <exception cref="ArgumentNullException">The path is null or empty</exception>
     /// <exception cref="FileNotFoundException">The file does not exist</exception>
     /// <exception cref="NotSupportedException">The extension is not .json or .bin</exception>
-    /// <exception cref="InvalidDataException">The JSON is not an array of integers, a .bin file's length is not a multiple of 8 bytes, the file holds no codes, or a code is outside 0 to 65535</exception>
+    /// <exception cref="InvalidDataException">The JSON is not an array of integers, a .bin file's
+    /// length is not a multiple of 8 bytes, the file holds no codes, or a code is outside 0 to 65535</exception>
     /// <exception cref="IOException">The file could not be read</exception>
     public static long[] LoadReferenceCodes(string codesFilePath)
     {
@@ -844,7 +847,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         return codes;
     }
 
-    /// <summary>Saves reference codes to a .json or .bin file, in the formats that <see cref="LoadReferenceCodes"/> reads.</summary>
+    /// <summary>Saves reference codes to a .json or .bin file, in the formats that <see
+    /// cref="LoadReferenceCodes"/> reads.</summary>
     /// <exception cref="ArgumentNullException">The codes are null, or the path is null or empty</exception>
     /// <exception cref="NotSupportedException">The extension is not .json or .bin</exception>
     /// <exception cref="InvalidOperationException">The file could not be written</exception>
@@ -988,10 +992,8 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Releases the phonemizer and tokenizer, and the model and decoder when this instance created
-    /// them.
-    /// </summary>
+    /// <summary>Releases the phonemizer and tokenizer, and the model and decoder when this instance
+    /// created them.</summary>
     public void Dispose()
     {
         Dispose(true);

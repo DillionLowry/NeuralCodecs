@@ -5,9 +5,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.Encodec;
 
 /// <summary>
-/// Residual Vector Quantizer implementation that applies multiple quantization layers sequentially.
-/// Each layer quantizes the residual error from previous layers, allowing for better reconstruction
-/// quality through hierarchical/multi-scale quantization.
+/// Residual vector quantizer. Each layer quantizes the residual error of the previous layers.
 /// </summary>
 public class ResidualVectorQuantizer : Module<Tensor, int, (Tensor quantized, Tensor codes, Tensor loss)>
 {

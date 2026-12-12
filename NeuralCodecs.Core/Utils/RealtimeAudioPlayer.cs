@@ -2,36 +2,24 @@ using NAudio.Wave;
 
 namespace NeuralCodecs.Core.Utils;
 
-/// <summary>
-/// Specifies the audio output backend to use for playback.
-/// </summary>
+/// <summary>Specifies the audio output backend to use for playback.</summary>
 public enum AudioOutputType
 {
-    /// <summary>
-    /// WaveOut API (WinMM). Most compatible, higher latency (~100 ms typical).
-    /// </summary>
+    /// <summary>WaveOut API (WinMM). Most compatible, higher latency (~100 ms typical).</summary>
     WaveOut,
 
-    /// <summary>
-    /// WASAPI shared mode. Lower latency (~20-50 ms), available on Vista+. The audio engine may
-    /// resample if the device sample rate differs.
-    /// </summary>
+    /// <summary>WASAPI shared mode. Lower latency (~20-50 ms), available on Vista+. The audio
+    /// engine may resample if the device sample rate differs.</summary>
     WasapiShared,
 
-    /// <summary>
-    /// WASAPI exclusive mode. Lowest latency, but locks the device for exclusive use. The sample
-    /// rate must match the device's native rate or playback will fail.
-    /// </summary>
+    /// <summary>WASAPI exclusive mode. Lowest latency, but locks the device for exclusive use. The
+    /// sample rate must match the device's native rate or playback will fail.</summary>
     WasapiExclusive
 }
 
-/// <summary>
-/// Realtime audio player for streaming TTS output.
-/// </summary>
-/// <remarks>
-/// Accepts chunks as they arrive and plays them with low latency. Thread-safe, so audio can be fed
-/// from any thread. Windows only, using the WinMM and WASAPI output devices.
-/// </remarks>
+/// <summary>Realtime audio player for streaming TTS output.</summary>
+/// <remarks>Accepts chunks as they arrive and plays them with low latency. Thread-safe, so audio
+/// can be fed from any thread. Windows only, using the WinMM and WASAPI output devices.</remarks>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class RealtimeAudioPlayer : IDisposable
 {
@@ -49,34 +37,24 @@ public sealed class RealtimeAudioPlayer : IDisposable
     private volatile bool _finished;
     private TaskCompletionSource? _drainTcs;
 
-    /// <summary>
-    /// Fired when playback actually stops (buffer drained after <see cref="FinishAsync"/> or
-    /// explicit stop).
-    /// </summary>
+    /// <summary>Fired when playback actually stops (buffer drained after <see cref="FinishAsync"/>
+    /// or explicit stop).</summary>
     public event EventHandler? PlaybackStopped;
 
-    /// <summary>
-    /// Creates a realtime audio player for streaming TTS output.
-    /// </summary>
+    /// <summary>Creates a realtime audio player for streaming TTS output.</summary>
     /// <param name="sampleRate">Sample rate of the incoming audio, e.g. 24000 for many TTS models</param>
     /// <param name="channels">Channel count, 1 for mono or 2 for stereo. Default 1</param>
-    /// <param name="desiredLatencyMs">
-    /// Playback latency in milliseconds. Lower values reduce delay but risk glitches. Default 100
-    /// </param>
-    /// <param name="bufferDurationSeconds">
-    /// Maximum buffered audio in seconds. Default 30. When full, the oldest data is discarded
-    /// </param>
-    /// <param name="prefillDelay">
-    /// Wall-clock wait after the first sample before playback starts. Null means no wait
-    /// </param>
-    /// <param name="prefillBufferDuration">
-    /// Minimum buffered audio before playback starts, e.g. <c>TimeSpan.FromMilliseconds(500)</c>.
-    /// Null starts immediately
-    /// </param>
-    /// <param name="outputType">
-    /// Audio output backend. Default <see cref="AudioOutputType.WasapiShared"/> for lower latency.
-    /// Use <see cref="AudioOutputType.WaveOut"/> for maximum compatibility
-    /// </param>
+    /// <param name="desiredLatencyMs">Playback latency in milliseconds. Lower values reduce delay
+    /// but risk glitches. Default 100</param>
+    /// <param name="bufferDurationSeconds">Maximum buffered audio in seconds. Default 30. When
+    /// full, the oldest data is discarded</param>
+    /// <param name="prefillDelay">Wall-clock wait after the first sample before playback starts.
+    /// Null means no wait</param>
+    /// <param name="prefillBufferDuration">Minimum buffered audio before playback starts, e.g.
+    /// <c>TimeSpan.FromMilliseconds(500)</c>. Null starts immediately</param>
+    /// <param name="outputType">Audio output backend. Default <see
+    /// cref="AudioOutputType.WasapiShared"/> for lower latency. Use <see
+    /// cref="AudioOutputType.WaveOut"/> for maximum compatibility</param>
     public RealtimeAudioPlayer(
         int sampleRate = 24000,
         int channels = 1,
@@ -111,24 +89,16 @@ public sealed class RealtimeAudioPlayer : IDisposable
         _prefillSatisfied = (prefillDelay == null && prefillBufferDuration == null);
     }
 
-    /// <summary>
-    /// The audio output backend in use.
-    /// </summary>
+    /// <summary>The audio output backend in use.</summary>
     public AudioOutputType OutputType { get; }
 
-    /// <summary>
-    /// The WaveFormat being used for playback.
-    /// </summary>
+    /// <summary>The WaveFormat being used for playback.</summary>
     public WaveFormat WaveFormat => _waveFormat;
 
-    /// <summary>
-    /// The current playback state.
-    /// </summary>
+    /// <summary>The current playback state.</summary>
     public PlaybackState PlaybackState => _outputDevice.PlaybackState;
 
-    /// <summary>
-    /// Gets or sets the playback volume (0.0 to 1.0).
-    /// </summary>
+    /// <summary>Gets or sets the playback volume (0.0 to 1.0).</summary>
     public float Volume
     {
         get => _outputDevice.Volume;
@@ -140,25 +110,17 @@ public sealed class RealtimeAudioPlayer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Whether the prefill conditions have been met and playback has been (or can be) started.
-    /// </summary>
+    /// <summary>Whether the prefill conditions have been met and playback has been (or can be) started.</summary>
     public bool PrefillSatisfied => _prefillSatisfied;
 
-    /// <summary>
-    /// Amount of audio currently buffered.
-    /// </summary>
+    /// <summary>Amount of audio currently buffered.</summary>
     public TimeSpan BufferedDuration => _bufferedProvider.BufferedDuration;
 
-    /// <summary>
-    /// Number of buffered bytes waiting to be played.
-    /// </summary>
+    /// <summary>Number of buffered bytes waiting to be played.</summary>
     public int BufferedBytes => _bufferedProvider.BufferedBytes;
 
-    /// <summary>
-    /// Starts playback immediately, bypassing any prefill conditions. Also called implicitly by
-    /// <see cref="AddSamples(float[])"/> once prefill is satisfied.
-    /// </summary>
+    /// <summary>Starts playback immediately, bypassing any prefill conditions. Also called
+    /// implicitly by <see cref="AddSamples(float[])"/> once prefill is satisfied.</summary>
     public void Play()
     {
         ThrowIfDisposed();
@@ -169,9 +131,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Pauses playback. Buffered audio is preserved.
-    /// </summary>
+    /// <summary>Pauses playback. Buffered audio is preserved.</summary>
     public void Pause()
     {
         ThrowIfDisposed();
@@ -181,9 +141,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Resumes playback after a pause.
-    /// </summary>
+    /// <summary>Resumes playback after a pause.</summary>
     public void Resume()
     {
         ThrowIfDisposed();
@@ -193,9 +151,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Stops playback immediately and clears the buffer.
-    /// </summary>
+    /// <summary>Stops playback immediately and clears the buffer.</summary>
     public void Stop()
     {
         ThrowIfDisposed();
@@ -204,9 +160,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         CompleteDrain();
     }
 
-    /// <summary>
-    /// Feeds float samples to the player and starts playback if needed.
-    /// </summary>
+    /// <summary>Feeds float samples to the player and starts playback if needed.</summary>
     /// <param name="samples">Float samples in the range -1.0 to 1.0</param>
     public void AddSamples(float[] samples)
     {
@@ -220,9 +174,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         TryAutoStart();
     }
 
-    /// <summary>
-    /// Feeds a span of float samples to the player and starts playback if needed.
-    /// </summary>
+    /// <summary>Feeds a span of float samples to the player and starts playback if needed.</summary>
     /// <param name="samples">Float samples in the range -1.0 to 1.0</param>
     public void AddSamples(ReadOnlySpan<float> samples)
     {
@@ -236,9 +188,7 @@ public sealed class RealtimeAudioPlayer : IDisposable
         TryAutoStart();
     }
 
-    /// <summary>
-    /// Feeds raw IEEE float bytes to the player.
-    /// </summary>
+    /// <summary>Feeds raw IEEE float bytes to the player.</summary>
     /// <param name="buffer">Buffer containing IEEE float audio</param>
     /// <param name="offset">Offset into the buffer</param>
     /// <param name="count">Number of bytes to add</param>
@@ -252,13 +202,10 @@ public sealed class RealtimeAudioPlayer : IDisposable
         TryAutoStart();
     }
 
-    /// <summary>
-    /// Signals that no more audio will be added and waits until all buffered audio has been played.
-    /// </summary>
+    /// <summary>Signals that no more audio will be added and waits until all buffered audio has
+    /// been played.</summary>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>
-    /// A task that completes when all buffered audio has been played or playback is stopped.
-    /// </returns>
+    /// <returns>A task that completes when all buffered audio has been played or playback is stopped.</returns>
     public async Task FinishAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -303,20 +250,16 @@ public sealed class RealtimeAudioPlayer : IDisposable
         CompleteDrain();
     }
 
-    /// <summary>
-    /// Clears the playback buffer without stopping playback. Useful for cancelling queued audio
-    /// while keeping the player active.
-    /// </summary>
+    /// <summary>Clears the playback buffer without stopping playback. Useful for cancelling queued
+    /// audio while keeping the player active.</summary>
     public void ClearBuffer()
     {
         ThrowIfDisposed();
         _bufferedProvider.ClearBuffer();
     }
 
-    /// <summary>
-    /// Resets the player for reuse. Stops playback, clears the buffer, and resets the
-    /// finished/prefill state.
-    /// </summary>
+    /// <summary>Resets the player for reuse. Stops playback, clears the buffer, and resets the
+    /// finished/prefill state.</summary>
     public void Reset()
     {
         ThrowIfDisposed();
@@ -361,10 +304,8 @@ public sealed class RealtimeAudioPlayer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Attempts to auto-start playback, respecting prefill conditions. Called after every
-    /// AddSamples invocation.
-    /// </summary>
+    /// <summary>Attempts to auto-start playback, respecting prefill conditions. Called after every
+    /// AddSamples invocation.</summary>
     private void TryAutoStart()
     {
         if (_outputDevice.PlaybackState == PlaybackState.Playing)

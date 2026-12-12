@@ -1,9 +1,8 @@
-using NeuralCodecs.Core.Exceptions;
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 using NeuralCodecs.Onnx.Text;
@@ -12,24 +11,15 @@ using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design, automatic
-/// voice selection, batching, and long-text chunking.
-/// </summary>
-/// <remarks>
-/// Safe for concurrent use. Calls share the inference sessions but keep their own inputs, buffers,
-/// run options and random number generator. <see cref="Dispose"/> waits for running calls. Calls
-/// that start after it throw <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design,
+/// automatic voice selection, batching, and long-text chunking.</summary>
+/// <remarks>Safe for concurrent use. <see cref="Dispose"/> waits for running calls.</remarks>
 public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 {
-    /// <summary>
-    /// Sample rate of the generated audio, in Hz.
-    /// </summary>
+    /// <summary>Sample rate of the generated audio, in Hz.</summary>
     public const int OutputSampleRate = HiggsAudioCodec.SampleRate;
-    /// <summary>
-    /// File name of the main model graph in the model directory.
-    /// </summary>
+
+    /// <summary>File name of the main model graph in the model directory.</summary>
     public const string CoreFileName = "omnivoice_core.onnx";
 
     private const int NumCodebooks = 8;
@@ -53,10 +43,12 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     private readonly LifetimeGuard _lifetime = new(typeof(OmniVoiceTts));
 
     /// <summary>Loads OmniVoice from its export and core directories.</summary>
-    /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer. It can also hold the bidirectional core.</param>
-    /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to <paramref name="modelDirectory"/> when it
-    /// contains the core, otherwise to "{modelDirectory}-Bidirectional".</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
+    /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.
+    /// It can also hold the bidirectional core.</param>
+    /// <param name="coreDirectory">Directory containing the bidirectional core. Defaults to
+    /// <paramref name="modelDirectory"/> when it contains the core, otherwise to "{modelDirectory}-Bidirectional".</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
     /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
     public OmniVoiceTts(
@@ -105,19 +97,15 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
     /// <inheritdoc/>
     public int SampleRate => OutputSampleRate;
-    /// <summary>
-    /// Language ids that <see cref="OmniVoiceGenerationOptions.Language"/> accepts.
-    /// </summary>
+
+    /// <summary>Language ids that <see cref="OmniVoiceGenerationOptions.Language"/> accepts.</summary>
     public IReadOnlySet<string> SupportedLanguageIds => _languages.LanguageIds;
-    /// <summary>
-    /// Language names that <see cref="OmniVoiceGenerationOptions.Language"/> accepts.
-    /// </summary>
+
+    /// <summary>Language names that <see cref="OmniVoiceGenerationOptions.Language"/> accepts.</summary>
     public IReadOnlyCollection<string> SupportedLanguageNames => _languages.LanguageNames;
 
-    /// <summary>
-    /// Default generation settings of this model. Unset values in the options passed to a
-    /// generation method are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.</summary>
     public OmniVoiceGenerationOptions DefaultOptions => OmniVoiceGenerationOptions.ModelDefaults;
 
     private OmniVoiceGenerationOptions Resolve(OmniVoiceGenerationOptions? options)
@@ -130,9 +118,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     private static Random CreateRandom(OmniVoiceGenerationOptions options) =>
         options.Seed is { } seed ? new Random(seed) : Random.Shared;
 
-    /// <summary>
-    /// Generates one utterance. Long text is split and cross-faded internally.
-    /// </summary>
+    /// <summary>Generates one utterance. Long text is split and cross-faded internally.</summary>
     /// <exception cref="ArgumentException">The text is empty, or the voice design instruction is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public AudioResult Generate(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -144,14 +130,10 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return new(GenerateTask(task, merged, CreateRandom(merged), cancellationToken).Audio[0], SampleRate);
     }
 
-    /// <summary>
-    /// Streams one result per sentence group. OmniVoice decodes whole utterances iteratively, so
-    /// each group is generated separately with the same voice settings. As in the long-text path of
-    /// <see cref="Generate"/>, <see cref="OmniVoiceGenerationOptions.Duration"/> sets one speech rate
-    /// for the whole text, so the groups together last about that long. Without a
-    /// <see cref="OmniVoiceGenerationOptions.Voice"/>, the first group's speech is the voice reference
-    /// for the later groups, which keeps the voice consistent.
-    /// </summary>
+    /// <summary>Streams one result per sentence group, since OmniVoice decodes whole utterances.
+    /// <see cref="OmniVoiceGenerationOptions.Duration"/> sets one rate for the whole text. Without
+    /// a <see cref="OmniVoiceGenerationOptions.Voice"/>, later groups clone the first to keep the
+    /// voice consistent.</summary>
     /// <exception cref="ArgumentException">The text is empty, or the voice design instruction is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range.</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -182,9 +164,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     // This size covers about one or two sentences and keeps the first chunk's latency low.
     private const int StreamChunkCharacters = 300;
 
-    /// <summary>
-    /// State shared by the groups of one stream. The groups run one after another.
-    /// </summary>
+    /// <summary>State shared by the groups of one stream. The groups run one after another.</summary>
     private sealed class StreamVoice
     {
         public required Random Random { get; init; }
@@ -193,10 +173,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         public (long[,] Codes, string Text)? Reference { get; set; }
     }
 
-    /// <summary>
-    /// The speech rate that makes <paramref name="text"/> last <paramref name="seconds"/>, computed
-    /// as <see cref="Preprocess"/> does for a fixed duration.
-    /// </summary>
+    /// <summary>The speech rate that makes <paramref name="text"/> last <paramref name="seconds"/>,
+    /// computed as <see cref="Preprocess"/> does for a fixed duration.</summary>
     private double SpeedForDuration(string text, OmniVoiceClonePrompt? prompt, double seconds)
     {
         var estimate = EstimateTargetTokens(text, prompt?.RefText, prompt?.RefAudioTokens.GetLength(1), 1.0);
@@ -210,9 +188,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var request = new OmniVoiceRequest(chunk) { Duration = stream.Duration, Speed = stream.Speed };
         var task = Preprocess([request], options with { Duration = null, Speed = null });
 
-        // Later groups clone the first one, with its text as the transcript, as GenerateChunked
-        // does. The output keeps the peak normalization of a request without a reference. The
-        // first group already used the stream's speed, so its rate carries over unchanged.
+        // Later groups clone the first, as GenerateChunked does. They keep the peak normalization
+        // of a request without a reference, and the stream's speed is already in the first group's rate.
         if (stream.Reference is { } reference)
         {
             task.RefAudioTokens[0] = reference.Codes;
@@ -228,17 +205,15 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return audio[0];
     }
 
-    /// <summary>
-    /// Generates a batch and returns one 24 kHz result per request. The requests share the
+    /// <summary>Generates a batch and returns one 24 kHz result per request. The requests share the
     /// decoding settings of <paramref name="options"/>, and each request's voice and pacing
-    /// override the ones in <paramref name="options"/>.
-    /// </summary>
+    /// override the ones in <paramref name="options"/>.</summary>
     /// <param name="requests">Texts and per-item voice settings.</param>
     /// <param name="options">Shared settings. Null uses the defaults.</param>
-    /// <param name="cancellationToken">
-    /// Checked between decoding steps and chunks. A cancellation during a model run stops the run.
-    /// </param>
-    /// <exception cref="ArgumentException">There are no requests, a text is empty, or a voice design instruction is invalid.</exception>
+    /// <param name="cancellationToken">Checked between decoding steps and chunks. A cancellation
+    /// during a model run stops the run.</param>
+    /// <exception cref="ArgumentException">There are no requests, a text is empty, or a voice
+    /// design instruction is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option, duration or speed is out of range.</exception>
     public IReadOnlyList<AudioResult> GenerateBatch(
         IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -251,11 +226,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             .Select(audio => new AudioResult(audio, SampleRate))];
     }
 
-    /// <summary>
-    /// Generates every item of a prepared task. Also returns, for each item, the codes and text of
-    /// its first generated chunk (the whole item when it was not split), which a stream uses as the
-    /// voice reference for its later groups.
-    /// </summary>
+    /// <summary>Generates every item of a task and returns each item's first chunk codes and text,
+    /// which streams use as the voice reference.</summary>
     private (List<float[]> Audio, List<(long[,] Codes, string Text)> Voices) GenerateTask(
         GenerationTask task, OmniVoiceGenerationOptions config, Random random, CancellationToken cancellationToken)
     {
@@ -296,15 +268,12 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return (audio, [.. voices]);
     }
 
-    /// <summary>
-    /// Runs iterative decoding for one text without splitting it and returns codes shaped
-    /// (codebooks, frames). The language and voice come from <paramref name="options"/>.
-    /// </summary>
+    /// <summary>Runs iterative decoding for one text without splitting it and returns codes shaped
+    /// (codebooks, frames). The language and voice come from <paramref name="options"/>.</summary>
     /// <param name="text">Text to speak.</param>
     /// <param name="options">Settings. Null uses the defaults.</param>
-    /// <param name="cancellationToken">
-    /// Checked between decoding steps. A cancellation during a model run stops the run.
-    /// </param>
+    /// <param name="cancellationToken">Checked between decoding steps. A cancellation during a
+    /// model run stops the run.</param>
     public long[,] DecodeTokens(
         string text,
         OmniVoiceGenerationOptions? options = null,
@@ -316,18 +285,14 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return GenerateIterative(task, merged, CreateRandom(merged), cancellationToken)[0];
     }
 
-    /// <summary>
-    /// Creates a reusable voice from a WAV file.
-    /// </summary>
+    /// <summary>Creates a reusable voice from a WAV file.</summary>
     public OmniVoiceClonePrompt CreateVoice(string wavPath, string? refText = null, bool preprocessPrompt = true)
     {
         using var lifetime = _lifetime.Enter();
         return CreateVoice(AudioFile.ReadWavMono(wavPath, OutputSampleRate), refText, preprocessPrompt);
     }
 
-    /// <summary>
-    /// Creates a reusable voice from 24 kHz mono audio.
-    /// </summary>
+    /// <summary>Creates a reusable voice from 24 kHz mono audio.</summary>
     public OmniVoiceClonePrompt CreateVoice(float[] waveform, string? refText = null, bool preprocessPrompt = true)
     {
         using var lifetime = _lifetime.Enter();
@@ -393,9 +358,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return new OmniVoiceClonePrompt { RefAudioTokens = tokens, RefText = refText, RefRms = refRms };
     }
 
-    /// <summary>
-    /// Waits for running calls, then releases the model session and the audio codec.
-    /// </summary>
+    /// <summary>Waits for running calls, then releases the model session and the audio codec.</summary>
     public void Dispose()
     {
         if (!_lifetime.TryDispose())
@@ -404,9 +367,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         _codec.Dispose();
     }
 
-    /// <summary>
-    /// Returns how many codebook positions are unmasked at each decoding step.
-    /// </summary>
+    /// <summary>Returns how many codebook positions are unmasked at each decoding step.</summary>
     internal static int[] BuildSchedule(int totalMask, int numStep, double tShift)
     {
         var timesteps = GetTimeSteps(numStep, tShift);
@@ -456,10 +417,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Whether <paramref name="name"/> is a tensor of this element type and rank whose listed axes
-    /// have the given size or are dynamic.
-    /// </summary>
+    /// <summary>Whether <paramref name="name"/> is a tensor of this element type and rank whose
+    /// listed axes have the given size or are dynamic.</summary>
     private static bool HasTensor(IReadOnlyDictionary<string, NodeMetadata> metadata, string name, Type elementType, int rank,
         params (int Axis, int Size)[] fixedAxes)
     {
@@ -473,10 +432,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return true;
     }
 
-    /// <summary>
-    /// Resolves each request against <paramref name="options"/> (merged options) and estimates the
-    /// output lengths.
-    /// </summary>
+    /// <summary>Resolves each request against <paramref name="options"/> (merged options) and
+    /// estimates the output lengths.</summary>
     private GenerationTask Preprocess(IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions options)
     {
         if (requests.Count == 0 || requests.Any(request => request is null || string.IsNullOrWhiteSpace(request.Text)))
@@ -553,11 +510,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         };
     }
 
-    /// <summary>
-    /// The voice of each request: its own <see cref="OmniVoiceRequest.Voice"/>, a prompt created
-    /// from its <see cref="OmniVoiceRequest.RefAudioPath"/>, or the voice of the options. A path and
-    /// transcript used by several requests is encoded once.
-    /// </summary>
+    /// <summary>The voice of each request: its own <see cref="OmniVoiceRequest.Voice"/>, a prompt
+    /// created from its <see cref="OmniVoiceRequest.RefAudioPath"/>, or the voice of the options. A
+    /// path and transcript used by several requests is encoded once.</summary>
     private List<OmniVoiceClonePrompt?> ResolvePrompts(IReadOnlyList<OmniVoiceRequest> requests, OmniVoiceGenerationOptions options)
     {
         var created = new Dictionary<(string Path, string? Text), OmniVoiceClonePrompt>();
@@ -790,19 +745,15 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// One batch item's rows and target span in the core's logits. <c>UnconditionalRow</c> is -1
-    /// when guidance is off and the unconditional rows are not run.
-    /// </summary>
+    /// <summary>One batch item's rows and target span in the core's logits. <c>UnconditionalRow</c>
+    /// is -1 when guidance is off and the unconditional rows are not run.</summary>
     private readonly record struct PredictionItem(int Index, int UnconditionalRow, int Offset, int TargetLength)
     {
         public int Positions => NumCodebooks * TargetLength;
     }
 
-    /// <summary>
-    /// Predicts the most likely token at every position of the active items. Greedy prediction
-    /// draws no random numbers, so all positions of all items run in one parallel loop.
-    /// </summary>
+    /// <summary>Predicts the most likely token at every position of the active items. Greedy
+    /// prediction draws no random numbers, so all positions of all items run in one parallel loop.</summary>
     private static void PredictGreedy(
         float[] logits,
         PredictionItem[] active,
@@ -838,11 +789,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         });
     }
 
-    /// <summary>
-    /// Samples a token at every position of one item. The log probabilities and top classes of
-    /// each position draw no random numbers, so they are computed in parallel. The noise is then
-    /// drawn in position order to stay reproducible.
-    /// </summary>
+    /// <summary>Samples a token at every position of one item. Probabilities are computed in
+    /// parallel, then noise is drawn in position order for reproducibility.</summary>
     private static void PredictSampled(
         float[] logits,
         PredictionItem item,
@@ -932,10 +880,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         public TopSelector Selector => _selector ??= new TopSelector();
     }
 
-    /// <summary>
-    /// The top classes of every position of one item and their log probabilities, reused across
-    /// items and steps. Position p uses entries [p * ClassTopCount, (p + 1) * ClassTopCount).
-    /// </summary>
+    /// <summary>The top classes of every position of one item and their log probabilities, reused
+    /// across items and steps. Position p uses entries [p * ClassTopCount, (p + 1) * ClassTopCount).</summary>
     private sealed class ClassSampling
     {
         private int[] _ids = [];
@@ -955,10 +901,9 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
     private static readonly int ClassTopCount = (int)Math.Ceiling(TopKRatio * AudioVocabSize);
 
-    /// <summary>
-    /// Adds Gumbel noise to the top 10% of tokens, given in descending order of log probability with ties
-    /// to the lower id, and returns the token with the highest noisy score. <paramref name="logProbs"/> holds the log probability of each entry of <paramref name="order"/>.
-    /// </summary>
+    /// <summary>Adds Gumbel noise to the top 10% of tokens, given in descending order of log
+    /// probability with ties to the lower id, and returns the token with the highest noisy score.
+    /// <paramref name="logProbs"/> holds the log probability of each entry of <paramref name="order"/>.</summary>
     private static int SampleClass(ReadOnlySpan<int> order, ReadOnlySpan<float> logProbs, float temperature, Random random)
     {
         var bestIndex = order[0];
@@ -972,11 +917,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return bestIndex;
     }
 
-    /// <summary>
-    /// Finds the indices of the largest values with a bounded heap, in O(n log k) instead of a full
-    /// sort. The result is the same as the first k of a descending sort that breaks ties by the
-    /// lower index.
-    /// </summary>
+    /// <summary>Finds the indices of the largest values in O(n log k), with ties going to the lower index.</summary>
     private sealed class TopSelector
     {
         // Orders the worst candidate first: a lower value, or an equal value at a higher index.
@@ -989,10 +930,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
 
         private readonly PriorityQueue<int, (float Value, int Index)> _heap = new(WorstFirst);
 
-        /// <summary>
-        /// Writes the indices of the <paramref name="count"/> largest values to
-        /// <paramref name="result"/>, largest first, and returns how many were written.
-        /// </summary>
+        /// <summary>Writes the indices of the <paramref name="count"/> largest values to <paramref
+        /// name="result"/>, largest first, and returns how many were written.</summary>
         public int Select(ReadOnlySpan<float> values, int count, Span<int> result)
         {
             count = Math.Min(count, values.Length);
@@ -1021,7 +960,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return -MathF.Log(-MathF.Log(uniform + 1e-10f) + 1e-10f);
     }
 
-    /// <summary>Writes the log softmax of <paramref name="input"/> to <paramref name="output"/>, which may be the same span.</summary>
+    /// <summary>Writes the log softmax of <paramref name="input"/> to <paramref name="output"/>,
+    /// which may be the same span.</summary>
     private static void LogSoftmax(ReadOnlySpan<float> input, Span<float> output, Span<float> scratch)
     {
         var max = TensorPrimitives.Max(input);
@@ -1042,10 +982,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         return best;
     }
 
-    /// <summary>
-    /// Splits each item's text into chunks and generates them in turn. Returns the codes and the
-    /// text of every chunk per item.
-    /// </summary>
+    /// <summary>Splits each item's text into chunks and generates them in turn. Returns the codes
+    /// and the text of every chunk per item.</summary>
     private (List<List<long[,]>> Codes, List<List<string>> Texts) GenerateChunked(
         GenerationTask task, OmniVoiceGenerationOptions config, Random random, CancellationToken cancellationToken)
     {
@@ -1068,9 +1006,8 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
         var results = Enumerable.Range(0, batch).Select(_ => new List<long[,]>()).ToList();
         var maxChunks = allChunks.Max(chunks => chunks.Count);
 
-        // A chunk that clones the item's first chunk takes its speech rate from that chunk, which
-        // already used the item's speed, so the speed is not applied again. Upstream applies it
-        // twice, making Speed 1.5 about 2.25 and shortening a fixed Duration.
+        // A chunk cloning the item's first chunk inherits its speed, so speed is not applied again.
+        // Upstream applies it twice, making Speed 1.5 about 2.25.
         void RunBatch(List<int> indices, List<string> texts, List<long[,]?> refAudio, List<string?> refTexts, bool referenceIsGenerated = false)
         {
             var targetLens = indices

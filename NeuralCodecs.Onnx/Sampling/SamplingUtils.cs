@@ -5,9 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Sampling
 {
-    /// <summary>
-    /// Sampling utilities for token selection including softmax, top-k, top-p filtering.
-    /// </summary>
+    /// <summary>Sampling utilities for token selection including softmax, top-k, top-p filtering.</summary>
     internal static class SamplingUtils
     {
         /// <summary>Computes softmax in place over the logits of each batch row.</summary>
@@ -52,8 +50,10 @@ namespace NeuralCodecs.Onnx.Sampling
         /// <param name="V">Vocabulary size</param>
         /// <param name="tokenHist">Flat token history [B*T]</param>
         /// <param name="T">History length per batch row</param>
-        /// <param name="penalty">Repetition penalty, where values above 1 reduce repeats. Exactly 1 is a no-op</param>
-        /// <remarks>Each distinct token in a row's history is penalized once, however often it repeats. Tokens outside [0, V) are ignored.</remarks>
+        /// <param name="penalty">Repetition penalty, where values above 1 reduce repeats. Exactly 1
+        /// is a no-op</param>
+        /// <remarks>Each distinct token in a row's history is penalized once, however often it
+        /// repeats. Tokens outside [0, V) are ignored.</remarks>
         public static void ApplyRepetitionPenalty(
             Span<float> logits, int B, int V,
             ReadOnlySpan<long> tokenHist, int T,
@@ -93,12 +93,14 @@ namespace NeuralCodecs.Onnx.Sampling
             }
         }
 
-        /// <summary>Applies top-k, then top-p, filtering to each row. Filtered logits are set to negative infinity.</summary>
+        /// <summary>Applies top-k, then top-p, filtering to each row. Filtered logits are set to
+        /// negative infinity.</summary>
         /// <param name="logits">Flat logits array [B*V], modified in place</param>
         /// <param name="B">Batch size</param>
         /// <param name="V">Vocabulary size</param>
         /// <param name="topK">Top-k value, 0 to disable. Ties at the k-th value are kept</param>
-        /// <param name="topP">Top-p (nucleus) value, 1.0 to disable. Keeps the most likely tokens up to and including the one that brings their total probability to <paramref name="topP"/></param>
+        /// <param name="topP">Top-p (nucleus) value, 1.0 to disable. Keeps the most likely tokens
+        /// up to and including the one that brings their total probability to <paramref name="topP"/></param>
         /// <param name="scratch">Pre-allocated scratch buffers for filtering</param>
         public static void TopKTopPFilterInPlace(
             Span<float> logits, int B, int V,
@@ -113,11 +115,9 @@ namespace NeuralCodecs.Onnx.Sampling
             }
         }
 
-        /// <summary>
-        /// Samples the next token for each batch row. Result is written into
-        /// <paramref name="scratch"/>.TokenResult (pre-allocated, no per-call heap alloc).
-        /// Callers must not hold the returned span across another call on the same scratch.
-        /// </summary>
+        /// <summary>Samples the next token for each batch row. Result is written into <paramref
+        /// name="scratch"/>.TokenResult (pre-allocated, no per-call heap alloc). Callers must not
+        /// hold the returned span across another call on the same scratch.</summary>
         public static long[] SampleNextToken(
             OrtValue logitsOrt,
             int B, int S, int V,
@@ -186,10 +186,8 @@ namespace NeuralCodecs.Onnx.Sampling
             return result;
         }
 
-        /// <summary>
-        /// Samples the next token of one row with its own settings, history and random source. The
-        /// math matches <see cref="SampleNextToken"/> for that row.
-        /// </summary>
+        /// <summary>Samples the next token of one row with its own settings, history and random
+        /// source. The math matches <see cref="SampleNextToken"/> for that row.</summary>
         internal static int SampleSingle(
             ReadOnlySpan<float> logits,
             ReadOnlySpan<long> history,

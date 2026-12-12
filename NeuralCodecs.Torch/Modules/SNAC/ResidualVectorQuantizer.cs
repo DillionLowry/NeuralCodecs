@@ -5,9 +5,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.SNAC;
 
 /// <summary>
-/// Implements Residual Vector Quantization (RVQ) for neural compression.
-/// RVQ uses multiple codebooks to progressively quantize input vectors,
-/// with each stage operating on the residual from previous stages.
+/// Residual Vector Quantization (RVQ). Each codebook quantizes the residual of the previous stages.
 /// </summary>
 public class ResidualVectorQuantizer : Module<Tensor, (Tensor zQ, List<Tensor> codes)>
 {

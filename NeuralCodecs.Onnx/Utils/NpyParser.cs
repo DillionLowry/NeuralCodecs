@@ -4,16 +4,13 @@ using System.Text;
 namespace NeuralCodecs.Onnx.Utils;
 
 /// <summary>
-/// Parses NumPy .npy float arrays (float32 or float64, either byte order, C or Fortran order) into
-/// row-major float32 data.
-/// </summary>
+/// Parses NumPy .npy float arrays (float32 or float64, either byte order, C or Fortran
+/// order) into row-major float32 data.</summary>
 internal static class NpyParser
 {
     private static ReadOnlySpan<byte> Magic => [0x93, (byte)'N', (byte)'U', (byte)'M', (byte)'P', (byte)'Y'];
 
-    /// <summary>
-    /// Parses an .npy file. A scalar array returns an empty shape and one element.
-    /// </summary>
+    /// <summary>Parses an .npy file. A scalar array returns an empty shape and one element.</summary>
     /// <exception cref="InvalidDataException">The bytes are not a well-formed .npy file.</exception>
     /// <exception cref="NotSupportedException">The dtype is not float32 or float64.</exception>
     public static (int[] Shape, float[] Data) Parse(ReadOnlySpan<byte> bytes)

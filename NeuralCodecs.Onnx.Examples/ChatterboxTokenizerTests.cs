@@ -4,8 +4,7 @@ using NeuralCodecs.Onnx.Models;
 namespace NeuralCodecs.Onnx.Tests;
 
 /// <summary>
-/// Comprehensive tests for ChatterboxTokenizer to validate compatibility with the original model.
-/// These tests compare our implementation against expected behavior from the Python reference.
+/// Checks that ChatterboxTokenizer matches the behavior of the Python reference.
 /// </summary>
 public class ChatterboxTokenizerTests
 {
@@ -13,7 +12,7 @@ public class ChatterboxTokenizerTests
     private static readonly string TokenizerPath = ExampleSettings.Current.Chatterbox.TokenizerPath;
 
     /// <summary>
-    /// Runs all tokenizer tests and provides comprehensive comparison results.
+    /// Runs all tokenizer tests and reports the comparison results.
     /// </summary>
     public static async Task RunAllTests()
     {

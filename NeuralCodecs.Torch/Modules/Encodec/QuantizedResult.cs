@@ -3,8 +3,7 @@ using static TorchSharp.torch;
 namespace NeuralCodecs.Torch.Modules.Encodec;
 
 /// <summary>
-/// Represents the result of audio quantization in the Encodec neural codec,
-/// containing the quantized audio data, codebook indices, bandwidth metrics and optional penalties.
+/// The result of Encodec quantization: quantized audio, codebook indices, bandwidth and optional penalties.
 /// </summary>
 public record QuantizedResult
 {
@@ -33,8 +32,7 @@ public record QuantizedResult
     public Tensor? Penalty { get; init; }
 
     /// <summary>
-    /// Gets a dictionary of additional metrics computed during quantization.
-    /// May include codebook usage statistics, perplexity measures, or other diagnostic information.
+    /// Additional quantization metrics, such as codebook usage or perplexity.
     /// </summary>
     public Dictionary<string, object> Metrics { get; init; } = new();
 }

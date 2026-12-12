@@ -3,24 +3,19 @@ using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Core.Audio;
 
-/// <summary>
-/// Sample-rate conversion for mono and interleaved multichannel audio.
-/// </summary>
+/// <summary>Sample-rate conversion for mono and interleaved multichannel audio.</summary>
 public static class AudioResampler
 {
     private const int LowpassFilterWidth = 6;
     private const double Rolloff = 0.99;
 
-    /// <summary>
-    /// Resamples with a windowed-sinc filter matching the <c>torchaudio.functional.resample</c>
-    /// defaults (sinc_interp_hann, lowpass_filter_width 6, rolloff 0.99).
-    /// </summary>
+    /// <summary>Resamples with a windowed-sinc filter matching the
+    /// <c>torchaudio.functional.resample</c> defaults (sinc_interp_hann, lowpass_filter_width 6,
+    /// rolloff 0.99).</summary>
     /// <param name="input">Mono samples</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz</param>
     /// <param name="targetRate">Output sample rate in Hz</param>
-    /// <returns>
-    /// Resampled audio, or <paramref name="input"/> itself when the rates match or it is empty
-    /// </returns>
+    /// <returns>Resampled audio, or <paramref name="input"/> itself when the rates match or it is empty</returns>
     public static float[] Resample(float[] input, int sourceRate, int targetRate)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -81,18 +76,14 @@ public static class AudioResampler
         return output;
     }
 
-    /// <summary>
-    /// Resamples interleaved multichannel audio one channel at a time using <see
-    /// cref="Resample(float[], int, int)"/>.
-    /// </summary>
+    /// <summary>Resamples interleaved multichannel audio one channel at a time using <see
+    /// cref="Resample(float[], int, int)"/>.</summary>
     /// <param name="input">Interleaved samples. Length must be a multiple of <paramref name="channels"/></param>
     /// <param name="channels">Interleaved channel count</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz</param>
     /// <param name="targetRate">Output sample rate in Hz</param>
-    /// <returns>
-    /// Resampled interleaved audio, or <paramref name="input"/> itself when the rates match or it
-    /// is empty
-    /// </returns>
+    /// <returns>Resampled interleaved audio, or <paramref name="input"/> itself when the rates
+    /// match or it is empty</returns>
     public static float[] Resample(float[] input, int channels, int sourceRate, int targetRate)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -126,10 +117,8 @@ public static class AudioResampler
         return output!;
     }
 
-    /// <summary>
-    /// Resamples with linear interpolation and no low-pass filter, so downsampling can alias. Use
-    /// <see cref="Resample(float[], int, int)"/> unless that is acceptable.
-    /// </summary>
+    /// <summary>Resamples with linear interpolation and no low-pass filter, so downsampling can
+    /// alias. Use <see cref="Resample(float[], int, int)"/> unless that is acceptable.</summary>
     /// <param name="input">Mono samples</param>
     /// <param name="sourceRate">Sample rate of <paramref name="input"/> in Hz</param>
     /// <param name="targetRate">Output sample rate in Hz</param>

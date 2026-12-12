@@ -5,10 +5,8 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Converts Maya1 audio tokens to SNAC codes. Tokens come in groups of 7 and are redistributed
-/// across SNAC's 3 layers.
-/// </summary>
+/// <summary>Converts Maya1 audio tokens to SNAC codes. Tokens come in groups of 7 and are
+/// redistributed across SNAC's 3 layers.</summary>
 internal static class Maya1TokenConverter
 {
     public const int CODE_TOKEN_OFFSET = 128266;
@@ -114,8 +112,8 @@ internal static class Maya1TokenConverter
         int numFrames,
         int tokensToUse)
     {
-        // OrtValues pin these arrays for their lifetime, so they are allocated at exact size and not
-        // rented from a pool.
+        // OrtValues pin these arrays for their lifetime, so they are allocated at exact size and
+        // not rented from a pool.
         long[] codes0 = new long[numFrames];
         long[] codes1 = new long[numFrames * 2];
         long[] codes2 = new long[numFrames * 4];
@@ -142,10 +140,9 @@ internal static class Maya1TokenConverter
         return new ReadOnlyCollection<OrtValue>(SnacFrames.CreateOrtValues(codes0, codes1, codes2, numFrames));
     }
 
-    /// <summary>
-    /// SNAC code of an audio token, computed as the offset from <see cref="CODE_TOKEN_OFFSET"/> modulo
-    /// the codebook size. This matches the reference, so any token in the SNAC range maps to a valid code.
-    /// </summary>
+    /// <summary>SNAC code of an audio token, computed as the offset from <see
+    /// cref="CODE_TOKEN_OFFSET"/> modulo the codebook size. This matches the reference, so any
+    /// token in the SNAC range maps to a valid code.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static long ToCode(long token) => (token - CODE_TOKEN_OFFSET) % CODEBOOK_SIZE;
 

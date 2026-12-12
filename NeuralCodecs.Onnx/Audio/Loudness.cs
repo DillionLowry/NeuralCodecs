@@ -1,6 +1,6 @@
 namespace NeuralCodecs.Onnx.Audio;
 
-/// <summary>Integrated loudness of mono audio per ITU-R BS.1770-4, computed as pyloudnorm's <c>Meter</c> does. Uses K-weighting (a 1.5 kHz high shelf and a 38 Hz high pass), 400 ms blocks with 75% overlap, an absolute gate at -70 LUFS, and a relative gate 10 LU below the ungated level.</summary>
+/// <summary>Integrated loudness of mono audio per ITU-R BS.1770-4, matching pyloudnorm's <c>Meter</c>.</summary>
 internal static class Loudness
 {
     private const double BlockSeconds = 0.4;
@@ -8,7 +8,8 @@ internal static class Loudness
     private const double AbsoluteGate = -70.0;
     private const double RelativeGate = -10.0;
 
-    /// <summary>Measures integrated loudness in LUFS. Returns negative infinity for audio shorter than one 400 ms block or quieter than the absolute gate.</summary>
+    /// <summary>Measures integrated loudness in LUFS. Returns negative infinity for audio shorter
+    /// than one 400 ms block or quieter than the absolute gate.</summary>
     /// <param name="samples">Mono samples</param>
     /// <param name="sampleRate">Sample rate in Hz</param>
     public static double IntegratedLoudness(ReadOnlySpan<float> samples, int sampleRate)
@@ -44,7 +45,8 @@ internal static class Loudness
         return gated.Length == 0 ? double.NegativeInfinity : ToLufs(gated.Average());
     }
 
-    /// <summary>Scales audio in place so its integrated loudness is <paramref name="targetLufs"/>. Audio whose loudness cannot be measured, such as audio that is too short or silent, is left unchanged.</summary>
+    /// <summary>Scales audio in place to <paramref name="targetLufs"/>. Too short or silent audio
+    /// is left unchanged.</summary>
     /// <param name="samples">Mono samples, scaled in place</param>
     /// <param name="sampleRate">Sample rate in Hz</param>
     /// <param name="targetLufs">Target integrated loudness in LUFS</param>
@@ -75,9 +77,7 @@ internal static class Loudness
         return output;
     }
 
-    /// <summary>
-    /// RBJ cookbook biquad, normalized by a0, as pyloudnorm's <c>IIRfilter</c> builds it.
-    /// </summary>
+    /// <summary>RBJ cookbook biquad, normalized by a0, as pyloudnorm's <c>IIRfilter</c> builds it.</summary>
     private readonly record struct Biquad(double B0, double B1, double B2, double A1, double A2)
     {
         public static Biquad HighShelf(int sampleRate, double gainDb, double q, double frequency)
@@ -112,9 +112,7 @@ internal static class Loudness
             return new Biquad(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0);
         }
 
-        /// <summary>
-        /// Direct form I, in place, starting from zero state (scipy's <c>lfilter</c>).
-        /// </summary>
+        /// <summary>Direct form I, in place, starting from zero state (scipy's <c>lfilter</c>).</summary>
         public void Process(Span<double> x)
         {
             double x1 = 0, x2 = 0, y1 = 0, y2 = 0;

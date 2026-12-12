@@ -5,8 +5,8 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.SNAC;
 
 /// <summary>
-/// Implements an encoder block for audio processing that progressively increases the receptive field
-/// through dilated convolutions and downsamples the signal through strided convolution.
+/// Encoder block that widens the receptive field with dilated convolutions and downsamples with a strided
+/// convolution.
 /// </summary>
 /// <remarks> SNAC adds an optional input dimension parameter and groups to the original DAC implementation
 /// </remarks>

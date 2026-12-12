@@ -7,13 +7,20 @@ using System.Globalization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Runs the Qwen3 code predictor graph, <c>code_predictor.onnx</c>. It predicts and samples the residual codes of one frame per row in a single call, and returns the next talker input embedding of each row.</summary>
-/// <remarks>The graph samples the same way as <see cref="Sampling.SamplingUtils.SampleNextToken"/> without penalties, using uniforms drawn here from each row's <see cref="Random"/>. Uniforms are drawn only when the row samples, like the host sampler. Each row has its own sampling settings. On CUDA the session replays a captured CUDA graph per batch size, which needs every input and output in fixed GPU buffers. Inputs are copied into them with <see cref="OrtDeviceCopy"/>. Without that, or on CPU, the graph runs with host tensors. Buffers only grow, like those of <see cref="Qwen3StaticTalker"/>.</remarks>
+/// <summary>Runs <c>code_predictor.onnx</c>, which samples the residual codes of one frame per row
+/// and returns each row's next talker input embedding.</summary>
+/// <remarks>Sampling matches <see cref="Sampling.SamplingUtils.SampleNextToken"/> without
+/// penalties, with per-row settings and uniforms drawn from each row's <see cref="Random"/> only
+/// when the row samples. On CUDA, inputs are copied into fixed GPU buffers with <see
+/// cref="OrtDeviceCopy"/> and a CUDA graph is replayed per batch size. Otherwise the graph uses
+/// host tensors. Buffers only grow.</remarks>
 internal sealed class Qwen3CodePredictor : IDisposable
 {
     private const int Hidden = 0, FirstCode = 1, Text = 2, DoSample = 3, Temperature = 4, TopK = 5, TopP = 6, Uniforms = 7;
+
     private static readonly string[] InputNames =
         ["talker_hidden", "first_code", "text_embed", "do_sample", "temperature", "top_k", "top_p", "uniforms"];
+
     private static readonly string[] OutputNames = ["codes", "next_embeds"];
 
     private readonly OrtSession _session;
@@ -22,6 +29,7 @@ internal sealed class Qwen3CodePredictor : IDisposable
     private readonly OrtMemoryInfo? _deviceMemory;
     private readonly int _hiddenSize;
     private readonly int _groups;
+
     // Input shapes with -1 for the batch dimension. Format version 1 graphs have none.
     private readonly long[][] _inputShapes;
 
@@ -61,10 +69,12 @@ internal sealed class Qwen3CodePredictor : IDisposable
     /// <summary>Gets whether runs replay a captured CUDA graph.</summary>
     public bool UsesCudaGraph { get; }
 
-    /// <summary>Gets the largest number of rows the graph accepts, or <see cref="int.MaxValue"/> when the batch is dynamic.</summary>
+    /// <summary>Gets the largest number of rows the graph accepts, or <see cref="int.MaxValue"/>
+    /// when the batch is dynamic.</summary>
     public int MaxBatch { get; }
 
-    /// <summary>Opens the code predictor graph. On CUDA with <see cref="OrtDeviceCopy"/> it captures CUDA graphs when <paramref name="talkerOnGpu"/> is true.</summary>
+    /// <summary>Opens the code predictor graph. On CUDA with <see cref="OrtDeviceCopy"/> it
+    /// captures CUDA graphs when <paramref name="talkerOnGpu"/> is true.</summary>
     /// <param name="path">The code predictor graph file</param>
     /// <param name="runtimeOptions">Resolved runtime options</param>
     /// <param name="talkerOnGpu">Whether the talker session runs on CUDA</param>
@@ -101,10 +111,8 @@ internal sealed class Qwen3CodePredictor : IDisposable
         }
     }
 
-    /// <summary>
-    /// Makes room for <paramref name="rows"/> rows. Growing reallocates the buffers, and with CUDA
-    /// graphs moves runs to new graphs.
-    /// </summary>
+    /// <summary>Makes room for <paramref name="rows"/> rows. Growing reallocates the buffers, and
+    /// with CUDA graphs moves runs to new graphs.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="rows"/> exceeds <see cref="MaxBatch"/>.</exception>
     public void Reserve(int rows)
     {
@@ -138,9 +146,7 @@ internal sealed class Qwen3CodePredictor : IDisposable
         }
     }
 
-    /// <summary>
-    /// Writes the residual code sampling settings of a row. They apply to every later <see cref="Run"/>.
-    /// </summary>
+    /// <summary>Writes the residual code sampling settings of a row. They apply to every later <see cref="Run"/>.</summary>
     public void Configure(int row, bool doSample, int topK, float topP, float temperature)
     {
         _hostInputsAll[DoSample].GetTensorMutableDataAsSpan<bool>()[row] = doSample;
@@ -149,11 +155,8 @@ internal sealed class Qwen3CodePredictor : IDisposable
         _hostInputsAll[TopP].GetTensorMutableDataAsSpan<float>()[row] = topP;
     }
 
-    /// <summary>
-    /// Sets the inputs of a row for the next <see cref="Run"/>: the talker hidden state and first
-    /// code of the frame, and the text embedding added to the next talker input. A null
-    /// <paramref name="random"/> leaves the row's uniforms at 0, for a row whose output is not used.
-    /// </summary>
+    /// <summary>Sets a row's inputs for the next <see cref="Run"/>. A null <paramref
+    /// name="random"/> leaves the uniforms at 0, for a row whose output is unused.</summary>
     public void SetRow(int row, ReadOnlySpan<float> hidden, long firstCode, ReadOnlySpan<float> text, Random? random)
     {
         hidden.CopyTo(_hostInputsAll[Hidden].GetTensorMutableDataAsSpan<float>().Slice(row * _hiddenSize, _hiddenSize));
@@ -171,7 +174,9 @@ internal sealed class Qwen3CodePredictor : IDisposable
         }
     }
 
-    /// <summary>Predicts the codes of the first <paramref name="rows"/> rows from the inputs set with <see cref="SetRow"/>. Returns the next talker input embeddings [rows, 1, H], in GPU memory when <see cref="UsesCudaGraph"/> is true and in host memory otherwise. They stay valid until the next call. <see cref="Codes"/> then returns each row's codes.</summary>
+    /// <summary>Runs the first <paramref name="rows"/> rows set with <see cref="SetRow"/> and
+    /// returns the next talker embeddings [rows, 1, H], in GPU memory if <see
+    /// cref="UsesCudaGraph"/>. They are valid until the next call. <see cref="Codes"/> holds the codes.</summary>
     /// <param name="rows">Rows to run</param>
     /// <param name="gate">Held exclusively while the run's graph may be captured</param>
     public OrtValue Run(int rows, CudaGraphCaptureGate gate)
@@ -189,7 +194,8 @@ internal sealed class Qwen3CodePredictor : IDisposable
         return frame.NextEmbeds;
     }
 
-    /// <summary>Gets the codes [G] of a row from the last <see cref="Run"/>, starting with its first code.</summary>
+    /// <summary>Gets the codes [G] of a row from the last <see cref="Run"/>, starting with its
+    /// first code.</summary>
     public ReadOnlySpan<long> Codes(int row) => _hostCodesAll!.GetTensorDataAsSpan<long>().Slice(row * _groups, _groups);
 
     private FrameBinding GetFrame(int rows)
@@ -235,7 +241,8 @@ internal sealed class Qwen3CodePredictor : IDisposable
     /// <summary>Shape of input <paramref name="input"/> for <paramref name="rows"/> rows.</summary>
     private long[] ShapeFor(int input, int rows) => [.. _inputShapes[input].Select(d => d < 0 ? rows : d)];
 
-    /// <summary>Shape of one row of input <paramref name="input"/>, which is the whole input of a batch-1 graph.</summary>
+    /// <summary>Shape of one row of input <paramref name="input"/>, which is the whole input of a
+    /// batch-1 graph.</summary>
     private long[] RowShape(int input) =>
         _inputShapes[input][0] < 0 ? _inputShapes[input][1..] : _inputShapes[input];
 

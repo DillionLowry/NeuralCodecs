@@ -4,9 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Text preparation matching omnivoice.utils.text and the OmniVoice model helpers.
-/// </summary>
+/// <summary>Text preparation matching omnivoice.utils.text and the OmniVoice model helpers.</summary>
 internal static class OmniVoiceText
 {
     private static readonly Regex NonverbalPattern = new(
@@ -65,9 +63,7 @@ internal static class OmniVoiceText
         return trimmed + (ContainsChinese(trimmed) ? "。" : ".");
     }
 
-    /// <summary>
-    /// Splits at punctuation, avoids common abbreviations, and merges short sentences.
-    /// </summary>
+    /// <summary>Splits at punctuation, avoids common abbreviations, and merges short sentences.</summary>
     public static List<string> ChunkTextPunctuation(string text, int chunkLength, int? minChunkLength = null)
     {
         var sentences = new List<List<string>>();
@@ -141,9 +137,7 @@ internal static class OmniVoiceText
         return [.. final.Select(pieces => string.Concat(pieces).Trim()).Where(value => value.Length > 0)];
     }
 
-    /// <summary>
-    /// Tokenizes text while encoding each non-verbal tag independently of its context.
-    /// </summary>
+    /// <summary>Tokenizes text while encoding each non-verbal tag independently of its context.</summary>
     public static long[] TokenizeWithNonverbalTags(string text, OmniVoiceTextTokenizer tokenizer)
     {
         var ids = new List<long>();
@@ -170,9 +164,7 @@ internal static class OmniVoiceText
     }
 }
 
-/// <summary>
-/// Estimates output frames from per-script phonetic weights, matching RuleDurationEstimator.
-/// </summary>
+/// <summary>Estimates output frames from per-script phonetic weights, matching RuleDurationEstimator.</summary>
 internal sealed class RuleDurationEstimator
 {
     private const double Cjk = 3.0, Hangul = 2.5, Kana = 2.2, Ethiopic = 3.0, Yi = 3.0, Indic = 1.8;

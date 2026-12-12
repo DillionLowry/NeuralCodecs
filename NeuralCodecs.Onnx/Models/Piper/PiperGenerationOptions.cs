@@ -2,27 +2,21 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Piper settings. A null value uses the voice default, shown in
-/// <see cref="PiperSynthesizer.DefaultOptions"/>: speaker 0 and the scales of the voice config.
-/// </summary>
+/// <summary>Per-call Piper settings. A null value uses the voice default, shown in <see
+/// cref="PiperSynthesizer.DefaultOptions"/>: speaker 0 and the scales of the voice config.</summary>
 public sealed record PiperGenerationOptions
 {
     /// <summary>Speaker of a multi-speaker voice. Default: 0.</summary>
     public long? SpeakerId { get; init; }
 
-    /// <summary>
-    /// Duration multiplier, greater than 0. Above 1 is slower. Default: the voice config's
-    /// length_scale, or 1.
-    /// </summary>
+    /// <summary>Duration multiplier, greater than 0. Above 1 is slower. Default: the voice config's
+    /// length_scale, or 1.</summary>
     public float? LengthScale { get; init; }
 
     /// <summary>Variation of the audio, 0 or more. Default: the voice config's noise_scale, or 0.667.</summary>
     public float? NoiseScale { get; init; }
 
-    /// <summary>
-    /// Variation of phoneme durations, 0 or more. Default: the voice config's noise_w, or 0.8.
-    /// </summary>
+    /// <summary>Variation of phoneme durations, 0 or more. Default: the voice config's noise_w, or 0.8.</summary>
     public float? NoiseWScale { get; init; }
 
     /// <summary>Returns these options with each unset value taken from <paramref name="defaults"/>.</summary>
@@ -34,9 +28,8 @@ public sealed record PiperGenerationOptions
         NoiseWScale = NoiseWScale ?? defaults.NoiseWScale
     };
 
-    /// <summary>
-    /// Checks the values that are set. The speaker is checked against the voice at generation start.
-    /// </summary>
+    /// <summary>Checks the values that are set. The speaker is checked against the voice at
+    /// generation start.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
     public void Validate()
     {

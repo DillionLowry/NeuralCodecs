@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>Hands out reusable per-call scratch objects, such as buffers or I/O bindings, so concurrent calls never share one.</summary>
-/// <remarks>One item is cached in a single slot. A lone caller takes and returns it with one interlocked operation each and allocates nothing after the first call. Concurrent callers create extra items, and up to <c>maxRetained</c> of them are kept for later calls. Items that implement <see cref="IDisposable"/> are disposed when dropped or when the pool is disposed. Callers must overwrite whatever they read from an item, because items are not cleared.</remarks>
+/// <summary>Hands out reusable per-call scratch objects, such as buffers or I/O bindings, so
+/// concurrent calls never share one.</summary>
+/// <remarks>A lone caller reuses one item without allocating. Concurrent callers create more, and
+/// up to <c>maxRetained</c> are kept. Disposable items are disposed when dropped. Items are not cleared.</remarks>
 /// <typeparam name="T">Scratch type</typeparam>
 internal sealed class ScratchPool<T> : IDisposable where T : class
 {
@@ -16,9 +18,7 @@ internal sealed class ScratchPool<T> : IDisposable where T : class
 
     /// <summary>Creates a pool.</summary>
     /// <param name="factory">Creates an item when none is free.</param>
-    /// <param name="maxRetained">
-    /// Items kept besides the cached one. Null keeps <see cref="Environment.ProcessorCount"/>.
-    /// </param>
+    /// <param name="maxRetained">Items kept besides the cached one. Null keeps <see cref="Environment.ProcessorCount"/>.</param>
     public ScratchPool(Func<T> factory, int? maxRetained = null)
     {
         ArgumentNullException.ThrowIfNull(factory);

@@ -57,10 +57,9 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<Audi
     /// </summary>
     /// <param name="config">Configuration parameters for the codec</param>
     /// <remarks>
-    /// In the original Python implementation, the quantizerDropout is a bool parameter which is passed to
-    /// the quantizer as a float, effectively setting dropout to either 1.0 or 0, which the quantizer uses
-    /// to determine what fraction of the batch will have randomized quantizer counts. This contradicts the
-    /// original research paper, which shows the optimal value to be 0.5.
+    /// The Python implementation passes the bool quantizerDropout to the quantizer as a float, so dropout is
+    /// 1.0 or 0. The quantizer uses it as the fraction of the batch that gets randomized quantizer counts.
+    /// The original research paper shows the optimal value to be 0.5.
     /// </remarks>
     public DAC(DACConfig config) : base("DAC")
     {

@@ -6,8 +6,7 @@ using System.Buffers;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Examples demonstrating high-performance patterns using OrtValue operations and IO Binding. These
-/// patterns are essential for low-latency, high-throughput audio codec inference.
+/// OrtValue and IO Binding patterns for low-latency, high-throughput codec inference.
 /// </summary>
 public static class OrtValueIoBindingExamples
 {

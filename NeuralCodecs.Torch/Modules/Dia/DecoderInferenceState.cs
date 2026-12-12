@@ -155,13 +155,12 @@ public class DecoderInferenceState : Module
     }
 
     /// <summary>
-    /// Moves the current instance and its associated resources to the outer disposal scope.
+    /// Moves <see cref="EncoderOutput"/>, <see cref="EncoderPositions"/>, <see cref="DecoderPositions"/> and
+    /// the other resources of this instance to the outer disposal scope.
     /// </summary>
-    /// <remarks>This method ensures that the resources managed by the current instance, including
-    /// <see cref="EncoderOutput"/>, <see cref="EncoderPositions"/>, and <see cref="DecoderPositions"/>, are moved
-    /// to the outer disposal scope. The Cache tensors are not moved, as they should be detached from the current scope.
-    /// </remarks>
-    /// <returns>The current <see cref="DecoderInferenceState"/> instance, allowing for method chaining.</returns>
+    /// <remarks>The cache tensors are not moved, since they should be detached from the current
+    /// scope.</remarks>
+    /// <returns>This instance, for method chaining.</returns>
     public DecoderInferenceState MoveToOuterDisposeScope()
     {
         EncoderOutput.MoveToOuterDisposeScope();

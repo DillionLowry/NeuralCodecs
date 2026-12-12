@@ -18,13 +18,12 @@ public class Encoder : Module<Tensor, EncoderInferenceState, Tensor>
     private readonly ScalarType _computeDtype;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="Encoder"/> class, which represents the encoder component of a
-    /// transformer-based model.
+    /// Initializes the transformer encoder.
     /// </summary>
-    /// <param name="config">The configuration object containing model and encoder-specific settings,
-    /// such as vocabulary size, embedding dimensions, and number of layers.</param>
-    /// <param name="computeDtype">The data type used for computations, such as <see cref="ScalarType.Float32"/>
-    /// or <see cref="ScalarType.Float16"/>.</param>
+    /// <param name="config">Model and encoder settings, such as vocabulary size, embedding dimensions and
+    /// layer count.</param>
+    /// <param name="computeDtype">Data type for computation, such as <see cref="ScalarType.Float32"/> or
+    /// <see cref="ScalarType.Float16"/>.</param>
     public Encoder(DiaConfig config, ScalarType computeDtype)
         : base(nameof(Encoder))
     {
@@ -57,14 +56,11 @@ public class Encoder : Module<Tensor, EncoderInferenceState, Tensor>
     }
 
     /// <summary>
-    /// Processes the input tensor through the embedding layer, a sequence of transformer layers,
-    /// and a normalization layer, producing the final output tensor.
+    /// Runs the embedding, transformer and normalization layers.
     /// </summary>
-    /// <param name="xIds">A tensor containing input token IDs  used to look up embeddings in the
-    /// embedding layer.</param>
-    /// <param name="state">The inference state used to maintain context across transformer layers.</param>
-    /// <returns>A tensor representing the processed output after applying the embedding, transformer layers,
-    /// and normalization. The output tensor is in the specified compute data type.</returns>
+    /// <param name="xIds">Input token IDs.</param>
+    /// <param name="state">Inference state shared by the transformer layers.</param>
+    /// <returns>The output, in the compute data type.</returns>
     public override Tensor forward(Tensor xIds, EncoderInferenceState state)
     {
         using var scope = NewDisposeScope();

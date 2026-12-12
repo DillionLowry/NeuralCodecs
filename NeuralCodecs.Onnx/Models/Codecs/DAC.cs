@@ -9,25 +9,18 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Implements the Descript Audio Codec (DAC) neural audio codec.
-/// </summary>
-/// <remarks>
-/// Safe for concurrent use. Calls share the inference sessions and create their own I/O bindings.
-/// <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>Implements the Descript Audio Codec (DAC) neural audio codec.</summary>
+/// <remarks>Safe for concurrent use. Calls share the inference sessions and create their own I/O
+/// bindings. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw
+/// <see cref="ObjectDisposedException"/>.</remarks>
 public partial class Dac : INeuralCodec<AudioCodes>
 {
     private readonly DacConfig _config;
 
-    /// <summary>
-    /// Gets the configuration the codec was created with.
-    /// </summary>
+    /// <summary>Gets the configuration the codec was created with.</summary>
     public DacConfig Config => _config;
 
-    /// <summary>
-    /// Gets the sample rate in Hz of the audio the codec takes and returns.
-    /// </summary>
+    /// <summary>Gets the sample rate in Hz of the audio the codec takes and returns.</summary>
     public int SampleRate => _config.SampleRate;
 
     /// <inheritdoc/>
@@ -48,48 +41,32 @@ public partial class Dac : INeuralCodec<AudioCodes>
     private readonly CodecSessions _sessions;
     private readonly LifetimeGuard _lifetime = new(typeof(Dac));
 
-    /// <summary>
-    /// Initializes a DAC codec with both encoder and decoder.
-    /// </summary>
+    /// <summary>Initializes a DAC codec with both encoder and decoder.</summary>
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="config">
-    /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
-    /// one, the preset for the decoder's codebook count is used
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
-    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU
-    /// </param>
+    /// <param name="config">Export settings. Null reads config.json next to the decoder or in its
+    /// parent folder. Without one, the preset for the decoder's codebook count is used</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// The device defaults to CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU</param>
     /// <exception cref="ArgumentNullException">A path is null</exception>
-    /// <exception cref="LoadException">
-    /// A model file is missing or cannot be loaded, or the config does not match the model
-    /// </exception>
+    /// <exception cref="LoadException">A model file is missing or cannot be loaded, or the config
+    /// does not match the model</exception>
     public Dac(string encoderPath, string decoderPath, DacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("DAC", encoderPath ?? throw new ArgumentNullException(nameof(encoderPath)), decoderPath, runtimeOptions), decoderPath, config)
     {
     }
 
-    /// <summary>
-    /// Initializes a decoder-only DAC instance for inference.
-    /// </summary>
-    /// <remarks>
-    /// Pass the null config by name (<c>config: null</c>). A bare null second argument also matches
-    /// the encoder and decoder constructor and is ambiguous.
-    /// </remarks>
+    /// <summary>Initializes a decoder-only DAC instance for inference.</summary>
+    /// <remarks>Pass the null config by name ( <c>config: null</c>). A bare null second argument
+    /// also matches the encoder and decoder constructor and is ambiguous.</remarks>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
-    /// <param name="config">
-    /// Export settings. Null reads config.json next to the decoder or in its parent folder. Without
-    /// one, the preset for the decoder's codebook count is used
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The device defaults to CPU.
-    /// Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU
-    /// </param>
+    /// <param name="config">Export settings. Null reads config.json next to the decoder or in its
+    /// parent folder. Without one, the preset for the decoder's codebook count is used</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// The device defaults to CPU. Pass <see cref="OnnxRuntimeOptions.Cuda"/> to run on a GPU</param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
-    /// <exception cref="LoadException">
-    /// The model file is missing or cannot be loaded, or the config does not match the model
-    /// </exception>
+    /// <exception cref="LoadException">The model file is missing or cannot be loaded, or the config
+    /// does not match the model</exception>
     public Dac(string decoderPath, DacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
         : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions), decoderPath, config)
     {
@@ -115,13 +92,9 @@ public partial class Dac : INeuralCodec<AudioCodes>
     private static readonly string[] EncoderOutputs = [ENCODER_OUTPUT_NAME];
     private static readonly string[] DecoderOutputs = [DECODER_OUTPUT_NAME];
 
-    /// <summary>
-    /// Encodes audio to host codes shaped [codebooks, frames].
-    /// </summary>
-    /// <remarks>
-    /// Audio is zero-padded to a whole number of <see cref="DacConfig.HopLength"/> frames, as
-    /// upstream DAC does, so a partial last frame is encoded rather than dropped.
-    /// </remarks>
+    /// <summary>Encodes audio to host codes shaped [codebooks, frames].</summary>
+    /// <remarks>Audio is zero-padded to a whole number of <see cref="DacConfig.HopLength"/> frames,
+    /// as upstream DAC does, so a partial last frame is encoded rather than dropped.</remarks>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
     /// <returns>The codes, owned by the caller</returns>
     /// <exception cref="CodecException">The codec was created without an encoder</exception>
@@ -133,15 +106,11 @@ public partial class Dac : INeuralCodec<AudioCodes>
         return _sessions.ReadCodes(codes[0]);
     }
 
-    /// <summary>
-    /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.
-    /// </summary>
+    /// <summary>Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/>.</summary>
     /// <param name="codes">Codes shaped [codebooks, frames]</param>
-    /// <returns>
-    /// Decoded audio at <see cref="SampleRate"/>, <see cref="DacConfig.DecodedLength"/> samples
-    /// long. That is 8 samples fewer than frames * <see cref="DacConfig.HopLength"/> for the 16 and
-    /// 24 kHz exports
-    /// </returns>
+    /// <returns>Decoded audio at <see cref="SampleRate"/>, <see cref="DacConfig.DecodedLength"/>
+    /// samples long. That is 8 samples fewer than frames * <see cref="DacConfig.HopLength"/> for
+    /// the 16 and 24 kHz exports</returns>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
     /// <exception cref="ArgumentException"><paramref name="codes"/> has no frames</exception>
     public AudioResult Decode(AudioCodes codes)
@@ -152,14 +121,10 @@ public partial class Dac : INeuralCodec<AudioCodes>
         return new AudioResult(DecodeOrt([input]), SampleRate);
     }
 
-    /// <summary>
-    /// Encodes audio and keeps the codes in the session's output memory. On CUDA they stay in
-    /// device memory and can be passed directly to <see cref="DecodeOrt"/>.
-    /// </summary>
+    /// <summary>Encodes audio and keeps the codes in the session's output memory. On CUDA they stay
+    /// in device memory and can be passed directly to <see cref="DecodeOrt"/>.</summary>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/></param>
-    /// <returns>
-    /// One OrtValue with codes of shape [batch, codebooks, frames]. The caller disposes it
-    /// </returns>
+    /// <returns>One OrtValue with codes of shape [batch, codebooks, frames]. The caller disposes it</returns>
     /// <exception cref="CodecException">The encoder is not initialized</exception>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -169,16 +134,11 @@ public partial class Dac : INeuralCodec<AudioCodes>
         return EncodeCore(audio, outputMemory: null);
     }
 
-    /// <summary>
-    /// Decodes codes produced by <see cref="EncodeOrt"/>, in host or device memory.
-    /// </summary>
-    /// <param name="codes">
-    /// One OrtValue with codes of shape [batch, codebooks, frames]. It is not disposed
-    /// </param>
+    /// <summary>Decodes codes produced by <see cref="EncodeOrt"/>, in host or device memory.</summary>
+    /// <param name="codes">One OrtValue with codes of shape [batch, codebooks, frames]. It is not disposed</param>
     /// <returns>Reconstructed audio waveform as a float array</returns>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="codes"/> is null or does not hold exactly one value
-    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> is null or does not hold
+    /// exactly one value</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float[] DecodeOrt(IReadOnlyCollection<OrtValue> codes)
     {
@@ -192,11 +152,9 @@ public partial class Dac : INeuralCodec<AudioCodes>
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// The result matches the input length. The decoder output is trimmed as upstream does. When it
-    /// is shorter, by up to 8 samples for input within 8 samples of a whole frame (see <see
-    /// cref="DacConfig.DecodedLength"/>), the missing tail is zero.
-    /// </remarks>
+    /// <remarks>The result matches the input length. The decoder output is trimmed as upstream
+    /// does. When it is shorter, by up to 8 samples for input within 8 samples of a whole frame
+    /// (see <see cref="DacConfig.DecodedLength"/>), the missing tail is zero.</remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio)
     {
         using var lifetime = _lifetime.Enter();
@@ -207,9 +165,8 @@ public partial class Dac : INeuralCodec<AudioCodes>
         return new AudioResult(decoded, SampleRate);
     }
 
-    /// <summary>
-    /// Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the session's device.
-    /// </summary>
+    /// <summary>Runs the encoder, allocating outputs in <paramref name="outputMemory"/> or on the
+    /// session's device.</summary>
     private IDisposableReadOnlyCollection<OrtValue> EncodeCore(ReadOnlyMemory<float> audio, OrtMemoryInfo? outputMemory)
     {
         if (audio.IsEmpty)
@@ -222,11 +179,9 @@ public partial class Dac : INeuralCodec<AudioCodes>
         return IoBindingUtils.Run(encoder, [new(ENCODER_INPUT_NAME, input)], EncoderOutputs, outputMemory);
     }
 
-    /// <summary>
-    /// Zero-pads audio to a whole number of frames, as upstream DAC's preprocess does. The exports
-    /// do not pad: they drop a partial last frame and fail in a convolution for inputs shorter than
-    /// a few hundred samples.
-    /// </summary>
+    /// <summary>Zero-pads audio to a whole number of frames, as upstream DAC's preprocess does. The
+    /// exports do not pad: they drop a partial last frame and fail in a convolution for inputs
+    /// shorter than a few hundred samples.</summary>
     private Memory<float> PadToFrames(ReadOnlyMemory<float> audio)
     {
         var hop = _config.HopLength;
@@ -243,10 +198,8 @@ public partial class Dac : INeuralCodec<AudioCodes>
 
     #region Tensor-based inference
 
-    /// <summary>
-    /// Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
-    /// independently of the model. Use <see cref="EncodeOrt"/> to avoid the copy.
-    /// </summary>
+    /// <summary>Encodes audio into a managed tensor. The tensor owns its data, so it stays valid
+    /// independently of the model. Use <see cref="EncodeOrt"/> to avoid the copy.</summary>
     /// <param name="audio">Audio waveform as a float array</param>
     /// <returns>Encoded codes tensor of shape [batch, codebooks, frames]</returns>
     /// <exception cref="CodecException">Encoding fails</exception>
@@ -266,10 +219,8 @@ public partial class Dac : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Decodes audio from codes in a tensor. Use <see cref="DecodeOrt"/> with the output of <see
-    /// cref="EncodeOrt"/> to avoid copies.
-    /// </summary>
+    /// <summary>Decodes audio from codes in a tensor. Use <see cref="DecodeOrt"/> with the output
+    /// of <see cref="EncodeOrt"/> to avoid copies.</summary>
     /// <param name="codes">Encoded audio codes from the encoder</param>
     /// <returns>Reconstructed audio waveform</returns>
     /// <exception cref="CodecException">Decoding fails</exception>
@@ -290,9 +241,7 @@ public partial class Dac : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Decodes audio from the values returned by <see cref="EncodeAudioOnnx"/>.
-    /// </summary>
+    /// <summary>Decodes audio from the values returned by <see cref="EncodeAudioOnnx"/>.</summary>
     /// <param name="codes">Encoder outputs. The collection is not disposed.</param>
     /// <returns>Reconstructed audio waveform</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -307,10 +256,8 @@ public partial class Dac : INeuralCodec<AudioCodes>
         return DecodeAudio(value.AsTensor<long>());
     }
 
-    /// <summary>
-    /// Encodes audio and returns the encoder outputs as named values for code that uses the <see
-    /// cref="NamedOnnxValue"/> API. The caller disposes them.
-    /// </summary>
+    /// <summary>Encodes audio and returns the encoder outputs as named values for code that uses
+    /// the <see cref="NamedOnnxValue"/> API. The caller disposes them.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null</exception>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty</exception>
     /// <exception cref="CodecException">The codec was created without an encoder</exception>
@@ -331,27 +278,21 @@ public partial class Dac : INeuralCodec<AudioCodes>
 
     #endregion Tensor-based inference
 
-    /// <summary>
-    /// Gets the ONNX metadata of the loaded models, keyed "encoder" (when loaded) and "decoder".
-    /// </summary>
+    /// <summary>Gets the ONNX metadata of the loaded models, keyed "encoder" (when loaded) and "decoder".</summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetModelMetadata()
     {
         using var lifetime = _lifetime.Enter();
         return _sessions.GetMetadata();
     }
 
-    /// <summary>
-    /// Disposes of the ONNX Runtime sessions and resources.
-    /// </summary>
+    /// <summary>Disposes of the ONNX Runtime sessions and resources.</summary>
     public void Dispose()
     {
         Dispose(true);
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>
-    /// Disposes of the ONNX Runtime sessions and resources.
-    /// </summary>
+    /// <summary>Disposes of the ONNX Runtime sessions and resources.</summary>
     protected virtual void Dispose(bool disposing)
     {
         if (disposing && _lifetime.TryDispose())

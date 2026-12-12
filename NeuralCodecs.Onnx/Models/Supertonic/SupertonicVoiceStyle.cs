@@ -1,15 +1,11 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// A Supertonic voice: the text-to-latent (TTL) and duration predictor (DP) style embeddings of one
-/// or more speakers. Load one with <see cref="Supertonic.LoadVoiceStyle"/>.
-/// </summary>
+/// <summary>A Supertonic voice: the text-to-latent (TTL) and duration predictor (DP) style
+/// embeddings of one or more speakers. Load one with <see cref="Supertonic.LoadVoiceStyle"/>.</summary>
 public sealed class SupertonicVoiceStyle
 {
-    /// <summary>
-    /// Creates a voice style from flat embeddings and their [batch, dim1, dim2] shapes. <see
-    /// cref="Validate"/> checks that they match.
-    /// </summary>
+    /// <summary>Creates a voice style from flat embeddings and their [batch, dim1, dim2] shapes.
+    /// <see cref="Validate"/> checks that they match.</summary>
     public SupertonicVoiceStyle(float[] ttl, long[] ttlShape, float[] dp, long[] dpShape)
     {
         Ttl = ttl;
@@ -30,11 +26,9 @@ public sealed class SupertonicVoiceStyle
     /// <summary>Shape of <see cref="Dp"/>: [batch, dim1, dim2].</summary>
     public long[] DpShape { get; }
 
-    /// <summary>
-    /// Checks that both shapes are [batch, dim1, dim2] with positive sizes, that each array holds
-    /// exactly that many values, and that both batch sizes match. Called before every generation,
-    /// which also checks dim1 and dim2 against the loaded model.
-    /// </summary>
+    /// <summary>Checks that both shapes are [batch, dim1, dim2] with positive sizes, that each
+    /// array holds exactly that many values, and that both batch sizes match. Called before every
+    /// generation, which also checks dim1 and dim2 against the loaded model.</summary>
     /// <exception cref="ArgumentException">The style is not usable.</exception>
     public void Validate()
     {

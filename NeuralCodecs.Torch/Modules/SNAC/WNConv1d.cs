@@ -112,8 +112,8 @@ public class WNConv1d : Module<Tensor, Tensor>
     /// Performs forward pass applying weight normalized convolution
     /// </summary>
     /// <remarks>
-    /// The computed L2 norm of v is almost exactly the same as PyTorch's value, but there is a potential floating
-    /// point difference in the least significant digit causing a compounding error of +/-(2^31 - 1)
+    /// The L2 norm of v can differ from PyTorch's in the least significant digit, causing a compounding error
+    /// of +/-(2^31 - 1).
     /// </remarks>
     /// <param name="input">Input tensor of shape (batch, in_channels, length)</param>
     /// <returns>
@@ -126,9 +126,9 @@ public class WNConv1d : Module<Tensor, Tensor>
         var weightG = parametrizations["weight.original0"];
 
         // Compute L2 norm of v along [1,2] dimensions
-        // The floating point difference is here, this is the closest I could get to the final memory layout and
-        // operations of the native Torch calls. The operations are fused in the native code and the order of operations
-        // is important. The max cumulative error over 10000 iterations should be within +/- 1e-4
+        // This norm causes the floating point difference from PyTorch. It is the closest match found to the
+        // memory layout and operations of the native Torch calls, which are fused, and the order of
+        // operations matters. The max cumulative error over 10000 iterations should be within +/- 1e-4.
         var vNorm = weightV.contiguous().pow(2)
             .sum([1, 2], keepdim: true, ScalarType.Float32)
             .sqrt();

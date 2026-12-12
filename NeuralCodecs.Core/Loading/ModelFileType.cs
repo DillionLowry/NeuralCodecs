@@ -84,9 +84,7 @@
     // RegexOptions.IgnoreCase)); } catch { return false; } }
 
     // ///
-    // <summary>
-    // /// Gets a user-friendly description of the model file type ///
-    // </summary>
+    // <summary>/// Gets a user-friendly description of the model file type ///</summary>
     // public static string GetFileTypeDescription(ModelFileType fileType) { return fileType switch
     // { ModelFileType.PyTorch =&gt; "PyTorch Model", ModelFileType.SafeTensors =&gt; "SafeTensors
     // Model", ModelFileType.Checkpoint =&gt; "Model Checkpoint", ModelFileType.ONNX =&gt; "ONNX

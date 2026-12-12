@@ -9,14 +9,12 @@ namespace NeuralCodecs.Onnx.Runtime;
 /// <param name="ElementType">.NET element type name, such as <c>Single</c> or <c>Int64</c></param>
 public sealed record TensorInfo(string Name, IReadOnlyList<int> Shape, string ElementType)
 {
-    /// <inheritdoc />
+    /// <inheritdoc/>
     public override string ToString() => $"{Name} [{string.Join(", ", Shape)}] {ElementType}";
 }
 
-/// <summary>
-/// Describes a loaded model: its file, audio rates, and the inputs and outputs of its ONNX graph.
-/// <see cref="ToString"/> formats it for display.
-/// </summary>
+/// <summary>Describes a loaded model: its file, audio rates, and the inputs and outputs of its ONNX
+/// graph. <see cref="ToString"/> formats it for display.</summary>
 public sealed record ModelInfo
 {
     /// <summary>Model name, such as <c>NeuCodec</c> or <c>Parakeet CTC</c>.</summary>

@@ -3,15 +3,16 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Disables ONNX Runtime and ONNX Runtime GenAI telemetry unless the host has already chosen a value.
-/// </summary>
+/// <summary>Disables ONNX Runtime and ONNX Runtime GenAI telemetry unless the host has already
+/// chosen a value.</summary>
 internal static class NativeTelemetry
 {
     private const string VariableName = "ORT_DISABLE_TELEMETRY";
 
-    // Both native libraries read this once during initialization, so it must be set before their first use.
+    // Both native libraries read this once during initialization, so it must be set before their
+    // first use.
 #pragma warning disable CA2255 // A library initializer is required to run before any ONNX Runtime call.
+
     [ModuleInitializer]
     internal static void DisableByDefault()
 #pragma warning restore CA2255

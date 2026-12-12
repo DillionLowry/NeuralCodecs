@@ -1,24 +1,29 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// The built-in Orpheus voices, for <see cref="OrpheusGenerationOptions.Voice"/>.
-/// </summary>
+/// <summary>The built-in Orpheus voices, for <see cref="OrpheusGenerationOptions.Voice"/>.</summary>
 public static class OrpheusVoices
 {
     /// <summary>The "tara" voice, the default.</summary>
     public const string Tara = "tara";
+
     /// <summary>The "leah" voice.</summary>
     public const string Leah = "leah";
+
     /// <summary>The "jess" voice.</summary>
     public const string Jess = "jess";
+
     /// <summary>The "leo" voice.</summary>
     public const string Leo = "leo";
+
     /// <summary>The "dan" voice.</summary>
     public const string Dan = "dan";
+
     /// <summary>The "mia" voice.</summary>
     public const string Mia = "mia";
+
     /// <summary>The "zac" voice.</summary>
     public const string Zac = "zac";
+
     /// <summary>The "zoe" voice.</summary>
     public const string Zoe = "zoe";
 

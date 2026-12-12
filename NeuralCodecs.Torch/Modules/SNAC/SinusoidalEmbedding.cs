@@ -4,9 +4,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.SNAC;
 
 /// <summary>
-/// Implements sinusoidal positional embeddings with optional XPos scaling.
-/// This class generates position-dependent frequency patterns used in transformer models
-/// to encode sequence position information.
+/// Sinusoidal positional embeddings with optional XPos scaling.
 /// </summary>
 public class SinusoidalEmbedding : Module<Tensor, (Tensor freqs, Tensor scale)>
 {

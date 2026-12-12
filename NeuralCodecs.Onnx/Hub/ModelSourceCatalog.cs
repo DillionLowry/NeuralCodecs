@@ -1,14 +1,12 @@
+using NeuralCodecs.Core.Loading;
 using System.Text;
 using System.Text.Json;
-using NeuralCodecs.Core.Loading;
 
 namespace NeuralCodecs.Onnx.Hub;
 
 /// <summary>Named model sources and source templates read from <c>model_sources.json</c>.</summary>
-/// <remarks>
-/// The defaults are embedded in the assembly. A file named by <see cref="OverrideVariable"/> is read after them
-/// and replaces entries with the same name.
-/// </remarks>
+/// <remarks>The defaults are embedded in the assembly. A file named by <see
+/// cref="OverrideVariable"/> is read after them and replaces entries with the same name.</remarks>
 internal sealed class ModelSourceCatalog
 {
     internal const string ResourceName = "NeuralCodecs.Onnx.Hub.model_sources.json";
@@ -26,7 +24,8 @@ internal sealed class ModelSourceCatalog
     /// <summary>Names of the fixed sources.</summary>
     public IReadOnlyCollection<string> Names => _sources.Keys;
 
-    /// <summary>Loads the embedded defaults, then the file named by <see cref="OverrideVariable"/> if it is set.</summary>
+    /// <summary>Loads the embedded defaults, then the file named by <see cref="OverrideVariable"/>
+    /// if it is set.</summary>
     /// <exception cref="InvalidDataException">A file is not valid</exception>
     public static ModelSourceCatalog Load()
     {
@@ -79,10 +78,12 @@ internal sealed class ModelSourceCatalog
                         foreach (var entry in Entries(property.Value, origin, "sources"))
                             _sources[entry.Name] = ReadSource(entry.Value, $"{origin}: sources.{entry.Name}");
                         break;
+
                     case "templates":
                         foreach (var entry in Entries(property.Value, origin, "templates"))
                             _templates[entry.Name] = ReadTemplate(entry.Value, $"{origin}: templates.{entry.Name}");
                         break;
+
                     default:
                         throw new InvalidDataException($"{origin}: unknown property '{property.Name}'. Expected 'sources' or 'templates'.");
                 }
@@ -251,10 +252,10 @@ internal sealed record ModelSourceTemplate(
     /// <summary>Fills in the placeholders.</summary>
     /// <param name="values">Parameter values by name</param>
     /// <returns>The source</returns>
-    /// <exception cref="ArgumentException">
-    /// A value is not one of the allowed values of its parameter, or holds a brace, path separator, wildcard or <c>..</c>
-    /// </exception>
-    /// <exception cref="InvalidDataException">The template uses a placeholder without a value, or the result is not a valid source</exception>
+    /// <exception cref="ArgumentException">A value is not one of the allowed values of its
+    /// parameter, or holds a brace, path separator, wildcard or <c>..</c></exception>
+    /// <exception cref="InvalidDataException">The template uses a placeholder without a value, or
+    /// the result is not a valid source</exception>
     public ModelSource Create(IReadOnlyDictionary<string, string> values)
     {
         foreach (var (name, value) in values)

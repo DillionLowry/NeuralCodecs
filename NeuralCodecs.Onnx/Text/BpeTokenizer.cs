@@ -5,10 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Text
 {
-    /// <summary>
-    /// BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs.
-    /// Encodes UTF-8 text with GPT-2 style byte-level processing.
-    /// </summary>
+    /// <summary>BPE (Byte Pair Encoding) tokenizer for encoding text into token IDs. Encodes UTF-8
+    /// text with GPT-2 style byte-level processing.</summary>
     internal partial class BpeTokenizer
     {
         private readonly Microsoft.ML.Tokenizers.BpeTokenizer _inner;
@@ -27,9 +25,7 @@ namespace NeuralCodecs.Onnx.Text
         {
         }
 
-        /// <summary>
-        /// Creates a BPE tokenizer from configuration.
-        /// </summary>
+        /// <summary>Creates a BPE tokenizer from configuration.</summary>
         /// <param name="config">Tokenizer configuration.</param>
         /// <returns>Initialized BpeTokenizer instance.</returns>
         public static BpeTokenizer Create(TokenizerConfig config) => new(CreateInner(config));
@@ -71,7 +67,6 @@ namespace NeuralCodecs.Onnx.Text
             return Microsoft.ML.Tokenizers.BpeTokenizer.Create(bpeOptions);
         }
 
-
         private static TokenizerConfigFile? LoadTokenizerConfig(string path)
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -86,9 +81,7 @@ namespace NeuralCodecs.Onnx.Text
             return JsonSerializer.Deserialize<TokenizerConfigFile>(json, options);
         }
 
-        /// <summary>
-        /// Encodes text to long array of token IDs.
-        /// </summary>
+        /// <summary>Encodes text to long array of token IDs.</summary>
         /// <param name="text">Text to encode.</param>
         /// <returns>Array of token IDs.</returns>
         public long[] Encode(string text)
@@ -97,9 +90,7 @@ namespace NeuralCodecs.Onnx.Text
             return [.. ids.Select(id => (long)id)];
         }
 
-        /// <summary>
-        /// Encodes the input text into token IDs.
-        /// </summary>
+        /// <summary>Encodes the input text into token IDs.</summary>
         /// <param name="text">The text to encode.</param>
         /// <returns>A list of token IDs as integers.</returns>
         public IReadOnlyList<int> EncodeToIds(string text)
@@ -116,9 +107,7 @@ namespace NeuralCodecs.Onnx.Text
             return _inner.EncodeToTokens(text, out normalizedText);
         }
 
-        /// <summary>
-        /// Decodes token IDs to text.
-        /// </summary>
+        /// <summary>Decodes token IDs to text.</summary>
         /// <param name="ids">Token IDs.</param>
         /// <returns>The decoded text.</returns>
         public string Decode(long[] ids)
@@ -131,30 +120,20 @@ namespace NeuralCodecs.Onnx.Text
         private static partial Regex Gpt2ByteLevelPattern();
     }
 
-    /// <summary>
-    /// Paths to the files of a byte-level BPE tokenizer.
-    /// </summary>
+    /// <summary>Paths to the files of a byte-level BPE tokenizer.</summary>
     internal class TokenizerConfig
     {
-        /// <summary>
-        /// Path to the vocabulary JSON file.
-        /// </summary>
+        /// <summary>Path to the vocabulary JSON file.</summary>
         public required string VocabPath { get; init; }
 
-        /// <summary>
-        /// Path to the merges text file.
-        /// </summary>
+        /// <summary>Path to the merges text file.</summary>
         public required string MergesPath { get; init; }
 
-        /// <summary>
-        /// Optional path to the tokenizer_config.json file for loading additional settings.
-        /// </summary>
+        /// <summary>Optional path to the tokenizer_config.json file for loading additional settings.</summary>
         public string? TokenizerConfigPath { get; init; }
     }
 
-    /// <summary>
-    /// The parts of a Hugging Face tokenizer_config.json that <see cref="BpeTokenizer"/> reads.
-    /// </summary>
+    /// <summary>The parts of a Hugging Face tokenizer_config.json that <see cref="BpeTokenizer"/> reads.</summary>
     internal class TokenizerConfigFile
     {
         /// <summary>Whether a space is prepended to the input.</summary>
@@ -166,9 +145,7 @@ namespace NeuralCodecs.Onnx.Text
         public Dictionary<string, AddedTokenInfo>? AddedTokensDecoder { get; set; }
     }
 
-    /// <summary>
-    /// An entry of added_tokens_decoder in tokenizer_config.json.
-    /// </summary>
+    /// <summary>An entry of added_tokens_decoder in tokenizer_config.json.</summary>
     internal class AddedTokenInfo
     {
         /// <summary>Token text.</summary>

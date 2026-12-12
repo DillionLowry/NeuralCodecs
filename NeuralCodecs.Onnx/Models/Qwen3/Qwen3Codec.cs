@@ -1,16 +1,14 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Qwen3 12.5 Hz codec: codec_encoder.onnx and vocoder.onnx from OnnxTools/Qwen3
-/// (export_encoder.py and export_decoder.py), which process a whole sequence in one run.
-/// Each frame is 1920 samples at 24 kHz (80 ms, 12.5 Hz).
-/// </summary>
+/// <summary>Qwen3 12.5 Hz codec: codec_encoder.onnx and vocoder.onnx from OnnxTools/Qwen3
+/// (export_encoder.py and export_decoder.py), which process a whole sequence in one run. Each frame
+/// is 1920 samples at 24 kHz (80 ms, 12.5 Hz).</summary>
 internal sealed class Qwen3Codec : IDisposable
 {
     /// <summary>Folder name of the codec, which every model size and type shares.</summary>
@@ -28,11 +26,13 @@ internal sealed class Qwen3Codec : IDisposable
 
     /// <summary>Locates the codec and creates its sessions.</summary>
     /// <param name="onnxDirectory">Folder of the talker graphs, used to search for the codec</param>
-    /// <param name="codecDirectory">Codec folder, or null to search for a <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> and its two parents</param>
+    /// <param name="codecDirectory">Codec folder, or null to search for a <see cref="FolderName"/>
+    /// folder in <paramref name="onnxDirectory"/> and its two parents</param>
     /// <param name="runtimeOptions">Resolved runtime options</param>
     /// <param name="gate">Gate of the talker's CUDA graphs, entered shared around every codec run</param>
     /// <exception cref="LoadException">No codec was found</exception>
-    /// <exception cref="DirectoryNotFoundException"><paramref name="codecDirectory"/> lacks the codec files</exception>
+    /// <exception cref="DirectoryNotFoundException"><paramref name="codecDirectory"/> lacks the
+    /// codec files</exception>
     public Qwen3Codec(string onnxDirectory, string? codecDirectory, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureGate gate)
     {
         _gate = gate;
@@ -59,10 +59,8 @@ internal sealed class Qwen3Codec : IDisposable
     /// <summary>Gets the number of output samples per code frame.</summary>
     public int DecodeUpsampleRate => FrameSamples;
 
-    /// <summary>
-    /// Finds the encoder and decoder in <paramref name="codecDirectory"/>, or in a
-    /// <see cref="FolderName"/> folder in <paramref name="onnxDirectory"/> or its two parents.
-    /// </summary>
+    /// <summary>Finds the encoder and decoder in <paramref name="codecDirectory"/>, or in a <see
+    /// cref="FolderName"/> folder in <paramref name="onnxDirectory"/> or its two parents.</summary>
     internal static (string Encoder, string Decoder)? FindCodec(string onnxDirectory, string? codecDirectory)
     {
         if (codecDirectory is not null)

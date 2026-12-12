@@ -226,7 +226,7 @@ public static class DacExample
     }
 
     /// <summary>
-    /// Example demonstrating memory-efficient audio processing using IO binding.
+    /// Memory-efficient audio processing with IO binding.
     /// </summary>
     /// <param name="encoderPath">Path to the DAC encoder ONNX model</param>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>

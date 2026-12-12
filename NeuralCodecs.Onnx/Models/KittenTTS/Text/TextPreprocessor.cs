@@ -144,10 +144,8 @@ internal static partial class ChunkTextUtil
     [GeneratedRegex(@"\b[ap]\.m$", RegexOptions.IgnoreCase)]
     private static partial Regex MeridiemRegex();
 
-    /// <summary>
-    /// Returns whether the character at <paramref name="index"/> ends a sentence. Checks read only
-    /// nearby characters, which keeps chunking linear in the text length.
-    /// </summary>
+    /// <summary>Returns whether the character at <paramref name="index"/> ends a sentence. Checks
+    /// read only nearby characters, which keeps chunking linear in the text length.</summary>
     private static bool IsSentenceBoundary(string text, int index)
     {
         char c = text[index];
@@ -176,10 +174,8 @@ internal static partial class ChunkTextUtil
         return index + 1 == text.Length || char.IsWhiteSpace(text[index + 1]);
     }
 
-    /// <summary>
-    /// The lowercase ASCII letter run ending <c>text[..index]</c>. Matches <c>([A-Za-z]+)$</c>,
-    /// where <c>$</c> also matches before a final newline. Empty when there is none.
-    /// </summary>
+    /// <summary>The lowercase ASCII letter run ending <c>text[..index]</c>. Matches
+    /// <c>([A-Za-z]+)$</c>, where <c>$</c> also matches before a final newline. Empty when there is none.</summary>
     private static string LetterTokenBefore(string text, int index)
     {
         int end = index;
@@ -191,10 +187,8 @@ internal static partial class ChunkTextUtil
         return text[start..end].ToLowerInvariant();
     }
 
-    /// <summary>
-    /// <see cref="MeridiemRegex"/> on <c>text[..index]</c>. A match is at most "a.m" plus a final
-    /// newline, and its word boundary looks at one more character, so six characters suffice.
-    /// </summary>
+    /// <summary><see cref="MeridiemRegex"/> on <c>text[..index]</c>. A match is at most "a.m" plus
+    /// a final newline, and its word boundary looks at one more character, so six characters suffice.</summary>
     private static bool MeridiemBefore(string text, int index)
     {
         int start = Math.Max(0, index - 6);

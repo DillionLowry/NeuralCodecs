@@ -3,10 +3,8 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Settings of a Supertonic export, read from its tts.json. Supertonic is a latent diffusion
-/// text-to-speech model that denoises latents step by step and decodes them with a vocoder.
-/// </summary>
+/// <summary>Settings of a Supertonic export, read from its tts.json. Supertonic is a latent
+/// diffusion text-to-speech model that denoises latents step by step and decodes them with a vocoder.</summary>
 public sealed record SupertonicConfig
 {
     /// <summary>Sample rate of the generated audio. Default: 24000.</summary>
@@ -21,9 +19,7 @@ public sealed record SupertonicConfig
     /// <summary>Latent dimension before compression. Default: 64.</summary>
     public int LatentDim { get; init; } = 64;
 
-    /// <summary>
-    /// Reads tts.json from a model directory. Uses the defaults if the file is missing.
-    /// </summary>
+    /// <summary>Reads tts.json from a model directory. Uses the defaults if the file is missing.</summary>
     /// <exception cref="ConfigurationException">tts.json exists but could not be parsed.</exception>
     public static SupertonicConfig LoadFromDirectory(string modelDirectory)
     {

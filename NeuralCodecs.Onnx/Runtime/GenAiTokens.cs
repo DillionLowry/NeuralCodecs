@@ -2,23 +2,23 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Reads generated tokens from a GenAI generator the same way on every device.
-/// </summary>
+/// <summary>Reads generated tokens from a GenAI generator the same way on every device.</summary>
 internal static class GenAiTokens
 {
-    /// <summary>
-    /// The export's end tokens: <c>eos_token_id</c> in genai_config.json.
-    /// </summary>
+    /// <summary>The export's end tokens: <c>eos_token_id</c> in genai_config.json.</summary>
     public static int[] EndTokenIds(Tokenizer tokenizer) => tokenizer.GetEosTokenIds().ToArray();
 
-    /// <summary>Reads the token the last <see cref="Generator.GenerateNextToken"/> call added to sequence 0.</summary>
+    /// <summary>Reads the token the last <see cref="Generator.GenerateNextToken"/> call added to
+    /// sequence 0.</summary>
     /// <param name="generator">The generator after a <see cref="Generator.GenerateNextToken"/> call</param>
     /// <param name="endTokenIds">The export's end tokens, see <see cref="EndTokenIds"/></param>
-    /// <param name="sequenceLength">Length of sequence 0 before the call. Updated to its length after the call</param>
+    /// <param name="sequenceLength">Length of sequence 0 before the call. Updated to its length
+    /// after the call</param>
     /// <param name="token">The new token, when the method returns true</param>
-    /// <returns>True for a new token. False when the step added nothing or added an end token, which means generation is done</returns>
-    /// <remarks>GenAI stops when it samples an end token. The CPU search appends that token to the sequence and the CUDA search does not, so end tokens are never returned and both devices give the same tokens. The token that fills <c>max_length</c> is appended on both devices and is returned.</remarks>
+    /// <returns>True for a new token. False when the step added nothing or added an end token,
+    /// which means generation is done</returns>
+    /// <remarks>The CPU search appends the end token and CUDA does not, so it is never returned.
+    /// The token that fills <c>max_length</c> is returned on both.</remarks>
     public static bool TryReadNewToken(Generator generator, int[] endTokenIds, ref int sequenceLength, out long token)
     {
         var sequence = generator.GetSequence(0);
@@ -40,7 +40,9 @@ internal static class GenAiTokens
     /// <param name="promptLength">Prompt token count, which is not returned</param>
     /// <param name="endTokenIds">The export's end tokens, see <see cref="EndTokenIds"/></param>
     /// <param name="stopTokenId">A model token that ends a sequence and is returned, or null</param>
-    /// <remarks>Beams are reordered while they grow, and the first <see cref="Generator.GetSequence"/> call finalizes the search. Do not read a sequence before the search is done.</remarks>
+    /// <remarks>Beams are reordered while they grow, and the first <see
+    /// cref="Generator.GetSequence"/> call finalizes the search. Do not read a sequence before the
+    /// search is done.</remarks>
     public static long[][] ReadBeamSequences(
         Generator generator, int count, int promptLength, int[] endTokenIds, int? stopTokenId)
     {
@@ -50,10 +52,9 @@ internal static class GenAiTokens
         return results;
     }
 
-    /// <summary>
-    /// The generated part of a finished sequence. It stops before an end token (finished beams are
-    /// padded after it) and after <paramref name="stopTokenId"/>, as the step by step loops do.
-    /// </summary>
+    /// <summary>The generated part of a finished sequence. It stops before an end token (finished
+    /// beams are padded after it) and after <paramref name="stopTokenId"/>, as the step by step
+    /// loops do.</summary>
     internal static long[] TrimBeamSequence(
         ReadOnlySpan<int> sequence, int promptLength, int[] endTokenIds, int? stopTokenId)
     {

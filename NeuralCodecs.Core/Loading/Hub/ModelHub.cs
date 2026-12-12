@@ -1,29 +1,27 @@
+using NeuralCodecs.Core.Exceptions;
 using System.Collections.Concurrent;
 using System.Reflection;
-using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Core.Loading;
 
-/// <summary>Downloads model files from Hugging Face, GitHub releases or plain addresses into a local cache.</summary>
+/// <summary>Downloads model files from Hugging Face, GitHub releases or plain addresses into a
+/// local cache.</summary>
 /// <remarks>
 /// <para>
-/// Files keep their paths under one folder per repository and revision, so the folder can be passed to a model
-/// constructor: <c>{cache}/{owner}--{name}/{revision}</c> for Hugging Face,
-/// <c>{cache}/github/{owner}--{name}/{tag}</c> for GitHub and <c>{cache}/url/{host}--{path}/main</c> for addresses.
-/// </para>
-/// <para>
-/// A source whose files are all in the cache is returned without network access, so a branch such as <c>main</c>
-/// is not checked for updates. Pin <see cref="ModelSource.Revision"/> to a commit, or set
-/// <see cref="ModelDownloadOptions.ForceDownload"/>, to refresh it. Downloads resume after an interruption, and
-/// every file is checked against the size and hash the host lists. Concurrent downloads of the same repository,
-/// from threads or processes, wait for each other.
-/// </para>
-/// <para>
-/// A Hugging Face source that is not in this cache is looked up in the Hugging Face cache, where
-/// <c>huggingface_hub</c>, <c>hf download</c> and transformers keep their downloads. When the snapshot of its
-/// revision holds a file for every required pattern, its folder is returned and nothing is downloaded. That
-/// cache is read only. Set <see cref="ModelDownloadOptions.UseHuggingFaceCache"/> to false to skip it.
-/// </para>
+/// Files keep their paths under one folder per repository and revision, so the folder can be passed to a
+/// model constructor: <c>{cache}/{owner}--{name}/{revision}</c> for Hugging Face,
+/// <c>{cache}/github/{owner}--{name}/{tag}</c> for GitHub and <c>{cache}/url/{host}--{path}/main</c> for
+/// addresses.</para>
+/// <para>A source whose files are all in the cache is returned without network access, so a branch
+/// such as <c>main</c> is not checked for updates. Pin <see cref="ModelSource.Revision"/> to a
+/// commit, or set <see cref="ModelDownloadOptions.ForceDownload"/>, to refresh it. Downloads resume
+/// after an interruption, and every file is checked against the size and hash the host lists.
+/// Concurrent downloads of the same repository, from threads or processes, wait for each other.</para>
+/// <para>A Hugging Face source that is not in this cache is looked up in the Hugging Face cache,
+/// where <c>huggingface_hub</c>, <c>hf download</c> and transformers keep their downloads. When the
+/// snapshot of its revision holds a file for every required pattern, its folder is returned and
+/// nothing is downloaded. That cache is read only. Set <see
+/// cref="ModelDownloadOptions.UseHuggingFaceCache"/> to false to skip it.</para>
 /// </remarks>
 public static class ModelHub
 {
@@ -35,20 +33,20 @@ public static class ModelHub
     private const string UrlFolder = "url";
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> RepoLocks = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// Default cache root: <c>%LOCALAPPDATA%\NeuralCodecs\models</c> on Windows, and
-    /// <c>$XDG_CACHE_HOME/neuralcodecs/models</c> or <c>~/.cache/neuralcodecs/models</c> elsewhere.
-    /// </summary>
+    /// <summary>Default cache root: <c>%LOCALAPPDATA%\NeuralCodecs\models</c> on Windows, and
+    /// <c>$XDG_CACHE_HOME/neuralcodecs/models</c> or <c>~/.cache/neuralcodecs/models</c> elsewhere.</summary>
     public static string DefaultCacheDirectory { get; } = GetDefaultCacheDirectory();
 
     /// <summary>Downloads the files of <paramref name="source"/> that are not cached yet.</summary>
     /// <param name="source">Repository, revision and files to download</param>
     /// <param name="options">Cache, token and network settings. Null uses the defaults</param>
-    /// <param name="cancellationToken">Cancels the download. Partial files are kept and resumed by the next call</param>
-    /// <returns>Local folder holding the files under their repository paths. It is a Hugging Face cache snapshot when the files were found there</returns>
+    /// <param name="cancellationToken">Cancels the download. Partial files are kept and resumed by
+    /// the next call</param>
+    /// <returns>Local folder holding the files under their repository paths. It is a Hugging Face
+    /// cache snapshot when the files were found there</returns>
     /// <exception cref="ArgumentException">The source's parts do not fit its host</exception>
-    /// <exception cref="LoadException">The repository or a file is missing, access is denied, a file fails its check,
-    /// or the files are not cached while downloads are disabled</exception>
+    /// <exception cref="LoadException">The repository or a file is missing, access is denied, a
+    /// file fails its check, or the files are not cached while downloads are disabled</exception>
     public static async Task<string> DownloadAsync(
         ModelSource source,
         ModelDownloadOptions? options = null,
@@ -58,7 +56,9 @@ public static class ModelHub
         return model.Directory;
     }
 
-    /// <summary>Gets the NeuralCodecs cache folder for the files of <paramref name="source"/>, whether or not they are downloaded. Files found in the Hugging Face cache stay in its snapshot folder instead.</summary>
+    /// <summary>Gets the NeuralCodecs cache folder for the files of <paramref name="source"/>,
+    /// whether or not they are downloaded. Files found in the Hugging Face cache stay in its
+    /// snapshot folder instead.</summary>
     /// <param name="source">Repository and revision</param>
     /// <param name="options">Cache settings. Null uses the defaults</param>
     /// <returns>The local folder for the source's repository and revision</returns>
@@ -114,7 +114,8 @@ public static class ModelHub
         return new RemoteModelInfo(source, details.Author, details.LastModified, details.Tags, details.Commit, files, IsCached(source, options));
     }
 
-    /// <summary>Deletes the cached files of the source's repository, all revisions. The Hugging Face cache is not touched.</summary>
+    /// <summary>Deletes the cached files of the source's repository, all revisions. The Hugging
+    /// Face cache is not touched.</summary>
     /// <param name="source">Repository whose files to delete</param>
     /// <param name="options">Cache settings. Null uses the defaults</param>
     /// <returns>True when a folder was deleted</returns>
@@ -125,9 +126,8 @@ public static class ModelHub
         return DeleteRepoDirectory(RepoDirectory(source, options));
     }
 
-    /// <summary>
-    /// Deletes every folder the hub created under the cache root. Other files and folders in the root are kept.
-    /// </summary>
+    /// <summary>Deletes every folder the hub created under the cache root. Other files and folders
+    /// in the root are kept.</summary>
     /// <param name="options">Cache settings. Null uses the defaults</param>
     /// <returns>The number of repository folders deleted</returns>
     /// <exception cref="IOException">Another process is downloading into one of the folders</exception>
@@ -160,11 +160,13 @@ public static class ModelHub
     /// <summary>Downloads the files of <paramref name="source"/> that are not cached yet.</summary>
     /// <param name="source">Repository, revision and files to download</param>
     /// <param name="options">Cache, token and network settings. Null uses the defaults</param>
-    /// <param name="cancellationToken">Cancels the download. Partial files are kept and resumed by the next call</param>
-    /// <returns>The local folder and the paths of the files the patterns matched. The folder is a Hugging Face cache snapshot when the files were found there</returns>
+    /// <param name="cancellationToken">Cancels the download. Partial files are kept and resumed by
+    /// the next call</param>
+    /// <returns>The local folder and the paths of the files the patterns matched. The folder is a
+    /// Hugging Face cache snapshot when the files were found there</returns>
     /// <exception cref="ArgumentException">The source's parts do not fit its host</exception>
-    /// <exception cref="LoadException">The repository or a file is missing, access is denied, a file fails its check,
-    /// or the files are not cached while downloads are disabled</exception>
+    /// <exception cref="LoadException">The repository or a file is missing, access is denied, a
+    /// file fails its check, or the files are not cached while downloads are disabled</exception>
     public static Task<DownloadedModel> DownloadFilesAsync(
         ModelSource source,
         ModelDownloadOptions? options = null,
@@ -184,8 +186,8 @@ public static class ModelHub
         var directory = Path.Combine(repoDirectory, RevisionFolderName(source.Revision));
         var manifestPath = ManifestPath(repoDirectory, source.Revision);
 
-        // A cached source resolves without the lock, so a read-only cache works. The manifest is replaced
-        // atomically, so it is never read half written.
+        // A cached source resolves without the lock, so a read-only cache works. The manifest is
+        // replaced atomically, so it is never read half written.
         if (!options.ForceDownload && CacheManifest.Load(manifestPath).TryResolve(source, directory) is { } cached)
             return new DownloadedModel(directory, cached);
 
@@ -277,10 +279,8 @@ public static class ModelHub
         return [.. selected];
     }
 
-    /// <summary>
-    /// Gets whether a local file is the listed one. A file the manifest records with the same hash only needs a
-    /// size check. Other files, such as ones copied in by hand, are hashed.
-    /// </summary>
+    /// <summary>Gets whether a local file is the listed one. A file the manifest records with the
+    /// same hash only needs a size check. Other files, such as ones copied in by hand, are hashed.</summary>
     private static bool IsCurrent(string localPath, HostClient.RemoteFile file, CacheManifest manifest)
     {
         var info = new FileInfo(localPath);
@@ -300,7 +300,8 @@ public static class ModelHub
         return HostClient.HashMatches(localPath, file);
     }
 
-    /// <summary>Maps a repository path into <paramref name="directory"/>, rejecting paths that leave it.</summary>
+    /// <summary>Maps a repository path into <paramref name="directory"/>, rejecting paths that
+    /// leave it.</summary>
     internal static string LocalPath(string directory, string repoPath)
     {
         var root = Path.GetFullPath(directory);
@@ -362,8 +363,9 @@ public static class ModelHub
                 return true;
             }
 
-            // Holding the lock while deleting keeps other processes from starting a download into the folder.
-            // Opening fails while another process downloads. The lock file is deleted when it is closed.
+            // Holding the lock while deleting keeps other processes from starting a download into
+            // the folder. Opening fails while another process downloads. The lock file is deleted
+            // when it is closed.
             using (new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
             {
                 foreach (var entry in new DirectoryInfo(repoDirectory).EnumerateFileSystemInfos())
@@ -430,7 +432,8 @@ public static class ModelHub
         return (string.IsNullOrWhiteSpace(endpoint) ? DefaultEndpoint : endpoint).TrimEnd('/');
     }
 
-    /// <summary>Finds a token the way the Hugging Face CLI does: option, environment, then the token file of <c>hf auth login</c>.</summary>
+    /// <summary>Finds a token the way the Hugging Face CLI does: option, environment, then the
+    /// token file of <c>hf auth login</c>.</summary>
     internal static string? ResolveToken(ModelDownloadOptions options)
     {
         var token = new[] { options.AuthToken, Environment.GetEnvironmentVariable("HF_TOKEN"), Environment.GetEnvironmentVariable("HUGGING_FACE_HUB_TOKEN") }
@@ -467,7 +470,8 @@ public static class ModelHub
         return string.IsNullOrWhiteSpace(tokenPath) ? Path.Combine(HuggingFaceHome(), "token") : tokenPath;
     }
 
-    /// <summary>Gets <c>HF_HOME</c>, which defaults to <c>$XDG_CACHE_HOME/huggingface</c> or <c>~/.cache/huggingface</c> on every platform.</summary>
+    /// <summary>Gets <c>HF_HOME</c>, which defaults to <c>$XDG_CACHE_HOME/huggingface</c> or
+    /// <c>~/.cache/huggingface</c> on every platform.</summary>
     internal static string HuggingFaceHome()
     {
         var home = Environment.GetEnvironmentVariable("HF_HOME");
@@ -496,7 +500,8 @@ public static class ModelHub
     }
 
     /// <summary>Opens the repository's lock file exclusively, waiting while another process holds it.</summary>
-    /// <remarks>Only lock contention is retried. Other I/O errors, such as a path that is too long, are thrown.</remarks>
+    /// <remarks>Only lock contention is retried. Other I/O errors, such as a path that is too long,
+    /// are thrown.</remarks>
     private static async Task<FileStream> AcquireProcessLockAsync(string path, CancellationToken cancellationToken)
     {
         while (true)
@@ -518,11 +523,9 @@ public static class ModelHub
         }
     }
 
-    /// <summary>
-    /// Gets whether opening a file failed because another handle holds it. Windows reports a sharing or lock
-    /// violation. Unix reports a failed <c>flock</c> as a plain <see cref="IOException"/>, while other errors
-    /// there use subclasses or <see cref="UnauthorizedAccessException"/>.
-    /// </summary>
+    /// <summary>Gets whether opening a file failed because another handle holds it. Windows reports
+    /// a sharing or lock violation. Unix reports a failed <c>flock</c> as a plain <see
+    /// cref="IOException"/>, while other errors there use subclasses or <see cref="UnauthorizedAccessException"/>.</summary>
     private static bool IsLockContention(IOException ex)
     {
         const int SharingViolation = 32;
@@ -551,7 +554,8 @@ public sealed record DownloadedModel(string Directory, IReadOnlyList<string> Fil
         FindOptionalFile(fileName) ?? throw new LoadException(
             $"The download in {Directory} has no file named {fileName}. Downloaded: {string.Join(", ", Files)}.");
 
-    /// <summary>Gets the one downloaded file named <paramref name="fileName"/>, or null when there is none.</summary>
+    /// <summary>Gets the one downloaded file named <paramref name="fileName"/>, or null when there
+    /// is none.</summary>
     /// <exception cref="LoadException">More than one file has that name</exception>
     public string? FindOptionalFile(string fileName)
     {

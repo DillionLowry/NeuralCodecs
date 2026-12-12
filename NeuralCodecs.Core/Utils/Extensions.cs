@@ -1,13 +1,9 @@
 namespace NeuralCodecs.Core.Utils;
 
-/// <summary>
-/// Provides extension methods for Stream and Collection types.
-/// </summary>
+/// <summary>Provides extension methods for Stream and Collection types.</summary>
 internal static class Extensions
 {
-    /// <summary>
-    /// Asynchronously copies a stream to another stream with progress reporting.
-    /// </summary>
+    /// <summary>Asynchronously copies a stream to another stream with progress reporting.</summary>
     /// <param name="source">Stream to copy from</param>
     /// <param name="destination">Stream to copy to</param>
     /// <param name="bufferSize">Copy buffer size</param>
@@ -51,9 +47,7 @@ internal static class Extensions
         await destination.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Asynchronously copies a stream to another stream with progress reporting.
-    /// </summary>
+    /// <summary>Asynchronously copies a stream to another stream with progress reporting.</summary>
     /// <param name="source">Stream to copy from</param>
     /// <param name="destination">Stream to copy to</param>
     /// <param name="progress">Progress reporter for bytes read</param>
@@ -68,9 +62,7 @@ internal static class Extensions
         return source.CopyToAsync(destination, 81920, progress, ct);
     }
 
-    /// <summary>
-    /// Returns true if the collection is null or empty.
-    /// </summary>
+    /// <summary>Returns true if the collection is null or empty.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="collection">Collection to check</param>
     /// <returns>True if the collection is null or empty</returns>

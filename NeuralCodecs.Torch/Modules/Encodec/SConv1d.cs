@@ -6,8 +6,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.Encodec;
 
 /// <summary>
-/// Conv1d module with integrated handling of asymmetric/causal padding and normalization.
-/// Provides proper padding and dilation support matching the Encodec implementation.
+/// Conv1d with asymmetric or causal padding and normalization, matching Encodec.
 /// </summary>
 public class SConv1d : Module<Tensor, Tensor>
 {

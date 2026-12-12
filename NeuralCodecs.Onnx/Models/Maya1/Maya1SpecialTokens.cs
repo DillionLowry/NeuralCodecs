@@ -1,8 +1,6 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Maya1 special token IDs.
-/// </summary>
+/// <summary>Maya1 special token IDs.</summary>
 internal static class Maya1SpecialTokens
 {
     /// <summary>Beginning of sequence token.</summary>

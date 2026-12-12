@@ -2,23 +2,15 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Decodes SNAC 24 kHz frames in chunks while a model generates them.
-/// </summary>
-/// <remarks>
-/// Each chunk is decoded with <see cref="ContextFrames"/> frames of context on each side, matching
-/// the decoder's receptive field. Chunks then join into the same audio as one decode of all frames,
-/// apart from the random noise. Decoding chunks alone left jumps of several times the signal RMS at
-/// each join. The cost is <see cref="ContextFrames"/> frames of extra latency and up to
-/// 2 * <see cref="ContextFrames"/> extra frames decoded per chunk.
-/// </remarks>
+/// <summary>Decodes SNAC 24 kHz frames in chunks while a model generates them.</summary>
+/// <remarks>Each chunk is decoded with <see cref="ContextFrames"/> frames of context on each side,
+/// so chunks join like one full decode, apart from the noise. Without context the joins jump by
+/// several times the signal RMS. The cost is <see cref="ContextFrames"/> frames of latency and up
+/// to twice that in extra decoding per chunk.</remarks>
 internal sealed class SnacStreamDecoder
 {
-    /// <summary>
-    /// Frames of context on each side of a chunk. Measured on the SNAC 24 kHz decoder with its
-    /// noise removed: 4 frames on each side reproduce a full decode to 3e-7, 2 frames leave errors
-    /// of 2.6e-3, and none leaves 0.66 (4.5 times the RMS of the test clip).
-    /// </summary>
+    /// <summary>Context frames on each side of a chunk. With noise removed, 4 reproduce a full
+    /// decode to 3e-7, 2 leave errors of 2.6e-3 and 0 leaves 0.66.</summary>
     public const int ContextFrames = 4;
 
     private readonly Snac _decoder;
@@ -33,14 +25,10 @@ internal sealed class SnacStreamDecoder
         _decoder = decoder;
     }
 
-    /// <summary>
-    /// Frames added so far.
-    /// </summary>
+    /// <summary>Frames added so far.</summary>
     public int Frames => _level0.Count;
 
-    /// <summary>
-    /// Adds one frame of seven codes in <see cref="SnacFrames"/> order.
-    /// </summary>
+    /// <summary>Adds one frame of seven codes in <see cref="SnacFrames"/> order.</summary>
     /// <exception cref="ArgumentException">The frame does not have seven valid codes.</exception>
     public void AddFrame(ReadOnlySpan<long> frameCodes)
     {
@@ -58,10 +46,8 @@ internal sealed class SnacStreamDecoder
         _level2.Add(frameCodes[6]);
     }
 
-    /// <summary>
-    /// Decodes the next <paramref name="chunkFrames"/> frames once the <see cref="ContextFrames"/>
-    /// frames after them have been added.
-    /// </summary>
+    /// <summary>Decodes the next <paramref name="chunkFrames"/> frames once the <see
+    /// cref="ContextFrames"/> frames after them have been added.</summary>
     /// <returns>The chunk's audio, or null when not enough frames have been added yet.</returns>
     public float[]? TryDecodeChunk(int chunkFrames)
     {
@@ -72,9 +58,7 @@ internal sealed class SnacStreamDecoder
         return Decode(end, end + ContextFrames);
     }
 
-    /// <summary>
-    /// Decodes every frame not yet returned. Call once generation has finished.
-    /// </summary>
+    /// <summary>Decodes every frame not yet returned. Call once generation has finished.</summary>
     public float[] Flush() => Frames == _emittedFrames ? [] : Decode(Frames, Frames);
 
     private float[] Decode(int end, int windowEnd)

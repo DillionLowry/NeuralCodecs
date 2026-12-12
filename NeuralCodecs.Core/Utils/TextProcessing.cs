@@ -3,9 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Core.Utils
 {
-    /// <summary>
-    /// Handles text preprocessing and normalization for optimized TTS results.
-    /// </summary>
+    /// <summary>Handles text preprocessing and normalization for optimized TTS results.</summary>
     public class TextProcessing
     {
         private static readonly Regex NumberPattern = new Regex(@"\b-?\d+(\.\d+)?\b", RegexOptions.Compiled);
@@ -57,9 +55,7 @@ namespace NeuralCodecs.Core.Utils
         private readonly IDictionary<string, string> _cache;
         private readonly int _maxCacheSize;
 
-        /// <summary>
-        /// Initializes a new TextProcessing instance.
-        /// </summary>
+        /// <summary>Initializes a new TextProcessing instance.</summary>
         /// <param name="useSmartNumberFormatting">Apply smart number formatting</param>
         /// <param name="expandAbbreviations">Expand common abbreviations</param>
         /// <param name="processUrls">Process URLs and emails</param>
@@ -83,9 +79,7 @@ namespace NeuralCodecs.Core.Utils
             _cache = new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
-        /// <summary>
-        /// Adds a custom pronunciation for a word.
-        /// </summary>
+        /// <summary>Adds a custom pronunciation for a word.</summary>
         /// <param name="word">Word to customize</param>
         /// <param name="pronunciation">Desired pronunciation</param>
         public void AddCustomPronunciation(string word, string pronunciation)
@@ -97,9 +91,7 @@ namespace NeuralCodecs.Core.Utils
             ClearCache(); // Clear cache when dictionary changes
         }
 
-        /// <summary>
-        /// Removes a custom pronunciation.
-        /// </summary>
+        /// <summary>Removes a custom pronunciation.</summary>
         /// <param name="word">The word to remove from custom pronunciations</param>
         public void RemoveCustomPronunciation(string word)
         {
@@ -113,17 +105,13 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Clears the internal cache.
-        /// </summary>
+        /// <summary>Clears the internal cache.</summary>
         public void ClearCache()
         {
             _cache.Clear();
         }
 
-        /// <summary>
-        /// Processes text for TTS output.
-        /// </summary>
+        /// <summary>Processes text for TTS output.</summary>
         /// <param name="text">Input text</param>
         /// <returns>Processed text</returns>
         public string Process(string text)
@@ -326,9 +314,8 @@ namespace NeuralCodecs.Core.Utils
             return result;
         }
 
-        /// <summary>
-        /// Checks if a number is part of a pattern already processed (like a date, time, currency, etc.)
-        /// </summary>
+        /// <summary>Checks if a number is part of a pattern already processed (like a date, time,
+        /// currency, etc.)</summary>
         private bool IsPartOfAlreadyProcessedPattern(string value, string originalText, int position)
         {
             // Check if the number is part of a date
@@ -362,9 +349,7 @@ namespace NeuralCodecs.Core.Utils
             return false;
         }
 
-        /// <summary>
-        /// Format phone number for better speech synthesis
-        /// </summary>
+        /// <summary>Format phone number for better speech synthesis</summary>
         private string FormatPhoneNumber(string phoneNumber)
         {
             // Strip non-digit characters
@@ -385,9 +370,7 @@ namespace NeuralCodecs.Core.Utils
                 .Select(i => digits.Substring(i * 2, Math.Min(2, digits.Length - i * 2))));
         }
 
-        /// <summary>
-        /// Detects natural pauses in text for breathing and phrasing.
-        /// </summary>
+        /// <summary>Detects natural pauses in text for breathing and phrasing.</summary>
         /// <param name="text">Input text</param>
         /// <returns>Text with breathing markers inserted</returns>
         public string InsertBreathingMarkers(string text)
@@ -427,9 +410,7 @@ namespace NeuralCodecs.Core.Utils
             return result;
         }
 
-        /// <summary>
-        /// Normalizes text for speech synthesis.
-        /// </summary>
+        /// <summary>Normalizes text for speech synthesis.</summary>
         /// <param name="text">Input text</param>
         /// <returns>Normalized text</returns>
         public string NormalizeText(string text)
@@ -441,9 +422,7 @@ namespace NeuralCodecs.Core.Utils
             return Process(text);
         }
 
-        /// <summary>
-        /// Adds natural pauses to text.
-        /// </summary>
+        /// <summary>Adds natural pauses to text.</summary>
         /// <param name="text">Input text</param>
         /// <returns>Text with pause markers</returns>
         public string AddNaturalPauses(string text)
@@ -454,9 +433,7 @@ namespace NeuralCodecs.Core.Utils
             return InsertBreathingMarkers(text);
         }
 
-        /// <summary>
-        /// Expands dates into a form suited to speech synthesis.
-        /// </summary>
+        /// <summary>Expands dates into a form suited to speech synthesis.</summary>
         /// <param name="text">Input text</param>
         /// <returns>Text with expanded dates</returns>
         public string ExpandDates(string text)
@@ -483,9 +460,7 @@ namespace NeuralCodecs.Core.Utils
             });
         }
 
-        /// <summary>
-        /// Converts text to SSML for finer speech control.
-        /// </summary>
+        /// <summary>Converts text to SSML for finer speech control.</summary>
         /// <param name="text">Input text</param>
         /// <param name="voiceName">Optional voice name</param>
         /// <param name="rate">Optional speech rate, default medium</param>
@@ -533,9 +508,7 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Applies emotion to text using SSML markup.
-        /// </summary>
+        /// <summary>Applies emotion to text using SSML markup.</summary>
         /// <param name="text">Input text</param>
         /// <param name="emotion">Emotion: happy, sad, angry, or excited</param>
         /// <returns>Text with emotion markup</returns>
