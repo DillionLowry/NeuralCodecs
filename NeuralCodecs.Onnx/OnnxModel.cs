@@ -8,7 +8,7 @@ namespace NeuralCodecs.Onnx;
 
 /// <summary>Factory methods that create ONNX Runtime models from a model file or an export directory.</summary>
 /// <remarks>Each factory finds the model files, then calls the model's constructor on a worker thread, since creating sessions can take several seconds. The returned model owns its sessions, and the caller disposes it. To pass explicit file paths, call the model's constructor directly.</remarks>
-public static partial class NeuralCodecs
+public static partial class OnnxModel
 {
     private static readonly string[] EncoderFileNames = ["encoder_model.onnx", "encoder.onnx"];
     private static readonly string[] DecoderFileNames = ["decoder_model.onnx", "decoder.onnx"];
