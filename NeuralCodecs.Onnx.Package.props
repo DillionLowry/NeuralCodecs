@@ -25,6 +25,8 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!-- Deterministic paths (/_/) in the PDBs instead of the build machine's folders. Pass -p:ContinuousIntegrationBuild=true when packing a release locally. -->
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <!-- XML docs ship with the packages; members without a doc comment are not treated as a warning. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
