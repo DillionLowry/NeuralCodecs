@@ -50,18 +50,18 @@ internal static class Loudness
     /// <param name="samples">Mono samples, scaled in place</param>
     /// <param name="sampleRate">Sample rate in Hz</param>
     /// <param name="targetLufs">Target integrated loudness in LUFS</param>
-    /// <returns>The linear gain applied, or 1 when the audio was left unchanged</returns>
-    public static float Normalize(Span<float> samples, int sampleRate, double targetLufs)
+    /// <returns>True when the audio was scaled, false when it was left unchanged</returns>
+    public static bool Normalize(Span<float> samples, int sampleRate, double targetLufs)
     {
         var loudness = IntegratedLoudness(samples, sampleRate);
         var gain = Math.Pow(10.0, (targetLufs - loudness) / 20.0);
         if (!double.IsFinite(gain) || gain <= 0)
-            return 1f;
+            return false;
 
         var g = (float)gain;
         for (int i = 0; i < samples.Length; i++)
             samples[i] *= g;
-        return g;
+        return true;
     }
 
     private static double[] KWeight(ReadOnlySpan<float> samples, int sampleRate)

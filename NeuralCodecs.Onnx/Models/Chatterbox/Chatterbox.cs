@@ -25,7 +25,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// exports have unseeded random operators.</para>
 /// <para>The repetition penalty is applied before temperature and filters, as in the ONNX model card scripts.
 /// The Python Turbo pipeline applies it last, so its tokens differ.</para>
-/// <para>Safe for concurrent use. <see cref="Dispose"/> waits for running model steps, then those generations
+/// <para>Safe for concurrent use. <see cref="Dispose()"/> waits for running model steps, then those generations
 /// fail with <see cref="ObjectDisposedException"/>.</para>
 /// </remarks>
 public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
@@ -403,7 +403,7 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             Trace.TraceWarning("Chatterbox reference voice is silent.");
         }
         else if (OptionChecks.Required(options.NormalizeLoudness)
-            && Loudness.Normalize(samples, _config.SampleRate, OptionChecks.Required(options.TargetLoudnessLufs)) == 1f)
+            && !Loudness.Normalize(samples, _config.SampleRate, OptionChecks.Required(options.TargetLoudnessLufs)))
         {
             Trace.TraceWarning("Chatterbox could not measure the reference voice loudness, so it was not normalized.");
         }
@@ -1106,11 +1106,11 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
 
     #region IDisposable
 
-    /// <summary>Releases all resources used by the <see cref="Chatterbox"/> instance.</summary>
-    /// <remarks>A generation on another thread finishes its current step, then throws <see cref="ObjectDisposedException"/>.</remarks>
-    public void Dispose()
+    /// <summary>Releases the managed resources when <paramref name="disposing"/> is true.</summary>
+    /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
+    protected virtual void Dispose(bool disposing)
     {
-        if (_lifetime.TryDispose())
+        if (disposing && _lifetime.TryDispose())
         {
             if (_ownsSessions)
             {
@@ -1125,7 +1125,13 @@ public class Chatterbox : ITextToSpeech<ChatterboxGenerationOptions>
             _languageModelSession = null;
             _conditionalDecoderSession = null;
         }
+    }
 
+    /// <summary>Releases all resources used by the <see cref="Chatterbox"/> instance.</summary>
+    /// <remarks>A generation on another thread finishes its current step, then throws <see cref="ObjectDisposedException"/>.</remarks>
+    public void Dispose()
+    {
+        Dispose(true);
         GC.SuppressFinalize(this);
     }
 
