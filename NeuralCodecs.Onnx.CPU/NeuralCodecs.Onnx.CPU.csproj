@@ -26,6 +26,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Fails the build when the CPU and a GPU runtime package are both referenced. -->
+    <None Include="..\build\NeuralCodecs.Onnx.Runtime.props" Pack="true" PackagePath="buildTransitive\$(PackageId).props" Visible="false" />
+    <None Include="..\build\NeuralCodecs.Onnx.Runtime.targets" Pack="true" PackagePath="buildTransitive\$(PackageId).targets" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\NeuralCodecs.Onnx\NeuralCodecs.Onnx.csproj" />
   </ItemGroup>
 

@@ -9,7 +9,7 @@
 
     <PackageId>NeuralCodecs.Onnx.GPU.Windows</PackageId>
     <Title>NeuralCodecs.Onnx.GPU.Windows</Title>
-    <Description>CUDA runtime for NeuralCodecs.Onnx on Windows x64. Brings in the ONNX Runtime GPU and ONNX Runtime GenAI CUDA native libraries. Requires the CUDA and cuDNN versions that ONNX Runtime 1.32 GPU supports.</Description>
+    <Description>CUDA runtime for NeuralCodecs.Onnx on Windows x64. Brings in the ONNX Runtime 1.32 GPU and ONNX Runtime GenAI 0.20 CUDA native libraries. CUDA 13 and cuDNN 9 are not included and must be installed separately.</Description>
     <PackageTags>audio;tts;onnx;onnxruntime;cuda;gpu;windows</PackageTags>
 
     <!-- Runtime selector: no code of its own, only the NeuralCodecs.Onnx dependency and the native runtime packages. -->
@@ -23,6 +23,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu.Windows" Version="1.32.0" />
     <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.Cuda" Version="0.20.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fails the build when the CPU and a GPU runtime package are both referenced. -->
+    <None Include="..\build\NeuralCodecs.Onnx.Runtime.props" Pack="true" PackagePath="buildTransitive\$(PackageId).props" Visible="false" />
+    <None Include="..\build\NeuralCodecs.Onnx.Runtime.targets" Pack="true" PackagePath="buildTransitive\$(PackageId).targets" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

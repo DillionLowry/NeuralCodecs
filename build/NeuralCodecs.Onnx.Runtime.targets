@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    The CPU and GPU runtime packages both ship onnxruntime.dll (libonnxruntime.so) for the same runtime
+    identifiers, and the build copies only one of them without a warning. If the CPU build wins, CUDA fails
+    at run time. GPU.Windows and GPU.Linux together are fine because their native files do not overlap.
+  -->
+  <Target Name="NeuralCodecsOnnxCheckRuntimePackages" BeforeTargets="CoreCompile"
+          Condition="$(NeuralCodecsOnnxRuntimePackages.Contains('NeuralCodecs.Onnx.CPU')) And $(NeuralCodecsOnnxRuntimePackages.Contains('NeuralCodecs.Onnx.GPU.'))">
+    <Error Code="NCONNX001"
+           Text="NeuralCodecs.Onnx.CPU and a NeuralCodecs.Onnx.GPU package are both referenced ($(NeuralCodecsOnnxRuntimePackages.TrimStart(';'))). They ship conflicting ONNX Runtime native libraries. Reference one runtime package." />
+  </Target>
+</Project>
