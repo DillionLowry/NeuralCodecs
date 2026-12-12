@@ -5,7 +5,7 @@ namespace NeuralCodecs.Onnx.Runtime
 {
     /// <summary>Wrapper around an <see cref="InferenceSession"/> created by <see
     /// cref="OnnxSessionFactory"/>, with cached input and output names and pass-through run methods.</summary>
-    internal class OrtSession : IDisposable
+    internal sealed class OrtSession : IDisposable
     {
         private readonly InferenceSession _session;
 
