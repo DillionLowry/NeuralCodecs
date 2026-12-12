@@ -129,10 +129,10 @@ public static partial class ModelSources
     /// <summary>NeMo Nano codec 22 kHz, 1.89 kbps, 21.5 fps. NVIDIA Open Model License.</summary>
     public static ModelSource NeMoNano1_89Kbps => Get(nameof(NeMoNano1_89Kbps));
 
-    /// <summary>NeuCodec int8 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and set <c>HF_TOKEN</c>.</summary>
+    /// <summary>NeuCodec int8 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and log in with <c>hf auth login</c>.</summary>
     public static ModelSource NeuCodecDecoder => Get(nameof(NeuCodecDecoder));
 
-    /// <summary>NeuCodec fp32 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and set <c>HF_TOKEN</c>.</summary>
+    /// <summary>NeuCodec fp32 decoder. Apache-2.0. Gated: accept its terms on Hugging Face and log in with <c>hf auth login</c>.</summary>
     public static ModelSource NeuCodecDecoderFp32 => Get(nameof(NeuCodecDecoderFp32));
 
     /// <summary>NeuCodec encoder. Apache-2.0.</summary>
@@ -207,7 +207,7 @@ public static partial class ModelSources
         });
     }
 
-    /// <summary>Gets the predefined voices of one PocketTTS language. CC-BY-4.0. Gated: accept its terms on Hugging Face and set <c>HF_TOKEN</c>.</summary>
+    /// <summary>Gets the predefined voices of one PocketTTS language from the public <c>kyutai/pocket-tts-without-voice-cloning</c>. CC-BY-4.0.</summary>
     /// <param name="language">Bundle folder name, such as <c>english_2026-04</c></param>
     /// <returns>The source of the language's voice embeddings</returns>
     /// <exception cref="ArgumentException">The language is empty or holds a path separator</exception>

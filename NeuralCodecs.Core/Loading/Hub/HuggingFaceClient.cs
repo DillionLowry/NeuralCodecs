@@ -125,10 +125,10 @@ internal sealed class HuggingFaceClient : HostClient
     protected override string? DescribeFailure(HttpResponseMessage response, string what) => response.StatusCode switch
     {
         HttpStatusCode.Unauthorized => _token is null
-            ? $"{what} was not found, or the repository is gated or private. For a gated repository, accept its terms at {Source.Url} and set HF_TOKEN or ModelDownloadOptions.AuthToken."
+            ? $"{what} was not found, or the repository is gated or private. For a gated repository, accept its terms at {Source.Url}, then log in with `hf auth login` or set HF_TOKEN. Files downloaded earlier with the Hugging Face tools are used from their cache without a token."
             : $"{what} was not found, or the token cannot read it. For a gated repository, accept its terms at {Source.Url} with the token's account.",
         HttpStatusCode.Forbidden =>
-            $"Access to {what} was denied. Accept the repository's terms at {Source.Url} with the account of the token.",
+            $"Access to {what} was denied. Accept the repository's terms at {Source.Url} with the account you logged in with (`hf auth whoami` shows it).",
         HttpStatusCode.NotFound =>
             $"{what} was not found at revision {Source.Revision}.",
         _ => null,

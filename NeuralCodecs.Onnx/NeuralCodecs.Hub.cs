@@ -89,7 +89,7 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>Downloads a <see cref="NeuCodec"/>, optionally with its encoder, and creates it.</summary>
-    /// <param name="decoderSource">Decoder files. Null uses <see cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and set a token</param>
+    /// <param name="decoderSource">Decoder files. Null uses <see cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and log in with <c>hf auth login</c></param>
     /// <param name="encoderSource">Encoder files, such as <see cref="ModelSources.NeuCodecEncoder"/>. Null creates a decoder-only codec</param>
     /// <param name="config">Codec settings. Null uses the defaults</param>
     /// <param name="runtimeOptions">ONNX Runtime settings for the encoder, and for the decoder when <paramref name="decoderRuntimeOptions"/> is null. Runs on CPU by default</param>
@@ -257,7 +257,7 @@ public static partial class NeuralCodecs
 
     /// <summary>Downloads <see cref="NeuTts"/> and its NeuCodec decoder and creates the model.</summary>
     /// <param name="source">Language model files. Null uses <see cref="ModelSources.NeuTts"/> (fp32). <see cref="ModelSources.NeuTtsBf16"/> is faster on CUDA</param>
-    /// <param name="codecSource">NeuCodec decoder files. Null uses <see cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and set a token</param>
+    /// <param name="codecSource">NeuCodec decoder files. Null uses <see cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and log in with <c>hf auth login</c></param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults, which run on CPU. The codec decoder keeps its own device, CPU</param>
     /// <param name="espeakConfig">espeak-ng settings for the phonemizer. Null uses the defaults</param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
@@ -315,8 +315,7 @@ public static partial class NeuralCodecs
         ModelDownloadOptions? downloadOptions = null,
         CancellationToken cancellationToken = default)
     {
-        var model = await DownloadAsync(source ?? ModelSources.Orpheus, downloadOptions, cancellationToken).ConfigureAwait(false);
-        WriteGenAiConfig(model, "Orpheus", downloadOptions);
+        var model = await DownloadGenAiModelAsync(source ?? ModelSources.Orpheus, "Orpheus", downloadOptions, cancellationToken).ConfigureAwait(false);
         var snacDecoder = await DownloadSnacDecoderAsync(snacSource, downloadOptions, cancellationToken).ConfigureAwait(false);
         return await Task.Run(() => new Orpheus(model.Directory, snacDecoder, runtimeOptions), cancellationToken).ConfigureAwait(false);
     }
@@ -336,8 +335,7 @@ public static partial class NeuralCodecs
         ModelDownloadOptions? downloadOptions = null,
         CancellationToken cancellationToken = default)
     {
-        var model = await DownloadAsync(source ?? ModelSources.OuteTts, downloadOptions, cancellationToken).ConfigureAwait(false);
-        WriteGenAiConfig(model, "OuteTTS", downloadOptions);
+        var model = await DownloadGenAiModelAsync(source ?? ModelSources.OuteTts, "OuteTTS", downloadOptions, cancellationToken).ConfigureAwait(false);
         var dac = await DownloadAsync(dacSource ?? ModelSources.DacSpeech, downloadOptions, cancellationToken).ConfigureAwait(false);
         var (encoder, decoder) = ResolveEncoderDecoder(dac.Directory, "DAC");
         return await Task.Run(() => new OuteTts(model.Directory, encoder, decoder, runtimeOptions), cancellationToken).ConfigureAwait(false);
@@ -371,8 +369,8 @@ public static partial class NeuralCodecs
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files. Null downloads them when <paramref name="downloadVoices"/> is true</param>
     /// <param name="downloadVoices">
-    /// Downloads <see cref="ModelSources.PocketTtsVoices"/> when <paramref name="voicesDirectory"/> is null. That repository is gated:
-    /// accept its terms on Hugging Face and set a token. Pass false to use only voices cloned from audio
+    /// Downloads <see cref="ModelSources.PocketTtsVoices"/> when <paramref name="voicesDirectory"/> is null. Pass false to use only
+    /// voices cloned from audio
     /// </param>
     /// <param name="downloadOptions">Cache, token and progress settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
@@ -439,6 +437,30 @@ public static partial class NeuralCodecs
         var model = await DownloadAsync(source ?? ModelSources.Supertonic, downloadOptions, cancellationToken).ConfigureAwait(false);
         var directory = FolderOf(model, "tts.json");
         return await Task.Run(() => new Supertonic(directory, runtimeOptions), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Downloads a GenAI model and adds the library's <c>genai_config.json</c> when the download has none. The
+    /// Hugging Face cache is never written, so a snapshot without a config is downloaded into the NeuralCodecs
+    /// cache, where the config can be added.
+    /// </summary>
+    internal static async Task<DownloadedModel> DownloadGenAiModelAsync(
+        ModelSource source,
+        string configName,
+        ModelDownloadOptions? options,
+        CancellationToken cancellationToken)
+    {
+        var model = await DownloadAsync(source, options, cancellationToken).ConfigureAwait(false);
+        if (model.Files.Contains(GenAiConfigFileName, StringComparer.Ordinal))
+            return model;
+
+        if (!string.Equals(model.Directory, ModelHub.GetLocalDirectory(source, options), StringComparison.OrdinalIgnoreCase))
+        {
+            var ownCache = (options ?? new ModelDownloadOptions()) with { UseHuggingFaceCache = false };
+            model = await DownloadAsync(source, ownCache, cancellationToken).ConfigureAwait(false);
+        }
+        WriteGenAiConfig(model, configName, options);
+        return model;
     }
 
     private static Task<DownloadedModel> DownloadAsync(ModelSource source, ModelDownloadOptions? options, CancellationToken cancellationToken) =>

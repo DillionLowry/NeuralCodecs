@@ -790,7 +790,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
         ];
         return candidates.FirstOrDefault(File.Exists) ?? throw new FileNotFoundException(
             $"Predefined voice '{voice}' was not found. Download languages/{Language}/embeddings/{voice}.safetensors " +
-            "from the gated kyutai/pocket-tts repository and pass its folder as voicesDirectory.");
+            "from kyutai/pocket-tts-without-voice-cloning and pass its folder as voicesDirectory.");
     }
 
     internal static string ResolveLanguage(string root, string language)

@@ -25,11 +25,23 @@ public sealed record ModelDownloadOptions
     /// <summary>Hugging Face address. Null uses the <c>HF_ENDPOINT</c> environment variable, then <c>https://huggingface.co</c>.</summary>
     public string? Endpoint { get; init; }
 
-    /// <summary>Lists the source again and downloads every file, even when the cache has it.</summary>
+    /// <summary>
+    /// Uses Hugging Face sources found in the Hugging Face cache instead of downloading them. Defaults to true.
+    /// That cache is only read.
+    /// </summary>
+    public bool UseHuggingFaceCache { get; init; } = true;
+
+    /// <summary>
+    /// Hugging Face cache folder to read. Null uses the <c>HF_HUB_CACHE</c> environment variable, then
+    /// <c>HUGGINGFACE_HUB_CACHE</c>, then <c>hub</c> in <c>HF_HOME</c>, as <c>huggingface_hub</c> does.
+    /// </summary>
+    public string? HuggingFaceCacheDirectory { get; init; }
+
+    /// <summary>Lists the source again and downloads every file, even when a cache has it.</summary>
     public bool ForceDownload { get; init; }
 
     /// <summary>
-    /// Uses only the cache and never contacts a host. Fails when a file is missing. Also enabled by the
+    /// Uses only the NeuralCodecs and Hugging Face caches and never contacts a host. Fails when a file is missing. Also enabled by the
     /// <c>HF_HUB_OFFLINE</c> environment variable set to <c>1</c>.
     /// </summary>
     public bool LocalFilesOnly { get; init; }

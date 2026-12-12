@@ -170,8 +170,9 @@
         "onnx/{language}/flow_lm_flow{suffix}.onnx", "onnx/{language}/flow_lm_main{suffix}.onnx", "onnx/{language}/mimi_decoder{suffix}.onnx"
       ]
     },
+    // The voices of this public repository match the gated kyutai/pocket-tts.
     "PocketTtsVoices": {
-      "repo": "kyutai/pocket-tts",
+      "repo": "kyutai/pocket-tts-without-voice-cloning",
       "files": [ "languages/{language}/embeddings/*.safetensors" ]
     },
     "Qwen3Tts": {

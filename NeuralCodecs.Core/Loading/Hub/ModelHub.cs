@@ -18,6 +18,12 @@ namespace NeuralCodecs.Core.Loading;
 /// every file is checked against the size and hash the host lists. Concurrent downloads of the same repository,
 /// from threads or processes, wait for each other.
 /// </para>
+/// <para>
+/// A Hugging Face source that is not in this cache is looked up in the Hugging Face cache, where
+/// <c>huggingface_hub</c>, <c>hf download</c> and transformers keep their downloads. When the snapshot of its
+/// revision holds a file for every required pattern, its folder is returned and nothing is downloaded. That
+/// cache is read only. Set <see cref="ModelDownloadOptions.UseHuggingFaceCache"/> to false to skip it.
+/// </para>
 /// </remarks>
 public static class ModelHub
 {
@@ -39,7 +45,7 @@ public static class ModelHub
     /// <param name="source">Repository, revision and files to download</param>
     /// <param name="options">Cache, token and network settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download. Partial files are kept and resumed by the next call</param>
-    /// <returns>Local folder holding the files under their repository paths</returns>
+    /// <returns>Local folder holding the files under their repository paths. It is a Hugging Face cache snapshot when the files were found there</returns>
     /// <exception cref="ArgumentException">The source's parts do not fit its host</exception>
     /// <exception cref="LoadException">The repository or a file is missing, access is denied, a file fails its check,
     /// or the files are not cached while downloads are disabled</exception>
@@ -52,7 +58,7 @@ public static class ModelHub
         return model.Directory;
     }
 
-    /// <summary>Gets the folder that holds the files of <paramref name="source"/>, whether or not they are downloaded.</summary>
+    /// <summary>Gets the NeuralCodecs cache folder for the files of <paramref name="source"/>, whether or not they are downloaded. Files found in the Hugging Face cache stay in its snapshot folder instead.</summary>
     /// <param name="source">Repository and revision</param>
     /// <param name="options">Cache settings. Null uses the defaults</param>
     /// <returns>The local folder for the source's repository and revision</returns>
@@ -71,7 +77,8 @@ public static class ModelHub
         ArgumentNullException.ThrowIfNull(source);
         var repoDirectory = RepoDirectory(source, options);
         var manifest = CacheManifest.Load(ManifestPath(repoDirectory, source.Revision));
-        return manifest.TryResolve(source, Path.Combine(repoDirectory, RevisionFolderName(source.Revision))) is not null;
+        return manifest.TryResolve(source, Path.Combine(repoDirectory, RevisionFolderName(source.Revision))) is not null
+            || HuggingFaceCache.TryResolve(source, options ?? new ModelDownloadOptions()) is not null;
     }
 
     /// <summary>Lists the remote files that the source's patterns match, with the repository's details.</summary>
@@ -107,7 +114,7 @@ public static class ModelHub
         return new RemoteModelInfo(source, details.Author, details.LastModified, details.Tags, details.Commit, files, IsCached(source, options));
     }
 
-    /// <summary>Deletes the cached files of the source's repository, all revisions.</summary>
+    /// <summary>Deletes the cached files of the source's repository, all revisions. The Hugging Face cache is not touched.</summary>
     /// <param name="source">Repository whose files to delete</param>
     /// <param name="options">Cache settings. Null uses the defaults</param>
     /// <returns>True when a folder was deleted</returns>
@@ -154,7 +161,7 @@ public static class ModelHub
     /// <param name="source">Repository, revision and files to download</param>
     /// <param name="options">Cache, token and network settings. Null uses the defaults</param>
     /// <param name="cancellationToken">Cancels the download. Partial files are kept and resumed by the next call</param>
-    /// <returns>The local folder and the paths of the files the patterns matched</returns>
+    /// <returns>The local folder and the paths of the files the patterns matched. The folder is a Hugging Face cache snapshot when the files were found there</returns>
     /// <exception cref="ArgumentException">The source's parts do not fit its host</exception>
     /// <exception cref="LoadException">The repository or a file is missing, access is denied, a file fails its check,
     /// or the files are not cached while downloads are disabled</exception>
@@ -182,10 +189,16 @@ public static class ModelHub
         if (!options.ForceDownload && CacheManifest.Load(manifestPath).TryResolve(source, directory) is { } cached)
             return new DownloadedModel(directory, cached);
 
+        if (!options.ForceDownload && HuggingFaceCache.TryResolve(source, options) is { } shared)
+            return shared;
+
         if (options.LocalFilesOnly || IsOfflineByEnvironment())
         {
+            var hubCache = source.Host == ModelHost.HuggingFace && options.UseHuggingFaceCache
+                ? $" or the Hugging Face cache in {HuggingFaceCache.GetDirectory(options)}"
+                : "";
             throw new LoadException(
-                $"{source} is not fully cached in {directory}, and downloads are disabled " +
+                $"{source} is not fully cached in {directory}{hubCache}, and downloads are disabled " +
                 "(ModelDownloadOptions.LocalFilesOnly or HF_HUB_OFFLINE).",
                 source.RepoId, directory, source.Revision);
         }
@@ -451,18 +464,20 @@ public static class ModelHub
     private static string TokenFilePath()
     {
         var tokenPath = Environment.GetEnvironmentVariable("HF_TOKEN_PATH");
-        if (!string.IsNullOrWhiteSpace(tokenPath))
-            return tokenPath;
+        return string.IsNullOrWhiteSpace(tokenPath) ? Path.Combine(HuggingFaceHome(), "token") : tokenPath;
+    }
 
+    /// <summary>Gets <c>HF_HOME</c>, which defaults to <c>$XDG_CACHE_HOME/huggingface</c> or <c>~/.cache/huggingface</c> on every platform.</summary>
+    internal static string HuggingFaceHome()
+    {
         var home = Environment.GetEnvironmentVariable("HF_HOME");
-        if (string.IsNullOrWhiteSpace(home))
-        {
-            var cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
-            if (string.IsNullOrWhiteSpace(cache))
-                cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
-            home = Path.Combine(cache, "huggingface");
-        }
-        return Path.Combine(home, "token");
+        if (!string.IsNullOrWhiteSpace(home))
+            return home;
+
+        var cache = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        if (string.IsNullOrWhiteSpace(cache))
+            cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
+        return Path.Combine(cache, "huggingface");
     }
 
     private static bool IsOfflineByEnvironment() =>
