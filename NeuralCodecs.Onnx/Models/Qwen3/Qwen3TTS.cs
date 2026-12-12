@@ -149,7 +149,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         try
         {
             _talker = new Qwen3Talker(cfg, sessionOptions);
-            _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions, _talker.CaptureGate);
+            _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions, _talker.CaptureLock);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
             _scheduler = new Qwen3GenerationScheduler(_talker, () => BatchSize);
             if (cfg.GetModelPath(Qwen3TtsConfig.SpeakerEncoderFile) is { } speakerEncoder)
@@ -964,7 +964,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         var output = OrtTensor.AllocFloat([1, _speakerEmbedDim]);
         try
         {
-            using var gate = _talker.CaptureGate.EnterRun();
+            using var scope = _talker.CaptureLock.EnterRun();
             if (_speakerOnCuda)
             {
                 using var binding = _speakerSession.CreateIoBinding();

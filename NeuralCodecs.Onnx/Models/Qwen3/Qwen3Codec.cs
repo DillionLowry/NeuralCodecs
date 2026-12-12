@@ -22,20 +22,20 @@ internal sealed class Qwen3Codec : IDisposable
     private readonly OrtSession _encoder;
     private readonly CpuFallbackSession _decoder;
     private readonly RunOptions _runOptions = new();
-    private readonly CudaGraphCaptureGate _gate;
+    private readonly CudaGraphCaptureLock _captureLock;
 
     /// <summary>Locates the codec and creates its sessions.</summary>
     /// <param name="onnxDirectory">Folder of the talker graphs, used to search for the codec</param>
     /// <param name="codecDirectory">Codec folder, or null to search for a <see cref="FolderName"/>
     /// folder in <paramref name="onnxDirectory"/> and its two parents</param>
     /// <param name="runtimeOptions">Resolved runtime options</param>
-    /// <param name="gate">Gate of the talker's CUDA graphs, entered shared around every codec run</param>
+    /// <param name="captureLock">Lock of the talker's CUDA graphs, entered shared around every codec run</param>
     /// <exception cref="LoadException">No codec was found</exception>
     /// <exception cref="DirectoryNotFoundException"><paramref name="codecDirectory"/> lacks the
     /// codec files</exception>
-    public Qwen3Codec(string onnxDirectory, string? codecDirectory, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureGate gate)
+    public Qwen3Codec(string onnxDirectory, string? codecDirectory, OnnxRuntimeOptions runtimeOptions, CudaGraphCaptureLock captureLock)
     {
-        _gate = gate;
+        _captureLock = captureLock;
         var files = FindCodec(onnxDirectory, codecDirectory) ?? throw new LoadException(
             $"No codec was found for {onnxDirectory}. Put a {FolderName} folder with {EncoderFile} and {DecoderFile} " +
             "in that folder or one of its two parents, or pass its directory.",
@@ -98,7 +98,7 @@ internal sealed class Qwen3Codec : IDisposable
                 throw new ArgumentException("Audio to encode must not be empty.", nameof(wavs));
             using var audio = OrtTensor.FromFloat(wav, [1, 1, wav.Length]);
             var feeds = new Dictionary<string, OrtValue>(1) { ["audio"] = audio };
-            using var gate = _gate.EnterRun();
+            using var scope = _captureLock.EnterRun();
             using var results = _encoder.Run(_runOptions, feeds);
             var shape = results[0].GetTensorTypeAndShape().Shape;
             encoded.Add((results[0].GetTensorDataAsSpan<long>().ToArray(), (int)shape[1], (int)shape[2]));
@@ -119,7 +119,7 @@ internal sealed class Qwen3Codec : IDisposable
             }
             // The decoder moves to CPU for this instance if the GPU is out of memory.
             using var input = OrtTensor.FromLong(codes, [1, frames, groups]);
-            using var gate = _gate.EnterRun();
+            using var scope = _captureLock.EnterRun();
             using var results = _decoder.Run(_runOptions, new Dictionary<string, OrtValue>(1) { ["audio_codes"] = input });
             wavs.Add(results[0].GetTensorDataAsSpan<float>()[..(frames * FrameSamples)].ToArray());
         }

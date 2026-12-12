@@ -268,8 +268,8 @@ internal sealed class Qwen3StaticTalker : IDisposable
     /// cref="Positions"/>. Results are read from <see cref="Logits"/> and <see cref="Hidden"/>.</summary>
     /// <param name="rows">Rows to run</param>
     /// <param name="embeddings">Input embeddings [rows, 1, H]</param>
-    /// <param name="gate">Held exclusively while the step's graph may be captured</param>
-    public void Step(int rows, OrtValue embeddings, CudaGraphCaptureGate gate)
+    /// <param name="captureLock">Held exclusively while the step's graph may be captured</param>
+    public void Step(int rows, OrtValue embeddings, CudaGraphCaptureLock captureLock)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);
         var step = GetStep(rows);
@@ -279,7 +279,7 @@ internal sealed class Qwen3StaticTalker : IDisposable
             // the GPU.
             OrtDeviceCopy.Copy([embeddings], [step.DeviceEmbeds!]);
             OrtDeviceCopy.Copy([step.HostLengths], [step.DeviceLengths!]);
-            using (step.Runs++ < CudaGraphCaptureGate.CaptureRuns ? gate.EnterCapture() : default)
+            using (step.Runs++ < CudaGraphCaptureLock.CaptureRuns ? captureLock.EnterCapture() : default)
                 _session.RunWithBinding(step.Options, step.Binding);
             OrtDeviceCopy.Copy([step.DeviceLogits!, step.DeviceHidden!], [step.HostLogits, step.HostHidden]);
         }
