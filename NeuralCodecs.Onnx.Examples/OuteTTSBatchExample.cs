@@ -5,8 +5,7 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example demonstrating OuteTTS batch processing for efficient long-form text-to-speech
-/// generation. Batch processing is inspired by the Python implementations (EXL2Async, VLLM,
+/// OuteTTS batch processing for long-form text, inspired by the Python implementations (EXL2Async, VLLM,
 /// LlamaCPP async server).
 /// </summary>
 public static class OuteTtsBatchExample
@@ -95,9 +94,7 @@ public static class OuteTtsBatchExample
     }
 
     /// <summary>
-    /// Example demonstrating async batch generation for maximum throughput. Good for: Long texts,
-    /// multiple documents, or high-throughput scenarios. Processes multiple chunks in parallel for
-    /// faster generation.
+    /// Async batch generation, which processes chunks in parallel. Suits long texts and multiple documents.
     /// </summary>
     public static async Task<float[]> BatchGenerationExample()
     {

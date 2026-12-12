@@ -1,31 +1,20 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace NeuralCodecs.Onnx.Utils;
 
-/// <summary>
-/// Result from a batch generation operation.
-/// </summary>
+/// <summary>Result from a batch generation operation.</summary>
 /// <typeparam name="TOutput">The output type.</typeparam>
 internal class BatchGenerationResult<TOutput>
 {
     public required TOutput Output { get; init; }
 
-    /// <summary>
-    /// The batch item ID for tracking.
-    /// </summary>
+    /// <summary>The batch item ID for tracking.</summary>
     public required int Id { get; init; }
 
     public long GenerationTimeMs { get; init; }
 }
 
-/// <summary>
-/// Processes prompts in parallel and reports batch progress.
-/// </summary>
+/// <summary>Processes prompts in parallel and reports batch progress.</summary>
 /// <typeparam name="TInput">Input prompt type (typically string).</typeparam>
 /// <typeparam name="TOutput">Output type (typically string tokens or audio codes).</typeparam>
 internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
@@ -33,21 +22,15 @@ internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     private readonly SemaphoreSlim _semaphore;
     private bool _disposed = false;
 
-    /// <summary>
-    /// Maximum number of items generated at the same time. Further items wait for a free slot.
-    /// </summary>
+    /// <summary>Maximum number of items generated at the same time. Further items wait for a free slot.</summary>
     public int MaxBatchSize { get; }
 
-    /// <summary>
-    /// Called after each item finishes with the completed item count, the total item count, and
-    /// the time elapsed since the batch started. Calls can come from several threads at once and
-    /// may arrive out of order, but each call reports a distinct completed count.
-    /// </summary>
+    /// <summary>Called after each item finishes with the completed item count, the total item
+    /// count, and the time elapsed since the batch started. Calls can come from several threads at
+    /// once and may arrive out of order, but each call reports a distinct completed count.</summary>
     public Action<int, int, TimeSpan>? ProgressCallback { get; set; }
 
-    /// <summary>
-    /// Initializes a new async batch generator.
-    /// </summary>
+    /// <summary>Initializes a new async batch generator.</summary>
     /// <param name="maxBatchSize">Maximum number of items generated at the same time.</param>
     protected AsyncBatchGenerator(int maxBatchSize = 16)
     {
@@ -87,9 +70,7 @@ internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         public int Completed;
     }
 
-    /// <summary>
-    /// Generates output with progress tracking and semaphore control.
-    /// </summary>
+    /// <summary>Generates output with progress tracking and semaphore control.</summary>
     private async Task<BatchGenerationResult<TOutput>> GenerateWithTrackingAsync(
         TInput input,
         int id,
@@ -128,9 +109,7 @@ internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     /// <returns>Generated output</returns>
     protected abstract Task<TOutput> GenerateSingleAsync(TInput input, int id, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Releases the managed resources when <paramref name="disposing"/> is true.
-    /// </summary>
+    /// <summary>Releases the managed resources when <paramref name="disposing"/> is true.</summary>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {
@@ -144,9 +123,7 @@ internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
         }
     }
 
-    /// <summary>
-    /// Releases the concurrency limiter.
-    /// </summary>
+    /// <summary>Releases the concurrency limiter.</summary>
     public void Dispose()
     {
         Dispose(true);
@@ -154,18 +131,12 @@ internal abstract class AsyncBatchGenerator<TInput, TOutput> : IDisposable
     }
 }
 
-/// <summary>
-/// Intermediate text result that precedes audio decoding.
-/// </summary>
+/// <summary>Intermediate text result that precedes audio decoding.</summary>
 internal class TextBatchResult
 {
-    /// <summary>
-    /// The generated text containing audio tokens.
-    /// </summary>
+    /// <summary>The generated text containing audio tokens.</summary>
     public required string Text { get; init; }
 
-    /// <summary>
-    /// The batch item ID for tracking.
-    /// </summary>
+    /// <summary>The batch item ID for tracking.</summary>
     public required int Id { get; init; }
 }

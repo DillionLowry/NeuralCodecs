@@ -13,15 +13,24 @@
     "Chatterbox": {
       "repo": "onnx-community/chatterbox-ONNX",
       "files": [
-        "config.json", "tokenizer.json", "default_voice.wav",
-        "onnx/speech_encoder.onnx*", "onnx/embed_tokens.onnx*", "onnx/language_model.onnx*", "onnx/conditional_decoder.onnx*"
+        "config.json",
+        "tokenizer.json",
+        "default_voice.wav",
+        "onnx/speech_encoder.onnx*",
+        "onnx/embed_tokens.onnx*",
+        "onnx/language_model.onnx*",
+        "onnx/conditional_decoder.onnx*"
       ]
     },
     "ChatterboxTurbo": {
       "repo": "ResembleAI/chatterbox-turbo-ONNX",
       "files": [
-        "config.json", "tokenizer.json",
-        "onnx/speech_encoder.onnx*", "onnx/embed_tokens.onnx*", "onnx/language_model.onnx*", "onnx/conditional_decoder.onnx*"
+        "config.json",
+        "tokenizer.json",
+        "onnx/speech_encoder.onnx*",
+        "onnx/embed_tokens.onnx*",
+        "onnx/language_model.onnx*",
+        "onnx/conditional_decoder.onnx*"
       ]
     },
     "KittenTtsNano": {
@@ -63,14 +72,22 @@
     "Orpheus": {
       "repo": "onnx-community/orpheus-3b-0.1-ft-ONNX",
       "files": [
-        "config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
         "onnx/model_fp16.onnx*"
       ]
     },
     "OuteTts": {
       "repo": "OuteAI/Llama-OuteTTS-1.0-1B-ONNX",
       "files": [
-        "config.json", "generation_config.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json",
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
         "onnx/model_fp16.onnx*"
       ]
     },
@@ -165,9 +182,14 @@
     "PocketTts": {
       "repo": "KevinAHM/pocket-tts-onnx",
       "files": [
-        "onnx/{language}/bundle.json", "onnx/{language}/tokenizer.model", "onnx/{language}/*.npy",
-        "onnx/{language}/mimi_encoder.onnx", "onnx/{language}/text_conditioner.onnx",
-        "onnx/{language}/flow_lm_flow{suffix}.onnx", "onnx/{language}/flow_lm_main{suffix}.onnx", "onnx/{language}/mimi_decoder{suffix}.onnx"
+        "onnx/{language}/bundle.json",
+        "onnx/{language}/tokenizer.model",
+        "onnx/{language}/*.npy",
+        "onnx/{language}/mimi_encoder.onnx",
+        "onnx/{language}/text_conditioner.onnx",
+        "onnx/{language}/flow_lm_flow{suffix}.onnx",
+        "onnx/{language}/flow_lm_main{suffix}.onnx",
+        "onnx/{language}/mimi_decoder{suffix}.onnx"
       ]
     },
     // The voices of this public repository match the gated kyutai/pocket-tts.

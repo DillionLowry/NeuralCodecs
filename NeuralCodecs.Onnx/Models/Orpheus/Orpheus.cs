@@ -1,7 +1,7 @@
 using Microsoft.ML.OnnxRuntimeGenAI;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Operations;
-using NeuralCodecs.Core;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -12,8 +12,10 @@ using System.Text;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Orpheus text-to-speech model on ONNX Runtime GenAI. Generates SNAC audio codec tokens from text, with multiple voices and emotive tags.</summary>
-/// <remarks>Safe for concurrent use. Each call creates its own generator, and the model, tokenizer and decoder are shared. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the model alive until it is disposed, and its next step throws <see cref="ObjectDisposedException"/>.</remarks>
+/// <summary>Orpheus text-to-speech model on ONNX Runtime GenAI. Generates SNAC audio codec tokens
+/// from text, with multiple voices and emotive tags.</summary>
+/// <remarks>Safe for concurrent use. <see cref="Dispose()"/> waits for running calls. An open
+/// stream keeps the model alive, but its next step throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 {
     private readonly Model _model;
@@ -24,19 +26,20 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     private readonly bool _ownsDecoder;
     private readonly LifetimeGuard _lifetime = new(typeof(Orpheus));
 
-    /// <summary>
-    /// The values used for options left unset: temperature 0.6, top-k 50, top-p 0.9, repetition
-    /// penalty 1.15, sampling on, voice "tara" and at most 2048 new tokens.
-    /// </summary>
+    /// <summary>The values used for options left unset: temperature 0.6, top-k 50, top-p 0.9,
+    /// repetition penalty 1.15, sampling on, voice "tara" and at most 2048 new tokens.</summary>
     public OrpheusGenerationOptions DefaultOptions => OrpheusGenerationOptions.ModelDefaults;
 
     /// <summary>Initializes the Orpheus TTS model from a model path.</summary>
     /// <param name="modelPath">Path to the Orpheus ONNX model directory</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. The language model and the SNAC decoder run on CPU by default</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// The language model and the SNAC decoder run on CPU by default</param>
     /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty</exception>
     /// <exception cref="ArgumentException"><paramref name="snacDecoderPath"/> is null or empty</exception>
-    /// <exception cref="LoadException">The model directory does not exist, the model, tokenizer or SNAC decoder cannot be loaded, or the tokenizer does not encode the prompt template markers as single tokens</exception>
+    /// <exception cref="LoadException">The model directory does not exist, the model, tokenizer or
+    /// SNAC decoder cannot be loaded, or the tokenizer does not encode the prompt template markers
+    /// as single tokens</exception>
     public Orpheus(string modelPath, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -69,11 +72,14 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <summary>Initializes the Orpheus TTS model from an existing model instance.</summary>
     /// <param name="model">The model to use</param>
     /// <param name="snacDecoderPath">Path to the SNAC decoder ONNX model file</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings for the SNAC decoder. Unset values use this model's defaults. The SNAC decoder runs on CPU by default</param>
-    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership passes only when the constructor succeeds. If it throws, the caller still owns the model</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings for the SNAC decoder. Unset values use
+    /// this model's defaults. The SNAC decoder runs on CPU by default</param>
+    /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/>. Ownership
+    /// passes only when the constructor succeeds. If it throws, the caller still owns the model</param>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is null</exception>
     /// <exception cref="ArgumentException"><paramref name="snacDecoderPath"/> is null or empty</exception>
-    /// <exception cref="LoadException">The tokenizer or the SNAC decoder cannot be loaded, or the tokenizer does not encode the prompt template markers as single tokens</exception>
+    /// <exception cref="LoadException">The tokenizer or the SNAC decoder cannot be loaded, or the
+    /// tokenizer does not encode the prompt template markers as single tokens</exception>
     public Orpheus(Model model, string snacDecoderPath, OnnxRuntimeOptions? runtimeOptions = null, bool ownsModel = true)
     {
         if (model is null)
@@ -105,9 +111,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <param name="decoder">The SNAC decoder to use</param>
     /// <param name="ownsModel">Whether this instance disposes <paramref name="model"/></param>
     /// <param name="ownsDecoder">Whether this instance disposes <paramref name="decoder"/></param>
-    /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the model nor the decoder is disposed, and the caller still owns both.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref name="decoder"/> is null</exception>
-    /// <exception cref="LoadException">The tokenizer cannot be created from the model, or it does not encode the prompt template markers as single tokens</exception>
+    /// <remarks>Ownership passes only when the constructor succeeds. If it throws, neither the
+    /// model nor the decoder is disposed, and the caller still owns both.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="model"/> or <paramref
+    /// name="decoder"/> is null</exception>
+    /// <exception cref="LoadException">The tokenizer cannot be created from the model, or it does
+    /// not encode the prompt template markers as single tokens</exception>
     public Orpheus(Model model, Snac decoder, bool ownsModel = true, bool ownsDecoder = true)
     {
         if (model is null)
@@ -136,12 +145,14 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
     #region Prompt Formatting
 
-    /// <summary>Formats a text prompt with the Orpheus TTS template. The format is &lt;custom_token_3&gt;&lt;|begin_of_text|&gt;{voice}: {text}&lt;|eot_id|&gt;&lt;custom_token_4&gt;&lt;custom_token_5&gt;&lt;custom_token_1&gt;</summary>
+    /// <summary>Formats a text prompt with the Orpheus TTS template. The format is
+    /// &lt;custom_token_3&gt;&lt;|begin_of_text|&gt;{voice}: {text}&lt;|eot_id|&gt;&lt;custom_token_4&gt;&lt;custom_token_5&gt;&lt;custom_token_1&gt;</summary>
     /// <param name="text">Text to speak</param>
     /// <param name="voice">Voice name from <see cref="OrpheusVoices"/>, ignoring case</param>
     /// <param name="useSpecialTokens">Whether to add special tokens</param>
     /// <returns>Formatted prompt string</returns>
-    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or the voice is null or unknown</exception>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or the voice is
+    /// null or unknown</exception>
     public string FormatPrompt(string text, string voice = OrpheusVoices.Tara, bool useSpecialTokens = true)
     {
         using var lifetime = _lifetime.Enter();
@@ -164,10 +175,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
     // Token ids of the template markers in the Orpheus tokenizer.
     private static readonly int[] PromptStartIds = [128259, 128000];
+
     private static readonly int[] PromptEndIds = [128009, 128260, 128261, 128257];
     private const int BeginOfTextId = 128000;
 
-    /// <summary>Checks that the tokenizer encodes the template markers of <see cref="FormatPrompt"/> as the single tokens the model was trained on. A tokenizer without the Orpheus added tokens would split them into text, degrading the output without an error.</summary>
+    /// <summary>Checks that each template marker of <see cref="FormatPrompt"/> is a single token.
+    /// Otherwise output quality degrades without an error.</summary>
     /// <exception cref="LoadException">The tokenizer encodes a marker differently</exception>
     internal static void CheckPromptTokens(Tokenizer tokenizer)
     {
@@ -193,11 +206,13 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <summary>Formats a prompt with emotive tags for expressive speech.</summary>
     /// <param name="text">Base text</param>
     /// <param name="emotiveTag">Emotive tag to insert, one of <see cref="OrpheusEmotiveTags.All"/></param>
-    /// <param name="position">0-based character index to insert the tag at, or -1 for the end. A tag at the end follows a space. A tag elsewhere is followed by a space</param>
+    /// <param name="position">0-based character index to insert the tag at, or -1 for the end. A
+    /// tag at the end follows a space. A tag elsewhere is followed by a space</param>
     /// <returns>Text with the emotive tag inserted</returns>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null</exception>
     /// <exception cref="ArgumentException"><paramref name="emotiveTag"/> is not in <see cref="OrpheusEmotiveTags.All"/></exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="position"/> is below -1 or above the length of <paramref name="text"/></exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="position"/> is below -1 or
+    /// above the length of <paramref name="text"/></exception>
     public static string AddEmotiveTag(string text, string emotiveTag, int position = -1)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -215,9 +230,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         return text.Insert(position, emotiveTag + " ");
     }
 
-    /// <summary>
-    /// Number of prompt tokens <see cref="GenerateTokens"/> sends for these arguments.
-    /// </summary>
+    /// <summary>Number of prompt tokens <see cref="GenerateTokens"/> sends for these arguments.</summary>
     internal int CountPromptTokens(string text, OrpheusGenerationOptions? options = null)
     {
         var resolved = Resolve(options);
@@ -225,9 +238,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         return sequences[0].Length;
     }
 
-    /// <summary>
-    /// Merges <paramref name="options"/> over <see cref="DefaultOptions"/> and checks the result.
-    /// </summary>
+    /// <summary>Merges <paramref name="options"/> over <see cref="DefaultOptions"/> and checks the result.</summary>
     private OrpheusGenerationOptions Resolve(OrpheusGenerationOptions? options)
     {
         var resolved = (options ?? new OrpheusGenerationOptions()).WithDefaults(DefaultOptions);
@@ -243,8 +254,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <param name="text">Text to speak</param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Checked between tokens</param>
-    /// <returns>The generated tokens without the prompt. When <see cref="OrpheusGenerationOptions.StopTokenId"/> stopped generation, it is the last token. End tokens from genai_config.json <c>eos_token_id</c> are not returned. <see cref="DecodeAudioTokens"/> ignores non-audio tokens</returns>
-    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
+    /// <returns>The generated tokens without the prompt. When <see
+    /// cref="OrpheusGenerationOptions.StopTokenId"/> stopped generation, it is the last token. End
+    /// tokens from genai_config.json <c>eos_token_id</c> are not returned. <see
+    /// cref="DecodeAudioTokens"/> ignores non-audio tokens</returns>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see
+    /// cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public long[] GenerateTokens(string text, OrpheusGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -253,11 +268,14 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         return GenerateSequences(text, resolved, cancellationToken)[0];
     }
 
-    /// <summary>Generates <see cref="BeamSearchOptions.NumReturnSequences"/> candidate token sequences, best first, with <see cref="OrpheusGenerationOptions.Beams"/>. Without beam search it returns one sequence. Decode a sequence with <see cref="DecodeAudioTokens"/>.</summary>
+    /// <summary>Generates <see cref="BeamSearchOptions.NumReturnSequences"/> candidate token
+    /// sequences, best first, with <see cref="OrpheusGenerationOptions.Beams"/>. Without beam
+    /// search it returns one sequence. Decode a sequence with <see cref="DecodeAudioTokens"/>.</summary>
     /// <param name="text">Text to speak</param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Checked between model steps</param>
-    /// <remarks>Beam search scores whole sequences, including the tokens the model produces after <see cref="OrpheusGenerationOptions.StopTokenId"/>, which are then removed from the results. A sequence that reached the stop token keeps it as its last token, as in <see cref="GenerateTokens"/>.</remarks>
+    /// <remarks>Tokens after <see cref="OrpheusGenerationOptions.StopTokenId"/> count toward beam
+    /// scores but are removed from the results.</remarks>
     /// <exception cref="ArgumentException">The text is null, empty or whitespace</exception>
     public IReadOnlyList<long[]> GenerateTokenSequences(
         string text, OrpheusGenerationOptions? options = null, CancellationToken cancellationToken = default)
@@ -333,9 +351,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
                 allTokens.Add(lastToken);
 
-                // StopTokenId defaults to the end-of-speech token (128258). genai_config.json
-                // lists only <|eot_id|>, which the model emits 16-45 tokens later, so stopping
-                // here skips that tail instead of waiting for GenAI's own stop.
+                // The model emits genai_config's end token 16-45 tokens after end-of-speech
+                // (128258), so the default StopTokenId skips that tail.
                 if (lastToken == stopToken)
                     break;
             }
@@ -364,9 +381,12 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <param name="text">Text to speak</param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>The tokens <see cref="GenerateTokens"/> returns, including a final <see cref="OrpheusGenerationOptions.StopTokenId"/>, yielded as they are generated</returns>
-    /// <remarks>With beam search the beams change until the search ends, so the tokens of the best sequence are yielded after generation.</remarks>
-    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
+    /// <returns>The tokens <see cref="GenerateTokens"/> returns, including a final <see
+    /// cref="OrpheusGenerationOptions.StopTokenId"/>, yielded as they are generated</returns>
+    /// <remarks>With beam search the beams change until the search ends, so the tokens of the best
+    /// sequence are yielded after generation.</remarks>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see
+    /// cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     public IAsyncEnumerable<long> GenerateTokensStreamAsync(
         string text,
         OrpheusGenerationOptions? options = null,
@@ -432,8 +452,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
                 if (!GenAiTokens.TryReadNewToken(generator, _endTokenIds, ref sequenceLength, out long lastToken))
                     continue;
 
-                // Reported before the token is yielded, so a caller that stops after the last
-                // token still gets the warning.
+                // Reported before the token is yielded, so a caller that stops after the last token
+                // still gets the warning.
                 if (++newTokens == maxNewTokens && lastToken != stopToken)
                 {
                     GenerationLimit.Warn("Orpheus", maxNewTokens);
@@ -464,9 +484,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
     #region Audio Token Extraction
 
-    /// <summary>
-    /// Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;= 128266 (OrpheusTokenConverter.CODE_TOKEN_OFFSET).
-    /// </summary>
+    /// <summary>Extracts only audio tokens from a sequence of tokens. Audio tokens are those &gt;=
+    /// 128266 (OrpheusTokenConverter.CODE_TOKEN_OFFSET).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {
@@ -488,9 +507,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         return result;
     }
 
-    /// <summary>
-    /// Extracts only audio tokens from an array.
-    /// </summary>
+    /// <summary>Extracts only audio tokens from an array.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal long[] ExtractAudioTokens(long[] allTokens)
     {
@@ -504,7 +521,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
     /// <summary>Decodes one generated token sequence to audio, as <see cref="Generate"/> does.</summary>
     /// <param name="tokens">Tokens from <see cref="GenerateTokenSequences"/> or <see cref="GenerateTokens"/></param>
-    /// <returns>Audio samples. Empty when the tokens hold no complete audio frame with valid codes. The stream yields no audio in that case either</returns>
+    /// <returns>Audio samples. Empty when the tokens hold no complete audio frame with valid codes.
+    /// The stream yields no audio in that case either</returns>
     public float[] DecodeAudioTokens(ReadOnlySpan<long> tokens)
     {
         using var lifetime = _lifetime.Enter();
@@ -525,7 +543,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
     /// <param name="text">Text to speak. It may hold <see cref="OrpheusEmotiveTags"/></param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Checked between tokens</param>
-    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see
+    /// cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     /// <exception cref="CodecException">The generated tokens cannot be decoded</exception>
     public AudioResult Generate(string text, OrpheusGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -542,11 +561,14 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         }
     }
 
-    /// <summary>Streams audio in chunks of <see cref="OrpheusGenerationOptions.StreamChunkFrames"/> SNAC frames. Each chunk is decoded with four SNAC frames of context on both sides, so the joined chunks match <see cref="Generate"/> without clicks. A chunk is decoded once the four following frames are generated. With beam search, the first chunk is yielded after generation ends.</summary>
+    /// <summary>Streams audio in chunks of <see cref="OrpheusGenerationOptions.StreamChunkFrames"/>
+    /// SNAC frames, decoded with four frames of context on both sides so joins match <see
+    /// cref="Generate"/>. Beam search yields only after generation ends.</summary>
     /// <param name="text">Text to speak. It may hold <see cref="OrpheusEmotiveTags"/></param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
     /// <param name="cancellationToken">Checked between tokens</param>
-    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
+    /// <exception cref="ArgumentException">The text is null, empty or whitespace, or <see
+    /// cref="BeamSearchOptions.NumReturnSequences"/> is above 1</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(
         string text, OrpheusGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -598,10 +620,8 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             yield return new AudioResult(rest, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
     }
 
-    /// <summary>
-    /// Checks the arguments of a generation call before any work starts, so the streaming call
-    /// reports them when it is called rather than when it is first enumerated.
-    /// </summary>
+    /// <summary>Checks the arguments of a generation call before any work starts, so the streaming
+    /// call reports them when it is called rather than when it is first enumerated.</summary>
     private OrpheusGenerationOptions CheckRequest(string text, OrpheusGenerationOptions? options)
     {
         _lifetime.ThrowIfDisposed();
@@ -615,9 +635,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
 
     #region Utility Methods
 
-    /// <summary>
-    /// Decodes token IDs back to text.
-    /// </summary>
+    /// <summary>Decodes token IDs back to text.</summary>
     internal string DecodeTokens(ReadOnlySpan<long> tokens)
     {
         using var lifetime = _lifetime.Enter();
@@ -632,9 +650,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Returns a requested runtime service, or null if the service is unsupported.
-    /// </summary>
+    /// <summary>Returns a requested runtime service, or null if the service is unsupported.</summary>
     internal object? GetService(Type serviceType, object? serviceKey = null)
     {
         using var lifetime = _lifetime.Enter();
@@ -698,9 +714,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Releases the tokenizer, and the model and SNAC decoder when this instance created them.
-    /// </summary>
+    /// <summary>Releases the tokenizer, and the model and SNAC decoder when this instance created them.</summary>
     public void Dispose()
     {
         Dispose(true);

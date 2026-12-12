@@ -17,8 +17,7 @@ using System.Text.Json;
 namespace NeuralCodecs.Torch;
 
 /// <summary>
-/// Provides functionality to load and manage PyTorch-based neural network models. Handles both
-/// local and remote model loading, caching, and validation.
+/// Loads PyTorch-based models from local or remote files, with caching and validation.
 /// </summary>
 /// <remarks>
 /// Remote models are downloaded and cached by <see cref="ModelHub"/>. A source of the form <c>owner/name</c> is a

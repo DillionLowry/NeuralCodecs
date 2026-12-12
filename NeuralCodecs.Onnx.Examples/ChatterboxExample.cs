@@ -5,8 +5,7 @@ using NeuralCodecs.Onnx.Models;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example usage of the Chatterbox TTS model, based on the Python implementation. This demonstrates
-/// how to use the Chatterbox model for text-to-speech synthesis with voice cloning.
+/// Text-to-speech with voice cloning using Chatterbox, based on the Python implementation.
 /// </summary>
 public static class ChatterboxExample
 {

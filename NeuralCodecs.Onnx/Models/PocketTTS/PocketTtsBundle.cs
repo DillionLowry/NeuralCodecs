@@ -3,9 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Describes one streaming state tensor in a PocketTTS ONNX graph.
-/// </summary>
+/// <summary>Describes one streaming state tensor in a PocketTTS ONNX graph.</summary>
 internal sealed class PocketTtsStateEntry
 {
     [JsonPropertyName("input_name")] public required string InputName { get; init; }
@@ -18,9 +16,7 @@ internal sealed class PocketTtsStateEntry
     [JsonPropertyName("key")] public string? Key { get; init; }
 }
 
-/// <summary>
-/// Metadata stored in a PocketTTS bundle.json file.
-/// </summary>
+/// <summary>Metadata stored in a PocketTTS bundle.json file.</summary>
 internal sealed class PocketTtsBundle
 {
     [JsonPropertyName("sample_rate")] public int SampleRate { get; init; }
@@ -39,20 +35,15 @@ internal sealed class PocketTtsBundle
     [JsonPropertyName("flow_lm_state_manifest")] public required PocketTtsStateEntry[] FlowState { get; init; }
     [JsonPropertyName("mimi_state_manifest")] public required PocketTtsStateEntry[] MimiState { get; init; }
 
-    /// <summary>
-    /// Positions of the flow model's attention caches (the third axis of the cache tensors). The
-    /// voice, the text tokens and the generated frames of one chunk each take one. Null when the
-    /// manifest has no cache of that layout.
-    /// </summary>
+    /// <summary>Attention cache axes used by the voice, text tokens and generated frames. Null when
+    /// the manifest has no such cache.</summary>
     [JsonIgnore]
     public int? CachePositions => FlowState
         .Where(entry => entry.Key == "cache" && entry.Shape.Length == 5)
         .Select(entry => (int?)entry.Shape[2])
         .FirstOrDefault();
 
-    /// <summary>
-    /// Reads and checks bundle.json.
-    /// </summary>
+    /// <summary>Reads and checks bundle.json.</summary>
     /// <exception cref="InvalidDataException">The file is not usable bundle metadata.</exception>
     public static PocketTtsBundle Load(string path)
     {

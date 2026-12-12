@@ -5,9 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Core.Utils
 {
-    /// <summary>
-    /// Provides utility methods for file operations.
-    /// </summary>
+    /// <summary>Provides utility methods for file operations.</summary>
     public static class FileUtils
     {
         private static readonly Dictionary<string, ModelFileType> ExtensionMap = new()
@@ -35,9 +33,7 @@ namespace NeuralCodecs.Core.Utils
             { new byte[] { 0x50, 0x4B, 0x05, 0x06 }, ModelFileType.Checkpoint }   // ZIP central directory
         };
 
-        /// <summary>
-        /// Computes the SHA-256 hash of a file.
-        /// </summary>
+        /// <summary>Computes the SHA-256 hash of a file.</summary>
         /// <param name="filePath">Path to the file.</param>
         /// <returns>Base64-encoded hash string.</returns>
         public static async Task<string> ComputeFileHashAsync(string filePath)
@@ -48,9 +44,7 @@ namespace NeuralCodecs.Core.Utils
             return Convert.ToBase64String(hash);
         }
 
-        /// <summary>
-        /// Detects the model file type from a file path and optionally its contents
-        /// </summary>
+        /// <summary>Detects the model file type from a file path and optionally its contents</summary>
         /// <param name="filePath">Path to the model file or directory</param>
         /// <returns>Detected ModelFileType</returns>
         public static ModelFileType DetectFileType(string filePath)
@@ -84,9 +78,7 @@ namespace NeuralCodecs.Core.Utils
             return ModelFileType.Unknown;
         }
 
-        /// <summary>
-        /// Detects the type of a model file based on its contents.
-        /// </summary>
+        /// <summary>Detects the type of a model file based on its contents.</summary>
         /// <param name="filePath">Path to the model file.</param>
         /// <returns>The detected model file type.</returns>
         public static async Task<ModelFileType> DetectFileTypeFromContentsAsync(string filePath)
@@ -149,9 +141,7 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Checks if a file appears to be a PyTorch state dictionary by examining its structure
-        /// </summary>
+        /// <summary>Checks if a file appears to be a PyTorch state dictionary by examining its structure</summary>
         private static async Task<bool> IsPyTorchStateDict(string filePath)
         {
             try
@@ -191,9 +181,7 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Checks if a file is a valid model file of any supported type
-        /// </summary>
+        /// <summary>Checks if a file is a valid model file of any supported type</summary>
         public static bool IsValidModelFile(string filePath)
         {
             var fileType = DetectFileType(filePath);

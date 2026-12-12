@@ -6,27 +6,18 @@ using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// NeuCodec ONNX encoder for converting 16 kHz audio to 50 Hz FSQ codes. Use the model from OnnxTools/NeuCodec/export_encoder_onnx.py.
-/// </summary>
-/// <remarks>
-/// Safe for concurrent use. Calls share the inference sessions and keep their inputs and outputs
-/// per call. <see cref="Dispose()"/> waits for running calls, and calls that start afterwards throw
-/// <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>NeuCodec ONNX encoder for converting 16 kHz audio to 50 Hz FSQ codes. Use the model
+/// from OnnxTools/NeuCodec/export_encoder_onnx.py.</summary>
+/// <remarks>Safe for concurrent use. <see cref="Dispose()"/> waits for running calls.</remarks>
 public sealed class NeuCodecEncoder : IDisposable
 {
-    /// <summary>
-    /// Sample rate the encoder expects, in Hz.
-    /// </summary>
+    /// <summary>Sample rate the encoder expects, in Hz.</summary>
     public const int SampleRate = NeuCodecFeatureExtractor.SampleRate;
 
     private const int PadMultiple = 320;
 
-    /// <summary>
-    /// Fewest samples <see cref="Encode"/> accepts (20 ms at 16 kHz). The audio is padded to the
-    /// next multiple of 320 samples, and the padded audio must hold two feature frames.
-    /// </summary>
+    /// <summary>Fewest samples <see cref="Encode"/> accepts (20 ms at 16 kHz). The audio is padded
+    /// to the next multiple of 320 samples, and the padded audio must hold two feature frames.</summary>
     public const int MinSamples =
         (NeuCodecFeatureExtractor.MinSamples + PadMultiple - 1) / PadMultiple * PadMultiple - PadMultiple;
 
@@ -37,9 +28,7 @@ public sealed class NeuCodecEncoder : IDisposable
     private readonly NeuCodecFeatureExtractor _featureExtractor = new();
     private readonly LifetimeGuard _lifetime = new(typeof(NeuCodecEncoder));
 
-    /// <summary>
-    /// Loads the NeuCodec encoder graph.
-    /// </summary>
+    /// <summary>Loads the NeuCodec encoder graph.</summary>
     /// <param name="modelPath">Path to the encoder ONNX file</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults</param>
     /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty</exception>
@@ -66,9 +55,7 @@ public sealed class NeuCodecEncoder : IDisposable
         }
     }
 
-    /// <summary>
-    /// Encodes mono 16 kHz audio to FSQ codes.
-    /// </summary>
+    /// <summary>Encodes mono 16 kHz audio to FSQ codes.</summary>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is shorter than <see cref="MinSamples"/></exception>
     /// <exception cref="CodecException">The encoder model failed</exception>
     public int[] Encode(ReadOnlySpan<float> audio)
@@ -107,9 +94,7 @@ public sealed class NeuCodecEncoder : IDisposable
         }
     }
 
-    /// <summary>
-    /// Releases the encoder session.
-    /// </summary>
+    /// <summary>Releases the encoder session.</summary>
     public void Dispose()
     {
         if (!_lifetime.TryDispose())

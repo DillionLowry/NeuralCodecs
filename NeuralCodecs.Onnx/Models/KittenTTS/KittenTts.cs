@@ -1,6 +1,7 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core;
+using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -9,24 +10,15 @@ using NeuralCodecs.Onnx.Utils;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.
-/// </summary>
-/// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference session and
-/// keep their own inputs and outputs. <see cref="Dispose"/> waits for running calls, and calls
-/// that start afterwards throw <see cref="ObjectDisposedException"/>. An open stream keeps the
-/// session alive until it is disposed, and its next chunk throws <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>Runs the KittenTTS 0.8 Nano, Micro, and Mini ONNX exports.</summary>
+/// <remarks>Safe for concurrent use. <see cref="Dispose"/> waits for running calls. An open stream
+/// keeps the session alive, but its next chunk throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
 {
-    /// <summary>
-    /// Sample rate of the generated audio, in Hz.
-    /// </summary>
+    /// <summary>Sample rate of the generated audio, in Hz.</summary>
     public const int OutputSampleRate = 24000;
 
     private const int TrailingSamplesToTrim = 5000;
@@ -47,19 +39,15 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     private readonly LifetimeGuard _lifetime = new(typeof(KittenTts));
 
     /// <summary>Loads KittenTTS from a model directory.</summary>
-    /// <param name="modelDirectory">
-    /// Directory containing kitten_config.json, voices.npz, and the ONNX model.
-    /// </param>
+    /// <param name="modelDirectory">Directory containing kitten_config.json, voices.npz, and the
+    /// ONNX model.</param>
     /// <param name="espeakDataPath">Directory containing the espeak-ng library and data.</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
-    /// </param>
-    /// <exception cref="LoadException">
-    /// kitten_config.json, the voices file or the model is missing or cannot be loaded. The inner
-    /// exception is <see cref="InvalidDataException"/> when kitten_config.json is not valid (a value of
-    /// the wrong type, a speed prior that is not a positive number, or an alias for a voice the voices
-    /// file lacks) or a voice is not a [rows, style] table.
-    /// </exception>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
+    /// <exception cref="LoadException">kitten_config.json, the voices file or the model is missing
+    /// or cannot be loaded. The inner exception is <see cref="InvalidDataException"/> when a config
+    /// value has the wrong type, a speed prior is not a positive number, an alias names a voice the
+    /// voices file lacks, or a voice is not a [rows, style] table.</exception>
     public KittenTts(string modelDirectory, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
@@ -121,20 +109,14 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     /// <inheritdoc/>
     public int SampleRate => OutputSampleRate;
 
-    /// <summary>
-    /// Friendly voice names followed by the underlying voice identifiers.
-    /// </summary>
+    /// <summary>Friendly voice names followed by the underlying voice identifiers.</summary>
     public IReadOnlyList<string> Voices => [.. _aliases.Keys, .. _voices.Keys];
 
-    /// <summary>
-    /// Default generation settings of this model: voice expr-voice-5-m, speed 1.0 and text
-    /// cleanup on. Unset values in the options passed to a generation method are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings of this model: voice expr-voice-5-m, speed 1.0 and text
+    /// cleanup on. Unset values in the options passed to a generation method are taken from here.</summary>
     public KittenTtsGenerationOptions DefaultOptions => KittenTtsGenerationOptions.ModelDefaults;
 
-    /// <summary>
-    /// Generates the full text and returns the concatenated audio.
-    /// </summary>
+    /// <summary>Generates the full text and returns the concatenated audio.</summary>
     public AudioResult Generate(string text, KittenTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
@@ -144,9 +126,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
         return new AudioResult(audio.ToArray(), SampleRate);
     }
 
-    /// <summary>
-    /// Streams one result per sentence chunk.
-    /// </summary>
+    /// <summary>Streams one result per sentence chunk.</summary>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, KittenTtsGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
@@ -154,9 +134,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
         return TtsStreaming.FromSynchronous(() => chunks, SampleRate, cancellationToken);
     }
 
-    /// <summary>
-    /// Validates the request and returns a lazy sequence that generates one chunk per step.
-    /// </summary>
+    /// <summary>Validates the request and returns a lazy sequence that generates one chunk per step.</summary>
     private IEnumerable<float[]> PrepareChunks(string text, KittenTtsGenerationOptions? options, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
@@ -166,18 +144,14 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
         return GenerateChunks(SplitText(text, OptionChecks.Required(merged.CleanText)), voiceId, OptionChecks.Required(merged.Speed), cancellationToken);
     }
 
-    /// <summary>
-    /// Applies the reference text cleanup and sentence chunking.
-    /// </summary>
+    /// <summary>Applies the reference text cleanup and sentence chunking.</summary>
     public IReadOnlyList<string> SplitText(string text, bool cleanText = true)
     {
         using var lifetime = _lifetime.Enter();
         return ChunkTextUtil.ChunkText(cleanText ? _preprocessor.Process(text) : text);
     }
 
-    /// <summary>
-    /// Converts one chunk to model token IDs, including start and end tokens.
-    /// </summary>
+    /// <summary>Converts one chunk to model token IDs, including start and end tokens.</summary>
     public long[] Tokenize(string chunk)
     {
         using var lifetime = _lifetime.Enter();
@@ -297,10 +271,8 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
             : throw InvalidConfig(path, $"{name} must be a file name.");
     }
 
-    /// <summary>
-    /// Waits for running calls, then releases the inference session and run options. An open
-    /// stream delays the release until the stream is disposed.
-    /// </summary>
+    /// <summary>Waits for running calls, then releases the inference session and run options. An
+    /// open stream delays the release until the stream is disposed.</summary>
     public void Dispose()
     {
         _lifetime.TryDispose(() =>

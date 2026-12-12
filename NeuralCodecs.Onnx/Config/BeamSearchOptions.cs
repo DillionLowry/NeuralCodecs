@@ -1,10 +1,8 @@
 namespace NeuralCodecs.Onnx.Config;
 
-/// <summary>
-/// Beam search settings for the ONNX Runtime GenAI models. Beam search keeps
-/// <see cref="NumBeams"/> candidate sequences and returns the best. It does not sample, so set
-/// <see cref="SamplingOptions.DoSample"/> to false when using it.
-/// </summary>
+/// <summary>Beam search settings for the ONNX Runtime GenAI models. Beam search keeps <see
+/// cref="NumBeams"/> candidate sequences and returns the best. It does not sample, so set <see
+/// cref="SamplingOptions.DoSample"/> to false when using it.</summary>
 public sealed record BeamSearchOptions
 {
     /// <summary>Number of candidate sequences kept at each step. Must be at least 1.</summary>
@@ -16,14 +14,13 @@ public sealed record BeamSearchOptions
     /// <summary>Stops when <see cref="NumBeams"/> sequences have ended, instead of at the length limit.</summary>
     public bool EarlyStopping { get; init; } = true;
 
-    /// <summary>
-    /// Exponent applied to the sequence length when beams are scored. Above 1 favors longer
-    /// sequences and below 1 favors shorter ones.
-    /// </summary>
+    /// <summary>Exponent applied to the sequence length when beams are scored. Above 1 favors
+    /// longer sequences and below 1 favors shorter ones.</summary>
     public float LengthPenalty { get; init; } = 1.0f;
 
     /// <summary>Checks the values against the sampling setting they are combined with.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A value is out of range, or beam search is combined with sampling.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is out of range, or beam search is
+    /// combined with sampling.</exception>
     public void Validate(SamplingOptions sampling)
     {
         ArgumentNullException.ThrowIfNull(sampling);

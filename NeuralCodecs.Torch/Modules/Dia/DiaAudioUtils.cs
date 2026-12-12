@@ -176,16 +176,13 @@ public static class DiaAudioUtils
     }
 
     /// <summary>
-    /// Decodes audio codes into a tensor representation of audio data using the specified model.
+    /// Decodes audio codes to audio with the <see cref="DAC"/> model.
     /// </summary>
-    /// <remarks>This method uses the provided <see cref="DAC"/> model to first convert the audio
-    /// codes into a quantized representation and then decode the quantized data into audio. Ensure that the input
-    /// tensor contains exactly one frame to avoid an <see cref="ArgumentException"/>.</remarks>
-    /// <param name="model">The <see cref="DAC"/> model used to decode the audio codes.</param>
-    /// <param name="audioCodes">A tensor containing the audio codes to decode. Must contain exactly one frame (i.e., <c>audioCodes.size(0)
-    /// == 1</c>).</param>
-    /// <returns>A <see cref="Tensor"/> representing the decoded audio data.</returns>
-    /// <exception cref="ArgumentException">Thrown if <paramref name="audioCodes"/> does not contain exactly one frame.</exception>
+    /// <param name="model">The model used to quantize and decode the codes.</param>
+    /// <param name="audioCodes">Codes holding exactly one frame (<c>audioCodes.size(0) == 1</c>).</param>
+    /// <returns>The decoded audio.</returns>
+    /// <exception cref="ArgumentException">Thrown if <paramref name="audioCodes"/> does not contain exactly
+    /// one frame.</exception>
     public static Tensor Decode(Torch.Models.DAC model, Tensor audioCodes)
     {
         if (audioCodes.size(0) != 1)

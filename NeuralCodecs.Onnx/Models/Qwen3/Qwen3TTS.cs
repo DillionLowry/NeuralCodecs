@@ -1,8 +1,8 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Exceptions;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -12,8 +12,13 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Qwen3-TTS text-to-speech with voice cloning, built-in speakers, or voices described by an instruction, depending on the model type. Supports single, batched and streaming generation. Runs the ONNX graphs written by OnnxTools/Qwen3/export_qwen3.py: a talker with a fixed-capacity KV cache, a code predictor that samples inside the graph, embedding lookups, an optional speaker encoder, and the 12.5 Hz codec.</summary>
-/// <remarks>Safe for concurrent use. Every generation call, including streams, queues its sequences for one generation worker, which runs them together in batches of up to <see cref="BatchSize"/>. Encoding, decoding and speaker embeddings run on the calling thread. Disposing the instance fails queued and running generations with <see cref="ObjectDisposedException"/>, waits for running calls, and releases the sessions once every open stream has ended.</remarks>
+/// <summary>Qwen3-TTS text-to-speech with voice cloning, built-in speakers or described voices,
+/// depending on the model type. Supports single, batched and streaming generation with the graphs
+/// from OnnxTools/Qwen3/export_qwen3.py.</summary>
+/// <remarks>Safe for concurrent use. All generation runs on one worker, in batches of up to <see
+/// cref="BatchSize"/>. Encoding, decoding and speaker embeddings run on the calling thread.
+/// Disposal fails queued and running generations with <see cref="ObjectDisposedException"/> and
+/// releases the sessions once every open stream has ended.</remarks>
 public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 {
     private readonly Qwen3TtsConfig _config;
@@ -30,36 +35,27 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     // The speaker encoder runs on a mel spectrogram computed in C#, through an I/O binding on CUDA.
     private readonly bool _speakerOnCuda;
+
     private readonly string[] _speakerInputNames = [];
     private readonly string[] _speakerOutputNames = [];
 
     /// <summary>Gets whether the instance has been disposed.</summary>
     protected bool IsDisposed => _lifetime.IsDisposed;
 
-    /// <summary>
-    /// Gets the code generator.
-    /// </summary>
+    /// <summary>Gets the code generator.</summary>
     internal Qwen3Talker Talker => _talker;
 
-    /// <summary>
-    /// Gets the audio codec.
-    /// </summary>
+    /// <summary>Gets the audio codec.</summary>
     internal Qwen3Codec Codec => _codec;
 
-    /// <summary>
-    /// Gets the model settings.
-    /// </summary>
+    /// <summary>Gets the model settings.</summary>
     public Qwen3TtsConfig Config => _config;
 
-    /// <summary>
-    /// Sample rate of the generated audio.
-    /// </summary>
+    /// <summary>Sample rate of the generated audio.</summary>
     public int SampleRate => _codec.OutputSampleRate;
 
-    /// <summary>
-    /// Gets the largest <see cref="BatchSize"/> the graphs support. It is 1 for graphs of format
-    /// version 1, which have no batch dimension.
-    /// </summary>
+    /// <summary>Gets the largest <see cref="BatchSize"/> the graphs support. It is 1 for graphs of
+    /// format version 1, which have no batch dimension.</summary>
     public int MaxBatchSize => _talker.MaxBatch;
 
     /// <summary>Default of <see cref="BatchSize"/>.</summary>
@@ -77,8 +73,12 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     private int _batchSize;
 
-    /// <summary>Gets or sets how many requests <see cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/> runs per generation loop. Larger batches run in parts of this size. Defaults to the smaller of <see cref="DefaultBatchSize"/> and <see cref="MaxBatchSize"/>. The limit applies to every loop, so concurrent calls and streams share it.</summary>
-    /// <remarks>Each row reserves KV cache for its prompt and frame limit, rounded up to 1,024 positions. With the default limit of 1,024 frames that is 2,048 positions: 235 MB per row in fp16 and 470 MB in fp32 for both model sizes.</remarks>
+    /// <summary>Gets or sets the most sequences per generation loop, shared by batches, concurrent
+    /// calls and streams. Larger batches run in parts. Defaults to the smaller of <see
+    /// cref="DefaultBatchSize"/> and <see cref="MaxBatchSize"/>.</summary>
+    /// <remarks>Each row reserves KV cache for its prompt and frame limit, rounded up to 1,024
+    /// positions. At the default limit of 1,024 frames (2,048 positions) that is 235 MB in fp16 and
+    /// 470 MB in fp32.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is below 1 or above <see cref="MaxBatchSize"/></exception>
     public int BatchSize
     {
@@ -93,10 +93,13 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     #region Construction
 
-    /// <summary>Loads a graph folder that holds the ONNX graphs, their config.json and the tokenizer files, as written by OnnxTools/Qwen3/export_qwen3.py.</summary>
+    /// <summary>Loads a graph folder that holds the ONNX graphs, their config.json and the
+    /// tokenizer files, as written by OnnxTools/Qwen3/export_qwen3.py.</summary>
     /// <param name="onnxDir">Folder with config.json, the graphs, vocab.json, merges.txt and tokenizer_config.json</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
-    /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
+    /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By
+    /// default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
     /// <exception cref="LoadException">The model files are missing, invalid or cannot be loaded</exception>
     public Qwen3Tts(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
         : this(onnxDir, onnxDir, runtimeOptions, codecDir)
@@ -104,10 +107,14 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>Loads the ONNX graphs of one folder with the model settings and tokenizer files of another.</summary>
-    /// <param name="modelDir">Folder with config.json, vocab.json, merges.txt and tokenizer_config.json, such as the PyTorch checkpoint folder. Its model type and size must match the graphs</param>
+    /// <param name="modelDir">Folder with config.json, vocab.json, merges.txt and
+    /// tokenizer_config.json, such as the PyTorch checkpoint folder. Its model type and size must
+    /// match the graphs</param>
     /// <param name="onnxDir">Graph folder with config.json and the graphs, written by OnnxTools/Qwen3/export_qwen3.py</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
-    /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default</param>
+    /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By
+    /// default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
     /// <exception cref="LoadException">The model files are missing, invalid or cannot be loaded</exception>
     public Qwen3Tts(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
     {
@@ -162,7 +169,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    /// <summary>Checks that the tokenizer encodes the chat markers as the single tokens the prompt layout expects. <see cref="InputBuilder"/> takes the role from the first 3 ids of the text prompt, and drops the last 5 ids of the text prompt and the last 2 ids of the reference prompt.</summary>
+    /// <summary>Checks that the tokenizer encodes each chat marker as one token. <see
+    /// cref="InputBuilder"/> slices the prompts by fixed token positions around them.</summary>
     /// <exception cref="ConfigurationException">The tokenizer splits the markers differently</exception>
     internal static void CheckChatTemplateTokens(BpeTokenizer tokenizer, Qwen3TtsConfig config)
     {
@@ -185,9 +193,12 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    /// <summary>Finds the ONNX graph folder for a model from its size and type. The folders are named as OnnxTools/Qwen3/export_qwen3.py names them, Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}. Searches <paramref name="exportRoot"/> when given, otherwise the model directory and its two parents, together with a "neuralcodecs" folder in each.</summary>
+    /// <summary>Finds the ONNX graph folder, Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}. Searches
+    /// <paramref name="exportRoot"/> if given, else the model directory, its two parents and a
+    /// "neuralcodecs" folder in each.</summary>
     /// <param name="modelDirectory">Directory containing config.json</param>
-    /// <param name="config">Optional config that selects the model size and type. Otherwise config.json is read</param>
+    /// <param name="config">Optional config that selects the model size and type. Otherwise
+    /// config.json is read</param>
     /// <param name="preferGpu">Whether to prefer the CUDA variant over the CPU variants</param>
     /// <param name="exportRoot">Optional folder holding the graph folders as Qwen3-TTS-12Hz-{size}-{type}-ONNX/{variant}</param>
     /// <returns>The variant folder, which holds the talker graph</returns>
@@ -240,11 +251,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
             $"Searched: {string.Join(", ", searched)}", "Qwen3TTS", modelDirectory);
     }
 
-    /// <summary>
-    /// Returns the folders that may hold graph folders, grouped by search level. Every variant is
-    /// tried at a level before the next level, so the nearest folder wins over a preferred variant
-    /// further up.
-    /// </summary>
+    /// <summary>Returns candidate folders by search level. All variants are tried at one level
+    /// before the next, so the nearest folder wins.</summary>
     private static IEnumerable<string[]> ExportRoots(string modelDirectory, string? exportRoot)
     {
         if (!string.IsNullOrWhiteSpace(exportRoot))
@@ -257,23 +265,18 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
             yield return [current.FullName, Path.Combine(current.FullName, ExportRootFolder)];
     }
 
-    /// <summary>
-    /// Folder that may hold the graph folders, next to the model directory or one of its two parents.
-    /// </summary>
+    /// <summary>Folder that may hold the graph folders, next to the model directory or one of its
+    /// two parents.</summary>
     internal const string ExportRootFolder = "neuralcodecs";
 
-    /// <summary>
-    /// Variant folders of a model's graphs, in search order with and without a CUDA device.
-    /// </summary>
+    /// <summary>Variant folders of a model's graphs, in search order with and without a CUDA device.</summary>
     internal static readonly string[] GpuVariants = ["cuda_fp16", "cpu_int8", "cpu_fp32"];
 
     /// <inheritdoc cref="GpuVariants"/>
     internal static readonly string[] CpuVariants = ["cpu_int8", "cpu_fp32"];
 
-    /// <summary>
-    /// Returns the graph folder name for the model size and type, without the -ONNX suffix, such as
-    /// Qwen3-TTS-12Hz-0.6B-Base, or null when the config names neither.
-    /// </summary>
+    /// <summary>Returns the graph folder name for the model size and type, without the -ONNX
+    /// suffix, such as Qwen3-TTS-12Hz-0.6B-Base, or null when the config names neither.</summary>
     private static string? GraphFolderName(Qwen3TtsConfig config)
     {
         var sizeName = config.TtsModelSize switch { "0b6" => "0.6B", "1b7" => "1.7B", _ => null };
@@ -291,14 +294,14 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     #region Public API
 
-    /// <summary>
-    /// Default generation settings of this model. Unset values in the options passed to a
-    /// generation method are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings of this model. Unset values in the options passed to a
+    /// generation method are taken from here.</summary>
     public Qwen3GenerationOptions DefaultOptions => Qwen3GenerationOptions.ModelDefaults;
 
-    /// <summary>Merges <paramref name="options"/> with <see cref="DefaultOptions"/> and checks the result against the loaded model.</summary>
-    /// <exception cref="ArgumentException">An option needs another model type, or names an unknown speaker or language</exception>
+    /// <summary>Merges <paramref name="options"/> with <see cref="DefaultOptions"/> and checks the
+    /// result against the loaded model.</summary>
+    /// <exception cref="ArgumentException">An option needs another model type, or names an unknown
+    /// speaker or language</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
     private Qwen3GenerationOptions Resolve(Qwen3GenerationOptions? options)
     {
@@ -307,14 +310,21 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return merged;
     }
 
-    /// <summary>Generates speech for <paramref name="text"/>. The voice comes from <paramref name="options"/>: a built-in <see cref="Qwen3GenerationOptions.Speaker"/> (CustomVoice), an <see cref="Qwen3GenerationOptions.Instruct"/> description (VoiceDesign), or a <see cref="Qwen3GenerationOptions.Voice"/> to clone (Base).</summary>
-    /// <exception cref="ArgumentException">The text is empty, or an option needs another model type or names an unknown speaker or language</exception>
+    /// <summary>Generates speech for <paramref name="text"/>. The voice comes from <paramref
+    /// name="options"/>: a built-in <see cref="Qwen3GenerationOptions.Speaker"/> (CustomVoice), an
+    /// <see cref="Qwen3GenerationOptions.Instruct"/> description (VoiceDesign), or a <see
+    /// cref="Qwen3GenerationOptions.Voice"/> to clone (Base).</summary>
+    /// <exception cref="ArgumentException">The text is empty, or an option needs another model type
+    /// or names an unknown speaker or language</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
     public AudioResult Generate(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default) =>
         GenerateWithCodes(text, options, cancellationToken).Audio;
 
-    /// <summary>Generates speech as in <see cref="Generate"/> and returns the audio with the generated codec codes, a [code groups, frames] grid with <see cref="Qwen3TtsConfig.TalkerConfig.NumCodeGroups"/> groups.</summary>
-    /// <exception cref="ArgumentException">The text is empty, or an option needs another model type or names an unknown speaker or language</exception>
+    /// <summary>Generates speech as in <see cref="Generate"/> and returns the audio with the
+    /// generated codec codes, a [code groups, frames] grid with <see
+    /// cref="Qwen3TtsConfig.TalkerConfig.NumCodeGroups"/> groups.</summary>
+    /// <exception cref="ArgumentException">The text is empty, or an option needs another model type
+    /// or names an unknown speaker or language</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is out of range</exception>
     public SpeechGenerationResult GenerateWithCodes(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -330,8 +340,11 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return Finish(request, codes, maxNewTokens);
     }
 
-    /// <summary>Streams decoded audio chunks. <see cref="Qwen3GenerationOptions.Streaming"/> sets the chunk size and overlap. The voice is chosen as in <see cref="Generate"/>.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><see cref="Qwen3StreamingSettings.DecodeChunks"/> is false. This method returns audio, so use <see cref="GenerateStream"/> to stream only codes</exception>
+    /// <summary>Streams decoded audio chunks. <see cref="Qwen3GenerationOptions.Streaming"/> sets
+    /// the chunk size and overlap. The voice is chosen as in <see cref="Generate"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><see
+    /// cref="Qwen3StreamingSettings.DecodeChunks"/> is false. This method returns audio, so use
+    /// <see cref="GenerateStream"/> to stream only codes</exception>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
@@ -352,11 +365,15 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
     }
 
     /// <summary>Creates a voice to clone from a reference recording. Requires a Base model.</summary>
-    /// <param name="referenceAudioPath">Recording of the voice. WAV files are read directly. Other formats need <see cref="AudioFile.Load"/> support on this platform</param>
+    /// <param name="referenceAudioPath">Recording of the voice. WAV files are read directly. Other
+    /// formats need <see cref="AudioFile.Load"/> support on this platform</param>
     /// <param name="referenceText">Transcript of the recording</param>
     /// <param name="xVectorOnly">Clone from the speaker embedding alone, which needs no transcript</param>
-    /// <param name="referenceTextPath">Text file that holds the transcript, as an alternative to <paramref name="referenceText"/></param>
-    /// <exception cref="ArgumentException">Both a transcript and a transcript file were given, or neither while <paramref name="xVectorOnly"/> is false, or the recording is too short for the speaker encoder (under about 53 ms)</exception>
+    /// <param name="referenceTextPath">Text file that holds the transcript, as an alternative to
+    /// <paramref name="referenceText"/></param>
+    /// <exception cref="ArgumentException">Both a transcript and a transcript file were given, or
+    /// neither while <paramref name="xVectorOnly"/> is false, or the recording is too short for the
+    /// speaker encoder (under about 53 ms)</exception>
     /// <exception cref="NotSupportedException">The model has no speaker encoder</exception>
     public Qwen3Voice CreateVoice(
         string referenceAudioPath,
@@ -399,7 +416,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="wav">Audio samples (mono float PCM)</param>
     /// <param name="sampleRate">Sample rate of the audio</param>
     /// <returns>Speaker embedding vector of dimension <see cref="Qwen3TtsConfig.SpeakerEncoderConfig.EncoderDimension"/></returns>
-    /// <exception cref="ArgumentException">The audio is too short for the speaker encoder (under about 53 ms)</exception>
+    /// <exception cref="ArgumentException">The audio is too short for the speaker encoder (under
+    /// about 53 ms)</exception>
     /// <exception cref="NotSupportedException">The model has no speaker encoder</exception>
     public float[] ComputeSpeakerEmbedding(float[] wav, int sampleRate)
     {
@@ -414,7 +432,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return OrtTensor.CopyFloatData(output);
     }
 
-    /// <summary>Computes the speaker embedding as an OrtValue. The caller takes ownership. The audio must already be at the speaker encoder's sample rate.</summary>
+    /// <summary>Computes the speaker embedding as an OrtValue. The caller takes ownership. The
+    /// audio must already be at the speaker encoder's sample rate.</summary>
     /// <param name="wav">Audio samples (mono float PCM)</param>
     /// <returns>Speaker embedding [1, 1, D], which the caller disposes</returns>
     internal OrtValue ComputeSpeakerEmbedding(float[] wav)
@@ -425,7 +444,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return OrtTensor.CloneFloat(output, [1, 1, _speakerEmbedDim]);
     }
 
-    /// <summary>Encodes mono audio to codec codes, stored frame by frame with <c>Groups</c> codes per frame.</summary>
+    /// <summary>Encodes mono audio to codec codes, stored frame by frame with <c>Groups</c> codes
+    /// per frame.</summary>
     /// <param name="wav">Audio samples (mono float PCM)</param>
     /// <param name="sampleRate">Sample rate of the audio</param>
     /// <returns>Codec codes with frame and group information</returns>
@@ -435,9 +455,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return _codec.Encode([wav], [sampleRate])[0];
     }
 
-    /// <summary>
-    /// Decodes codec codes from <see cref="EncodeAudio"/> or generation back to audio.
-    /// </summary>
+    /// <summary>Decodes codec codes from <see cref="EncodeAudio"/> or generation back to audio.</summary>
     public (float[] Audio, int SampleRate) DecodeAudio((long[] Codes, int Frames, int Groups) codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -445,18 +463,22 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return (wavs[0], sr);
     }
 
-    /// <summary>
-    /// Decodes a [codebooks, frames] grid, such as <see cref="SpeechGenerationResult.Codes"/> or
-    /// <see cref="Qwen3StreamingChunk.Codes"/>, back to audio.
-    /// </summary>
+    /// <summary>Decodes a [codebooks, frames] grid, such as <see
+    /// cref="SpeechGenerationResult.Codes"/> or <see cref="Qwen3StreamingChunk.Codes"/>, back to audio.</summary>
     public (float[] Audio, int SampleRate) DecodeAudio(AudioCodes codes)
     {
         ArgumentNullException.ThrowIfNull(codes);
         return DecodeAudio(FromAudioCodes(codes));
     }
 
-    /// <summary>Streams generation: yields <see cref="Qwen3StreamingChunk"/>s as codec frames are produced. Each chunk holds <see cref="Qwen3StreamingSettings.ChunkSizeFrames"/> frames, decoded to audio when <see cref="Qwen3StreamingSettings.DecodeChunks"/> is true. The voice is chosen as in <see cref="Generate"/>. When <see cref="Qwen3StreamingSettings.OverlapFrames"/> is above 0, each chunk is decoded with context from the previous chunk and the overlap is crossfaded, which removes boundary artifacts from the codec decoder's convolutional receptive field. The final chunk has <see cref="Qwen3StreamingChunk.IsLast"/> set to true.</summary>
-    /// <returns>The chunks. Consume or dispose the enumerator fully to end the sequence and release its ONNX resources. Other calls may run while it is open and share the generation loop.</returns>
+    /// <summary>Streams <see cref="Qwen3StreamingChunk"/> s of <see
+    /// cref="Qwen3StreamingSettings.ChunkSizeFrames"/> frames, with audio when <see
+    /// cref="Qwen3StreamingSettings.DecodeChunks"/> is true. The voice is chosen as in <see
+    /// cref="Generate"/>. With <see cref="Qwen3StreamingSettings.OverlapFrames"/> above 0, chunks
+    /// are decoded with context from the previous one and crossfaded to remove clicks. The final
+    /// chunk has <see cref="Qwen3StreamingChunk.IsLast"/> set.</summary>
+    /// <returns>The chunks. Finish or dispose the enumerator to end the sequence and release its
+    /// resources. Other calls may run while it is open.</returns>
     /// <exception cref="ArgumentException">Thrown by this call if an argument is invalid</exception>
     public IEnumerable<Qwen3StreamingChunk> GenerateStream(string text, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -468,16 +490,15 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     private IEnumerable<Qwen3StreamingChunk> StreamCodes(string text, Qwen3GenerationOptions opts, CancellationToken cancellationToken)
     {
-        // Keeps the sessions alive while the caller holds the stream between chunks. Acquiring it
-        // throws if the model was disposed between the call and the first chunk.
+        // Keeps the sessions alive between chunks. Throws if the model was disposed before the
+        // first chunk.
         using var lease = _lifetime.AcquireLease();
         var streaming = OptionChecks.Required(opts.Streaming);
         int overlapFrames = OptionChecks.Required(streaming.OverlapFrames);
         bool decodeChunks = OptionChecks.Required(streaming.DecodeChunks);
         int maxNewTokens = OptionChecks.Required(opts.MaxNewTokens);
 
-        // Streaming output always uses streaming text mode so the model can start producing
-        // codes before all text is consumed.
+        // Streaming output uses streaming text mode, so codes start before all text is read.
         using var request = Prepare(text, opts, maxNewTokens, streamingOutput: true);
         var (refCode, hasRef) = (request.RefCode, request.HasRef);
 
@@ -544,8 +565,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
                 if (overlapFrames > 0 && prevOverlapAudio != null && rawAudio.Length > overlapSamples)
                 {
-                    // Crossfades the first overlapSamples of rawAudio with the tail withheld by the previous chunk (prevOverlapAudio).
-                    // The blended region is emitted here.
+                    // Crossfades the first overlapSamples of rawAudio with the tail withheld by the
+                    // previous chunk (prevOverlapAudio). The blended region is emitted here.
                     int fadeLen = Math.Min(prevOverlapAudio.Length, overlapSamples);
                     fadeLen = Math.Min(fadeLen, rawAudio.Length);
 
@@ -621,7 +642,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    /// <summary>Queues one streaming sequence and yields its code chunks as the generation worker produces them. Ending the enumeration early cancels the sequence.</summary>
+    /// <summary>Queues one streaming sequence and yields its code chunks as the generation worker
+    /// produces them. Ending the enumeration early cancels the sequence.</summary>
     /// <exception cref="OperationCanceledException">The token was canceled</exception>
     /// <exception cref="ObjectDisposedException">The model was disposed during generation</exception>
     private IEnumerable<CodeChunk> GenerateChunks(TalkerPrompt prompt, int chunkSizeFrames, CancellationToken cancellationToken)
@@ -652,14 +674,21 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    /// <summary>Generates several texts in one generation loop, in parts of at most <see cref="BatchSize"/> requests. Each request keeps its own voice, language, text mode, sampling settings, frame limit and seed, so a seeded request gives the same codes as when generated alone, except where fp16 rounding at another batch size moves a near-tie.</summary>
+    /// <summary>Generates several texts in one loop, in parts of at most <see cref="BatchSize"/>.
+    /// Each request keeps its own settings and seed, so seeded codes match a single run unless fp16
+    /// rounding moves a near-tie.</summary>
     /// <param name="requests">Texts and their options</param>
-    /// <param name="maxNewTokens">Frame limit for every request, in place of each request's <see cref="Qwen3GenerationOptions.MaxNewTokens"/>. Null keeps each request's own limit</param>
+    /// <param name="maxNewTokens">Frame limit for every request, in place of each request's <see
+    /// cref="Qwen3GenerationOptions.MaxNewTokens"/>. Null keeps each request's own limit</param>
     /// <param name="cancellationToken">Checked between decoding steps and items</param>
     /// <returns>One result per request, in order</returns>
-    /// <exception cref="ArgumentException">There are no requests, a text is empty, or an option needs another model type</exception>
-    /// <exception cref="ArgumentOutOfRangeException">An option or <paramref name="maxNewTokens"/> is out of range</exception>
-    /// <remarks>Every request is prepared and queued before generation starts, and each is decoded as soon as its codes are ready while later parts generate. The KV cache holds every row of the largest batch until the instance is disposed. See <see cref="BatchSize"/> for its size.</remarks>
+    /// <exception cref="ArgumentException">There are no requests, a text is empty, or an option
+    /// needs another model type</exception>
+    /// <exception cref="ArgumentOutOfRangeException">An option or <paramref name="maxNewTokens"/>
+    /// is out of range</exception>
+    /// <remarks>All requests are queued before generation starts, and each is decoded as soon as
+    /// its codes are ready. The KV cache for the largest batch is held until disposal. See <see
+    /// cref="BatchSize"/> for its size.</remarks>
     public IReadOnlyList<SpeechGenerationResult> GenerateBatch(
         IReadOnlyList<Qwen3Request> requests, int? maxNewTokens = null, CancellationToken cancellationToken = default)
     {
@@ -719,10 +748,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return results;
     }
 
-    /// <summary>
-    /// Generates several texts with the same options. See <see
-    /// cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/>.
-    /// </summary>
+    /// <summary>Generates several texts with the same options. See <see
+    /// cref="GenerateBatch(IReadOnlyList{Qwen3Request}, int?, CancellationToken)"/>.</summary>
     public IReadOnlyList<SpeechGenerationResult> GenerateBatch(
         IReadOnlyList<string> texts, Qwen3GenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -734,9 +761,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     #region Internal processing
 
-    /// <summary>
-    /// A request ready for the talker: its prompt tensors and the reference codes of a cloned voice.
-    /// </summary>
+    /// <summary>A request ready for the talker: its prompt tensors and the reference codes of a
+    /// cloned voice.</summary>
     private sealed class PreparedRequest(TalkerInputs inputs, TalkerPrompt prompt, (long[] Data, int Frames, int Groups) refCode, bool hasRef)
         : IDisposable
     {
@@ -751,7 +777,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="text">Text to speak</param>
     /// <param name="opts">Resolved options</param>
     /// <param name="maxNewTokens">Frame limit</param>
-    /// <param name="streamingOutput">Whether codes are streamed. Streaming always uses streaming text mode. Otherwise only voice clones use it, matching the official defaults. Other modes see all text during prefill</param>
+    /// <param name="streamingOutput">Whether codes are streamed, which uses streaming text mode.
+    /// Otherwise only voice clones use it, as in the official defaults</param>
     private PreparedRequest Prepare(string text, Qwen3GenerationOptions opts, int maxNewTokens, bool streamingOutput)
     {
         OptionChecks.Positive(maxNewTokens, nameof(maxNewTokens));
@@ -790,9 +817,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         return new PreparedRequest(inputs, prompt, refCode, hasRef);
     }
 
-    /// <summary>
-    /// Decodes generated codes to audio, removing the reference audio of a cloned voice.
-    /// </summary>
+    /// <summary>Decodes generated codes to audio, removing the reference audio of a cloned voice.</summary>
     private SpeechGenerationResult Finish(PreparedRequest request, (long[] Codes, int Frames, int Groups) codes, int maxNewTokens)
     {
         // The end token is not part of the codes, so codes that fill the limit never reached it.
@@ -839,9 +864,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Rejects options the loaded model type cannot honor, instead of silently ignoring them.
-    /// </summary>
+    /// <summary>Rejects options the loaded model type cannot honor, instead of silently ignoring them.</summary>
     private void ValidateModelFeatures(Qwen3GenerationOptions opts)
     {
         opts.Validate();
@@ -881,10 +904,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
             ? null
             : _bpeTokenizer.Encode(PromptBuilder.BuildInstructText(opts.Instruct));
 
-    /// <summary>
-    /// Throws when audio is too short for the speaker encoder. Its dilated convolutions reflect pad
-    /// up to 4 frames on each side, so the mel spectrogram needs at least 5 frames.
-    /// </summary>
+    /// <summary>Throws when audio is too short for the speaker encoder. Its dilated convolutions
+    /// reflect pad up to 4 frames on each side, so the mel spectrogram needs at least 5 frames.</summary>
     /// <param name="samples">Length of the audio at the speaker encoder's sample rate.</param>
     /// <param name="paramName">Name of the argument that holds the audio.</param>
     private void CheckSpeakerAudioLength(long samples, string paramName)
@@ -932,10 +953,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     #region Speaker encoder
 
-    /// <summary>
-    /// Runs the speaker encoder on a mel spectrogram [1, T, mels]. On CUDA the input is bound
-    /// through an I/O binding. Each call uses its own binding and output, so calls may overlap.
-    /// </summary>
+    /// <summary>Runs the speaker encoder on a mel spectrogram [1, T, mels]. On CUDA the input is
+    /// bound through an I/O binding. Each call uses its own binding and output, so calls may overlap.</summary>
     /// <returns>The embedding [1, D]. The caller disposes it.</returns>
     private OrtValue RunSpeakerEncoder(OrtValue melOrt)
     {
@@ -1019,9 +1038,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     #region IDisposable
 
-    /// <summary>
-    /// Releases the talker, the codec and the speaker encoder sessions.
-    /// </summary>
+    /// <summary>Releases the talker, the codec and the speaker encoder sessions.</summary>
     public void Dispose()
     {
         Dispose(true);
@@ -1030,7 +1047,8 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     /// <summary>Releases the managed resources when <paramref name="disposing"/> is true.</summary>
     /// <param name="disposing">True when called from <see cref="Dispose()"/></param>
-    /// <remarks>Fails queued and running generations with <see cref="ObjectDisposedException"/>, waits for the other running calls, and releases the sessions when the last open stream ends.</remarks>
+    /// <remarks>Fails queued and running generations with <see cref="ObjectDisposedException"/>,
+    /// waits for the other running calls, and releases the sessions when the last open stream ends.</remarks>
     protected virtual void Dispose(bool disposing)
     {
         if (!disposing)

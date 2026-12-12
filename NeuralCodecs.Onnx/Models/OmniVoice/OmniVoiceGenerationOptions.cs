@@ -2,17 +2,13 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call OmniVoice settings for voice, pacing, iterative decoding, and post-processing. A null
-/// value uses the model default, shown in <see cref="OmniVoiceTts.DefaultOptions"/>. With no
-/// <see cref="Voice"/> and no <see cref="Instruct"/>, OmniVoice picks a voice automatically.
-/// </summary>
+/// <summary>Per-call OmniVoice settings for voice, pacing, iterative decoding, and post-processing.
+/// A null value uses the model default, shown in <see cref="OmniVoiceTts.DefaultOptions"/>. With no
+/// <see cref="Voice"/> and no <see cref="Instruct"/>, OmniVoice picks a voice automatically.</summary>
 public sealed record OmniVoiceGenerationOptions
 {
-    /// <summary>
-    /// Language name or id, such as "English" or "en". Default: null, which lets the model infer it.
-    /// An unrecognized value logs a warning and is treated as null, as upstream OmniVoice does.
-    /// </summary>
+    /// <summary>Language name or id, such as "English" or "en". Default: null, which lets the model
+    /// infer it. An unrecognized value logs a warning and is treated as null, as upstream OmniVoice does.</summary>
     public string? Language { get; init; }
 
     /// <summary>Voice design instruction, such as "female, low pitch". Default: null.</summary>
@@ -20,62 +16,49 @@ public sealed record OmniVoiceGenerationOptions
 
     /// <summary>
     /// Voice to clone. Create it with <see cref="OmniVoiceTts.CreateVoice(string, string?, bool)"/>.
-    /// Default: null.
-    /// </summary>
+    /// Default: null.</summary>
     public OmniVoiceClonePrompt? Voice { get; init; }
 
     /// <summary>
-    /// Fixed output duration in seconds, greater than 0. Overrides <see cref="Speed"/>. Default: null.
-    /// </summary>
+    /// Fixed output duration in seconds, greater than 0. Overrides <see cref="Speed"/>.
+    /// Default: null.</summary>
     public double? Duration { get; init; }
 
-    /// <summary>
-    /// Speech rate multiplier used to estimate the output length, greater than 0. Default: 1.
-    /// </summary>
+    /// <summary>Speech rate multiplier used to estimate the output length, greater than 0. Default: 1.</summary>
     public double? Speed { get; init; }
 
     /// <summary>
-    /// Number of iterative decoding steps. Each step unmasks part of the audio tokens. Default: 32.
-    /// </summary>
+    /// Number of iterative decoding steps. Each step unmasks part of the audio tokens.
+    /// Default: 32.</summary>
     public int? NumStep { get; init; }
 
     /// <summary>
     /// Classifier-free guidance scale. The log probabilities are conditional + scale * (conditional
-    /// - unconditional), so 0 uses the conditional pass alone. Default: 2.
-    /// </summary>
+    /// - unconditional), so 0 uses the conditional pass alone. Default: 2.</summary>
     public float? GuidanceScale { get; init; }
 
-    /// <summary>
-    /// Time shift of the unmasking schedule. Values below 1 unmask fewer tokens in the early steps
-    /// and more in the late ones. Default: 0.1.
-    /// </summary>
+    /// <summary>Time shift of the unmasking schedule. Values below 1 unmask fewer tokens in the
+    /// early steps and more in the late ones. Default: 0.1.</summary>
     public double? TShift { get; init; }
 
-    /// <summary>
-    /// Score penalty per codebook index when choosing which tokens to unmask, so lower codebooks
-    /// fill first. Default: 5.
-    /// </summary>
+    /// <summary>Score penalty per codebook index when choosing which tokens to unmask, so lower
+    /// codebooks fill first. Default: 5.</summary>
     public float? LayerPenaltyFactor { get; init; }
 
-    /// <summary>
-    /// Temperature of the Gumbel noise used when choosing which positions to unmask. 0 picks the
-    /// most confident positions. Default: 5.
-    /// </summary>
+    /// <summary>Temperature of the Gumbel noise used when choosing which positions to unmask. 0
+    /// picks the most confident positions. Default: 5.</summary>
     public float? PositionTemperature { get; init; }
 
     /// <summary>
     /// Sampling temperature of the token predicted at each position. 0 picks the most likely token.
-    /// Default: 0.
-    /// </summary>
+    /// Default: 0.</summary>
     public float? ClassTemperature { get; init; }
 
     /// <summary>Adds the denoise style token to the prompt when a voice is cloned. Default: true.</summary>
     public bool? Denoise { get; init; }
 
-    /// <summary>
-    /// Preprocesses reference audio that a request gives as a path: removes silence, trims long
-    /// audio that has no transcript, and adds end punctuation to the transcript. Default: true.
-    /// </summary>
+    /// <summary>Preprocesses reference audio that a request gives as a path: removes silence, trims
+    /// long audio that has no transcript, and adds end punctuation to the transcript. Default: true.</summary>
     public bool? PreprocessPrompt { get; init; }
 
     /// <summary>Removes long silences from the generated audio. Default: true.</summary>
@@ -83,13 +66,12 @@ public sealed record OmniVoiceGenerationOptions
 
     /// <summary>
     /// Target length in seconds of each chunk when long text is split. 0 turns chunking off.
-    /// Default: 15.
-    /// </summary>
+    /// Default: 15.</summary>
     public double? AudioChunkDuration { get; init; }
 
     /// <summary>
-    /// Estimated output length in seconds above which the text is split into chunks. Default: 30.
-    /// </summary>
+    /// Estimated output length in seconds above which the text is split into chunks.
+    /// Default: 30.</summary>
     public double? AudioChunkThreshold { get; init; }
 
     /// <summary>Seconds of silence added to each end of the output. Default: 0.1.</summary>
@@ -143,13 +125,11 @@ public sealed record OmniVoiceGenerationOptions
         Seed = Seed ?? defaults.Seed
     };
 
-    /// <summary>
-    /// Checks the values that are set. <see cref="NumStep"/>, <see cref="TShift"/>, <see
+    /// <summary>Checks the values that are set. <see cref="NumStep"/>, <see cref="TShift"/>, <see
     /// cref="AudioChunkThreshold"/>, <see cref="Duration"/> and <see cref="Speed"/> must be greater
     /// than 0. <see cref="GuidanceScale"/>, the temperatures (0 picks greedily), <see
     /// cref="AudioChunkDuration"/> (0 turns chunking off), <see cref="PadDuration"/> and <see
-    /// cref="FadeDuration"/> must be 0 or more.
-    /// </summary>
+    /// cref="FadeDuration"/> must be 0 or more.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
     public void Validate()
     {
@@ -180,9 +160,7 @@ public sealed record OmniVoiceGenerationOptions
     }
 }
 
-/// <summary>
-/// One item of <see cref="OmniVoiceTts.GenerateBatch"/>. A null value uses the batch options.
-/// </summary>
+/// <summary>One item of <see cref="OmniVoiceTts.GenerateBatch"/>. A null value uses the batch options.</summary>
 public sealed record OmniVoiceRequest
 {
     /// <summary>Creates a request for <paramref name="text"/>.</summary>
@@ -197,21 +175,15 @@ public sealed record OmniVoiceRequest
     /// <summary>Voice design instruction. Null uses the batch options.</summary>
     public string? Instruct { get; init; }
 
-    /// <summary>
-    /// Voice to clone, created with <see cref="OmniVoiceTts.CreateVoice(string, string?, bool)"/>.
-    /// Null uses <see cref="RefAudioPath"/>, then the batch options.
-    /// </summary>
+    /// <summary>Voice to clone, created with <see cref="OmniVoiceTts.CreateVoice(string, string?,
+    /// bool)"/>. Null uses <see cref="RefAudioPath"/>, then the batch options.</summary>
     public OmniVoiceClonePrompt? Voice { get; init; }
 
-    /// <summary>
-    /// Reference WAV path to clone, used when <see cref="Voice"/> is null. It is prepared with the
-    /// batch's <see cref="OmniVoiceGenerationOptions.PreprocessPrompt"/>.
-    /// </summary>
+    /// <summary>Reference WAV path to clone, used when <see cref="Voice"/> is null. It is prepared
+    /// with the batch's <see cref="OmniVoiceGenerationOptions.PreprocessPrompt"/>.</summary>
     public string? RefAudioPath { get; init; }
 
-    /// <summary>
-    /// Transcript of <see cref="RefAudioPath"/>. Null uses the transcriber passed to the model.
-    /// </summary>
+    /// <summary>Transcript of <see cref="RefAudioPath"/>. Null uses the transcriber passed to the model.</summary>
     public string? RefText { get; init; }
 
     /// <summary>Fixed output duration in seconds. Overrides <see cref="Speed"/>.</summary>

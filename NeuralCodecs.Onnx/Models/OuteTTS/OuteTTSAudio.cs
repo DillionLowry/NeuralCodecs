@@ -2,10 +2,8 @@ using NeuralCodecs.Onnx.Audio;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Audio processing of <c>DacInterface</c> in outetts 0.4.4: loudness normalization of encoder
-/// input and decoder output, and the fades applied to each decoded piece.
-/// </summary>
+/// <summary>Audio processing of <c>DacInterface</c> in outetts 0.4.4: loudness normalization of
+/// encoder input and decoder output, and the fades applied to each decoded piece.</summary>
 internal static class OuteTtsAudio
 {
     /// <summary>Sample rate of the DAC speech codec.</summary>
@@ -21,10 +19,8 @@ internal static class OuteTtsAudio
     // pyloudnorm's block size. Shorter audio is measured with zeros appended.
     private const double LoudnessBlockSeconds = 0.4;
 
-    /// <summary>
-    /// Copies the audio normalized to -18 LUFS, then scales it to a -1 dBFS peak if it exceeds
-    /// that, as <c>process_audio_tensor</c> does.
-    /// </summary>
+    /// <summary>Copies the audio normalized to -18 LUFS, then scales it to a -1 dBFS peak if it
+    /// exceeds that, as <c>process_audio_tensor</c> does.</summary>
     public static float[] Normalize(ReadOnlySpan<float> audio)
     {
         var buffer = new float[Math.Max(audio.Length, (int)(LoudnessBlockSeconds * SampleRate))];
@@ -45,10 +41,8 @@ internal static class OuteTtsAudio
         return buffer.Length == audio.Length ? buffer : buffer[..audio.Length];
     }
 
-    /// <summary>
-    /// Fades the first and last 15 ms in and out linearly, each at most half the audio, like
-    /// <c>apply_fade</c>. The ramps run from 0 to 1 inclusive, like <c>torch.linspace</c>.
-    /// </summary>
+    /// <summary>Fades the first and last 15 ms in and out linearly, each at most half the audio,
+    /// like <c>apply_fade</c>. The ramps run from 0 to 1 inclusive, like <c>torch.linspace</c>.</summary>
     public static void ApplyFade(Span<float> audio)
     {
         int length = Math.Min((int)(SampleRate * FadeSeconds), audio.Length / 2);

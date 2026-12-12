@@ -6,32 +6,23 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Converts Orpheus tokens to SNAC audio codes. Orpheus, a Llama-3B based TTS model, emits audio
-/// tokens in groups of 7. These are redistributed into SNAC's 3-layer hierarchy.
-/// </summary>
-/// <remarks>
-/// Audio tokens are those at or above <see cref="CODE_TOKEN_OFFSET"/>. The n-th audio token is
-/// slot <c>n % 7</c> of frame <c>n / 7</c>, and its code is
-/// <c>token - CODE_TOKEN_OFFSET - slot * 4096</c>. A frame with a code outside 0 to 4095 (a token
-/// generated for the wrong slot) is skipped as a whole, so the frames after it keep their slots.
-/// </remarks>
+/// <summary>Converts Orpheus tokens, in frames of 7, to SNAC's three code levels.</summary>
+/// <remarks>The n-th token at or above <see cref="CODE_TOKEN_OFFSET"/> is slot <c>n % 7</c> of
+/// frame <c>n / 7</c>, with code <c>token - CODE_TOKEN_OFFSET - slot * 4096</c>. A frame with a
+/// code outside 0 to 4095 is skipped whole, so later frames keep their slots.</remarks>
 internal static class OrpheusTokenConverter
 {
     public const int CODE_TOKEN_OFFSET = 128266;
     private const int TOKENS_PER_FRAME = SnacFrames.CodesPerFrame;
     private const int CODEBOOK_SIZE = SnacFrames.CodebookSize;
 
-    /// <summary>
-    /// Converts Orpheus TTS token IDs to SNAC audio codes. Tokens below
-    /// <see cref="CODE_TOKEN_OFFSET"/> (stop tokens, padding) are ignored, an incomplete last
-    /// frame is dropped, and frames with an invalid code are skipped.
-    /// </summary>
+    /// <summary>Converts Orpheus TTS token IDs to SNAC audio codes. Tokens below <see
+    /// cref="CODE_TOKEN_OFFSET"/> (stop tokens, padding) are ignored, an incomplete last frame is
+    /// dropped, and frames with an invalid code are skipped.</summary>
     /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
     /// <returns>Three OrtValues holding the SNAC codes at each hierarchy level</returns>
-    /// <exception cref="ArgumentException">
-    /// The tokens contain no complete frame, or no frame with valid codes.
-    /// </exception>
+    /// <exception cref="ArgumentException">The tokens contain no complete frame, or no frame with
+    /// valid codes.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static OrtValue[] ConvertTokensToSnacCodes(ReadOnlySpan<long> tokenIds)
     {
@@ -40,10 +31,8 @@ internal static class OrpheusTokenConverter
         throw new ArgumentException(error, nameof(tokenIds));
     }
 
-    /// <summary>
-    /// Converts tokens as <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/> does, but
-    /// returns false instead of throwing when no complete frame with valid codes remains.
-    /// </summary>
+    /// <summary>Converts tokens as <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/> does,
+    /// but returns false instead of throwing when no complete frame with valid codes remains.</summary>
     /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
     /// <param name="values">The SNAC codes at the three levels, when the result is true.</param>
     /// <param name="error">Why no codes were produced, when the result is false.</param>
@@ -122,9 +111,7 @@ internal static class OrpheusTokenConverter
     public static OrtValue[] ConvertTokensToSnacCodes(List<long> tokenIds)
         => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds));
 
-    /// <summary>
-    /// Maps the seven audio tokens of one frame to SNAC codes.
-    /// </summary>
+    /// <summary>Maps the seven audio tokens of one frame to SNAC codes.</summary>
     /// <param name="frameTokens">Seven consecutive audio tokens, starting at slot 0.</param>
     /// <param name="frameCodes">Receives the seven codes.</param>
     /// <returns>False when a token's code is outside its slot's 0 to 4095 range.</returns>
@@ -136,9 +123,7 @@ internal static class OrpheusTokenConverter
         return SnacFrames.IsValid(frameCodes[..TOKENS_PER_FRAME]);
     }
 
-    /// <summary>
-    /// Validates that token IDs are within the expected range for Orpheus audio tokens.
-    /// </summary>
+    /// <summary>Validates that token IDs are within the expected range for Orpheus audio tokens.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool ValidateTokens(ReadOnlySpan<long> tokenIds)
     {
@@ -160,9 +145,7 @@ internal static class OrpheusTokenConverter
         return true;
     }
 
-    /// <summary>
-    /// Gets statistics about Orpheus tokens for debugging.
-    /// </summary>
+    /// <summary>Gets statistics about Orpheus tokens for debugging.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static (int totalTokens, int audioTokens, int frames) GetTokenStats(ReadOnlySpan<long> tokenIds)
     {
@@ -181,9 +164,7 @@ internal static class OrpheusTokenConverter
         return (tokenIds.Length, audioTokenCount, audioTokenCount / TOKENS_PER_FRAME);
     }
 
-    /// <summary>
-    /// Batch converts multiple token sequences.
-    /// </summary>
+    /// <summary>Batch converts multiple token sequences.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static OrtValue[][] ConvertTokensToSnacCodesBatch(ReadOnlySpan<long[]> tokenSequences)
     {

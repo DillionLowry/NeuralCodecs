@@ -2,8 +2,11 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>Creates the ONNX Runtime environment with one intra-op and one inter-op thread pool, shared by every session with <see cref="Config.OnnxRuntimeOptions.UseGlobalThreadPool"/>.</summary>
-/// <remarks>By default each session starts its own pools, sized to the machine. Concurrent CPU runs on several sessions, or on one session from several threads, then start more threads than there are cores. A shared pool keeps the thread count fixed. The alternative is per-session pools with a lower <see cref="Config.OnnxRuntimeOptions.IntraOpNumThreads"/>, so that parallel callers times threads stays near the core count. The pool belongs to the process-wide environment, so <see cref="Initialize"/> must run before any other ONNX Runtime call. GenAI models create their own sessions and do not use it.</remarks>
+/// <summary>Creates the ONNX Runtime environment with one intra-op and one inter-op thread pool,
+/// shared by every session with <see cref="Config.OnnxRuntimeOptions.UseGlobalThreadPool"/>.</summary>
+/// <remarks>Per-session pools can start more threads than cores under concurrent use. A shared pool
+/// avoids that. <see cref="Initialize"/> must run before any other ONNX Runtime call. GenAI models
+/// do not use the pool.</remarks>
 public static class OrtGlobalThreadPool
 {
     private static readonly Lock Gate = new();
@@ -20,12 +23,16 @@ public static class OrtGlobalThreadPool
         }
     }
 
-    /// <summary>Creates the ONNX Runtime environment with shared thread pools. Calling it again with the same settings has no effect.</summary>
-    /// <param name="intraOpThreads">Threads that run operators in parallel. 0 lets ONNX Runtime choose one per physical core</param>
-    /// <param name="interOpThreads">Threads that run independent graph nodes in parallel. 0 lets ONNX Runtime choose</param>
+    /// <summary>Creates the ONNX Runtime environment with shared thread pools. Calling it again
+    /// with the same settings has no effect.</summary>
+    /// <param name="intraOpThreads">Threads that run operators in parallel. 0 lets ONNX Runtime
+    /// choose one per physical core</param>
+    /// <param name="interOpThreads">Threads that run independent graph nodes in parallel. 0 lets
+    /// ONNX Runtime choose</param>
     /// <param name="allowSpinning">Lets idle pool threads busy-wait for new work</param>
     /// <exception cref="ArgumentOutOfRangeException">A thread count is negative</exception>
-    /// <exception cref="InvalidOperationException">The environment already exists, created by an earlier ONNX Runtime call or by <see cref="Initialize"/> with other settings</exception>
+    /// <exception cref="InvalidOperationException">The environment already exists, created by an
+    /// earlier ONNX Runtime call or by <see cref="Initialize"/> with other settings</exception>
     public static void Initialize(int intraOpThreads, int interOpThreads = 1, bool allowSpinning = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(intraOpThreads);

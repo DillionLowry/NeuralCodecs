@@ -3,15 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Core.Configuration
 {
-    /// <summary>
-    /// Provides JSON conversion functionality for model configuration classes that implement IModelConfig.
-    /// </summary>
+    /// <summary>Provides JSON conversion functionality for model configuration classes that
+    /// implement IModelConfig.</summary>
     /// <typeparam name="TModelConfig">The type of model configuration to convert.</typeparam>
     public class ModelConfigJsonConverter<TModelConfig> : JsonConverter<TModelConfig> where TModelConfig : IModelConfig
     {
-        /// <summary>
-        /// Reads JSON and converts it to a TModelConfig instance.
-        /// </summary>
+        /// <summary>Reads JSON and converts it to a TModelConfig instance.</summary>
         /// <param name="reader">Reader to read JSON from</param>
         /// <param name="typeToConvert">Type to convert</param>
         /// <param name="options">Parsing options</param>
@@ -39,9 +36,7 @@ namespace NeuralCodecs.Core.Configuration
                 newOptions);
         }
 
-        /// <summary>
-        /// Writes a value as JSON.
-        /// </summary>
+        /// <summary>Writes a value as JSON.</summary>
         /// <param name="writer">Writer to write JSON to</param>
         /// <param name="value">Value to convert</param>
         /// <param name="options">Serialization options</param>

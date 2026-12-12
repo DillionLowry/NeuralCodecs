@@ -2,11 +2,8 @@ using System.Numerics;
 
 namespace NeuralCodecs.Onnx.Audio;
 
-/// <summary>
-/// A row-major filterbank that stores the nonzero range of each row, so a filter is applied only
-/// over the bins it covers. Triangular mel filters cover a small part of the spectrum, and adding
-/// the skipped zero products would not change the result.
-/// </summary>
+/// <summary>A row-major filterbank that applies each filter only over its nonzero bins, with the
+/// same result as a dense one.</summary>
 /// <typeparam name="T">Weight type</typeparam>
 internal sealed class SparseFilterbank<T> where T : INumberBase<T>
 {
@@ -50,10 +47,8 @@ internal sealed class SparseFilterbank<T> where T : INumberBase<T>
     /// <summary>First column of the nonzero range of <paramref name="row"/>.</summary>
     public int Start(int row) => _start[row];
 
-    /// <summary>
-    /// Weights of <paramref name="row"/> from <see cref="Start"/> to its last nonzero column.
-    /// Empty for an all-zero row.
-    /// </summary>
+    /// <summary>Weights of <paramref name="row"/> from <see cref="Start"/> to its last nonzero
+    /// column. Empty for an all-zero row.</summary>
     public ReadOnlySpan<T> Weights(int row) =>
         _weights.AsSpan(row * Columns + _start[row], _end[row] - _start[row]);
 }

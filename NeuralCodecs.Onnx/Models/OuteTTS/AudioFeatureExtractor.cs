@@ -4,10 +4,8 @@ using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Computes energy, spectral centroid and pitch like the <c>Features</c> class of outetts 0.4.4
-/// (<c>version/v3/audio_processor.py</c>). Each value is from 0 to 100.
-/// </summary>
+/// <summary>Computes energy, spectral centroid and pitch like the <c>Features</c> class of outetts
+/// 0.4.4 ( <c>version/v3/audio_processor.py</c>). Each value is from 0 to 100.</summary>
 internal static class AudioFeatureExtractor
 {
     private const double Epsilon = 1e-10;
@@ -17,10 +15,8 @@ internal static class AudioFeatureExtractor
     private const int PitchHop = 160;
     private const double VoicingThreshold = 0.3;
 
-    /// <summary>
-    /// Computes the features of mono audio. Empty audio and audio holding NaN or infinity give
-    /// zeros.
-    /// </summary>
+    /// <summary>Computes the features of mono audio. Empty audio and audio holding NaN or infinity
+    /// give zeros.</summary>
     public static OuteTtsAudioFeatures ExtractFeatures(ReadOnlySpan<float> audio, int sampleRate)
     {
         if (audio.IsEmpty)
@@ -49,10 +45,8 @@ internal static class AudioFeatureExtractor
         return Math.Sqrt(sum / audio.Length);
     }
 
-    /// <summary>
-    /// Magnitude-weighted mean frequency as a fraction of Nyquist. Bin frequencies are evenly
-    /// spaced from 0 to Nyquist, also for odd lengths.
-    /// </summary>
+    /// <summary>Magnitude-weighted mean frequency as a fraction of Nyquist. Bin frequencies are
+    /// evenly spaced from 0 to Nyquist, also for odd lengths.</summary>
     private static double SpectralCentroid(ReadOnlySpan<float> audio, int sampleRate)
     {
         var magnitudes = Magnitudes(audio);
@@ -68,9 +62,7 @@ internal static class AudioFeatureExtractor
         return weighted / (total + Epsilon) / nyquist;
     }
 
-    /// <summary>
-    /// DFT magnitudes of bins 0 to N/2 for any length N (Bluestein's algorithm).
-    /// </summary>
+    /// <summary>DFT magnitudes of bins 0 to N/2 for any length N (Bluestein's algorithm).</summary>
     internal static double[] Magnitudes(ReadOnlySpan<float> signal)
     {
         var n = signal.Length;
@@ -116,10 +108,8 @@ internal static class AudioFeatureExtractor
         return magnitudes;
     }
 
-    /// <summary>
-    /// Mean autocorrelation pitch of Hann-windowed frames, mapped from 75..600 Hz to 0..1.
-    /// Unvoiced frames count as 75 Hz.
-    /// </summary>
+    /// <summary>Mean autocorrelation pitch of Hann-windowed frames, mapped from 75..600 Hz to 0..1.
+    /// Unvoiced frames count as 75 Hz.</summary>
     private static double Pitch(ReadOnlySpan<float> audio, int sampleRate)
     {
         // Upstream pads the end with (frame - length % hop) % hop zeros.

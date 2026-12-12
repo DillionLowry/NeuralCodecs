@@ -4,53 +4,36 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Describes a Mimi export. <see cref="Mimi"/> reads it from the export's <c>config.json</c>, so it
-/// is only needed for an export without one.
-/// </summary>
+/// <summary>Describes a Mimi export. <see cref="Mimi"/> reads it from the export's
+/// <c>config.json</c>, so it is only needed for an export without one.</summary>
 public sealed record MimiConfig
 {
-    /// <summary>
-    /// Sample rate in Hz of the audio the codec takes and returns.
-    /// </summary>
+    /// <summary>Sample rate in Hz of the audio the codec takes and returns.</summary>
     [JsonPropertyName("sampling_rate")]
     public int SampleRate { get; init; } = 24000;
 
-    /// <summary>
-    /// Code frames per second.
-    /// </summary>
+    /// <summary>Code frames per second.</summary>
     [JsonPropertyName("frame_rate")]
     public float FrameRate { get; init; } = 12.5f;
 
-    /// <summary>
-    /// Audio channel count. The ONNX export takes mono audio.
-    /// </summary>
+    /// <summary>Audio channel count. The ONNX export takes mono audio.</summary>
     [JsonPropertyName("audio_channels")]
     public int AudioChannels { get; init; } = 1;
 
-    /// <summary>
-    /// Entries per codebook. Codes are 0 to this value minus 1.
-    /// </summary>
+    /// <summary>Entries per codebook. Codes are 0 to this value minus 1.</summary>
     [JsonPropertyName("codebook_size")]
     public int CodebookSize { get; init; } = 2048;
 
-    /// <summary>
-    /// Number of quantizers, which is the code row count.
-    /// </summary>
+    /// <summary>Number of quantizers, which is the code row count.</summary>
     [JsonPropertyName("num_quantizers")]
     public int NumQuantizers { get; init; } = 32;
 
-    /// <summary>
-    /// kyutai/mimi.
-    /// </summary>
+    /// <summary>kyutai/mimi.</summary>
     public static MimiConfig Default => new();
 
-    /// <summary>
-    /// Reads a Hugging Face Mimi <c>config.json</c>.
-    /// </summary>
-    /// <exception cref="ConfigurationException">
-    /// The file cannot be read or parsed, or its values are invalid.
-    /// </exception>
+    /// <summary>Reads a Hugging Face Mimi <c>config.json</c>.</summary>
+    /// <exception cref="ConfigurationException">The file cannot be read or parsed, or its values
+    /// are invalid.</exception>
     public static MimiConfig FromFile(string path)
     {
         var config = ModelConfigFile.Read<MimiConfig>(path);
@@ -58,9 +41,7 @@ public sealed record MimiConfig
         return config;
     }
 
-    /// <summary>
-    /// Checks that every value is usable.
-    /// </summary>
+    /// <summary>Checks that every value is usable.</summary>
     /// <exception cref="ConfigurationException">A value is out of range.</exception>
     public void Validate()
     {
@@ -80,10 +61,8 @@ public sealed record MimiConfig
             throw new ConfigurationException($"Mimi NumQuantizers must be positive, but is {NumQuantizers}.", nameof(NumQuantizers));
     }
 
-    /// <summary>
-    /// Returns <paramref name="config"/>, else the config.json next to the decoder, else <see
-    /// cref="Default"/>. The result is checked against the model's quantizer count.
-    /// </summary>
+    /// <summary>Returns <paramref name="config"/>, else the config.json next to the decoder, else
+    /// <see cref="Default"/>. The result is checked against the model's quantizer count.</summary>
     internal static MimiConfig Resolve(MimiConfig? config, string decoderPath, int? modelQuantizers)
     {
         try

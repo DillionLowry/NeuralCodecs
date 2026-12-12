@@ -4,26 +4,17 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Chatterbox tokenizer for the Standard and Turbo models.
-/// Standard uses a custom BPE with special tokens (vocab ~6561).
-/// Turbo uses the GPT-2 tokenizer (vocab 50276).
-/// </summary>
+/// <summary>Chatterbox tokenizer for the Standard and Turbo models. Standard uses a custom BPE with
+/// special tokens (vocab ~6561). Turbo uses the GPT-2 tokenizer (vocab 50276).</summary>
 public partial class ChatterboxTokenizer
 {
-    /// <summary>
-    /// Tokenizer family, detected from the vocabulary size.
-    /// </summary>
+    /// <summary>Tokenizer family, detected from the vocabulary size.</summary>
     public enum TokenizerType
     {
-        /// <summary>
-        /// BPE tokenizer of the original Chatterbox model, with a vocabulary of about 6500 tokens.
-        /// </summary>
+        /// <summary>BPE tokenizer of the original Chatterbox model, with a vocabulary of about 6500 tokens.</summary>
         Standard,
 
-        /// <summary>
-        /// GPT-2 tokenizer of Chatterbox Turbo.
-        /// </summary>
+        /// <summary>GPT-2 tokenizer of Chatterbox Turbo.</summary>
         Turbo
     }
 
@@ -84,46 +75,35 @@ public partial class ChatterboxTokenizer
     private readonly Dictionary<string, int> _vocab;
     private readonly Dictionary<int, string> _reverseVocab;
     private readonly Dictionary<string, int> _addedTokens;
+
     // Merge rank by pair. A lower rank merges first; a pair listed twice keeps its first rank.
     private readonly Dictionary<(string Left, string Right), int> _mergeRanks;
+
     // Null when the tokenizer has no added tokens.
     private readonly Regex? _addedTokenRegex;
+
     private readonly Regex _preTokenizeRegex;
 
-    /// <summary>
-    /// Tokenizer family. Vocabularies above 40000 tokens are Turbo.
-    /// </summary>
+    /// <summary>Tokenizer family. Vocabularies above 40000 tokens are Turbo.</summary>
     public TokenizerType Type { get; }
 
-    /// <summary>
-    /// Number of tokens in the vocabulary.
-    /// </summary>
+    /// <summary>Number of tokens in the vocabulary.</summary>
     public int VocabSize => _vocab.Count;
 
-    /// <summary>
-    /// Maximum sequence length from the model's tokenizer config: 8196 for Turbo and 131072 for
-    /// Standard.
-    /// </summary>
+    /// <summary>Maximum sequence length from the model's tokenizer config: 8196 for Turbo and
+    /// 131072 for Standard.</summary>
     public int ModelMaxLength { get; }
 
-    /// <summary>
-    /// Beginning-of-sequence token ID.
-    /// </summary>
+    /// <summary>Beginning-of-sequence token ID.</summary>
     public int BosToken { get; }
 
-    /// <summary>
-    /// End-of-sequence token ID.
-    /// </summary>
+    /// <summary>End-of-sequence token ID.</summary>
     public int EosToken { get; }
 
-    /// <summary>
-    /// Padding token ID.
-    /// </summary>
+    /// <summary>Padding token ID.</summary>
     public int PadTokenId { get; }
 
-    /// <summary>
-    /// Unknown token ID. Turbo uses &lt;|endoftext|&gt;.
-    /// </summary>
+    /// <summary>Unknown token ID. Turbo uses &lt;|endoftext|&gt;.</summary>
     public int UnkToken { get; }
 
     [GeneratedRegex(@"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+", RegexOptions.Compiled)]
@@ -135,10 +115,8 @@ public partial class ChatterboxTokenizer
     [GeneratedRegex(@"\w+|[^\w\s]", RegexOptions.Compiled)]
     private static partial Regex StandardPreTokenizer();
 
-    /// <summary>
-    /// Initializes the tokenizer from tokenizer.json. The family (Standard or Turbo) is detected
-    /// from the vocabulary size.
-    /// </summary>
+    /// <summary>Initializes the tokenizer from tokenizer.json. The family (Standard or Turbo) is
+    /// detected from the vocabulary size.</summary>
     public ChatterboxTokenizer(string tokenizerJsonPath)
     {
         if (!File.Exists(tokenizerJsonPath))
@@ -278,13 +256,13 @@ public partial class ChatterboxTokenizer
     // the multilingual pipeline, which neither model uses.
     private static readonly char[] SentenceEnders = ['.', '!', '?', '-', ','];
 
-    /// <summary>
-    /// Normalizes text with the Standard rules of punc_norm in the upstream tts.py.
-    /// </summary>
+    /// <summary>Normalizes text with the Standard rules of punc_norm in the upstream tts.py.</summary>
     public static string NormalizeText(string text) => NormalizeText(text, TokenizerType.Standard);
 
-    /// <summary>Normalizes text with the punc_norm rules of the given model: tts.py for Standard and tts_turbo.py for Turbo. <see cref="Encode"/> applies the rules of this tokenizer's type.</summary>
-    /// <remarks>Capitalizes the first character, collapses whitespace runs to single spaces and trims the ends, replaces uncommon punctuation, and appends a period when the text does not end with one of . ! ? - ,</remarks>
+    /// <summary>Applies the punc_norm rules of tts.py (Standard) or tts_turbo.py (Turbo).</summary>
+    /// <remarks>Capitalizes the first character, collapses whitespace runs to single spaces and
+    /// trims the ends, replaces uncommon punctuation, and appends a period when the text does not
+    /// end with one of . ! ? - ,</remarks>
     public static string NormalizeText(string text, TokenizerType type)
     {
         if (string.IsNullOrEmpty(text))
@@ -307,9 +285,7 @@ public partial class ChatterboxTokenizer
         return text;
     }
 
-    /// <summary>
-    /// Encodes text to token IDs.
-    /// </summary>
+    /// <summary>Encodes text to token IDs.</summary>
     public long[] Encode(string text, bool addBosToken = true, bool addEosToken = true)
     {
         text = NormalizeText(text, Type);
@@ -352,9 +328,7 @@ public partial class ChatterboxTokenizer
         return [.. result];
     }
 
-    /// <summary>
-    /// Splits text around added tokens such as [laughter], which must stay atomic.
-    /// </summary>
+    /// <summary>Splits text around added tokens such as [laughter], which must stay atomic.</summary>
     private IEnumerable<(string Segment, bool IsAddedToken)> SplitOnAddedTokens(string text)
     {
         var position = 0;
@@ -370,9 +344,7 @@ public partial class ChatterboxTokenizer
             yield return (text[position..], false);
     }
 
-    /// <summary>
-    /// Applies GPT-2 style BPE encoding (for Turbo model).
-    /// </summary>
+    /// <summary>Applies GPT-2 style BPE encoding (for Turbo model).</summary>
     private List<string> ApplyGpt2BpeEncoding(string text)
     {
         var result = new List<string>();
@@ -398,9 +370,7 @@ public partial class ChatterboxTokenizer
         return result;
     }
 
-    /// <summary>
-    /// GPT-2 byte encoder: the printable character for each byte value, indexed by byte.
-    /// </summary>
+    /// <summary>GPT-2 byte encoder: the printable character for each byte value, indexed by byte.</summary>
     private static readonly string[] ByteEncoder = CreateByteEncoder();
 
     private static readonly Dictionary<char, byte> ByteDecoder =
@@ -429,10 +399,8 @@ public partial class ChatterboxTokenizer
         return encoder!;
     }
 
-    /// <summary>
-    /// Splits text into one symbol per Unicode code point, as the Hugging Face BPE model does, so
-    /// a surrogate pair stays one symbol.
-    /// </summary>
+    /// <summary>Splits text into one symbol per Unicode code point, as the Hugging Face BPE model
+    /// does, so a surrogate pair stays one symbol.</summary>
     private static List<string> SplitCodePoints(string text)
     {
         var symbols = new List<string>(text.Length);
@@ -445,10 +413,8 @@ public partial class ChatterboxTokenizer
         return symbols;
     }
 
-    /// <summary>
-    /// Merges symbols with the lowest-ranked merge rule until no rule applies. Each round merges
-    /// every non-overlapping occurrence of the best pair, left to right.
-    /// </summary>
+    /// <summary>Merges symbols with the lowest-ranked merge rule until no rule applies. Each round
+    /// merges every non-overlapping occurrence of the best pair, left to right.</summary>
     private List<string> ApplyBpe(List<string> symbols)
     {
         while (symbols.Count > 1)
@@ -477,9 +443,7 @@ public partial class ChatterboxTokenizer
         return symbols;
     }
 
-    /// <summary>
-    /// Returns the adjacent pair with the lowest merge rank, or null when no pair has a rule.
-    /// </summary>
+    /// <summary>Returns the adjacent pair with the lowest merge rank, or null when no pair has a rule.</summary>
     private (string Left, string Right)? FindBestMerge(List<string> symbols)
     {
         (string, string)? best = null;
@@ -497,9 +461,7 @@ public partial class ChatterboxTokenizer
         return best;
     }
 
-    /// <summary>
-    /// Decodes token IDs back to text.
-    /// </summary>
+    /// <summary>Decodes token IDs back to text.</summary>
     public string Decode(long[] tokenIds, bool skipSpecialTokens = false)
     {
         var tokens = new List<string>();
@@ -533,10 +495,8 @@ public partial class ChatterboxTokenizer
         return text.Trim();
     }
 
-    /// <summary>
-    /// Decodes GPT-2 byte-encoded text. Characters outside the byte alphabet are dropped, and
-    /// invalid UTF-8 becomes U+FFFD.
-    /// </summary>
+    /// <summary>Decodes GPT-2 byte-encoded text. Characters outside the byte alphabet are dropped,
+    /// and invalid UTF-8 becomes U+FFFD.</summary>
     private static string DecodeGpt2Bytes(string text)
     {
         var bytes = new List<byte>(text.Length);
@@ -550,11 +510,9 @@ public partial class ChatterboxTokenizer
         return Encoding.UTF8.GetString([.. bytes]);
     }
 
-    /// <summary>
-    /// Encodes text with the post-processing template from the model's tokenizer JSON. Standard
-    /// uses [EXAGGERATION] [START] text [STOP] [START_SPEECH] [START_SPEECH]. Turbo uses text
-    /// &lt;|endoftext|&gt; &lt;|endoftext|&gt;.
-    /// </summary>
+    /// <summary>Encodes text with the post-processing template from the model's tokenizer JSON.
+    /// Standard uses [EXAGGERATION] [START] text [STOP] [START_SPEECH] [START_SPEECH]. Turbo uses
+    /// text &lt;|endoftext|&gt; &lt;|endoftext|&gt;.</summary>
     public long[] EncodeForGeneration(string text)
     {
         var body = Encode(text, addBosToken: false, addEosToken: false);
@@ -579,9 +537,7 @@ public partial class ChatterboxTokenizer
         return [.. result];
     }
 
-    /// <summary>
-    /// Encodes text for generation as a tensor of shape [1, tokenCount].
-    /// </summary>
+    /// <summary>Encodes text for generation as a tensor of shape [1, tokenCount].</summary>
     public long[,] EncodeForGenerationToTensor(string text)
     {
         var tokens = EncodeForGeneration(text);
@@ -591,9 +547,7 @@ public partial class ChatterboxTokenizer
         return result;
     }
 
-    /// <summary>
-    /// Encodes text as <see cref="Encode"/> does and returns a tensor of shape [1, tokenCount].
-    /// </summary>
+    /// <summary>Encodes text as <see cref="Encode"/> does and returns a tensor of shape [1, tokenCount].</summary>
     public long[,] EncodeToTensor(string text, bool addBosToken = true, bool addEosToken = true)
     {
         var tokens = Encode(text, addBosToken, addEosToken);
@@ -607,9 +561,7 @@ public partial class ChatterboxTokenizer
         return result;
     }
 
-    /// <summary>
-    /// Gets token information for debugging.
-    /// </summary>
+    /// <summary>Gets token information for debugging.</summary>
     public (int totalTokens, Dictionary<string, int> specialTokenCounts) GetTokenInfo(long[] tokenIds)
     {
         var specialTokenCounts = new Dictionary<string, int>();
@@ -625,26 +577,20 @@ public partial class ChatterboxTokenizer
         return (tokenIds.Length, specialTokenCounts);
     }
 
-    /// <summary>
-    /// Returns whether <paramref name="tokenId"/> is in the vocabulary.
-    /// </summary>
+    /// <summary>Returns whether <paramref name="tokenId"/> is in the vocabulary.</summary>
     public bool IsValidTokenId(int tokenId)
     {
         return _reverseVocab.ContainsKey(tokenId);
     }
 
-    /// <summary>
-    /// Returns the token string for <paramref name="tokenId"/>, or null when it is not in the
-    /// vocabulary.
-    /// </summary>
+    /// <summary>Returns the token string for <paramref name="tokenId"/>, or null when it is not in
+    /// the vocabulary.</summary>
     public string? GetTokenString(int tokenId)
     {
         return _reverseVocab.GetValueOrDefault(tokenId);
     }
 
-    /// <summary>
-    /// Returns the ID of <paramref name="token"/>, or null when it is not in the vocabulary.
-    /// </summary>
+    /// <summary>Returns the ID of <paramref name="token"/>, or null when it is not in the vocabulary.</summary>
     public int? GetTokenId(string token)
     {
         return _vocab.TryGetValue(token, out var id) ? id : null;

@@ -62,15 +62,13 @@ public class DiaModel : Module<Tensor, EncoderInferenceState, Tensor>, IWeightLo
     public override Tensor forward(Tensor x, EncoderInferenceState state) => encoder.forward(x, state);
 
     /// <summary>
-    /// Loads model weights from the specified file path.
+    /// Loads model weights from a PyTorch, SafeTensors or checkpoint file.
     /// </summary>
-    /// <remarks>This method supports multiple file formats, including PyTorch, SafeTensors, and
-    /// Checkpoint files. If the model is not currently on the CPU, it will temporarily move to the CPU for
-    /// loading. After loading, the model will be moved back to its configured device, if applicable.</remarks>
-    /// <param name="path">The file path to the weights file. The file must exist and be in a supported format.</param>
-    /// <exception cref="FileNotFoundException">Thrown if the file specified by <paramref name="path"/> does not exist.</exception>
-    /// <exception cref="InvalidOperationException">Thrown if an error occurs while loading the weights, such as an
-    /// unsupported file format or a failure during processing.</exception>
+    /// <remarks>A model on another device is moved to the CPU for loading and then moved back.</remarks>
+    /// <param name="path">Path to the weights file.</param>
+    /// <exception cref="FileNotFoundException">Thrown if <paramref name="path"/> does not exist.</exception>
+    /// <exception cref="InvalidOperationException">Thrown if loading fails, such as for an unsupported
+    /// format.</exception>
     public void LoadWeights(string path, ModelLoadOptions? options = null)
     {
         // TODO: model load options

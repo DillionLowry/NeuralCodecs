@@ -1,7 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
-using NeuralCodecs.Core.Configuration;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
@@ -11,12 +10,8 @@ using System.Text.RegularExpressions;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Kokoro text-to-speech.</summary>
-/// <remarks>
-/// Thread safety: an instance is safe for concurrent use. Calls share the inference session but
-/// keep their own inputs and outputs. <see cref="Dispose"/> waits for running calls, and later
-/// calls throw <see cref="ObjectDisposedException"/>. An open stream keeps the session alive, and
-/// its next batch throws <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <remarks>Safe for concurrent use. <see cref="Dispose"/> waits for running calls. An open stream
+/// keeps the session alive, but its next batch throws <see cref="ObjectDisposedException"/>.</remarks>
 public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
 {
     private readonly InferenceSession _session;
@@ -31,30 +26,25 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// <param name="modelPath">Path to the Kokoro ONNX model.</param>
     /// <param name="voicesPath">A voices archive, or a directory of raw .bin voices.</param>
     /// <param name="espeakConfig">Optional espeak-ng library and data paths.</param>
-    /// <param name="vocabConfigPath">
-    /// Config or tokenizer JSON with the vocabulary. If null, the first tokenizer.json or
-    /// config.json with a vocabulary in the model's directory or its parent is used.
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
-    /// </param>
-    /// <exception cref="LoadException">
-    /// The model, the voices, or a vocabulary (when <paramref name="vocabConfigPath"/> is null) was not
-    /// found or cannot be loaded, or the warm-up run on the loaded model failed.
-    /// </exception>
+    /// <param name="vocabConfigPath">Config or tokenizer JSON with the vocabulary. If null, the
+    /// first tokenizer.json or config.json with a vocabulary in the model's directory or its parent
+    /// is used.</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// Runs on CPU by default.</param>
+    /// <exception cref="LoadException">The model, the voices, or a vocabulary (when <paramref
+    /// name="vocabConfigPath"/> is null) was not found or cannot be loaded, or the warm-up run on
+    /// the loaded model failed.</exception>
     public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
-        // Arguments are evaluated left to right, so the vocabulary loads before the session is built.
-        // A bad vocabulary therefore cannot leak a session.
+        // Arguments are evaluated left to right, so the vocabulary loads before the session is
+        // built. A bad vocabulary therefore cannot leak a session.
         : this(LoadVocabulary(modelPath, vocabConfigPath), BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, ownsSession: true)
     {
     }
 
-    /// <summary>
-    /// Creates a model on an existing session. The caller keeps ownership of <paramref
+    /// <summary>Creates a model on an existing session. The caller keeps ownership of <paramref
     /// name="session"/>, and disposing the model does not dispose it. A null <paramref
-    /// name="vocabConfigPath"/> reads config.json from the application directory
-    /// (<see cref="AppContext.BaseDirectory"/>), since there is no model path to search.
-    /// </summary>
+    /// name="vocabConfigPath"/> reads config.json from the application directory ( <see
+    /// cref="AppContext.BaseDirectory"/>), since there is no model path to search.</summary>
     /// <exception cref="LoadException">The voices or the vocabulary file cannot be loaded.</exception>
     public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null)
     {
@@ -106,10 +96,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Loads the vocabulary for the public constructor. The model is checked first so the error
-    /// names the model, not a vocabulary searched for beside it.
-    /// </summary>
+    /// <summary>Loads the vocabulary for the public constructor. The model is checked first so the
+    /// error names the model, not a vocabulary searched for beside it.</summary>
     private static Dictionary<string, int> LoadVocabulary(string modelPath, string? vocabConfigPath)
     {
         try
@@ -133,10 +121,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         }
     }
 
-    /// <summary>
-    /// Loads the first tokenizer.json or config.json with a vocabulary from the model's directory
-    /// or its parent. Each candidate is parsed once.
-    /// </summary>
+    /// <summary>Loads the first tokenizer.json or config.json with a vocabulary from the model's
+    /// directory or its parent. Each candidate is parsed once.</summary>
     /// <exception cref="FileNotFoundException">No candidate has a vocabulary.</exception>
     private static Dictionary<string, int> FindVocabulary(string modelPath)
     {
@@ -159,7 +145,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     }
 
     /// <summary>Rejects a speed that the export's speed input cannot hold.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">The export takes an integer speed and <paramref name="speed"/> is fractional.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The export takes an integer speed and
+    /// <paramref name="speed"/> is fractional.</exception>
     private static void CheckSpeed(InferenceSession session, float speed)
     {
         if (session.InputMetadata["speed"].ElementType != typeof(float) && speed != MathF.Round(speed))
@@ -221,10 +208,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         return session;
     }
 
-    /// <summary>
-    /// Runs a three-token step so the first real call skips allocation and kernel selection.
-    /// It uses the synthesis inputs, so a failure means the model is unusable.
-    /// </summary>
+    /// <summary>Runs a three-token step so the first real call skips allocation and kernel
+    /// selection. It uses the synthesis inputs, so a failure means the model is unusable.</summary>
     private static void WarmUp(InferenceSession session)
     {
         var dummyTokens = new long[] { 0, 1, 0 };
@@ -243,9 +228,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         _ = results[0].GetTensorDataAsSpan<float>();
     }
 
-    /// <summary>
-    /// Voice names in ordinal order.
-    /// </summary>
+    /// <summary>Voice names in ordinal order.</summary>
     public IReadOnlyList<string> GetVoices()
     {
         using var lifetime = _lifetime.Enter();
@@ -255,28 +238,21 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// <inheritdoc/>
     public int SampleRate => KokoroConfig.SampleRate;
 
-    /// <summary>
-    /// Voice used when <see cref="KokoroGenerationOptions.Voice"/> is not set: af_heart when the voice bank
-    /// has it, otherwise the first voice by name.
-    /// </summary>
+    /// <summary>Voice used when <see cref="KokoroGenerationOptions.Voice"/> is not set: af_heart
+    /// when the voice bank has it, otherwise the first voice by name.</summary>
     public string DefaultVoice => _voices.Names.Contains(PreferredDefaultVoice) ? PreferredDefaultVoice : _voices.Names[0];
 
     private const string PreferredDefaultVoice = "af_heart";
 
-    /// <summary>
-    /// Default generation settings: <see cref="DefaultVoice"/>, speed 1.0, text input and trimmed
-    /// silence. <see cref="KokoroGenerationOptions.Language"/> is unset, so it follows the voice
-    /// (see <see cref="KokoroLanguages.FromVoice"/>). Unset values in per-call options are taken from here.
-    /// </summary>
+    /// <summary>Default generation settings: <see cref="DefaultVoice"/>, speed 1.0, text input and
+    /// trimmed silence. An unset <see cref="KokoroGenerationOptions.Language"/> follows the voice.</summary>
     public KokoroGenerationOptions DefaultOptions => _defaultOptions;
 
     private readonly KokoroGenerationOptions _defaultOptions;
 
-    /// <summary>
-    /// Generates the whole text, one phoneme batch at a time, and returns the concatenated audio.
-    /// The voice is <see cref="KokoroGenerationOptions.Voice"/>, or <see cref="DefaultVoice"/> when
-    /// it is not set.
-    /// </summary>
+    /// <summary>Generates the whole text, one phoneme batch at a time, and returns the concatenated
+    /// audio. The voice is <see cref="KokoroGenerationOptions.Voice"/>, or <see
+    /// cref="DefaultVoice"/> when it is not set.</summary>
     public AudioResult Generate(string text, KokoroGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
@@ -286,9 +262,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         return new AudioResult(Concat(parts), SampleRate);
     }
 
-    /// <summary>
-    /// Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).
-    /// </summary>
+    /// <summary>Streams one result per phoneme batch (up to 510 phonemes, split at punctuation).</summary>
     public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, KokoroGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         _lifetime.ThrowIfDisposed();
@@ -296,10 +270,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         return TtsStreaming.FromSynchronous(() => batches, SampleRate, cancellationToken);
     }
 
-    /// <summary>
-    /// Validates the request and returns a lazy sequence that generates one phoneme batch per
-    /// step, so argument errors surface at the call rather than at the first MoveNext.
-    /// </summary>
+    /// <summary>Validates the request and returns a lazy sequence that generates one phoneme batch
+    /// per step, so argument errors surface at the call rather than at the first MoveNext.</summary>
     private IEnumerable<float[]> PrepareBatches(string text, KokoroGenerationOptions? options, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
@@ -415,10 +387,8 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         return result;
     }
 
-    /// <summary>
-    /// Waits for running calls, then releases the run options and, if this instance created it, the
-    /// session. An open stream delays the release until the stream is disposed.
-    /// </summary>
+    /// <summary>Waits for running calls, then releases the run options and, if this instance
+    /// created it, the session. An open stream delays the release until the stream is disposed.</summary>
     public void Dispose()
     {
         _lifetime.TryDispose(() =>

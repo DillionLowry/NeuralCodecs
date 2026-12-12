@@ -17,19 +17,16 @@ public enum ModelHost
 
 /// <summary>A set of remote model files that <see cref="ModelHub"/> can download and cache.</summary>
 /// <remarks>
-/// <para>
-/// Each entry of <see cref="Files"/> is a path or a pattern. <c>*</c> and <c>?</c> match within one folder, and
-/// <c>**</c> matches across folders. Every entry of <see cref="Files"/> must match at least one file. Entries of
-/// <see cref="OptionalFiles"/> may match nothing. To use another precision or file, change the patterns, for
-/// example <c>source with { Files = ["config.json", "onnx/model_fp16.onnx"] }</c>.
-/// </para>
-/// <para>
-/// For <see cref="ModelHost.HuggingFace"/>, <see cref="RepoId"/> is <c>owner/name</c> and <see cref="Revision"/> is
-/// a branch, tag or commit. For <see cref="ModelHost.GitHub"/>, <see cref="RepoId"/> is <c>owner/name</c>,
-/// <see cref="Revision"/> is a release tag or <c>latest</c>, and the patterns match asset names. For
-/// <see cref="ModelHost.Url"/>, <see cref="RepoId"/> is a base address, the files are plain paths under it, and
-/// <see cref="Revision"/> is not used.
-/// </para>
+/// <para>Each entry of <see cref="Files"/> is a path or a pattern. <c>*</c> and <c>?</c> match
+/// within one folder, and <c>**</c> matches across folders. Every entry of <see cref="Files"/> must
+/// match at least one file. Entries of <see cref="OptionalFiles"/> may match nothing. To use
+/// another precision or file, change the patterns, for example <c>source with { Files =
+/// ["config.json", "onnx/model_fp16.onnx"] }</c>.</para>
+/// <para>For <see cref="ModelHost.HuggingFace"/>, <see cref="RepoId"/> is <c>owner/name</c> and
+/// <see cref="Revision"/> is a branch, tag or commit. For <see cref="ModelHost.GitHub"/>, <see
+/// cref="RepoId"/> is <c>owner/name</c>, <see cref="Revision"/> is a release tag or <c>latest</c>,
+/// and the patterns match asset names. For <see cref="ModelHost.Url"/>, <see cref="RepoId"/> is a
+/// base address, the files are plain paths under it, and <see cref="Revision"/> is not used.</para>
 /// </remarks>
 public sealed partial record ModelSource
 {
@@ -79,11 +76,13 @@ public sealed partial record ModelSource
 
     /// <summary>Creates a source for any host.</summary>
     /// <param name="host">Where the files are hosted</param>
-    /// <param name="repoId">Repository id in the form <c>owner/name</c>, or the base address of a <see cref="ModelHost.Url"/> source</param>
+    /// <param name="repoId">Repository id in the form <c>owner/name</c>, or the base address of a
+    /// <see cref="ModelHost.Url"/> source</param>
     /// <param name="files">Paths or patterns that must each match a file</param>
     /// <param name="revision">Branch, tag or commit on Hugging Face, or a release tag on GitHub</param>
     /// <param name="optionalFiles">Paths or patterns that may match nothing. Null for none</param>
-    /// <param name="checksums">Expected SHA-256 of files the host lists without a hash, keyed by path. Null for none</param>
+    /// <param name="checksums">Expected SHA-256 of files the host lists without a hash, keyed by
+    /// path. Null for none</param>
     /// <returns>The source</returns>
     /// <exception cref="ArgumentException">A part is not valid or does not fit the host</exception>
     public static ModelSource Create(
@@ -108,8 +107,10 @@ public sealed partial record ModelSource
     /// <summary>Creates a source for one file at an HTTP or HTTPS address.</summary>
     /// <param name="url">Address of the file</param>
     /// <param name="sha256">Expected SHA-256 of the file as hex, or null to check only its size</param>
-    /// <returns>The source, with the folder of the address as <see cref="RepoId"/> and the file name as its file</returns>
-    /// <exception cref="ArgumentException">The address is not an absolute HTTP or HTTPS address of a file</exception>
+    /// <returns>The source, with the folder of the address as <see cref="RepoId"/> and the file
+    /// name as its file</returns>
+    /// <exception cref="ArgumentException">The address is not an absolute HTTP or HTTPS address of
+    /// a file</exception>
     public static ModelSource FromUrl(string url, string? sha256 = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(url);
@@ -134,7 +135,8 @@ public sealed partial record ModelSource
     /// <summary>Where the files are hosted. Defaults to <see cref="ModelHost.HuggingFace"/>.</summary>
     public ModelHost Host { get; init; } = ModelHost.HuggingFace;
 
-    /// <summary>Repository id in the form <c>owner/name</c>, or the base address of a <see cref="ModelHost.Url"/> source.</summary>
+    /// <summary>Repository id in the form <c>owner/name</c>, or the base address of a <see
+    /// cref="ModelHost.Url"/> source.</summary>
     public string RepoId
     {
         get => _repoId;
@@ -147,7 +149,8 @@ public sealed partial record ModelSource
         }
     }
 
-    /// <summary>Paths or patterns to download, with <c>/</c> separators. Each must match at least one file.</summary>
+    /// <summary>Paths or patterns to download, with <c>/</c> separators. Each must match at least
+    /// one file.</summary>
     public IReadOnlyList<string> Files
     {
         get => _files;
@@ -174,10 +177,9 @@ public sealed partial record ModelSource
         }
     }
 
-    /// <summary>
-    /// Expected SHA-256 of files the host lists without a hash, keyed by path, as hex. Hugging Face lists hashes
-    /// for every file, and GitHub for newer release assets. Other files are checked by size only.
-    /// </summary>
+    /// <summary>Expected SHA-256 of files the host lists without a hash, keyed by path, as hex.
+    /// Hugging Face lists hashes for every file, and GitHub for newer release assets. Other files
+    /// are checked by size only.</summary>
     public IReadOnlyDictionary<string, string>? Checksums
     {
         get => _checksums;

@@ -1,17 +1,13 @@
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// File I/O convenience methods for <see cref="INeuralCodec"/>.
-/// </summary>
+/// <summary>File I/O convenience methods for <see cref="INeuralCodec"/>.</summary>
 public static class OnnxCodecExtensions
 {
-    /// <summary>
-    /// Loads an audio file as mono samples at <see cref="INeuralCodec.InputSampleRate"/>.
-    /// </summary>
+    /// <summary>Loads an audio file as mono samples at <see cref="INeuralCodec.InputSampleRate"/>.</summary>
     /// <param name="codec">The codec</param>
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="cancellationToken">Cancels the load before it starts</param>
@@ -22,9 +18,7 @@ public static class OnnxCodecExtensions
         return AudioFile.LoadAsync(filePath, codec.InputSampleRate, cancellationToken);
     }
 
-    /// <summary>
-    /// Writes mono audio to a 32-bit float WAV file at the audio's own sample rate.
-    /// </summary>
+    /// <summary>Writes mono audio to a 32-bit float WAV file at the audio's own sample rate.</summary>
     /// <param name="codec">The codec</param>
     /// <param name="filePath">Output path. An existing file is replaced</param>
     /// <param name="audio">Mono audio, usually from <see cref="INeuralCodec.Run"/> or a decode</param>
@@ -35,9 +29,8 @@ public static class OnnxCodecExtensions
         return AudioFile.WriteWavAsync(filePath, audio.ToArray(), audio.SampleRate, WavSampleFormat.Float32, cancellationToken: cancellationToken);
     }
 
-    /// <summary>
-    /// Writes mono samples at <see cref="INeuralCodec.OutputSampleRate"/> to a 32-bit float WAV file.
-    /// </summary>
+    /// <summary>Writes mono samples at <see cref="INeuralCodec.OutputSampleRate"/> to a 32-bit
+    /// float WAV file.</summary>
     /// <param name="codec">The codec</param>
     /// <param name="filePath">Output path. An existing file is replaced</param>
     /// <param name="audio">Mono samples at <see cref="INeuralCodec.OutputSampleRate"/></param>
@@ -48,10 +41,8 @@ public static class OnnxCodecExtensions
         return AudioFile.WriteWavAsync(filePath, audio, codec.OutputSampleRate, WavSampleFormat.Float32, cancellationToken: cancellationToken);
     }
 
-    /// <summary>
-    /// Loads an audio file at <see cref="INeuralCodec.InputSampleRate"/>, runs it through <see
-    /// cref="INeuralCodec.Run"/>, and writes the result to <paramref name="outputPath"/>.
-    /// </summary>
+    /// <summary>Loads an audio file at <see cref="INeuralCodec.InputSampleRate"/>, runs it through
+    /// <see cref="INeuralCodec.Run"/>, and writes the result to <paramref name="outputPath"/>.</summary>
     /// <param name="codec">The codec</param>
     /// <param name="inputPath">Path to the input audio file</param>
     /// <param name="outputPath">Path of the WAV file to write</param>

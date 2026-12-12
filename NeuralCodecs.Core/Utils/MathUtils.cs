@@ -2,9 +2,7 @@ namespace NeuralCodecs.Core.Utils;
 
 public static class MathUtils
 {
-    /// <summary>
-    /// Calculates the greatest common divisor of two numbers.
-    /// </summary>
+    /// <summary>Calculates the greatest common divisor of two numbers.</summary>
     /// <param name="a">First number</param>
     /// <param name="b">Second number</param>
     /// <returns>The greatest common divisor</returns>
@@ -26,9 +24,7 @@ public static class MathUtils
         return a;
     }
 
-    /// <summary>
-    /// Calculates the greatest common divisor of two numbers.
-    /// </summary>
+    /// <summary>Calculates the greatest common divisor of two numbers.</summary>
     /// <param name="a">First number</param>
     /// <param name="b">Second number</param>
     /// <returns>The greatest common divisor</returns>
@@ -50,9 +46,7 @@ public static class MathUtils
         return a;
     }
 
-    /// <summary>
-    /// Calculates the least common multiple of two numbers.
-    /// </summary>
+    /// <summary>Calculates the least common multiple of two numbers.</summary>
     /// <param name="a">First number</param>
     /// <param name="b">Second number</param>
     /// <returns>The least common multiple</returns>
@@ -61,9 +55,7 @@ public static class MathUtils
         return Math.Abs(a * b) / GCD(a, b);
     }
 
-    /// <summary>
-    /// Converts a decibel value to linear scale.
-    /// </summary>
+    /// <summary>Converts a decibel value to linear scale.</summary>
     /// <param name="db">Decibel value</param>
     /// <returns>Linear scale value</returns>
     public static double DecibelToLinear(double db)
@@ -71,9 +63,7 @@ public static class MathUtils
         return Math.Pow(10.0, db / 20.0);
     }
 
-    /// <summary>
-    /// Converts a linear scale value to decibels.
-    /// </summary>
+    /// <summary>Converts a linear scale value to decibels.</summary>
     /// <param name="linear">Linear scale value</param>
     /// <returns>Decibel value</returns>
     public static double LinearToDecibel(double linear)
@@ -86,9 +76,7 @@ public static class MathUtils
         return 20.0 * Math.Log10(linear);
     }
 
-    /// <summary>
-    /// Converts frequency in Hertz to the Mel scale.
-    /// </summary>
+    /// <summary>Converts frequency in Hertz to the Mel scale.</summary>
     /// <param name="hz">Frequency in Hertz</param>
     /// <returns>Frequency on the Mel scale</returns>
     public static double HertzToMel(double hz)
@@ -96,9 +84,7 @@ public static class MathUtils
         return 2595.0 * Math.Log10(1.0 + (hz / 700.0));
     }
 
-    /// <summary>
-    /// Converts frequency on the Mel scale to Hertz.
-    /// </summary>
+    /// <summary>Converts frequency on the Mel scale to Hertz.</summary>
     /// <param name="mel">Frequency on the Mel scale</param>
     /// <returns>Frequency in Hertz</returns>
     public static double MelToHertz(double mel)
@@ -106,12 +92,9 @@ public static class MathUtils
         return 700.0 * (Math.Pow(10.0, mel / 2595.0) - 1.0);
     }
 
-    /// <summary>
-    /// Computes the error function (erf) of a value.
-    /// </summary>
-    /// <remarks>
-    /// Gives the probability that a normally distributed variable falls within a range around zero.
-    /// </remarks>
+    /// <summary>Computes the error function (erf) of a value.</summary>
+    /// <remarks>Gives the probability that a normally distributed variable falls within a range
+    /// around zero.</remarks>
     /// <param name="x">Input value, positive or negative</param>
     /// <returns>Error function value for <paramref name="x"/>, in the range [-1, 1]</returns>
     public static double Erf(double x)

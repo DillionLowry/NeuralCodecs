@@ -1,7 +1,10 @@
 namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>Keeps the other GPU work of a model off the device while one of its CUDA graphs is captured.</summary>
-/// <remarks>A capture can fail when another thread makes a CUDA call that is not allowed during capture, such as an allocation. Runs that may capture take the gate exclusively, and the model's other GPU runs take it shared, so they wait only while a capture may be in progress. ONNX Runtime normally runs a graph ID a few times before it captures it, so callers hold the gate exclusively for the first <see cref="CaptureRuns"/> runs of each graph ID. A disabled gate, for models without CUDA graphs, never blocks.</remarks>
+/// <remarks>A capture can fail if another thread makes a CUDA call such as an allocation. Possible
+/// captures take the gate exclusively and other GPU runs take it shared. ONNX Runtime captures a
+/// graph ID after a few runs, so the first <see cref="CaptureRuns"/> runs of each are exclusive. A
+/// disabled gate never blocks.</remarks>
 internal sealed class CudaGraphCaptureGate : IDisposable
 {
     /// <summary>Runs of one graph ID that are treated as possible captures.</summary>

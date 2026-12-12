@@ -9,10 +9,8 @@ using System.Text.Json.Nodes;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Loads ONNX Runtime GenAI models from <see cref="OnnxRuntimeOptions"/>. Unset options keep the
-/// values in genai_config.json, and a failed CUDA load falls back to CPU.
-/// </summary>
+/// <summary>Loads ONNX Runtime GenAI models from <see cref="OnnxRuntimeOptions"/>. Unset options
+/// keep the values in genai_config.json, and a failed CUDA load falls back to CPU.</summary>
 internal static class GenAiModelLoader
 {
     private const string CudaProvider = "cuda";
@@ -27,7 +25,8 @@ internal static class GenAiModelLoader
 
     /// <summary>Loads a GenAI model.</summary>
     /// <param name="modelPath">Directory containing genai_config.json</param>
-    /// <param name="options">Only values set here override genai_config.json. The device defaults to CPU, and the providers in genai_config.json are replaced by the selected device</param>
+    /// <param name="options">Only values set here override genai_config.json. The device defaults
+    /// to CPU, and the providers in genai_config.json are replaced by the selected device</param>
     public static Model Load(string modelPath, OnnxRuntimeOptions? options)
     {
         _ = Handle.Value;

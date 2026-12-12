@@ -2,35 +2,26 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Per-call Supertonic settings. A null value uses the model default, shown in
-/// <see cref="Supertonic.DefaultOptions"/>: 5 denoising steps, speed 1.05, 0.3 s of silence
-/// between chunks and chunks of at most 300 characters.
-/// </summary>
+/// <summary>Per-call Supertonic settings. A null value uses the model default, shown in <see
+/// cref="Supertonic.DefaultOptions"/>: 5 denoising steps, speed 1.05, 0.3 s of silence between
+/// chunks and chunks of at most 300 characters.</summary>
 public sealed record SupertonicGenerationOptions
 {
-    /// <summary>
-    /// A loaded voice style. Takes precedence over <see cref="VoiceStylePath"/> and avoids
-    /// reloading the JSON on every call. Default: null.
-    /// </summary>
+    /// <summary>A loaded voice style. Takes precedence over <see cref="VoiceStylePath"/> and avoids
+    /// reloading the JSON on every call. Default: null.</summary>
     public SupertonicVoiceStyle? VoiceStyle { get; init; }
 
-    /// <summary>
-    /// Path to a voice style JSON file. Default: null. When neither this nor <see
+    /// <summary>Path to a voice style JSON file. Default: null. When neither this nor <see
     /// cref="VoiceStyle"/> is set, M1.json (or the first style) in a voice_styles folder inside or
-    /// next to the model directory is used.
-    /// </summary>
+    /// next to the model directory is used.</summary>
     public string? VoiceStylePath { get; init; }
 
-    /// <summary>
-    /// Denoising steps. More steps improve quality but take longer. Default: 5.
-    /// Recommended range: 3 to 10.
-    /// </summary>
+    /// <summary>Denoising steps. More steps improve quality but take longer. Default: 5.
+    /// Recommended range: 3 to 10.</summary>
     public int? TotalSteps { get; init; }
 
-    /// <summary>
-    /// Speech speed factor. Lower values speak slower. Default: 1.05. Recommended range: 0.9 to 1.5.
-    /// </summary>
+    /// <summary>Speech speed factor. Lower values speak slower. Default: 1.05. Recommended range:
+    /// 0.9 to 1.5.</summary>
     public float? Speed { get; init; }
 
     /// <summary>Seconds of silence between text chunks. Default: 0.3.</summary>
@@ -63,10 +54,8 @@ public sealed record SupertonicGenerationOptions
         Seed = Seed ?? defaults.Seed
     };
 
-    /// <summary>
-    /// Checks the values that are set: <see cref="TotalSteps"/>, <see cref="Speed"/> and <see
-    /// cref="MaxChunkLength"/> must be greater than 0, and <see cref="SilenceDuration"/> 0 or more.
-    /// </summary>
+    /// <summary>Checks the values that are set: <see cref="TotalSteps"/>, <see cref="Speed"/> and
+    /// <see cref="MaxChunkLength"/> must be greater than 0, and <see cref="SilenceDuration"/> 0 or more.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
     public void Validate()
     {

@@ -2,9 +2,7 @@ namespace NeuralCodecs.Core.Utils
 {
     public static class AudioUtils
     {
-        /// <summary>
-        /// Converts 16 or 32-bit PCM bytes to normalized floats.
-        /// </summary>
+        /// <summary>Converts 16 or 32-bit PCM bytes to normalized floats.</summary>
         /// <param name="audioData">PCM bytes</param>
         /// <param name="bitDepth">16 or 32</param>
         /// <param name="totalSamples">Total sample count</param>
@@ -36,9 +34,7 @@ namespace NeuralCodecs.Core.Utils
             return result;
         }
 
-        /// <summary>
-        /// Converts multi-channel audio to mono by averaging channels.
-        /// </summary>
+        /// <summary>Converts multi-channel audio to mono by averaging channels.</summary>
         /// <param name="input">Multi-channel audio</param>
         /// <param name="channels">Channel count</param>
         /// <returns>Mono audio</returns>
@@ -61,9 +57,7 @@ namespace NeuralCodecs.Core.Utils
             return output;
         }
 
-        /// <summary>
-        /// Converts a multi-channel sample list to mono by averaging channels.
-        /// </summary>
+        /// <summary>Converts a multi-channel sample list to mono by averaging channels.</summary>
         /// <param name="input">Multi-channel samples</param>
         /// <param name="channels">Channel count</param>
         /// <returns>Mono samples as a list</returns>
@@ -82,9 +76,7 @@ namespace NeuralCodecs.Core.Utils
             return monoBuffer;
         }
 
-        /// <summary>
-        /// Converts deinterleaved stereo (LLL...RRR...) to interleaved (LRLR...).
-        /// </summary>
+        /// <summary>Converts deinterleaved stereo (LLL...RRR...) to interleaved (LRLR...).</summary>
         /// <param name="deinterleavedData">Left channel followed by right channel</param>
         /// <returns>Interleaved stereo data</returns>
         public static float[] DeinterleaveToInterleave(float[] deinterleavedData)
@@ -101,9 +93,7 @@ namespace NeuralCodecs.Core.Utils
             return result;
         }
 
-        /// <summary>
-        /// Deinterleaves a WAV file's bytes so each channel is stored sequentially.
-        /// </summary>
+        /// <summary>Deinterleaves a WAV file's bytes so each channel is stored sequentially.</summary>
         /// <param name="inputFilePath">Path to the stereo file</param>
         /// <returns>Deinterleaved bytes</returns>
         public static byte[] DeinterleaveWavFile(string inputFilePath)
@@ -161,9 +151,7 @@ namespace NeuralCodecs.Core.Utils
             return deinterleavedData;
         }
 
-        /// <summary>
-        /// Converts normalized floats to PCM bytes at the given bit depth.
-        /// </summary>
+        /// <summary>Converts normalized floats to PCM bytes at the given bit depth.</summary>
         /// <param name="audioData">Normalized float samples</param>
         /// <param name="bitDepth">16 or 32</param>
         /// <param name="channels">Channel count</param>
@@ -196,9 +184,7 @@ namespace NeuralCodecs.Core.Utils
             return byteArray;
         }
 
-        /// <summary>
-        /// Converts interleaved stereo (LRLR...) to deinterleaved (LLL...RRR...).
-        /// </summary>
+        /// <summary>Converts interleaved stereo (LRLR...) to deinterleaved (LLL...RRR...).</summary>
         /// <param name="interleavedData">Interleaved stereo data</param>
         /// <returns>Deinterleaved stereo data</returns>
         public static float[] InterleaveToDeinterleave(float[] interleavedData)
@@ -215,9 +201,7 @@ namespace NeuralCodecs.Core.Utils
             return result;
         }
 
-        /// <summary>
-        /// Converts interleaved audio to a 2D array indexed by channel, then sample.
-        /// </summary>
+        /// <summary>Converts interleaved audio to a 2D array indexed by channel, then sample.</summary>
         /// <param name="interleavedData">Interleaved audio data</param>
         /// <returns>2D array of channels and samples</returns>
         public static float[,] InterleaveToDeinterleave2d(float[] interleavedData)
@@ -234,9 +218,7 @@ namespace NeuralCodecs.Core.Utils
             return result;
         }
 
-        /// <summary>
-        /// Applies layer normalization across the channel dimension.
-        /// </summary>
+        /// <summary>Applies layer normalization across the channel dimension.</summary>
         /// <param name="input">Input array</param>
         /// <param name="channels">Channel count</param>
         /// <param name="weight">Optional per-channel scale</param>
@@ -278,9 +260,7 @@ namespace NeuralCodecs.Core.Utils
             return output;
         }
 
-        /// <summary>
-        /// Standardizes the input to zero mean and unit variance.
-        /// </summary>
+        /// <summary>Standardizes the input to zero mean and unit variance.</summary>
         /// <param name="input">Array to normalize</param>
         /// <param name="epsilon">Stability constant, default 1e-5</param>
         /// <returns>Normalized array</returns>
@@ -316,9 +296,7 @@ namespace NeuralCodecs.Core.Utils
             return output;
         }
 
-        /// <summary>
-        /// Linear interpolation resampling. Lower quality than WDL.
-        /// </summary>
+        /// <summary>Linear interpolation resampling. Lower quality than WDL.</summary>
         /// <param name="input">Input audio</param>
         /// <param name="sourceSampleRate">Source rate in Hz</param>
         /// <param name="targetSampleRate">Target rate in Hz</param>
@@ -349,9 +327,7 @@ namespace NeuralCodecs.Core.Utils
             return output;
         }
 
-        /// <summary>
-        /// Reshapes an array while keeping the element count.
-        /// </summary>
+        /// <summary>Reshapes an array while keeping the element count.</summary>
         /// <param name="input">Array to reshape</param>
         /// <param name="shape">Target dimensions</param>
         /// <returns>Array with the new shape</returns>

@@ -3,14 +3,11 @@ using NeuralCodecs.Core.Audio;
 
 namespace NeuralCodecs.Core.Utils;
 
-// TODO: update to use span throughout
 internal static class NAudioUtils
 {
     private static Func<string, WaveFileReader> _readerFactory = path => new WaveFileReader(path);
 
-    /// <summary>
-    /// Loads audio from a file as a float array.
-    /// </summary>
+    /// <summary>Loads audio from a file as a float array.</summary>
     /// <param name="path">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate, resampling if needed</param>
     /// <param name="format">Interleaved or deinterleaved output</param>
@@ -29,9 +26,7 @@ internal static class NAudioUtils
         return LoadAudioFromReader(reader, targetSampleRate, format, mono, bitDepth);
     }
 
-    /// <summary>
-    /// Loads stereo audio from a file as a float array.
-    /// </summary>
+    /// <summary>Loads stereo audio from a file as a float array.</summary>
     /// <param name="path">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <param name="format">Interleaved or deinterleaved output</param>
@@ -49,9 +44,7 @@ internal static class NAudioUtils
         return LoadStereoAudioFromReader(reader, targetSampleRate, format, bitDepth);
     }
 
-    /// <summary>
-    /// Loads stereo audio in deinterleaved form as a [channel, sample] array.
-    /// </summary>
+    /// <summary>Loads stereo audio in deinterleaved form as a [channel, sample] array.</summary>
     /// <param name="filePath">Path to the audio file</param>
     /// <param name="targetSampleRate">Target sample rate</param>
     /// <param name="bitDepth">Bit depth, 16 or 32</param>
@@ -123,9 +116,7 @@ internal static class NAudioUtils
         return result;
     }
 
-    /// <summary>
-    /// Saves audio data to a WAV file.
-    /// </summary>
+    /// <summary>Saves audio data to a WAV file.</summary>
     /// <param name="path">Output file path</param>
     /// <param name="buffer">Float audio samples</param>
     /// <param name="sampleRate">Sample rate in Hz</param>
@@ -163,9 +154,7 @@ internal static class NAudioUtils
         writer.WriteSamples(buffer, 0, buffer.Length);
     }
 
-    /// <summary>
-    /// Loads audio from a reader and converts it to float array format
-    /// </summary>
+    /// <summary>Loads audio from a reader and converts it to float array format</summary>
     internal static float[] LoadAudioFromReader(WaveFileReader reader, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Deinterleaved, bool mono = true, int bitDepth = 16)
     {
@@ -210,9 +199,7 @@ internal static class NAudioUtils
         return buffer;
     }
 
-    /// <summary>
-    /// Loads stereo audio from a reader into a float array
-    /// </summary>
+    /// <summary>Loads stereo audio from a reader into a float array</summary>
     internal static float[] LoadStereoAudioFromReader(WaveFileReader reader, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Interleaved, int bitDepth = 16)
     {
@@ -255,25 +242,19 @@ internal static class NAudioUtils
         return buffer;
     }
 
-    /// <summary>
-    /// Sets a custom reader factory for creating WaveFileReader instances
-    /// </summary>
+    /// <summary>Sets a custom reader factory for creating WaveFileReader instances</summary>
     internal static void SetReaderFactory(Func<string, WaveFileReader> factory)
     {
         _readerFactory = factory;
     }
 
-    /// <summary>
-    /// Creates a wave file reader using the configured factory
-    /// </summary>
+    /// <summary>Creates a wave file reader using the configured factory</summary>
     internal static WaveFileReader CreateReader(string path)
     {
         return _readerFactory(path);
     }
 
-    /// <summary>
-    /// Helper class for providing float arrays as NAudio sample providers
-    /// </summary>
+    /// <summary>Helper class for providing float arrays as NAudio sample providers</summary>
     public class FloatArraySampleProvider : ISampleProvider
     {
         private readonly float[] _samples;

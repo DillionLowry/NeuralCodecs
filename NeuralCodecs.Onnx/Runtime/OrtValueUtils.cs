@@ -1,26 +1,22 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using System;
 using System.Buffers;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Utilities for OrtValue tensor creation, buffer reuse, and memory management.
-/// </summary>
+/// <summary>Utilities for OrtValue tensor creation, buffer reuse, and memory management.</summary>
 internal static class OrtValueUtils
 {
-    /// <summary>Creates an OrtValue tensor from a managed array, pinning the array for zero-copy access. The array stays pinned until the OrtValue is disposed.</summary>
+    /// <summary>Creates an OrtValue tensor from a managed array, pinning the array for zero-copy
+    /// access. The array stays pinned until the OrtValue is disposed.</summary>
     /// <typeparam name="T">Element type, such as float or long</typeparam>
     /// <param name="data">Source array. Keep it alive and unmodified while the OrtValue is in use</param>
     /// <param name="shape">Tensor shape</param>
     /// <returns>OrtValue that pins the managed array</returns>
-    /// <remarks>The source array is pinned, not copied. It must stay alive while the OrtValue exists, must not change after binding if inference should not see the change, and the OrtValue must be disposed before the array goes out of scope.</remarks>
+    /// <remarks>The array is pinned, not copied. It must stay alive until the OrtValue is disposed,
+    /// and must not change if inference should not see the change.</remarks>
     public static OrtValue CreateTensorFromArray<T>(T[] data, long[] shape) where T : unmanaged
     {
         return OrtValue.CreateTensorValueFromMemory(data, shape);
@@ -36,7 +32,8 @@ internal static class OrtValueUtils
         return OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, memory, shape);
     }
 
-    /// <summary>Creates an OrtValue tensor from a rented array pool buffer. The returned wrapper gives the buffer back to the pool when disposed.</summary>
+    /// <summary>Creates an OrtValue tensor from a rented array pool buffer. The returned wrapper
+    /// gives the buffer back to the pool when disposed.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="pool">Array pool to rent from</param>
     /// <param name="length">Required buffer length</param>
@@ -49,7 +46,8 @@ internal static class OrtValueUtils
         return new PooledOrtValue<T>(ortValue, buffer, pool);
     }
 
-    /// <summary>Gets the data of an OrtValue tensor as a <c>ReadOnlySpan&lt;T&gt;</c> with zero-copy access.</summary>
+    /// <summary>Gets the data of an OrtValue tensor as a <c>ReadOnlySpan&lt;T&gt;</c> with
+    /// zero-copy access.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
     /// <returns>Read-only span over the tensor data</returns>
@@ -59,11 +57,13 @@ internal static class OrtValueUtils
         return ortValue.GetTensorDataAsSpan<T>();
     }
 
-    /// <summary>Gets the data of an OrtValue tensor as a <c>Memory&lt;T&gt;</c>. This copies the data. For zero-copy access, use <see cref="GetTensorSpan{T}"/> instead.</summary>
+    /// <summary>Copies the data of an OrtValue tensor into a <c>Memory&lt;T&gt;</c>.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
     /// <returns>Memory holding a copy of the tensor data</returns>
-    /// <remarks>Allocates a new array and copies the data. For zero-copy access, prefer <see cref="GetTensorSpan{T}"/> or <see cref="OrtValue.GetTensorDataAsSpan{T}"/> for reads, or <see cref="OrtValue.GetTensorMutableDataAsSpan{T}"/> for writes.</remarks>
+    /// <remarks>For zero-copy access, prefer <see cref="GetTensorSpan{T}"/> or <see
+    /// cref="OrtValue.GetTensorDataAsSpan{T}"/> for reads and <see
+    /// cref="OrtValue.GetTensorMutableDataAsSpan{T}"/> for writes.</remarks>
     public static Memory<T> GetTensorMemory<T>(this OrtValue ortValue) where T : unmanaged
     {
         var span = ortValue.GetTensorDataAsSpan<T>();
@@ -90,9 +90,7 @@ internal static class OrtValueUtils
         source.CopyTo(destination);
     }
 
-    /// <summary>
-    /// Gets the shape of an OrtValue tensor.
-    /// </summary>
+    /// <summary>Gets the shape of an OrtValue tensor.</summary>
     /// <param name="ortValue">OrtValue to inspect</param>
     /// <returns>Tensor shape dimensions</returns>
     public static long[] GetTensorShape(this OrtValue ortValue)
@@ -101,9 +99,7 @@ internal static class OrtValueUtils
         return typeInfo.Shape;
     }
 
-    /// <summary>
-    /// Gets the element type of an OrtValue tensor.
-    /// </summary>
+    /// <summary>Gets the element type of an OrtValue tensor.</summary>
     /// <param name="ortValue">OrtValue to inspect</param>
     /// <returns>Element type</returns>
     public static TensorElementType GetElementType(this OrtValue ortValue)
@@ -112,7 +108,8 @@ internal static class OrtValueUtils
         return typeInfo.ElementDataType;
     }
 
-    /// <summary>Converts an OrtValue tensor to a managed array, copying the data. Use <see cref="GetTensorSpan{T}"/> for zero-copy access when possible.</summary>
+    /// <summary>Converts an OrtValue tensor to a managed array, copying the data. Use <see
+    /// cref="GetTensorSpan{T}"/> for zero-copy access when possible.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source OrtValue</param>
     /// <returns>Array copy of the tensor data</returns>
@@ -121,7 +118,9 @@ internal static class OrtValueUtils
         return ortValue.GetTensorDataAsSpan<T>().ToArray();
     }
 
-    /// <summary>Creates an OrtValue over a tensor's data. A <see cref="DenseTensor{T}"/> buffer is pinned rather than copied, so it must stay alive and unchanged until the OrtValue is disposed. Other tensor types are copied.</summary>
+    /// <summary>Creates an OrtValue over a tensor's data. A <see cref="DenseTensor{T}"/> buffer is
+    /// pinned rather than copied, so it must stay alive and unchanged until the OrtValue is
+    /// disposed. Other tensor types are copied.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="tensor">Source tensor</param>
     /// <returns>CPU OrtValue with the tensor's shape</returns>
@@ -138,7 +137,8 @@ internal static class OrtValueUtils
             : OrtValue.CreateTensorValueFromMemory(tensor.ToArray(), shape);
     }
 
-    /// <summary>Copies a CPU OrtValue tensor into a managed <see cref="DenseTensor{T}"/> that stays valid after the OrtValue is disposed.</summary>
+    /// <summary>Copies a CPU OrtValue tensor into a managed <see cref="DenseTensor{T}"/> that stays
+    /// valid after the OrtValue is disposed.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Source tensor in CPU memory</param>
     /// <returns>Tensor that owns a copy of the data</returns>
@@ -152,9 +152,7 @@ internal static class OrtValueUtils
         return new DenseTensor<T>(ortValue.GetTensorDataAsSpan<T>().ToArray(), dimensions);
     }
 
-    /// <summary>
-    /// Creates a dictionary of OrtValues suitable for InferenceSession.Run input.
-    /// </summary>
+    /// <summary>Creates a dictionary of OrtValues suitable for InferenceSession.Run input.</summary>
     /// <param name="inputs">Named input tensors</param>
     /// <returns>Dictionary for inference</returns>
     public static Dictionary<string, OrtValue> CreateInputDict(params (string name, OrtValue value)[] inputs)
@@ -162,7 +160,8 @@ internal static class OrtValueUtils
         return inputs.ToDictionary(x => x.name, x => x.value);
     }
 
-    /// <summary>Resizes an OrtValue tensor by creating a new one with the given shape. Copies the original data where possible.</summary>
+    /// <summary>Resizes an OrtValue tensor by creating a new one with the given shape. Copies the
+    /// original data where possible.</summary>
     /// <typeparam name="T">Element type</typeparam>
     /// <param name="ortValue">Original OrtValue</param>
     /// <param name="newShape">New tensor shape</param>
@@ -171,11 +170,11 @@ internal static class OrtValueUtils
     {
         var newElementCount = newShape.Aggregate(1L, (a, b) => a * b);
         var newData = new T[newElementCount];
-        
+
         var sourceSpan = ortValue.GetTensorDataAsSpan<T>();
         var copyCount = Math.Min(sourceSpan.Length, newData.Length);
         sourceSpan[..copyCount].CopyTo(newData.AsSpan(0, copyCount));
-        
+
         return OrtValue.CreateTensorValueFromMemory(newData, newShape);
     }
 
@@ -204,9 +203,7 @@ internal static class OrtValueUtils
     }
 }
 
-/// <summary>
-/// Pooled OrtValue that returns its underlying buffer to an ArrayPool on disposal.
-/// </summary>
+/// <summary>Pooled OrtValue that returns its underlying buffer to an ArrayPool on disposal.</summary>
 /// <typeparam name="T">Element type</typeparam>
 internal sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
 {
@@ -221,19 +218,13 @@ internal sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
         _pool = pool;
     }
 
-    /// <summary>
-    /// Gets the underlying OrtValue.
-    /// </summary>
+    /// <summary>Gets the underlying OrtValue.</summary>
     public OrtValue Value => _ortValue ?? throw new ObjectDisposedException(nameof(PooledOrtValue<T>));
 
-    /// <summary>
-    /// Implicit conversion to OrtValue for convenience.
-    /// </summary>
+    /// <summary>Implicit conversion to OrtValue for convenience.</summary>
     public static implicit operator OrtValue(PooledOrtValue<T> pooled) => pooled.Value;
 
-    /// <summary>
-    /// Releases the OrtValue and returns its buffer to the pool.
-    /// </summary>
+    /// <summary>Releases the OrtValue and returns its buffer to the pool.</summary>
     public void Dispose()
     {
         _ortValue?.Dispose();
@@ -248,10 +239,8 @@ internal sealed class PooledOrtValue<T> : IDisposable where T : unmanaged
     }
 }
 
-/// <summary>
-/// Pool for reusing OrtValue instances to minimize allocation overhead in inference loops.
-/// Particularly useful for fixed-shape models where input/output dimensions don't change.
-/// </summary>
+/// <summary>Pool for reusing OrtValue instances to minimize allocation overhead in inference loops.
+/// Particularly useful for fixed-shape models where input/output dimensions don't change.</summary>
 /// <typeparam name="T">Element type</typeparam>
 internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
 {
@@ -261,9 +250,7 @@ internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
     private int _totalAllocated;
     private bool _disposed;
 
-    /// <summary>
-    /// Creates an OrtValue pool for tensors with a fixed shape.
-    /// </summary>
+    /// <summary>Creates an OrtValue pool for tensors with a fixed shape.</summary>
     /// <param name="shape">Fixed tensor shape</param>
     /// <param name="maxPoolSize">Maximum number of pooled instances</param>
     public OrtValuePool(long[] shape, int maxPoolSize = 16)
@@ -272,9 +259,7 @@ internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
         _maxPoolSize = maxPoolSize;
     }
 
-    /// <summary>
-    /// Rents an OrtValue from the pool or creates a new one if the pool is empty.
-    /// </summary>
+    /// <summary>Rents an OrtValue from the pool or creates a new one if the pool is empty.</summary>
     /// <returns>Rented OrtValue (must be returned via Return)</returns>
     public OrtValue Rent()
     {
@@ -288,13 +273,11 @@ internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
         var elementCount = _shape.Aggregate(1L, (a, b) => a * b);
         var data = new T[elementCount];
         Interlocked.Increment(ref _totalAllocated);
-        
+
         return OrtValue.CreateTensorValueFromMemory(data, _shape);
     }
 
-    /// <summary>
-    /// Returns an OrtValue to the pool for reuse.
-    /// </summary>
+    /// <summary>Returns an OrtValue to the pool for reuse.</summary>
     /// <param name="ortValue">OrtValue to return</param>
     public void Return(OrtValue ortValue)
     {
@@ -316,7 +299,8 @@ internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
 
         if (_pool.Count < _maxPoolSize)
         {
-            // Pooled data is overwritten before reuse. Call span.Clear() before Return when the data is sensitive.
+            // Pooled data is overwritten before reuse. Call span.Clear() before Return when the
+            // data is sensitive.
             _pool.Add(ortValue);
         }
         else
@@ -325,17 +309,13 @@ internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
         }
     }
 
-    /// <summary>
-    /// Gets statistics about the pool.
-    /// </summary>
+    /// <summary>Gets statistics about the pool.</summary>
     public (int Available, int TotalAllocated) GetStats()
     {
         return (_pool.Count, _totalAllocated);
     }
 
-    /// <summary>
-    /// Releases every pooled OrtValue.
-    /// </summary>
+    /// <summary>Releases every pooled OrtValue.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -350,10 +330,8 @@ internal sealed class OrtValuePool<T> : IDisposable where T : unmanaged
     }
 }
 
-/// <summary>
-/// Wrapper for creating reusable OrtValue instances with automatic pooling.
-/// Simplifies the rent/return pattern with using statements.
-/// </summary>
+/// <summary>Wrapper for creating reusable OrtValue instances with automatic pooling. Simplifies the
+/// rent/return pattern with using statements.</summary>
 /// <typeparam name="T">Element type</typeparam>
 internal sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
 {
@@ -366,14 +344,10 @@ internal sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
         _ortValue = ortValue;
     }
 
-    /// <summary>
-    /// Gets the rented OrtValue.
-    /// </summary>
+    /// <summary>Gets the rented OrtValue.</summary>
     public OrtValue Value => _ortValue ?? throw new ObjectDisposedException(nameof(RentedOrtValue<T>));
 
-    /// <summary>
-    /// Gets a mutable span view of the tensor data.
-    /// </summary>
+    /// <summary>Gets a mutable span view of the tensor data.</summary>
     public Span<T> Span
     {
         get
@@ -383,14 +357,10 @@ internal sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
         }
     }
 
-    /// <summary>
-    /// Implicit conversion to OrtValue.
-    /// </summary>
+    /// <summary>Implicit conversion to OrtValue.</summary>
     public static implicit operator OrtValue(RentedOrtValue<T> rented) => rented.Value;
 
-    /// <summary>
-    /// Returns the OrtValue to its pool.
-    /// </summary>
+    /// <summary>Returns the OrtValue to its pool.</summary>
     public void Dispose()
     {
         if (_ortValue != null)
@@ -401,9 +371,7 @@ internal sealed class RentedOrtValue<T> : IDisposable where T : unmanaged
     }
 }
 
-/// <summary>
-/// Extension methods for OrtValuePool.
-/// </summary>
+/// <summary>Extension methods for OrtValuePool.</summary>
 internal static class OrtValuePoolExtensions
 {
     /// <summary>Rents an OrtValue from the pool. It returns to the pool when disposed.</summary>

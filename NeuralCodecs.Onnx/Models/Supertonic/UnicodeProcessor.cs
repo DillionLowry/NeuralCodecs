@@ -3,16 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Converts text to Unicode indices for Supertonic synthesis.
-/// </summary>
+/// <summary>Converts text to Unicode indices for Supertonic synthesis.</summary>
 internal class UnicodeProcessor
 {
     private readonly Dictionary<int, long> _indexer;
 
-    /// <summary>
-    /// Loads the Unicode indexer file.
-    /// </summary>
+    /// <summary>Loads the Unicode indexer file.</summary>
     /// <param name="unicodeIndexerPath">Path to the unicode_indexer.json file</param>
     public UnicodeProcessor(string unicodeIndexerPath)
     {
@@ -71,9 +67,7 @@ internal class UnicodeProcessor
         return result.ToString();
     }
 
-    /// <summary>
-    /// Preprocesses text by normalizing characters and whitespace.
-    /// </summary>
+    /// <summary>Preprocesses text by normalizing characters and whitespace.</summary>
     private static string PreprocessText(string text)
     {
         text = text.Normalize(NormalizationForm.FormKD);
@@ -167,9 +161,7 @@ internal class UnicodeProcessor
         return [.. text.Select(c => (int)c)];
     }
 
-    /// <summary>
-    /// Processes text and returns padded text IDs and masks.
-    /// </summary>
+    /// <summary>Processes text and returns padded text IDs and masks.</summary>
     /// <param name="textList">List of texts to process</param>
     /// <returns>Tuple of text IDs and text masks</returns>
     public (long[][] textIds, float[][][] textMask) Process(List<string> textList)

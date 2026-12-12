@@ -1,45 +1,42 @@
-using System.Text.Json.Serialization;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
+using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Settings of a Piper voice, read from the JSON file that ships next to the voice's ONNX file.
-/// The properties follow upstream Piper's <c>PiperConfig</c>, which flattens the file's
-/// <c>espeak</c>, <c>audio</c> and <c>inference</c> sections.
-/// </summary>
+/// <summary>Settings of a Piper voice, read from the JSON file that ships next to the voice's ONNX
+/// file. The properties follow upstream Piper's <c>PiperConfig</c>, which flattens the file's
+/// <c>espeak</c>, <c>audio</c> and <c>inference</c> sections.</summary>
 public sealed record PiperConfig
 {
-    /// <summary>espeak-ng voice used to phonemize text (<c>espeak.voice</c>). Default: en-us.</summary>
+    /// <summary>espeak-ng voice used to phonemize text ( <c>espeak.voice</c>). Default: en-us.</summary>
     public string EspeakVoice { get; init; } = "en-us";
 
-    /// <summary>Sample rate in Hz of the generated audio (<c>audio.sample_rate</c>). Default: 22050.</summary>
+    /// <summary>Sample rate in Hz of the generated audio ( <c>audio.sample_rate</c>). Default: 22050.</summary>
     public int SampleRate { get; init; } = 22050;
 
-    /// <summary>Number of speakers of a multi-speaker voice (<c>num_speakers</c>). Default: 1.</summary>
+    /// <summary>Number of speakers of a multi-speaker voice ( <c>num_speakers</c>). Default: 1.</summary>
     public int NumSpeakers { get; init; } = 1;
 
-    /// <summary>Audio samples per decoder frame (<c>hop_length</c>). Default: 256.</summary>
+    /// <summary>Audio samples per decoder frame ( <c>hop_length</c>). Default: 256.</summary>
     public int HopLength { get; init; } = 256;
 
-    /// <summary>
-    /// Phoneme ids of each phoneme (<c>phoneme_id_map</c>). A key is a phoneme character and its
-    /// value the ids it is written as. Required.
-    /// </summary>
+    /// <summary>Phoneme ids of each phoneme ( <c>phoneme_id_map</c>). A key is a phoneme character
+    /// and its value the ids it is written as. Required.</summary>
     public IReadOnlyDictionary<string, long[]> PhonemeIdMap { get; init; } = new Dictionary<string, long[]>();
 
-    /// <summary>Default speaking rate scale (<c>inference.length_scale</c>). Default: 1.0.</summary>
+    /// <summary>Default speaking rate scale ( <c>inference.length_scale</c>). Default: 1.0.</summary>
     public float LengthScale { get; init; } = 1.0f;
 
-    /// <summary>Default generator noise scale (<c>inference.noise_scale</c>). Default: 0.667.</summary>
+    /// <summary>Default generator noise scale ( <c>inference.noise_scale</c>). Default: 0.667.</summary>
     public float NoiseScale { get; init; } = 0.667f;
 
-    /// <summary>Default phoneme duration noise scale (<c>inference.noise_w</c>). Default: 0.8.</summary>
+    /// <summary>Default phoneme duration noise scale ( <c>inference.noise_w</c>). Default: 0.8.</summary>
     public float NoiseWScale { get; init; } = 0.8f;
 
     /// <summary>Reads a Piper voice JSON file. Values missing from the file keep their defaults.</summary>
-    /// <exception cref="ConfigurationException">The file cannot be read or parsed, or its values are invalid.</exception>
+    /// <exception cref="ConfigurationException">The file cannot be read or parsed, or its values
+    /// are invalid.</exception>
     public static PiperConfig FromFile(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);

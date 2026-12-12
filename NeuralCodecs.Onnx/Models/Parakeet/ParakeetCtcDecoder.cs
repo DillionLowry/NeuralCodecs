@@ -1,13 +1,11 @@
-using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Core.Asr;
+using NeuralCodecs.Onnx.Config;
 using System.Numerics.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// CTC decoding for Parakeet: greedy and prefix beam search, frame alignment, token and word
-/// timing, and confidence scores.
-/// </summary>
+/// <summary>CTC decoding for Parakeet: greedy and prefix beam search, frame alignment, token and
+/// word timing, and confidence scores.</summary>
 internal static class ParakeetCtcDecoder
 {
     /// <summary>Decodes the logits of one utterance.</summary>
@@ -148,10 +146,8 @@ internal static class ParakeetCtcDecoder
 
     internal sealed record Hypothesis(int[] Tokens, double Score);
 
-    /// <summary>
-    /// A token sequence as a node of a prefix tree, so that extending it does not copy it. Each
-    /// sequence has exactly one node.
-    /// </summary>
+    /// <summary>A token sequence as a node of a prefix tree, so that extending it does not copy it.
+    /// Each sequence has exactly one node.</summary>
     private sealed class Prefix(Prefix? parent, int token)
     {
         private Dictionary<int, Prefix>? _children;
@@ -197,7 +193,8 @@ internal static class ParakeetCtcDecoder
     /// <param name="vocabSize">Vocabulary size, including the blank</param>
     /// <param name="blankId">Index of the CTC blank token</param>
     /// <param name="beamWidth">Number of prefixes kept after each frame</param>
-    /// <param name="lengthPenalty">Exponent of the length normalization of the final scores. Each score is divided by <c>max(1, tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability</param>
+    /// <param name="lengthPenalty">Exponent of the length normalization of the final scores. Each
+    /// score is divided by <c>max(1, tokens)^lengthPenalty</c>. Zero ranks by raw CTC log probability</param>
     internal static List<Hypothesis> PrefixBeamSearch(
         float[] logProbs, int frames, int vocabSize, int blankId, int beamWidth, float lengthPenalty)
     {
@@ -279,10 +276,8 @@ internal static class ParakeetCtcDecoder
         return count;
     }
 
-    /// <summary>
-    /// Viterbi alignment of a token sequence to the frames: returns the best frame-level path, with
-    /// blanks, that collapses to <paramref name="tokens"/>.
-    /// </summary>
+    /// <summary>Viterbi alignment of a token sequence to the frames: returns the best frame-level
+    /// path, with blanks, that collapses to <paramref name="tokens"/>.</summary>
     internal static int[] ForcedAlignment(float[] logProbs, int frames, int vocabSize, int blankId, int[] tokens)
     {
         var states = 2 * tokens.Length + 1;
@@ -290,8 +285,8 @@ internal static class ParakeetCtcDecoder
 
         var score = new double[states];
         var nextScore = new double[states];
-        // States back each path came from (0, 1 or 2). Stored as one byte per frame and state to keep
-        // the alignment of long audio in memory.
+        // States back each path came from (0, 1 or 2). Stored as one byte per frame and state to
+        // keep the alignment of long audio in memory.
         var back = new byte[frames][];
         Array.Fill(score, double.NegativeInfinity);
         score[0] = logProbs[blankId];

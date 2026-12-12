@@ -1,18 +1,19 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// A reference voice for Qwen3-TTS Base models: a mono recording and its transcript. Create one
-/// from a file with <see cref="Qwen3Tts.CreateVoice"/>.
-/// </summary>
+/// <summary>A reference voice for Qwen3-TTS Base models: a mono recording and its transcript.
+/// Create one from a file with <see cref="Qwen3Tts.CreateVoice"/>.</summary>
 public sealed record Qwen3Voice
 {
     /// <summary>Creates a voice from mono samples.</summary>
     /// <param name="audio">Mono float PCM samples of the reference recording</param>
     /// <param name="sampleRate">Sample rate of <paramref name="audio"/></param>
-    /// <param name="text">Transcript of the recording. Required unless <paramref name="xVectorOnly"/> is true</param>
-    /// <param name="xVectorOnly">Clone from the speaker embedding alone, without the reference codes. Needs no transcript, but follows the voice less closely</param>
+    /// <param name="text">Transcript of the recording. Required unless <paramref
+    /// name="xVectorOnly"/> is true</param>
+    /// <param name="xVectorOnly">Clone from the speaker embedding alone, without the reference
+    /// codes. Needs no transcript, but follows the voice less closely</param>
     /// <exception cref="ArgumentNullException">The audio is null</exception>
-    /// <exception cref="ArgumentException">The audio is empty, or the transcript is empty while <paramref name="xVectorOnly"/> is false</exception>
+    /// <exception cref="ArgumentException">The audio is empty, or the transcript is empty while
+    /// <paramref name="xVectorOnly"/> is false</exception>
     /// <exception cref="ArgumentOutOfRangeException">The sample rate is not positive</exception>
     public Qwen3Voice(float[] audio, int sampleRate, string? text = null, bool xVectorOnly = false)
     {

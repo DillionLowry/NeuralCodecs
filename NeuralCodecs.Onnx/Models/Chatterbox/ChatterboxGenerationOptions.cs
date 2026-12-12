@@ -2,56 +2,49 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Per-call Chatterbox settings. A null value uses the model default, shown in <see cref="Chatterbox.DefaultOptions"/>.</summary>
-/// <remarks>Standard decodes greedily, as the reference ONNX script does, and samples with temperature 0.8, top-k 50, top-p 0.9 and repetition penalty 1.2. Turbo samples with temperature 0.8, top-k 1000, top-p 0.95, repetition penalty 1.2, and 2 decoder steps, and normalizes the reference voice to -27 LUFS. <see cref="SamplingOptions.Seed"/> fixes the speech tokens. The audio still differs between runs, because the decoder exports draw unseeded noise.</remarks>
+/// <summary>Per-call Chatterbox settings. A null value uses <see cref="Chatterbox.DefaultOptions"/>.</summary>
+/// <remarks>Standard decodes greedily, as the reference ONNX script does, and samples with
+/// temperature 0.8, top-k 50, top-p 0.9 and repetition penalty 1.2. Turbo samples with temperature
+/// 0.8, top-k 1000, top-p 0.95, repetition penalty 1.2, and 2 decoder steps, and normalizes the
+/// reference voice to -27 LUFS. <see cref="SamplingOptions.Seed"/> fixes the speech tokens. The
+/// audio still differs between runs, because the decoder exports draw unseeded noise.</remarks>
 public sealed record ChatterboxGenerationOptions : SamplingOptions
 {
-    /// <summary>
-    /// Path to a reference audio file to clone the voice from. Only the first 10 seconds are used,
-    /// as upstream does. Default: null, which uses default_voice.wav in the model directory.
-    /// </summary>
+    /// <summary>Path to a reference audio file to clone the voice from. Only the first 10 seconds
+    /// are used, as upstream does. Default: null, which uses default_voice.wav in the model directory.</summary>
     public string? TargetVoicePath { get; init; }
 
-    /// <summary>Most speech tokens to generate. Default 2048. Standard allows at most 4100, its speech position table. In both models the voice conditioning, the prompt and MaxNewTokens must fit the language model's positions, or generation is rejected with <see cref="ArgumentException"/> before it starts.</summary>
+    /// <summary>Most speech tokens to generate. Default 2048. Standard allows at most 4100, its
+    /// speech position table. The voice conditioning, prompt and MaxNewTokens must also fit the
+    /// model's positions, else <see cref="ArgumentException"/>.</summary>
     public int? MaxNewTokens { get; init; }
 
-    /// <summary>
-    /// Fewest speech tokens to generate: the stop token is suppressed until this many tokens
-    /// exist. Default: 0.
-    /// </summary>
+    /// <summary>Fewest speech tokens to generate: the stop token is suppressed until this many
+    /// tokens exist. Default: 0.</summary>
     public int? MinNewTokens { get; init; }
 
-    /// <summary>
-    /// Emotion exaggeration for the cloned voice, 0 or more. Default: 0.5 (neutral). Higher values
-    /// make the voice more expressive but less stable. Used by Standard only.
-    /// </summary>
+    /// <summary>Emotion exaggeration for the cloned voice, 0 or more. Default: 0.5 (neutral).
+    /// Higher values make the voice more expressive but less stable. Used by Standard only.</summary>
     public float? Exaggeration { get; init; }
 
-    /// <summary>
-    /// Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are dropped
-    /// after temperature, top-k and top-p. Applies when <see cref="SamplingOptions.DoSample"/> is
-    /// true. Zero turns it off. Default: 0.
-    /// </summary>
+    /// <summary>Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
+    /// dropped after temperature, top-k and top-p. Applies when <see
+    /// cref="SamplingOptions.DoSample"/> is true. Zero turns it off. Default: 0.</summary>
     public float? MinP { get; init; }
 
-    /// <summary>
-    /// Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before encoding,
-    /// as the Python Turbo pipeline does with pyloudnorm. Default: true for Turbo and false for
-    /// Standard, which uses the reference audio unchanged.
-    /// </summary>
+    /// <summary>Whether to scale the reference voice to <see cref="TargetLoudnessLufs"/> before
+    /// encoding, as the Python Turbo pipeline does with pyloudnorm. Default: true for Turbo and
+    /// false for Standard, which uses the reference audio unchanged.</summary>
     public bool? NormalizeLoudness { get; init; }
 
-    /// <summary>
-    /// Integrated loudness, in LUFS, that <see cref="NormalizeLoudness"/> scales the reference
-    /// voice to. Default: -27, the Python Chatterbox Turbo target.
-    /// </summary>
+    /// <summary>Integrated loudness, in LUFS, that <see cref="NormalizeLoudness"/> scales the
+    /// reference voice to. Default: -27, the Python Chatterbox Turbo target.</summary>
     public double? TargetLoudnessLufs { get; init; }
 
     /// <summary>
     /// Number of CFM decoder steps, for exports that take <c>n_timesteps</c>. It has no effect on
     /// the published Standard and Turbo exports, which bake the schedule into the graph.
-    /// Default: 10 for Standard, 2 for Turbo.
-    /// </summary>
+    /// Default: 10 for Standard, 2 for Turbo.</summary>
     public int? CfmSteps { get; init; }
 
     /// <summary>Creates options with every value unset.</summary>
@@ -128,10 +121,8 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
             OptionChecks.Finite(lufs, nameof(TargetLoudnessLufs));
     }
 
-    /// <summary>
-    /// Checks the values that are set, then <see cref="MaxNewTokens"/> against the positions of
-    /// <paramref name="config"/>.
-    /// </summary>
+    /// <summary>Checks the values that are set, then <see cref="MaxNewTokens"/> against the
+    /// positions of <paramref name="config"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
     internal void Validate(ChatterboxConfig config)
     {
@@ -161,10 +152,8 @@ public sealed record ChatterboxGenerationOptions : SamplingOptions
         TopP = 0.95f
     };
 
-    /// <summary>
-    /// Sampling with temperature 0.7, exaggeration 0.2 and repetition penalty 1.1, for a stable
-    /// cloned voice.
-    /// </summary>
+    /// <summary>Sampling with temperature 0.7, exaggeration 0.2 and repetition penalty 1.1, for a
+    /// stable cloned voice.</summary>
     public static ChatterboxGenerationOptions Conservative => new()
     {
         DoSample = true,

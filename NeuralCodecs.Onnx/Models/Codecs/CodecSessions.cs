@@ -8,10 +8,8 @@ using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// The encoder and decoder sessions of an ONNX codec, created with one set of runtime options. The
-/// encoder is optional, so a decoder-only codec has none.
-/// </summary>
+/// <summary>The encoder and decoder sessions of an ONNX codec, created with one set of runtime
+/// options. The encoder is optional, so a decoder-only codec has none.</summary>
 internal sealed class CodecSessions : IDisposable
 {
     private readonly OnnxSessionManager _manager;
@@ -30,20 +28,14 @@ internal sealed class CodecSessions : IDisposable
 
     public InferenceSession Decoder { get; }
 
-    /// <summary>
-    /// CPU memory for outputs that are copied to managed arrays.
-    /// </summary>
+    /// <summary>CPU memory for outputs that are copied to managed arrays.</summary>
     public OrtMemoryInfo CpuMemory { get; }
 
-    /// <summary>
-    /// Creates the sessions. Pass a null <paramref name="encoderPath"/> for a decoder-only codec.
-    /// </summary>
+    /// <summary>Creates the sessions. Pass a null <paramref name="encoderPath"/> for a decoder-only codec.</summary>
     /// <param name="codecName">Name used in exception messages, such as "DAC"</param>
     /// <param name="encoderPath">Encoder model file, or null for none</param>
     /// <param name="decoderPath">Decoder model file</param>
-    /// <param name="runtimeOptions">
-    /// Caller runtime options. Unset values use the session manager defaults
-    /// </param>
+    /// <param name="runtimeOptions">Caller runtime options. Unset values use the session manager defaults</param>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">A model file is missing or a session cannot be created</exception>
     public static CodecSessions Create(
@@ -79,9 +71,7 @@ internal sealed class CodecSessions : IDisposable
         }
     }
 
-    /// <summary>
-    /// Gets the encoder session.
-    /// </summary>
+    /// <summary>Gets the encoder session.</summary>
     /// <exception cref="CodecException">The codec was created without an encoder.</exception>
     public InferenceSession RequireEncoder() =>
         Encoder ?? throw new CodecException(
@@ -89,9 +79,7 @@ internal sealed class CodecSessions : IDisposable
             _codecName,
             CodecOperation.Encoding);
 
-    /// <summary>
-    /// Gets the ONNX metadata of the loaded sessions, keyed "encoder" (when loaded) and "decoder".
-    /// </summary>
+    /// <summary>Gets the ONNX metadata of the loaded sessions, keyed "encoder" (when loaded) and "decoder".</summary>
     public IReadOnlyDictionary<string, OnnxSessionManager.ModelMetadataInfo> GetMetadata()
     {
         var metadata = new Dictionary<string, OnnxSessionManager.ModelMetadataInfo>(StringComparer.Ordinal);
@@ -101,10 +89,8 @@ internal sealed class CodecSessions : IDisposable
         return metadata;
     }
 
-    /// <summary>
-    /// Reads the codebook count, dimension 1 of [batch, codebooks, frames], from the decoder input
-    /// and the encoder output. Returns null when neither fixes it.
-    /// </summary>
+    /// <summary>Reads the codebook count, dimension 1 of [batch, codebooks, frames], from the
+    /// decoder input and the encoder output. Returns null when neither fixes it.</summary>
     /// <exception cref="LoadException">The encoder and decoder disagree.</exception>
     public int? ReadCodebookCount(string decoderInput, string encoderOutput, string modelPath)
     {
@@ -124,9 +110,7 @@ internal sealed class CodecSessions : IDisposable
         return decoder ?? encoder;
     }
 
-    /// <summary>
-    /// Copies host codes shaped [1, codebooks, frames] (int64 or int32) into <see cref="AudioCodes"/>.
-    /// </summary>
+    /// <summary>Copies host codes shaped [1, codebooks, frames] (int64 or int32) into <see cref="AudioCodes"/>.</summary>
     /// <param name="value">Codes in host memory.</param>
     /// <param name="frames">Frames to keep, or null for all of them.</param>
     public AudioCodes ReadCodes(OrtValue value, int? frames = null)
@@ -167,16 +151,13 @@ internal sealed class CodecSessions : IDisposable
         return new AudioCodes(data, codebooks, keep);
     }
 
-    /// <summary>
-    /// Wraps <paramref name="codes"/> as an int64 tensor shaped [1, codebooks, frames] without copying.
-    /// </summary>
+    /// <summary>Wraps <paramref name="codes"/> as an int64 tensor shaped [1, codebooks, frames]
+    /// without copying.</summary>
     public static OrtValue CreateCodesValue(AudioCodes codes) =>
         OrtValue.CreateTensorValueFromMemory(OrtMemoryInfo.DefaultInstance, codes.Data.AsMemory(), [1, codes.Codebooks, codes.Frames]);
 
-    /// <summary>
-    /// Checks that <paramref name="codes"/> has at least one frame and, when <paramref
-    /// name="expectedCodebooks"/> is set, that many codebooks.
-    /// </summary>
+    /// <summary>Checks that <paramref name="codes"/> has at least one frame and, when <paramref
+    /// name="expectedCodebooks"/> is set, that many codebooks.</summary>
     public void CheckCodes(AudioCodes codes, int? expectedCodebooks, string paramName)
     {
         ArgumentNullException.ThrowIfNull(codes, paramName);
@@ -190,10 +171,8 @@ internal sealed class CodecSessions : IDisposable
             throw new ArgumentException("Codes must hold at least one frame.", paramName);
     }
 
-    /// <summary>
-    /// Wraps read-only audio as ORT input memory. ORT only reads model inputs, so the samples are
-    /// not modified.
-    /// </summary>
+    /// <summary>Wraps read-only audio as ORT input memory. ORT only reads model inputs, so the
+    /// samples are not modified.</summary>
     public static Memory<float> AsInput(ReadOnlyMemory<float> audio) =>
         System.Runtime.InteropServices.MemoryMarshal.AsMemory(audio);
 

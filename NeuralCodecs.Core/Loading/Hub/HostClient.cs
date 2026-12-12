@@ -1,21 +1,22 @@
+using NeuralCodecs.Core.Exceptions;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
-using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Core.Loading;
 
-/// <summary>Lists and downloads the files of one <see cref="ModelSource"/>. Each <see cref="ModelHost"/> has a subclass.</summary>
+/// <summary>Lists and downloads the files of one <see cref="ModelSource"/>. Each <see
+/// cref="ModelHost"/> has a subclass.</summary>
 internal abstract class HostClient
 {
     /// <summary>A listed file.</summary>
     /// <param name="Path">Path within the source</param>
     /// <param name="Size">Size in bytes, or -1 when the host does not report it</param>
     /// <param name="Sha256">SHA-256 as hex, or null when the host lists none and the source gives none</param>
-    /// <param name="BlobId">Git blob id (SHA-1 of the blob), used to check Hugging Face files stored in git</param>
+    /// <param name="BlobId">Git blob id (SHA-1 of the blob), used to check Hugging Face files
+    /// stored in git</param>
     /// <param name="DownloadUrl">Address the file is downloaded from</param>
     internal sealed record RemoteFile(string Path, long Size, string? Sha256, string? BlobId, string DownloadUrl);
 
@@ -76,15 +77,14 @@ internal abstract class HostClient
     /// <param name="what">The repository, or a file in it</param>
     protected abstract string? DescribeFailure(HttpResponseMessage response, string what);
 
-    /// <summary>
-    /// Downloads one file into <c>{localPath}.partial</c>, resuming an earlier partial file, checks its size and
-    /// hash, then moves it into place.
-    /// </summary>
+    /// <summary>Downloads one file into <c>{localPath}.partial</c>, resuming an earlier partial
+    /// file, checks its size and hash, then moves it into place.</summary>
     /// <param name="file">Listed file</param>
     /// <param name="localPath">Destination</param>
     /// <param name="onProgress">Receives the bytes of the file on disk</param>
     /// <param name="cancellationToken">Cancels the download and keeps the partial file</param>
-    /// <exception cref="LoadException">The host refused the file, the transfer failed or stalled, or the file failed its check</exception>
+    /// <exception cref="LoadException">The host refused the file, the transfer failed or stalled,
+    /// or the file failed its check</exception>
     public async Task DownloadFileAsync(RemoteFile file, string localPath, Action<long> onProgress, CancellationToken cancellationToken)
     {
         try
@@ -186,7 +186,8 @@ internal abstract class HostClient
         return string.Equals(Convert.ToHexStringLower(hash.GetHashAndReset()), expected, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>SHA-256 when one is listed. Git blob ids are the SHA-1 of a "blob {size}\0" header and the content.</summary>
+    /// <summary>SHA-256 when one is listed. Git blob ids are the SHA-1 of a "blob {size}\0" header
+    /// and the content.</summary>
     private static IncrementalHash CreateHash(RemoteFile file)
     {
         if (file.Sha256 is not null || file.BlobId is null)

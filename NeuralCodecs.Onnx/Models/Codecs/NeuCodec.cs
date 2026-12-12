@@ -10,19 +10,13 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// The NeuCodec FSQ codec on ONNX Runtime. It decodes one codebook of 50 Hz codes to 24 kHz audio,
-/// and with an encoder model it also encodes 16 kHz audio to codes.
-/// </summary>
-/// <remarks>
-/// The encoder takes 16 kHz audio (<see cref="NeuCodecEncoder.SampleRate"/>) and the decoder
-/// produces 24 kHz audio (<see cref="SampleRate"/>), so <see cref="Run"/> returns audio at a
-/// different rate than its input. There is no <c>EncodeOrt</c> or <c>DecodeOrt</c>. The encoder
-/// computes features on the host, the codes are a small int32 sequence, and the default int8
-/// decoder runs on CPU, so device-resident values would save little. Safe for concurrent use. Calls
-/// share the inference sessions and keep their inputs and outputs per call. <see cref="Dispose()"/>
-/// waits for running calls, and calls that start afterwards throw <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>The NeuCodec FSQ codec on ONNX Runtime. It decodes one codebook of 50 Hz codes to 24
+/// kHz audio, and with an encoder model it also encodes 16 kHz audio to codes.</summary>
+/// <remarks>Input is 16 kHz and output 24 kHz, so <see cref="Run"/> changes the rate. There is no
+/// <c>EncodeOrt</c> or <c>DecodeOrt</c>, since features are computed on the host and the default
+/// int8 decoder runs on CPU. Safe for concurrent use. Calls share the inference sessions and keep
+/// their inputs and outputs per call. <see cref="Dispose()"/> waits for running calls, and calls
+/// that start afterwards throw <see cref="ObjectDisposedException"/>.</remarks>
 public class NeuCodec : INeuralCodec<AudioCodes>
 {
     private static readonly string[] CodesInput = ["codes"];
@@ -38,19 +32,13 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     private readonly NeuCodecEncoder? _encoder;
     private readonly LifetimeGuard _lifetime = new(typeof(NeuCodec));
 
-    /// <summary>
-    /// Sample rate of the decoded audio, in Hz.
-    /// </summary>
+    /// <summary>Sample rate of the decoded audio, in Hz.</summary>
     public const int SampleRate = 24000;
 
-    /// <summary>
-    /// Audio samples per speech code (20 ms at 24 kHz).
-    /// </summary>
+    /// <summary>Audio samples per speech code (20 ms at 24 kHz).</summary>
     public const int HopLength = 480;
 
-    /// <summary>
-    /// Gets the configuration the codec was created with.
-    /// </summary>
+    /// <summary>Gets the configuration the codec was created with.</summary>
     public NeuCodecConfig Config => _config;
 
     /// <inheritdoc/>
@@ -62,26 +50,17 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <inheritdoc/>
     public bool CanEncode => _encoder is not null;
 
-    /// <summary>
-    /// Initializes the NeuCodec ONNX decoder.
-    /// </summary>
+    /// <summary>Initializes the NeuCodec ONNX decoder.</summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
-    /// <param name="config">
-    /// Model configuration. Null uses the defaults. Decoding rejects codes outside <see
-    /// cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/>
-    /// </param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings. Unset values use this model's defaults. The decoder defaults to CPU,
-    /// where the int8 export is fastest (RTF 0.016, against 0.024 on an RTX 3090, because ORT has
-    /// no CUDA kernels for its quantized ops). The fp32 export is faster on CUDA (RTF 0.005,
-    /// against 0.024 on CPU). On CUDA the provider option <c>cudnn_conv1d_pad_to_nc1d</c> defaults
-    /// to 1
-    /// </param>
+    /// <param name="config">Model configuration. Null uses the defaults. Decoding rejects codes
+    /// outside <see cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/></param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
+    /// The decoder defaults to CPU, where int8 is fastest (ORT has no CUDA kernels for its
+    /// quantized ops). The fp32 export is about 5x faster on CUDA than on CPU. On CUDA
+    /// <c>cudnn_conv1d_pad_to_nc1d</c> defaults to 1</param>
     /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty</exception>
-    /// <exception cref="LoadException">
-    /// The model cannot be loaded, or <paramref name="config"/> does not match the decoder (see
-    /// <see cref="NeuCodecConfig.Validate"/>)
-    /// </exception>
+    /// <exception cref="LoadException">The model cannot be loaded, or <paramref name="config"/>
+    /// does not match the decoder (see <see cref="NeuCodecConfig.Validate"/>)</exception>
     public NeuCodec(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
     {
         if (string.IsNullOrEmpty(modelPath))
@@ -120,21 +99,15 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Initializes the encoder and decoder models, which enables <see cref="Encode"/>.
-    /// </summary>
+    /// <summary>Initializes the encoder and decoder models, which enables <see cref="Encode"/>.</summary>
     /// <param name="encoderPath">Path to the NeuCodec ONNX encoder</param>
     /// <param name="decoderPath">Path to the NeuCodec ONNX decoder</param>
     /// <param name="config">Model configuration. Null uses the defaults</param>
-    /// <param name="runtimeOptions">
-    /// ONNX Runtime settings for the encoder, and for the decoder when <paramref
-    /// name="decoderRuntimeOptions"/> is null. Unset values use each model's defaults. Both default
-    /// to CPU
-    /// </param>
-    /// <param name="decoderRuntimeOptions">
-    /// ONNX Runtime settings for the decoder only, such as CPU for the int8 decoder while the
-    /// encoder runs on CUDA. Null uses <paramref name="runtimeOptions"/>
-    /// </param>
+    /// <param name="runtimeOptions">ONNX Runtime settings for the encoder, and for the decoder when
+    /// <paramref name="decoderRuntimeOptions"/> is null. Unset values use each model's defaults.
+    /// Both default to CPU</param>
+    /// <param name="decoderRuntimeOptions">ONNX Runtime settings for the decoder only, such as CPU
+    /// for the int8 decoder while the encoder runs on CUDA. Null uses <paramref name="runtimeOptions"/></param>
     public NeuCodec(
         string encoderPath, string decoderPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null,
         OnnxRuntimeOptions? decoderRuntimeOptions = null)
@@ -151,9 +124,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Encodes mono 16 kHz audio to FSQ codes.
-    /// </summary>
+    /// <summary>Encodes mono 16 kHz audio to FSQ codes.</summary>
     /// <param name="audio">Mono audio waveform at 16 kHz</param>
     /// <returns>FSQ codes at 50 Hz</returns>
     /// <exception cref="CodecException">No encoder model was provided</exception>
@@ -168,9 +139,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         "No NeuCodec encoder is loaded. Use the constructor that accepts encoderPath.",
         "NeuCodec", CodecOperation.Encoding);
 
-    /// <summary>
-    /// Encodes mono 16 kHz audio to one codebook of 50 Hz FSQ codes.
-    /// </summary>
+    /// <summary>Encodes mono 16 kHz audio to one codebook of 50 Hz FSQ codes.</summary>
     /// <param name="audio">Mono samples at <see cref="InputSampleRate"/></param>
     /// <returns>Codes shaped [1, frames]</returns>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is shorter than <see cref="NeuCodecEncoder.MinSamples"/></exception>
@@ -185,20 +154,15 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return new AudioCodes(data, 1, codes.Length);
     }
 
-    /// <summary>
-    /// Decodes one codebook of FSQ codes to 24 kHz audio.
-    /// </summary>
+    /// <summary>Decodes one codebook of FSQ codes to 24 kHz audio.</summary>
     /// <param name="codes">Codes shaped [1, frames]</param>
-    /// <returns>
-    /// Audio at <see cref="OutputSampleRate"/>, <see cref="CalculateActualAudioLength"/> samples long
-    /// </returns>
+    /// <returns>Audio at <see cref="OutputSampleRate"/>, <see cref="CalculateActualAudioLength"/>
+    /// samples long</returns>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
-    /// <exception cref="ArgumentException">
-    /// <paramref name="codes"/> has more than one codebook or no frames
-    /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// A code is outside <see cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/>
-    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> has more than one codebook or
+    /// no frames</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A code is outside <see
+    /// cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/></exception>
     public AudioResult Decode(AudioCodes codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -212,31 +176,20 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     }
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// The input is at 16 kHz and the result at 24 kHz. The decoder returns one hop fewer than the
-    /// code count (see <see cref="CalculateActualAudioLength"/>), so the result is up to 20 ms
-    /// shorter than the input.
-    /// </remarks>
+    /// <remarks>The input is at 16 kHz and the result at 24 kHz. The decoder returns one hop fewer
+    /// than the code count (see <see cref="CalculateActualAudioLength"/>), so the result is up to
+    /// 20 ms shorter than the input.</remarks>
     public AudioResult Run(ReadOnlyMemory<float> audio) => Decode(Encode(audio));
 
-    /// <summary>
-    /// Decodes FSQ codes to audio in one decoder run.
-    /// </summary>
-    /// <remarks>
-    /// Rows of one run are not independent on every export. The decoder attends over its whole
-    /// input with no padding mask, so padded rows decode differently. The int8 export quantizes
-    /// activations with one scale for the whole batch, so each row depends on the others (up to
-    /// 0.08 per sample). <see cref="DecodeBatch(List{int[]})"/> decodes each sequence on its own.
-    /// </remarks>
+    /// <summary>Decodes FSQ codes to audio in one decoder run.</summary>
+    /// <remarks>Rows can affect each other: there is no padding mask, and int8 uses one activation
+    /// scale per batch. <see cref="DecodeBatch(List{int[]})"/> decodes each sequence on its own.</remarks>
     /// <param name="codes">FSQ codes array with shape [batch_size, 1, sequence_length]</param>
     /// <param name="cancellationToken">Stops the decoder run when canceled</param>
     /// <returns>Decoded audio waveform with shape [batch_size, 1, audio_length]</returns>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// A code is outside <see cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/>
-    /// </exception>
-    /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled
-    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">A code is outside <see
+    /// cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/></exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled</exception>
     internal float[,,] DecodeToAudio(int[,,] codes, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
@@ -302,9 +255,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Flattens 3D codes array using unsafe operations and direct memory access
-    /// </summary>
+    /// <summary>Flattens 3D codes array using unsafe operations and direct memory access</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void FlattenCodesOptimized(int[,,] codes, Span<int> destination)
     {
@@ -327,9 +278,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Copies contiguous tensor data into a 3D array of the same total size.
-    /// </summary>
+    /// <summary>Copies contiguous tensor data into a 3D array of the same total size.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void CopyToArray(ReadOnlySpan<float> source, float[,,] destination)
     {
@@ -339,9 +288,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         source.CopyTo(MemoryMarshal.CreateSpan(ref Unsafe.As<byte, float>(ref MemoryMarshal.GetArrayDataReference(destination)), destination.Length));
     }
 
-    /// <summary>
-    /// Decodes one sequence of FSQ codes to a mono audio waveform.
-    /// </summary>
+    /// <summary>Decodes one sequence of FSQ codes to a mono audio waveform.</summary>
     /// <param name="codes">FSQ codes array with shape [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>
     internal float[] DecodeToMonoAudio(int[] codes)
@@ -350,9 +297,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
-    /// <summary>
-    /// Decodes FSQ codes to mono audio using a span.
-    /// </summary>
+    /// <summary>Decodes FSQ codes to mono audio using a span.</summary>
     /// <param name="codes">FSQ codes span shaped [sequence_length]</param>
     /// <returns>Decoded mono audio waveform</returns>
     /// <exception cref="ArgumentException"><paramref name="codes"/> is empty</exception>
@@ -385,9 +330,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return monoAudio;
     }
 
-    /// <summary>
-    /// Decodes FSQ codes to mono audio and writes it to a destination span.
-    /// </summary>
+    /// <summary>Decodes FSQ codes to mono audio and writes it to a destination span.</summary>
     /// <param name="codes">FSQ codes span</param>
     /// <param name="destination">Destination span for the audio output</param>
     /// <returns>Number of samples written</returns>
@@ -401,9 +344,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return copyLength;
     }
 
-    /// <summary>
-    /// Decodes FSQ codes from long array (for compatibility with NeuTTS output).
-    /// </summary>
+    /// <summary>Decodes FSQ codes from long array (for compatibility with NeuTTS output).</summary>
     /// <param name="codes">FSQ codes as long array</param>
     /// <returns>Decoded mono audio waveform</returns>
     internal float[] DecodeToMonoAudio(long[] codes)
@@ -412,14 +353,11 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return DecodeToMonoAudio(codes.AsSpan());
     }
 
-    /// <summary>
-    /// Decodes FSQ codes from a long span, for compatibility with NeuTTS output.
-    /// </summary>
+    /// <summary>Decodes FSQ codes from a long span, for compatibility with NeuTTS output.</summary>
     /// <param name="codes">FSQ codes as a long span</param>
     /// <returns>Decoded mono audio waveform</returns>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// A code is outside <see cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/>
-    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">A code is outside <see
+    /// cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/></exception>
     internal float[] DecodeToMonoAudio(ReadOnlySpan<long> codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -449,17 +387,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         }
     }
 
-    /// <summary>
-    /// Decodes several sequences of FSQ codes. Each result equals <see
-    /// cref="DecodeToMonoAudio(int[])"/> of the same sequence.
-    /// </summary>
-    /// <remarks>
-    /// Each sequence is decoded in its own run, because sharing a run changes the audio. The
-    /// decoder attends over its whole input with no padding mask, so padding 60 codes to 120
-    /// changes them by about 60% RMS. The int8 export quantizes activations with one scale for the
-    /// whole batch, so rows of equal length still differ by up to 0.08 per sample. The decoder runs
-    /// on CPU by default, where one batched run is not much faster than separate runs.
-    /// </remarks>
+    /// <summary>Decodes several sequences of FSQ codes. Each result equals <see
+    /// cref="DecodeToMonoAudio(int[])"/> of the same sequence.</summary>
+    /// <remarks>Each sequence gets its own run, because sharing one changes the audio: padding 60
+    /// codes to 120 changes them by about 60% RMS, and int8 rows differ by up to 0.08 per sample.</remarks>
     /// <param name="batchCodes">FSQ code sequences</param>
     /// <returns>Decoded audio waveforms, in input order</returns>
     internal List<float[]> DecodeBatch(List<int[]> batchCodes)
@@ -471,10 +402,8 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return DecodeBatchCore(batchCodes.ToArray(), nameof(batchCodes));
     }
 
-    /// <summary>
-    /// Decodes several sequences of FSQ codes. Each result equals <see
-    /// cref="DecodeToMonoAudio(int[])"/> of the same sequence. See <see cref="DecodeBatch(List{int[]})"/>.
-    /// </summary>
+    /// <summary>Decodes several sequences of FSQ codes. Each result equals <see
+    /// cref="DecodeToMonoAudio(int[])"/> of the same sequence. See <see cref="DecodeBatch(List{int[]})"/>.</summary>
     /// <param name="batchCodes">FSQ code sequences</param>
     /// <returns>Decoded audio waveforms, in input order</returns>
     internal List<float[]> DecodeBatch(ReadOnlySpan<int[]> batchCodes)
@@ -500,62 +429,46 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         return results;
     }
 
-    /// <summary>
-    /// Returns the number of samples the published NeuCodec ONNX decoders (fp32 and int8) produce
-    /// for <paramref name="codeLength"/> codes: (codes - 1) * <see cref="HopLength"/>, or none for
-    /// a single code.
-    /// </summary>
+    /// <summary>Returns the number of samples the published NeuCodec ONNX decoders (fp32 and int8)
+    /// produce for <paramref name="codeLength"/> codes: (codes - 1) * <see cref="HopLength"/>, or
+    /// none for a single code.</summary>
     /// <param name="codeLength">Number of FSQ codes</param>
     /// <returns>Audio length in samples</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int CalculateActualAudioLength(int codeLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(codeLength);
-        // Codes are 50 Hz and audio is 24 kHz, so each code spans HopLength (480) samples, but the
-        // exported decoders return one hop fewer than the code count (checked with ORT for 1 to 50 codes).
+        // Each 50 Hz code spans HopLength (480) samples at 24 kHz, but the decoders return one hop
+        // fewer (checked for 1 to 50 codes).
         return Math.Max(codeLength - 1, 0) * HopLength;
     }
 
-    /// <summary>
-    /// Decodes FSQ codes to audio on a thread pool thread.
-    /// </summary>
+    /// <summary>Decodes FSQ codes to audio on a thread pool thread.</summary>
     /// <param name="codes">FSQ codes array</param>
-    /// <param name="cancellationToken">
-    /// Cancels the wait for a thread and stops a running decoder run
-    /// </param>
+    /// <param name="cancellationToken">Cancels the wait for a thread and stops a running decoder run</param>
     /// <returns>Task containing the decoded mono audio waveform</returns>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null</exception>
-    /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled
-    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled</exception>
     internal Task<float[]> DecodeToMonoAudioAsync(int[] codes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(codes);
         return DecodeToMonoAudioAsync(codes.AsMemory(), cancellationToken);
     }
 
-    /// <summary>
-    /// Decodes FSQ codes to audio on a thread pool thread.
-    /// </summary>
+    /// <summary>Decodes FSQ codes to audio on a thread pool thread.</summary>
     /// <param name="codes">FSQ codes as <c>ReadOnlyMemory</c></param>
-    /// <param name="cancellationToken">
-    /// Cancels the wait for a thread and stops a running decoder run
-    /// </param>
+    /// <param name="cancellationToken">Cancels the wait for a thread and stops a running decoder run</param>
     /// <returns>Task containing the decoded mono audio waveform</returns>
-    /// <exception cref="OperationCanceledException">
-    /// <paramref name="cancellationToken"/> was canceled
-    /// </exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled</exception>
     internal async Task<float[]> DecodeToMonoAudioAsync(ReadOnlyMemory<int> codes, CancellationToken cancellationToken = default)
     {
         using var lifetime = _lifetime.Enter();
         return await Task.Run(() => DecodeMonoCore(codes.Span, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Returns whether <paramref name="codes"/> is non-empty and every code is in the full FSQ
-    /// range, 0 to 65535. An instance checks its own <see cref="NeuCodecConfig.MinCode"/> and <see
-    /// cref="NeuCodecConfig.MaxCode"/> when decoding. See <see cref="NeuCodecConfig.ValidateCodes(ReadOnlySpan{int})"/>.
-    /// </summary>
+    /// <summary>Returns whether <paramref name="codes"/> is non-empty and every code is in the full
+    /// FSQ range, 0 to 65535. An instance checks its own <see cref="NeuCodecConfig.MinCode"/> and
+    /// <see cref="NeuCodecConfig.MaxCode"/> when decoding. See <see cref="NeuCodecConfig.ValidateCodes(ReadOnlySpan{int})"/>.</summary>
     /// <param name="codes">Codes to validate</param>
     /// <returns>True if valid, false otherwise</returns>
     internal static bool ValidateFSQCodes(ReadOnlySpan<int> codes) => FullRange.ValidateCodes(codes);
@@ -565,9 +478,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
 
     private static readonly NeuCodecConfig FullRange = new();
 
-    /// <summary>
-    /// Gets information about the loaded model.
-    /// </summary>
+    /// <summary>Gets information about the loaded model.</summary>
     /// <returns>The decoder file, sample rate, hop length, and decoder inputs and outputs.</returns>
     public ModelInfo GetModelInfo()
     {
@@ -585,18 +496,14 @@ public class NeuCodec : INeuralCodec<AudioCodes>
         };
     }
 
-    /// <summary>
-    /// Releases the decoder session and the encoder, if one was loaded.
-    /// </summary>
+    /// <summary>Releases the decoder session and the encoder, if one was loaded.</summary>
     public void Dispose()
     {
         Dispose(true);
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>
-    /// Releases the managed resources when <paramref name="disposing"/> is true.
-    /// </summary>
+    /// <summary>Releases the managed resources when <paramref name="disposing"/> is true.</summary>
     /// <param name="disposing">True when called from <see cref="Dispose()"/>.</param>
     protected virtual void Dispose(bool disposing)
     {

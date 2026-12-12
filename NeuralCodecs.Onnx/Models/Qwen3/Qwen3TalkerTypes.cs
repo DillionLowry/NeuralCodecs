@@ -2,9 +2,7 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// The sampling settings and seed of one sequence. The Sub values apply to the residual codes.
-/// </summary>
+/// <summary>The sampling settings and seed of one sequence. The Sub values apply to the residual codes.</summary>
 internal readonly record struct TalkerSampling(
     bool DoSample, int TopK, float TopP, float Temperature, float RepetitionPenalty,
     bool SubDoSample, int SubTopK, float SubTopP, float SubTemperature, int? Seed);
@@ -25,8 +23,9 @@ internal sealed record TalkerPrompt(
     public int Positions => Length + MaxNewTokens;
 }
 
-/// <summary>One sequence submitted to <see cref="Qwen3GenerationScheduler"/>, with its own completion, code chunks and cancellation.</summary>
-/// <remarks>The prompt tensors must stay valid until <see cref="Completion"/> completes. Callers wait for it before releasing them, including after a cancellation.</remarks>
+/// <summary>One sequence submitted to <see cref="Qwen3GenerationScheduler"/>, with its own
+/// completion, chunks and cancellation.</summary>
+/// <remarks>Keep the prompt tensors alive until <see cref="Completion"/> completes, even after a cancellation.</remarks>
 internal sealed class TalkerJob
 {
     private readonly TaskCompletionSource<(long[] Codes, int Frames, int Groups)> _completion =
@@ -34,9 +33,12 @@ internal sealed class TalkerJob
 
     /// <summary>Creates a job.</summary>
     /// <param name="prompt">The sequence to generate</param>
-    /// <param name="chunkSizeFrames">Frames per chunk passed to <paramref name="onChunk"/>, or 0 for none</param>
-    /// <param name="onChunk">Receives the chunks on the generation thread. It must return quickly and not throw. The last chunk, which may be empty, has <see cref="CodeChunk.IsLast"/> set and comes before the completion</param>
-    /// <param name="cancellationToken">Stops this sequence at the next step without affecting the others</param>
+    /// <param name="chunkSizeFrames">Frames per chunk passed to <paramref name="onChunk"/>, or 0
+    /// for none</param>
+    /// <param name="onChunk">Receives chunks on the generation thread. Must return quickly and not
+    /// throw. The last chunk, possibly empty, has <see cref="CodeChunk.IsLast"/> set and precedes
+    /// the completion</param>
+    /// <param name="cancellationToken">Stops only this sequence, at the next step</param>
     public TalkerJob(TalkerPrompt prompt, int chunkSizeFrames, Action<CodeChunk>? onChunk, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(prompt);
@@ -54,10 +56,8 @@ internal sealed class TalkerJob
     public Action<CodeChunk>? OnChunk { get; }
     public CancellationToken CancellationToken { get; }
 
-    /// <summary>
-    /// Completes with the frame-major codes, frame count and codes per frame, or faults with the
-    /// error that stopped the sequence. A canceled sequence faults with <see cref="OperationCanceledException"/>.
-    /// </summary>
+    /// <summary>Completes with the frame-major codes, frame count and codes per frame, or faults.
+    /// Cancellation faults with <see cref="OperationCanceledException"/>.</summary>
     public Task<(long[] Codes, int Frames, int Groups)> Completion => _completion.Task;
 
     /// <summary>Blocks until the job completes and returns its codes or throws its error.</summary>

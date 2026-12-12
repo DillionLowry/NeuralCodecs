@@ -2,7 +2,8 @@ using System.Net;
 
 namespace NeuralCodecs.Core.Loading;
 
-/// <summary>Downloads files under a plain HTTP or HTTPS address. Each file is checked with a request for its headers.</summary>
+/// <summary>Downloads files under a plain HTTP or HTTPS address. Each file is checked with a
+/// request for its headers.</summary>
 internal sealed class UrlClient : HostClient
 {
     public UrlClient(HttpClient client, ModelSource source)
@@ -27,7 +28,8 @@ internal sealed class UrlClient : HostClient
         return files;
     }
 
-    /// <summary>Gets the size of a file, -1 when the server does not report it, or null when it does not exist.</summary>
+    /// <summary>Gets the size of a file, -1 when the server does not report it, or null when it
+    /// does not exist.</summary>
     private async Task<long?> GetSizeAsync(string url, string path, CancellationToken cancellationToken)
     {
         using (var head = await SendAsync(HttpMethod.Head, url, null, cancellationToken).ConfigureAwait(false))

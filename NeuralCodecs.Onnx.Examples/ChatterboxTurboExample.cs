@@ -5,7 +5,7 @@ using System.Diagnostics;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Comprehensive test suite for Chatterbox TTS models (Standard and Turbo).
+/// Tests for the Standard and Turbo Chatterbox TTS models.
 /// </summary>
 public class ChatterboxTurboExample
 {

@@ -75,15 +75,11 @@ public class DenseGeneral : Module<Tensor, Tensor>
     }
 
     /// <summary>
-    /// Applies a tensor contraction operation between the input tensor and the weight tensor along specified axes.
+    /// Contracts the input with the weight tensor along the axes in <c>_axis</c>, like a generalized matrix
+    /// multiplication.
     /// </summary>
-    /// <remarks>This method performs a generalized tensor contraction (similar to a matrix
-    /// multiplication) between the input tensor and the weight tensor.  The axes for contraction are determined by
-    /// the <c>_axis</c> field for the input tensor and the corresponding axes of the weight tensor.</remarks>
-    /// <param name="inputs">The input tensor to be processed. Must have dimensions compatible with the weight tensor along the specified
-    /// axes.</param>
-    /// <returns>A tensor resulting from the contraction of the input tensor with the weight tensor. The resulting tensor has
-    /// the same data type as the input tensor.</returns>
+    /// <param name="inputs">Input tensor with dimensions compatible with the weight along those axes.</param>
+    /// <returns>The result, with the input's data type.</returns>
     public override Tensor forward(Tensor inputs)
     {
         var normAxis = NormalizeAxes(_axis, inputs.dim());

@@ -3,8 +3,10 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>One allocation of <see cref="Rows"/> rows in host or device memory, with tensors over its first rows or over a single row. The tensors do not own the memory, so dispose them before the buffer.</summary>
-/// <remarks>Rows are contiguous, so the first n rows of a [rows, ...] tensor form a valid [n, ...] tensor. A tensor over the same memory keeps its address, which lets a captured CUDA graph or an I/O binding stay valid for every batch size up to <see cref="Rows"/>.</remarks>
+/// <summary>One host or device allocation of <see cref="Rows"/> rows, with non-owning tensors over
+/// its first rows or a single row. Dispose them before the buffer.</summary>
+/// <remarks>Rows are contiguous and tensors keep their address, so a captured CUDA graph or I/O
+/// binding stays valid for every batch size up to <see cref="Rows"/>.</remarks>
 internal sealed class RowBuffer : IDisposable
 {
     private readonly OrtValue _memory;
@@ -14,7 +16,8 @@ internal sealed class RowBuffer : IDisposable
     private readonly long _rowBytes;
 
     /// <summary>Allocates a buffer of equally shaped rows.</summary>
-    /// <param name="allocator">Allocator of the memory, such as a session's CUDA allocator or the CPU allocator</param>
+    /// <param name="allocator">Allocator of the memory, such as a session's CUDA allocator or the
+    /// CPU allocator</param>
     /// <param name="type">Element type</param>
     /// <param name="rows">Number of rows</param>
     /// <param name="rowShape">Shape of one row, without the row dimension</param>
@@ -34,21 +37,16 @@ internal sealed class RowBuffer : IDisposable
         _pointer = DataAddress(_memory);
     }
 
-    /// <summary>
-    /// Returns the address of a tensor's data. ORT-allocated tensors use native (unmanaged) memory
-    /// that the GC never moves, so this pointer stays valid for the lifetime of the OrtValue.
-    /// The <c>fixed</c> block satisfies the compiler. For native-backed spans it is a no-op.
-    /// </summary>
+    /// <summary>Returns the address of a tensor's data. ORT-allocated data is native memory, so the
+    /// address stays valid for the OrtValue's lifetime.</summary>
     private static unsafe nint DataAddress(OrtValue value)
     {
         fixed (byte* data = value.GetTensorMutableRawData())
             return (nint)data;
     }
 
-    /// <summary>
-    /// Largest buffer size in bytes. The data address comes from a span, whose length is an int,
-    /// and ONNX Runtime 1.32 has no other public way to get it.
-    /// </summary>
+    /// <summary>Largest buffer size in bytes. The data address comes from a span, whose length is
+    /// an int, and ONNX Runtime 1.32 has no other public way to get it.</summary>
     public const long MaxBytes = int.MaxValue;
 
     /// <summary>Returns the size in bytes of one row of the given shape.</summary>
@@ -61,10 +59,8 @@ internal sealed class RowBuffer : IDisposable
     /// <summary>Gets the element type.</summary>
     public TensorElementType Type { get; }
 
-    /// <summary>
-    /// Creates a tensor over the first <paramref name="count"/> rows, with shape
-    /// [count, ...] or, when <paramref name="shape"/> is given, that shape.
-    /// </summary>
+    /// <summary>Creates a tensor over the first <paramref name="count"/> rows, with shape [count,
+    /// ...] or, when <paramref name="shape"/> is given, that shape.</summary>
     public OrtValue First(int count, long[]? shape = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);

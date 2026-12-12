@@ -5,9 +5,8 @@ using NeuralCodecs.Onnx.Models;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Example demonstrating usage of the Mimi neural audio codec. Mimi is a state-of-the-art audio
-/// codec by Kyutai that combines semantic and acoustic information into audio tokens running at
-/// 12.5Hz with a bitrate of 1.1kbps.
+/// Examples for Mimi, Kyutai's neural audio codec that combines semantic and acoustic information into tokens
+/// at 12.5 Hz and 1.1 kbps.
 /// </summary>
 public static class MimiExample
 {
@@ -223,9 +222,8 @@ public static class MimiExample
     }
 
     /// <summary>
-    /// Example that generates Python comparison code and optionally runs it to validate C#
-    /// implementation. This helps verify that the C# ONNX implementation produces identical results
-    /// to Python.
+    /// Generates Python comparison code and optionally runs it, to check that the C# ONNX output matches
+    /// Python.
     /// </summary>
     public static async Task RunPythonComparisonExample(bool executePython = false)
     {

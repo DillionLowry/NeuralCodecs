@@ -7,8 +7,7 @@ using System.IO;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// Strongly-typed view of appsettings.json for the example project. All model, sample and
-/// reference-file locations used by the examples live here instead of being hardcoded.
+/// Typed view of appsettings.json, which holds all model, sample and reference-file paths the examples use.
 ///
 /// Configuration sources (later sources override earlier ones):
 ///   1. appsettings.json        - shipped defaults, copied next to the executable

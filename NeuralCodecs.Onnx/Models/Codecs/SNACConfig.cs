@@ -4,51 +4,34 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Describes a SNAC (Multi-Scale Neural Audio Codec) export. <see cref="Snac"/> reads it from the
-/// export's <c>config.json</c>, so it is only needed for an export without one.
-/// </summary>
+/// <summary>Describes a SNAC (Multi-Scale Neural Audio Codec) export. <see cref="Snac"/> reads it
+/// from the export's <c>config.json</c>, so it is only needed for an export without one.</summary>
 public sealed record SnacConfig
 {
-    /// <summary>
-    /// Sample rate in Hz of the audio the codec takes and returns.
-    /// </summary>
+    /// <summary>Sample rate in Hz of the audio the codec takes and returns.</summary>
     [JsonPropertyName("sampling_rate")]
     public int SampleRate { get; init; } = 44100;
 
-    /// <summary>
-    /// Entries per codebook. Codes are 0 to this value minus 1.
-    /// </summary>
+    /// <summary>Entries per codebook. Codes are 0 to this value minus 1.</summary>
     [JsonPropertyName("codebook_size")]
     public int CodebookSize { get; init; } = 4096;
 
-    /// <summary>
-    /// Temporal stride of each code level, coarsest first. The length is the level count.
-    /// </summary>
+    /// <summary>Temporal stride of each code level, coarsest first. The length is the level count.</summary>
     [JsonPropertyName("vq_strides")]
     public int[] VQStrides { get; init; } = [8, 4, 2, 1];
 
-    /// <summary>
-    /// hubertsiuzdak/snac_44khz: four levels.
-    /// </summary>
+    /// <summary>hubertsiuzdak/snac_44khz: four levels.</summary>
     public static SnacConfig Snac44kHz => new();
 
-    /// <summary>
-    /// hubertsiuzdak/snac_32khz: four levels.
-    /// </summary>
+    /// <summary>hubertsiuzdak/snac_32khz: four levels.</summary>
     public static SnacConfig Snac32kHz => new() { SampleRate = 32000 };
 
-    /// <summary>
-    /// hubertsiuzdak/snac_24khz: three levels, used by Orpheus and Maya1.
-    /// </summary>
+    /// <summary>hubertsiuzdak/snac_24khz: three levels, used by Orpheus and Maya1.</summary>
     public static SnacConfig Snac24kHz => new() { SampleRate = 24000, VQStrides = [4, 2, 1] };
 
-    /// <summary>
-    /// Reads a SNAC <c>config.json</c>.
-    /// </summary>
-    /// <exception cref="ConfigurationException">
-    /// The file cannot be read or parsed, or its values are invalid.
-    /// </exception>
+    /// <summary>Reads a SNAC <c>config.json</c>.</summary>
+    /// <exception cref="ConfigurationException">The file cannot be read or parsed, or its values
+    /// are invalid.</exception>
     public static SnacConfig FromFile(string path)
     {
         var config = ModelConfigFile.Read<SnacConfig>(path);
@@ -56,9 +39,7 @@ public sealed record SnacConfig
         return config;
     }
 
-    /// <summary>
-    /// Checks that every value is usable.
-    /// </summary>
+    /// <summary>Checks that every value is usable.</summary>
     /// <exception cref="ConfigurationException">A value is out of range.</exception>
     public void Validate()
     {
@@ -70,10 +51,8 @@ public sealed record SnacConfig
             throw new ConfigurationException("SNAC VQStrides must be one or more positive strides.", nameof(VQStrides));
     }
 
-    /// <summary>
-    /// Returns <paramref name="config"/>, else the config.json next to the decoder, else the preset
-    /// for the model's level count. The result is checked against that count.
-    /// </summary>
+    /// <summary>Returns <paramref name="config"/>, else the config.json next to the decoder, else
+    /// the preset for the model's level count. The result is checked against that count.</summary>
     internal static SnacConfig Resolve(SnacConfig? config, string decoderPath, int levels)
     {
         try

@@ -1,48 +1,30 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core;
-using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Audio;
+using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
-using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// The Higgs Audio V2 tokenizer used by OmniVoice. It encodes 24 kHz audio to 8 codebooks of
-/// 25 Hz codes with three graphs (acoustic encoder, semantic encoder, quantizer) and decodes them
-/// with a fourth.
-/// </summary>
-/// <remarks>
-/// Safe for concurrent use. Calls share the inference sessions but keep their own inputs and outputs.
-/// <see cref="Dispose()"/> waits for running calls. Calls that start after it throw
-/// <see cref="ObjectDisposedException"/>.
-/// </remarks>
+/// <summary>OmniVoice's Higgs Audio V2 tokenizer, which encodes 24 kHz audio to 8 codebooks of 25
+/// Hz codes and decodes them.</summary>
+/// <remarks>Safe for concurrent use. <see cref="Dispose()"/> waits for running calls.</remarks>
 public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
 {
-    /// <summary>
-    /// Sample rate in Hz of the audio the codec takes and returns.
-    /// </summary>
+    /// <summary>Sample rate in Hz of the audio the codec takes and returns.</summary>
     public const int SampleRate = 24000;
 
-    /// <summary>
-    /// Sample rate in Hz of the semantic encoder input. The codec resamples to it internally.
-    /// </summary>
+    /// <summary>Sample rate in Hz of the semantic encoder input. The codec resamples to it internally.</summary>
     public const int SemanticSampleRate = 16000;
 
-    /// <summary>
-    /// Audio samples per code frame.
-    /// </summary>
+    /// <summary>Audio samples per code frame.</summary>
     public const int HopLength = 960;
 
-    /// <summary>
-    /// Code frames per second.
-    /// </summary>
+    /// <summary>Code frames per second.</summary>
     public const int FrameRate = SampleRate / HopLength;
 
-    /// <summary>
-    /// Number of codebooks.
-    /// </summary>
+    /// <summary>Number of codebooks.</summary>
     public const int NumCodebooks = 8;
 
     private readonly InferenceSession _acoustic;
@@ -51,12 +33,11 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     private readonly InferenceSession _decoder;
     private readonly RunOptions _runOptions = new();
 
-    /// <summary>
-    /// Loads the four tokenizer graphs from <paramref name="directory"/>: acoustic_encoder.onnx,
-    /// semantic_encoder.onnx, quantizer_encoder.onnx and higgs_decoder.onnx.
-    /// </summary>
+    /// <summary>Loads the four tokenizer graphs from <paramref name="directory"/>:
+    /// acoustic_encoder.onnx, semantic_encoder.onnx, quantizer_encoder.onnx and higgs_decoder.onnx.</summary>
     /// <param name="directory">Directory holding the graphs.</param>
-    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults (CPU, full graph optimization).</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults
+    /// (CPU, full graph optimization).</param>
     /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
     public HiggsAudioCodec(string directory, OnnxRuntimeOptions? runtimeOptions = null)
     {
@@ -99,18 +80,15 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// <inheritdoc/>
     public bool CanEncode => true;
 
-    /// <summary>
-    /// Encodes 24 kHz mono audio to codes shaped [codebooks, frames].
-    /// </summary>
+    /// <summary>Encodes 24 kHz mono audio to codes shaped [codebooks, frames].</summary>
     /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
     public AudioCodes Encode(ReadOnlyMemory<float> audio) => AudioCodes.FromArray(EncodeArray(audio.ToArray()));
 
-    /// <summary>
-    /// Decodes codes shaped [codebooks, frames] to 24 kHz mono audio.
-    /// </summary>
+    /// <summary>Decodes codes shaped [codebooks, frames] to 24 kHz mono audio.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="codes"/> does not have <see cref="NumCodebooks"/> codebooks or has no frames.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> does not have <see
+    /// cref="NumCodebooks"/> codebooks or has no frames.</exception>
     public AudioResult Decode(AudioCodes codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -130,9 +108,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
         return new AudioResult(decoded.Length > audio.Length ? decoded[..audio.Length] : decoded, SampleRate);
     }
 
-    /// <summary>
-    /// Encodes 24 kHz mono audio to codes shaped (codebooks, frames).
-    /// </summary>
+    /// <summary>Encodes 24 kHz mono audio to codes shaped (codebooks, frames).</summary>
     internal long[,] EncodeArray(float[] waveform)
     {
         using var lifetime = _lifetime.Enter();
@@ -170,9 +146,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
         return codes;
     }
 
-    /// <summary>
-    /// Decodes codes shaped (codebooks, frames) to 24 kHz mono audio.
-    /// </summary>
+    /// <summary>Decodes codes shaped (codebooks, frames) to 24 kHz mono audio.</summary>
     internal float[] DecodeArray(long[,] codes)
     {
         using var lifetime = _lifetime.Enter();
@@ -189,11 +163,10 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
         using var outputs = _decoder.Run(_runOptions, ["codes"], [input], ["waveform_24k"]);
         return outputs[0].GetTensorDataAsSpan<float>().ToArray();
     }
+
     private readonly LifetimeGuard _lifetime = new(typeof(HiggsAudioCodec));
 
-    /// <summary>
-    /// Releases the four sessions.
-    /// </summary>
+    /// <summary>Releases the four sessions.</summary>
     public void Dispose()
     {
         if (!_lifetime.TryDispose())

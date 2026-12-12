@@ -2,33 +2,23 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Speaker profile for OuteTTS voice cloning.
-/// </summary>
+/// <summary>Speaker profile for OuteTTS voice cloning.</summary>
 public class OuteTtsSpeakerProfile
 {
-    /// <summary>
-    /// Transcript of the reference audio.
-    /// </summary>
+    /// <summary>Transcript of the reference audio.</summary>
     [JsonPropertyName("text")]
     public string Text { get; set; } = string.Empty;
 
-    /// <summary>
-    /// Words of the transcript, in order, with their codes and features.
-    /// </summary>
+    /// <summary>Words of the transcript, in order, with their codes and features.</summary>
     [JsonPropertyName("words")]
     public List<OuteTtsWord> Words { get; set; } = [];
 
-    /// <summary>
-    /// Audio features of the whole reference audio.
-    /// </summary>
+    /// <summary>Audio features of the whole reference audio.</summary>
     [JsonPropertyName("global_features")]
     public OuteTtsAudioFeatures GlobalFeatures { get; set; }
 
-    /// <summary>
-    /// Version of the outetts interface the profile was made for. Only 3, the OuteTTS 1.0
-    /// interface, is accepted.
-    /// </summary>
+    /// <summary>Version of the outetts interface the profile was made for. Only 3, the OuteTTS 1.0
+    /// interface, is accepted.</summary>
     [JsonPropertyName("interface_version")]
     public int InterfaceVersion { get; set; } = 3;
 
@@ -37,18 +27,14 @@ public class OuteTtsSpeakerProfile
         WriteIndented = true
     };
 
-    /// <summary>
-    /// Saves the speaker profile to a JSON file.
-    /// </summary>
+    /// <summary>Saves the speaker profile to a JSON file.</summary>
     public async Task SaveToFileAsync(string filePath)
     {
         var json = System.Text.Json.JsonSerializer.Serialize(this, _jsonOptions);
         await File.WriteAllTextAsync(filePath, json).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Loads a speaker profile from a JSON file.
-    /// </summary>
+    /// <summary>Loads a speaker profile from a JSON file.</summary>
     /// <exception cref="InvalidDataException">The file does not hold a usable profile.</exception>
     public static async Task<OuteTtsSpeakerProfile> LoadFromFileAsync(string filePath)
     {
@@ -56,9 +42,7 @@ public class OuteTtsSpeakerProfile
         return Parse(json, filePath);
     }
 
-    /// <summary>
-    /// Parses a speaker profile from JSON in the format <see cref="SaveToFileAsync"/> writes.
-    /// </summary>
+    /// <summary>Parses a speaker profile from JSON in the format <see cref="SaveToFileAsync"/> writes.</summary>
     /// <exception cref="InvalidDataException">The JSON does not hold a usable profile.</exception>
     public static OuteTtsSpeakerProfile FromJson(string json) => Parse(json, "The speaker profile JSON");
 
@@ -83,11 +67,9 @@ public class OuteTtsSpeakerProfile
 
     private const int CodebookSize = 1024;
 
-    /// <summary>
-    /// Checks that the profile can be used in a prompt: interface version 3, a transcript and words
-    /// (or neither, as in <see cref="None"/>), the same number of codes in both codebooks of each
-    /// word, codes from 0 to 1023 and features from 0 to 100.
-    /// </summary>
+    /// <summary>Checks that the profile can be used in a prompt: interface version 3, a transcript
+    /// and words (or neither, as in <see cref="None"/>), the same number of codes in both codebooks
+    /// of each word, codes from 0 to 1023 and features from 0 to 100.</summary>
     /// <exception cref="ArgumentException">The profile is not usable. The message says why.</exception>
     public void Validate()
     {
@@ -142,17 +124,13 @@ public class OuteTtsSpeakerProfile
         features.SpectralCentroid is >= 0 and <= 100 &&
         features.Pitch is >= 0 and <= 100;
 
-    /// <summary>
-    /// Gets the total duration of the speaker audio in seconds.
-    /// </summary>
+    /// <summary>Gets the total duration of the speaker audio in seconds.</summary>
     public double GetTotalDuration()
     {
         return Words.Sum(w => w.Duration);
     }
 
-    /// <summary>
-    /// Gets the total number of audio codes.
-    /// </summary>
+    /// <summary>Gets the total number of audio codes.</summary>
     public int GetTotalCodeCount()
     {
         return Words.Sum(w => Math.Min(w.C1.Count, w.C2.Count));
@@ -161,9 +139,7 @@ public class OuteTtsSpeakerProfile
     private const string DefaultProfileResourceName = "NeuralCodecs.Onnx.Models.OuteTTS.default-speaker.json";
     private static readonly Lazy<OuteTtsSpeakerProfile> _default = new(LoadDefault, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>
-    /// Gets the default speaker profile. Loaded from the embedded resource on first access.
-    /// </summary>
+    /// <summary>Gets the default speaker profile. Loaded from the embedded resource on first access.</summary>
     public static OuteTtsSpeakerProfile Default => _default.Value;
 
     private static OuteTtsSpeakerProfile LoadDefault()
@@ -181,9 +157,7 @@ public class OuteTtsSpeakerProfile
         }
     }
 
-    /// <summary>
-    /// An empty profile. OuteTTS uses the model's own voice for it.
-    /// </summary>
+    /// <summary>An empty profile. OuteTTS uses the model's own voice for it.</summary>
     public static OuteTtsSpeakerProfile None => new OuteTtsSpeakerProfile
     {
         Text = string.Empty,

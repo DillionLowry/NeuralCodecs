@@ -3,10 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Core.Loading;
 
-/// <summary>
-/// Matches repository paths against the patterns of a <see cref="ModelSource"/>. Paths use <c>/</c>.
-/// <c>*</c> and <c>?</c> match within one path segment, and <c>**</c> matches across segments.
-/// </summary>
+/// <summary>Matches repository paths against the patterns of a <see cref="ModelSource"/>. Paths use
+/// <c>/</c>. <c>*</c> and <c>?</c> match within one path segment, and <c>**</c> matches across segments.</summary>
 internal static class FilePattern
 {
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(1);
@@ -14,16 +12,16 @@ internal static class FilePattern
     /// <summary>Gets whether <paramref name="pattern"/> contains a wildcard.</summary>
     public static bool HasWildcard(string pattern) => pattern.AsSpan().IndexOfAny('*', '?') >= 0;
 
-    /// <summary>Gets whether <paramref name="path"/> matches <paramref name="pattern"/>. Matching is case sensitive, as on Hugging Face.</summary>
+    /// <summary>Gets whether <paramref name="path"/> matches <paramref name="pattern"/>. Matching
+    /// is case sensitive, as on Hugging Face.</summary>
     public static bool IsMatch(string pattern, string path) =>
         HasWildcard(pattern)
             ? ToRegex(pattern).IsMatch(path)
             : string.Equals(pattern, path, StringComparison.Ordinal);
 
-    /// <summary>
-    /// Gets the directory to list for <paramref name="pattern"/>: the segments before the first one with a
-    /// wildcard. <paramref name="recursive"/> is true when the rest of the pattern spans directories.
-    /// </summary>
+    /// <summary>Gets the directory to list for <paramref name="pattern"/>: the segments before the
+    /// first one with a wildcard. <paramref name="recursive"/> is true when the rest of the pattern
+    /// spans directories.</summary>
     public static string ListingDirectory(string pattern, out bool recursive)
     {
         var segments = pattern.Split('/');

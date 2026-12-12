@@ -16,9 +16,16 @@ internal static class NumberWords
 
     private static readonly Dictionary<string, string> OrdinalExceptions = new()
     {
-        ["one"] = "first", ["two"] = "second", ["three"] = "third", ["four"] = "fourth",
-        ["five"] = "fifth", ["six"] = "sixth", ["seven"] = "seventh", ["eight"] = "eighth",
-        ["nine"] = "ninth", ["twelve"] = "twelfth"
+        ["one"] = "first",
+        ["two"] = "second",
+        ["three"] = "third",
+        ["four"] = "fourth",
+        ["five"] = "fifth",
+        ["six"] = "sixth",
+        ["seven"] = "seventh",
+        ["eight"] = "eighth",
+        ["nine"] = "ninth",
+        ["twelve"] = "twelfth"
     };
 
     private static string ThreeDigitsToWords(int n)

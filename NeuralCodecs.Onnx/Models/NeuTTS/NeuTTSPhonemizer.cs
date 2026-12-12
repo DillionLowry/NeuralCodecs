@@ -2,11 +2,9 @@ using NeuralCodecs.Onnx.Text;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Phonemizes text for NeuTTS with an in-process espeak-ng, matching the reference
+/// <summary>Phonemizes text for NeuTTS with an in-process espeak-ng, matching the reference
 /// <c>EspeakBackend(language="en-us", preserve_punctuation=True, with_stress=True)</c> followed by
-/// <c>" ".join(phones.split())</c>. Results are cached.
-/// </summary>
+/// <c>" ".join(phones.split())</c>. Results are cached.</summary>
 internal class NeuTtsPhonemizer : IDisposable
 {
     private readonly EspeakPhonemizer _espeak;
@@ -15,13 +13,9 @@ internal class NeuTtsPhonemizer : IDisposable
     private readonly int _maxCacheSize;
     private bool _disposed = false;
 
-    /// <summary>
-    /// Creates the phonemizer and its result cache.
-    /// </summary>
-    /// <param name="espeakConfig">
-    /// espeak-ng library and data locations. Null searches the default install location (Program
-    /// Files\eSpeak NG on Windows) and then the system library path.
-    /// </param>
+    /// <summary>Creates the phonemizer and its result cache.</summary>
+    /// <param name="espeakConfig">espeak-ng library and data locations. Null searches the default
+    /// install location (Program Files\eSpeak NG on Windows) and then the system library path.</param>
     /// <param name="maxCacheSize">Maximum number of phonemization results to cache (default: 1000)</param>
     /// <exception cref="DllNotFoundException">The espeak-ng library was not found.</exception>
     public NeuTtsPhonemizer(EspeakConfig? espeakConfig = null, int maxCacheSize = 1000)
@@ -32,9 +26,7 @@ internal class NeuTtsPhonemizer : IDisposable
         _phonemizationCache = new Dictionary<string, string>(maxCacheSize);
     }
 
-    /// <summary>
-    /// Converts text to IPA phonemes, keeping the punctuation marks . , ! ? ; :
-    /// </summary>
+    /// <summary>Converts text to IPA phonemes, keeping the punctuation marks . , ! ? ; :</summary>
     /// <param name="text">Text to phonemize.</param>
     /// <param name="language">espeak-ng voice name.</param>
     /// <returns>Phonemes separated by single spaces.</returns>
@@ -70,9 +62,7 @@ internal class NeuTtsPhonemizer : IDisposable
         return result;
     }
 
-    /// <summary>
-    /// Validates that espeak-ng is loaded and can phonemize English text.
-    /// </summary>
+    /// <summary>Validates that espeak-ng is loaded and can phonemize English text.</summary>
     public bool ValidateEspeakInstallation()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

@@ -4,14 +4,10 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Core.Utils
 {
-    /// <summary>
-    /// Provides extension methods for Task-based operations.
-    /// </summary>
+    /// <summary>Provides extension methods for Task-based operations.</summary>
     internal static class TaskExtensions
     {
-        /// <summary>
-        /// Executes multiple tasks with a degree of parallelism
-        /// </summary>
+        /// <summary>Executes multiple tasks with a degree of parallelism</summary>
         public static async Task ForEachAsync<T>(
             this IEnumerable<T> source,
             Func<T, Task> operation,
@@ -41,9 +37,7 @@ namespace NeuralCodecs.Core.Utils
             await Task.WhenAll(tasks).ConfigureAwait(false);
         }
 
-        /// <summary>
-        /// Runs an operation with automatic retry on failure.
-        /// </summary>
+        /// <summary>Runs an operation with automatic retry on failure.</summary>
         /// <typeparam name="T">Operation result type</typeparam>
         /// <param name="operation">Operation to run</param>
         /// <param name="maxAttempts">Maximum retry attempts</param>
@@ -78,9 +72,7 @@ namespace NeuralCodecs.Core.Utils
                 lastException ?? new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "At least one attempt is required."));
         }
 
-        /// <summary>
-        /// Executes an operation with automatic retry
-        /// </summary>
+        /// <summary>Executes an operation with automatic retry</summary>
         public static async Task<T> WithRetry<T>(
             this Func<CancellationToken, Task<T>> operation,
             int maxAttempts = 3,
@@ -127,9 +119,7 @@ namespace NeuralCodecs.Core.Utils
                 lastException ?? new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "At least one attempt is required."));
         }
 
-        /// <summary>
-        /// Executes an operation with automatic retry
-        /// </summary>
+        /// <summary>Executes an operation with automatic retry</summary>
         public static async ValueTask<T> WithRetry<T>(
             this Func<CancellationToken, ValueTask<T>> operation,
             int maxAttempts = 3,
@@ -176,9 +166,7 @@ namespace NeuralCodecs.Core.Utils
                 lastException ?? new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "At least one attempt is required."));
         }
 
-        /// <summary>
-        /// Applies a timeout to a ValueTask.
-        /// </summary>
+        /// <summary>Applies a timeout to a ValueTask.</summary>
         /// <typeparam name="T">Task result type</typeparam>
         /// <param name="task">Task to apply the timeout to</param>
         /// <param name="timeout">Maximum time allowed</param>
@@ -215,9 +203,7 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Adds a timeout to a Task
-        /// </summary>
+        /// <summary>Adds a timeout to a Task</summary>
         public static async Task<T> WithTimeout<T>(
             this Task<T> task,
             TimeSpan timeout,
@@ -237,9 +223,7 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Times the execution of a task and returns the result and elapsed time
-        /// </summary>
+        /// <summary>Times the execution of a task and returns the result and elapsed time</summary>
         public static async Task<(T Result, TimeSpan Elapsed)> WithTiming<T>(
             this Task<T> task,
             ILogger? logger = null,

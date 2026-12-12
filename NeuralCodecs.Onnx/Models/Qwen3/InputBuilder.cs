@@ -3,21 +3,19 @@ using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Models
 {
-    /// <summary>
-    /// The talker prompt of one request.
-    /// </summary>
+    /// <summary>The talker prompt of one request.</summary>
     internal sealed class TalkerInputs : IDisposable
     {
         /// <summary>Prompt embeddings [1, S, D].</summary>
         public required OrtValue InputsEmbeds { get; init; }
+
         /// <summary>Text embeddings [1, T, D] added to the first T generated frames.</summary>
         public required OrtValue TrailingTextHidden { get; init; }
+
         /// <summary>TTS padding embedding [1, 1, D], added to every frame after the trailing text.</summary>
         public required OrtValue TtsPadEmbed { get; init; }
 
-        /// <summary>
-        /// Disposes all OrtValue tensors.
-        /// </summary>
+        /// <summary>Disposes all OrtValue tensors.</summary>
         public void Dispose()
         {
             InputsEmbeds.Dispose();
@@ -26,16 +24,13 @@ namespace NeuralCodecs.Onnx.Models
         }
     }
 
-    /// <summary>
-    /// A cloned voice for one prompt.
-    /// </summary>
+    /// <summary>A cloned voice for one prompt.</summary>
     /// <param name="SpeakerEmbedding">Speaker embedding [1, 1, D]. The caller keeps ownership.</param>
-    /// <param name="Codes">Reference codes for full cloning, or null for cloning from the speaker embedding alone.</param>
+    /// <param name="Codes">Reference codes for full cloning, or null for cloning from the speaker
+    /// embedding alone.</param>
     internal readonly record struct VoiceReference(OrtValue SpeakerEmbedding, (long[] Data, int Frames, int Groups)? Codes);
 
-    /// <summary>
-    /// Builds the talker prompt of one request from its token IDs, voice and language.
-    /// </summary>
+    /// <summary>Builds the talker prompt of one request from its token IDs, voice and language.</summary>
     internal static class InputBuilder
     {
         /// <summary>Builds the talker prompt of one request.</summary>
@@ -46,8 +41,10 @@ namespace NeuralCodecs.Onnx.Models
         /// <param name="refIds">Token IDs of the reference transcript. Required for full cloning</param>
         /// <param name="voice">The cloned voice, or null</param>
         /// <param name="language">Language name. Null or empty means auto</param>
-        /// <param name="speaker">Built-in speaker of a CustomVoice model, or null. Ignored with a cloned voice</param>
-        /// <param name="nonStreamingMode">Whether the prompt holds all of the text, rather than feeding it during generation</param>
+        /// <param name="speaker">Built-in speaker of a CustomVoice model, or null. Ignored with a
+        /// cloned voice</param>
+        /// <param name="nonStreamingMode">Whether the prompt holds all of the text, rather than
+        /// feeding it during generation</param>
         /// <returns>The prompt tensors, owned by the caller</returns>
         public static TalkerInputs BuildTalkerInputs(
             Qwen3TtsConfig config,
@@ -69,8 +66,8 @@ namespace NeuralCodecs.Onnx.Models
                 if (string.IsNullOrEmpty(language))
                     language = "auto";
 
-                // Single TextProject call for [bos, eos, pad]. MakeIds2D pins the array
-                // during the Run call inside TextProject, then disposes the OrtValue.
+                // Single TextProject call for [bos, eos, pad]. MakeIds2D pins the array during the
+                // Run call inside TextProject, then disposes the OrtValue.
                 using var ttsSpecialOrt = MakeIds2D(ttsSpecialIds, 1, 3);
                 using var ttsEmbedsFull = embeddings.TextProject(ttsSpecialOrt);
 
@@ -94,8 +91,7 @@ namespace NeuralCodecs.Onnx.Models
                 }
                 else
                 {
-                    // CreateTensorValueFromMemory would pin the array, allowing the user
-                    // to modify it between calls, so copy it into a new OrtValue instead.
+                    // CreateTensorValueFromMemory would pin the caller's mutable array, so copy it instead.
                     var spk = voice.Value.SpeakerEmbedding.GetTensorDataAsSpan<float>();
                     speakerEmbed = scope.Own(OrtTensor.AllocFloat([1, 1, spk.Length]));
                     spk.CopyTo(speakerEmbed.GetTensorMutableDataAsSpan<float>());
@@ -120,8 +116,8 @@ namespace NeuralCodecs.Onnx.Models
                     languageId = dialectId;
                 }
 
-                // Build the codec prefix. MakeIds2DSmall avoids the
-                // allocation of a long[] per embed call.
+                // Build the codec prefix. MakeIds2DSmall avoids the allocation of a long[] per
+                // embed call.
                 OrtValue ce0;
                 if (languageId.HasValue)
                 {
@@ -162,7 +158,7 @@ namespace NeuralCodecs.Onnx.Models
                     codecEmb = scope.Own(OrtTensor.ConcatSeq([ce0, speakerEmbed, ce1]));
                     speakerEmbed.Dispose();
                 }
-                ce0.Dispose(); 
+                ce0.Dispose();
                 ce1.Dispose();
 
                 var ceInfo = codecEmb.GetTensorTypeAndShape();
@@ -269,11 +265,10 @@ namespace NeuralCodecs.Onnx.Models
             }
         }
 
-        /// <summary>
-        /// Builds the in-context prompt of full voice cloning from the reference transcript, the
-        /// target text and the reference codes.
-        /// </summary>
-        /// <returns>The prompt embeddings [1, S, D] and the trailing text embeddings [1, T, D], owned by the caller.</returns>
+        /// <summary>Builds the in-context prompt of full voice cloning from the reference
+        /// transcript, the target text and the reference codes.</summary>
+        /// <returns>The prompt embeddings [1, S, D] and the trailing text embeddings [1, T, D],
+        /// owned by the caller.</returns>
         private static (OrtValue Icl, OrtValue Trailing) GenerateIclPrompt(
             Qwen3Embeddings embeddings,
             long[] ids, int textStart, int textEnd,
@@ -352,11 +347,8 @@ namespace NeuralCodecs.Onnx.Models
             }
         }
 
-        /// <summary>
-        /// Creates an ORT-allocated [rows, cols] int64 tensor from a stackalloc span. Copies the
-        /// span into ORT-owned memory. This is safe for stack-allocated sources and avoids pinning a
-        /// managed array for small constant-size id sequences.
-        /// </summary>
+        /// <summary>Copies a stackalloc span into an ORT-allocated [rows, cols] int64 tensor, which
+        /// avoids pinning a managed array for small id sequences.</summary>
         internal static OrtValue MakeIds2DFromSpan(ReadOnlySpan<long> ids, int rows, int cols)
         {
             var ort = OrtTensor.AllocLong([rows, cols]);
@@ -364,10 +356,8 @@ namespace NeuralCodecs.Onnx.Models
             return ort;
         }
 
-        /// <summary>
-        /// Creates a [rows, cols] int64 OrtValue that pins the provided flat array. Use only when
-        /// the array is managed and its lifetime covers the ORT run.
-        /// </summary>
+        /// <summary>Creates a [rows, cols] int64 OrtValue that pins the provided flat array. Use
+        /// only when the array is managed and its lifetime covers the ORT run.</summary>
         internal static OrtValue MakeIds2D(long[] flat, int rows, int cols)
         {
             if (flat.Length < rows * cols)
@@ -375,10 +365,8 @@ namespace NeuralCodecs.Onnx.Models
             return OrtTensor.FromLong(flat, [rows, cols]);
         }
 
-        /// <summary>
-        /// Creates a [1, end-start] int64 OrtValue by copying a sub-range of <paramref name="src"/>
-        /// into an ORT-allocated buffer, so no managed array is pinned.
-        /// </summary>
+        /// <summary>Creates a [1, end-start] int64 OrtValue by copying a sub-range of <paramref
+        /// name="src"/> into an ORT-allocated buffer, so no managed array is pinned.</summary>
         private static OrtValue MakeIds2DOffset(long[] src, int start, int end)
         {
             int len = end - start;
@@ -388,9 +376,7 @@ namespace NeuralCodecs.Onnx.Models
             return ort;
         }
 
-        /// <summary>
-        /// Single scalar id as a [1, 1] int64 ORT-allocated tensor.
-        /// </summary>
+        /// <summary>Single scalar id as a [1, 1] int64 ORT-allocated tensor.</summary>
         private static OrtValue MakeIds2DSmall(long id, int rows, int cols)
         {
             var ort = OrtTensor.AllocLong([rows, cols]);

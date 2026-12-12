@@ -9,14 +9,8 @@ using System.Threading.Tasks;
 namespace NeuralCodecs.Onnx.Examples;
 
 /// <summary>
-/// NeuralCodecs ONNX Examples - Interactive console application for testing TTS and audio codec models.
-/// 
-/// Features:
-/// - Interactive model selection with Spectre.Console UI
-/// - Configurable sample rates and model paths
-/// - Default configurations for each model
-/// - Input/output file path selection with validation
-/// - Batch processing and testing capabilities
+/// Interactive console application for testing TTS and audio codec models. It offers model selection,
+/// configurable sample rates and paths with defaults per model, path validation and batch processing.
 /// </summary>
 internal class Program
 {

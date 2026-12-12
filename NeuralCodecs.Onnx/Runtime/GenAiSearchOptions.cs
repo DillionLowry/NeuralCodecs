@@ -3,9 +3,7 @@ using NeuralCodecs.Onnx.Config;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Applies option values to GenAI search parameters.
-/// </summary>
+/// <summary>Applies option values to GenAI search parameters.</summary>
 internal static class GenAiSearchOptions
 {
     /// <summary>Applies merged sampling options, where every value is set.</summary>
@@ -21,10 +19,8 @@ internal static class GenAiSearchOptions
             generatorParams.SetSearchOption("random_seed", seed);
     }
 
-    /// <summary>
-    /// Returns GenAI's <c>max_length</c>, which counts the prompt: the prompt plus
-    /// <paramref name="maxNewTokens"/>, capped at <paramref name="contextLimit"/>.
-    /// </summary>
+    /// <summary>Returns GenAI's <c>max_length</c>, which counts the prompt: the prompt plus
+    /// <paramref name="maxNewTokens"/>, capped at <paramref name="contextLimit"/>.</summary>
     /// <exception cref="ArgumentException">The prompt leaves no room within <paramref name="contextLimit"/>.</exception>
     public static int MaxLength(int promptLength, int maxNewTokens, int? contextLimit)
     {
@@ -40,10 +36,8 @@ internal static class GenAiSearchOptions
         return maxLength;
     }
 
-    /// <summary>
-    /// Sets <c>max_length</c> and <c>min_length</c> from token counts after the prompt, and the
-    /// beam settings. Null <paramref name="beams"/> runs greedy or sampled search.
-    /// </summary>
+    /// <summary>Sets <c>max_length</c> and <c>min_length</c> from token counts after the prompt,
+    /// and the beam settings. Null <paramref name="beams"/> runs greedy or sampled search.</summary>
     public static void ApplyLengthAndBeams(
         GeneratorParams generatorParams,
         int promptLength,

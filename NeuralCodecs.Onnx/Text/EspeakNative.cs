@@ -2,10 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Text;
 
-/// <summary>
-/// Binds espeak-ng through explicit exports. An assembly can register only one DllImport resolver,
-/// and other models in this assembly already use it.
-/// </summary>
+/// <summary>Binds espeak-ng through explicit exports. An assembly can register only one DllImport
+/// resolver, and other models in this assembly already use it.</summary>
 internal static unsafe class EspeakNative
 {
     private const string DataDirectoryName = "espeak-ng-data";
@@ -29,9 +27,7 @@ internal static unsafe class EspeakNative
     private static delegate* unmanaged[Cdecl]<IntPtr*, int, int, IntPtr> _textToPhonemes;
     private static delegate* unmanaged[Cdecl]<int> _terminate;
 
-    /// <summary>
-    /// Loads the library and returns the data path to initialize it with.
-    /// </summary>
+    /// <summary>Loads the library and returns the data path to initialize it with.</summary>
     public static string? Load(EspeakConfig? config)
     {
         var handle = LoadLibrary(config?.LibPath, out var libraryPath);

@@ -2,14 +2,10 @@ using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>Manages ONNX Runtime inference sessions with standardized configuration, including session creation, execution provider setup, and resource management.</summary>
-/// <remarks>All sessions from this manager use the same <see cref="OnnxRuntimeOptions"/>. For different options per session, create separate OnnxSessionManager instances. Every session is tracked and disposed with the manager.</remarks>
+/// <summary>Creates and disposes ONNX Runtime sessions that share one <see cref="OnnxRuntimeOptions"/>.</summary>
 public sealed class OnnxSessionManager : IDisposable
 {
     private static readonly OnnxRuntimeOptions BaseDefaults = new()
@@ -27,9 +23,7 @@ public sealed class OnnxSessionManager : IDisposable
     private readonly OnnxRuntimeOptions _options;
     private bool _disposed = false;
 
-    /// <summary>
-    /// Initializes a new session manager.
-    /// </summary>
+    /// <summary>Initializes a new session manager.</summary>
     /// <param name="options">Caller options. Unset values inherit <paramref name="modelDefaults"/>.</param>
     /// <param name="modelDefaults">The model's tuned defaults.</param>
     public OnnxSessionManager(OnnxRuntimeOptions? options = null, OnnxRuntimeOptions? modelDefaults = null)
@@ -71,9 +65,7 @@ public sealed class OnnxSessionManager : IDisposable
         }
     }
 
-    /// <summary>
-    /// Creates multiple inference sessions from the specified model files.
-    /// </summary>
+    /// <summary>Creates multiple inference sessions from the specified model files.</summary>
     /// <param name="modelPaths">Dictionary of name to model path mappings</param>
     /// <returns>Dictionary of name to inference session mappings</returns>
     public Dictionary<string, InferenceSession> CreateSessions(Dictionary<string, string> modelPaths)
@@ -100,25 +92,19 @@ public sealed class OnnxSessionManager : IDisposable
         return sessions;
     }
 
-    /// <summary>
-    /// Gets information about available execution providers.
-    /// </summary>
+    /// <summary>Gets information about available execution providers.</summary>
     public static string[] GetAvailableProviders()
     {
         return [.. OrtEnv.Instance().GetAvailableProviders()];
     }
 
-    /// <summary>
-    /// Checks if a specific execution provider is available.
-    /// </summary>
+    /// <summary>Checks if a specific execution provider is available.</summary>
     public static bool IsProviderAvailable(string providerName)
     {
         return OrtEnv.Instance().GetAvailableProviders().Contains(providerName);
     }
 
-    /// <summary>
-    /// Gets model metadata from an inference session.
-    /// </summary>
+    /// <summary>Gets model metadata from an inference session.</summary>
     public static ModelMetadataInfo GetModelMetadata(InferenceSession session)
     {
         var metadata = session.ModelMetadata;
@@ -133,24 +119,22 @@ public sealed class OnnxSessionManager : IDisposable
         };
     }
 
-    /// <summary>
-    /// Model metadata information.
-    /// </summary>
+    /// <summary>Model metadata information.</summary>
     public class ModelMetadataInfo
     {
         /// <summary>Name of the tool that produced the model.</summary>
         public string ProducerName { get; init; } = string.Empty;
+
         public long Version { get; init; }
         public string Description { get; init; } = string.Empty;
         public string[] InputNames { get; init; } = [];
         public string[] OutputNames { get; init; } = [];
+
         /// <summary>Custom metadata entries stored in the model.</summary>
         public IDictionary<string, string> CustomMetadata { get; init; } = new Dictionary<string, string>();
     }
 
-    /// <summary>
-    /// Disposes all managed sessions and resources.
-    /// </summary>
+    /// <summary>Disposes all managed sessions and resources.</summary>
     public void Dispose()
     {
         if (!_disposed)

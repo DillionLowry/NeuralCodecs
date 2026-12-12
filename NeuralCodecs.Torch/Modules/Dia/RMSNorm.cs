@@ -51,14 +51,11 @@ public class RMSNorm : Module<Tensor, Tensor>
     }
 
     /// <summary>
-    /// Normalizes the input tensor along the last dimension using Root Mean Square (RMS) normalization.
+    /// Root Mean Square (RMS) normalization along the last dimension, with an epsilon for numerical
+    /// stability. With element-wise affine enabled, the result is scaled by <c>weight</c>.
     /// </summary>
-    /// <remarks>RMS normalization is performed by dividing the input tensor by the square root of the mean of its
-    /// squared values  along the last dimension, with a small epsilon added for numerical stability. If element-wise affine
-    /// transformation  is enabled, the normalized values are scaled by the <c>weight</c> parameter.</remarks>
-    /// <param name="input">The input tensor to be normalized. Must be a non-null tensor.</param>
-    /// <returns>A tensor with the same shape as the input, where the values are normalized along the last dimension. If element-wise
-    /// affine transformation is enabled, the result is scaled by the <c>weight</c> parameter.</returns>
+    /// <param name="input">Tensor to normalize.</param>
+    /// <returns>The normalized tensor, with the input's shape.</returns>
     public override Tensor forward(Tensor input)
     {
         using var scope = NewDisposeScope();

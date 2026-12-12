@@ -1,6 +1,11 @@
 using static TorchSharp.torch;
 
-namespace NeuralCodecs.Torch.AudioTools
+namespace NeuralCodecs.Torch.AudioTools;
+
+/// <summary>
+/// Audio effects such as reverb, delay, modulation and dynamics for tensors and AudioSignals.
+/// </summary>
+public static partial class AudioEffects
 {
     /// <summary>
     /// Provides a collection of audio processing effects for tensor and AudioSignal manipulation.

@@ -4,51 +4,32 @@ using System.Runtime.CompilerServices;
 
 namespace NeuralCodecs.Onnx.Audio
 {
-    /// <summary>
-    /// Mel spectrogram computation using Short-Time Fourier Transform and mel-scale filterbank.
-    /// Uses caching for FFT twiddle factors and mel filterbank to minimize per-call allocations.
-    /// Output is written directly in [T, numMels] row-major layout.
-    /// </summary>
+    /// <summary>Mel spectrogram from a Short-Time Fourier Transform and mel filterbank. FFT twiddle factors
+    /// and the filterbank are cached to reduce allocations. Output is row-major [T, numMels].</summary>
     internal class MelSpectrogram
     {
-        /// <summary>
-        /// Configuration parameters for mel spectrogram computation.
-        /// </summary>
+        /// <summary>Configuration parameters for mel spectrogram computation.</summary>
         internal class Config
         {
-            /// <summary>
-            /// Sample rate in Hz. Default: 24000.
-            /// </summary>
+            /// <summary>Sample rate in Hz. Default: 24000.</summary>
             public int SampleRate { get; set; } = 24000;
 
-            /// <summary>
-            /// FFT window size. Default: 1024.
-            /// </summary>
+            /// <summary>FFT window size. Default: 1024.</summary>
             public int NFft { get; set; } = 1024;
 
-            /// <summary>
-            /// Hop length between frames. Default: 256.
-            /// </summary>
+            /// <summary>Hop length between frames. Default: 256.</summary>
             public int HopLength { get; set; } = 256;
 
-            /// <summary>
-            /// Window length. Default: 1024.
-            /// </summary>
+            /// <summary>Window length. Default: 1024.</summary>
             public int WinLength { get; set; } = 1024;
 
-            /// <summary>
-            /// Number of mel frequency bins. Default: 128.
-            /// </summary>
+            /// <summary>Number of mel frequency bins. Default: 128.</summary>
             public int NumMels { get; set; } = 128;
 
-            /// <summary>
-            /// Minimum frequency in Hz. Default: 0.
-            /// </summary>
+            /// <summary>Minimum frequency in Hz. Default: 0.</summary>
             public float Fmin { get; set; } = 0.0f;
 
-            /// <summary>
-            /// Maximum frequency in Hz. Default: 12000.
-            /// </summary>
+            /// <summary>Maximum frequency in Hz. Default: 12000.</summary>
             public float Fmax { get; set; } = 12000.0f;
         }
 
@@ -78,11 +59,8 @@ namespace NeuralCodecs.Onnx.Audio
             }
         }
 
-        /// <summary>
-        /// Computes the mel spectrogram and writes [T, numMels] directly to <paramref name="dest"/>
-        /// (row-major). The layout matches the [1, T, numMels] ORT tensor expected by
-        /// <c>ComputeMelOrt</c>. Returns the number of frames written.
-        /// </summary>
+        /// <summary>Writes the [T, numMels] mel spectrogram to <paramref name="dest"/> and returns
+        /// the frame count.</summary>
         public static int ComputeInto(float[] samples, Config config, Span<float> dest)
         {
             if (samples.Length == 0 || config.NFft == 0) return 0;
@@ -193,9 +171,8 @@ namespace NeuralCodecs.Onnx.Audio
                         BuildWindow(win, nFft));
                 });
 
-        // Reads signal[i] with reflect padding (edge sample not repeated) without allocating a
-        // padded copy. Reflection is periodic with period 2*(len-1), so indices more than one
-        // signal length outside the signal (pad > len - 1) still land inside it.
+        // Reads signal[i] with reflect padding (edge sample not repeated) without a padded copy.
+        // Reflection repeats every 2*(len-1), so any index lands inside the signal.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static float ReadPadded(float[] signal, int i)
         {

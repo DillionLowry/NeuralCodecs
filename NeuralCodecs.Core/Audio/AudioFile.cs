@@ -4,31 +4,28 @@ using System.Text;
 
 namespace NeuralCodecs.Core.Audio;
 
-/// <summary>
-/// Sample encoding of a written WAV file.
-/// </summary>
+/// <summary>Sample encoding of a written WAV file.</summary>
 public enum WavSampleFormat
 {
-    /// <summary>
-    /// 16-bit signed PCM. Samples are clamped to [-1, 1].
-    /// </summary>
+    /// <summary>16-bit signed PCM. Samples are clamped to [-1, 1].</summary>
     Pcm16,
 
-    /// <summary>
-    /// 32-bit IEEE float, written without clamping.
-    /// </summary>
+    /// <summary>32-bit IEEE float, written without clamping.</summary>
     Float32
 }
 
 /// <summary>Reads and writes audio files for the models in this library.</summary>
-/// <remarks>The WAV reader and writer are self-contained and behave the same on every platform. <see cref="Load"/> uses NAudio, so it also reads the compressed formats NAudio supports on the current platform.</remarks>
+/// <remarks>The WAV reader and writer are self-contained and behave the same on every platform.
+/// <see cref="Load"/> uses NAudio, so it also reads the compressed formats NAudio supports on the
+/// current platform.</remarks>
 public static class AudioFile
 {
     private const ushort FormatPcm = 1;
     private const ushort FormatIeeeFloat = 3;
     private const ushort FormatExtensible = 0xFFFE;
 
-    /// <summary>Reads a WAV file. Supports 8, 16, 24 and 32-bit PCM and 32-bit float, including WAVE_FORMAT_EXTENSIBLE headers.</summary>
+    /// <summary>Reads a WAV file. Supports 8, 16, 24 and 32-bit PCM and 32-bit float, including
+    /// WAVE_FORMAT_EXTENSIBLE headers.</summary>
     /// <param name="path">Path to the WAV file</param>
     /// <returns>Interleaved samples in [-1, 1], the sample rate, and the channel count</returns>
     /// <exception cref="InvalidDataException">The file is not a readable WAV file</exception>
@@ -88,9 +85,7 @@ public static class AudioFile
         return (samples, sampleRate, channels);
     }
 
-    /// <summary>
-    /// Reads a WAV file as mono. Multichannel audio is averaged across channels.
-    /// </summary>
+    /// <summary>Reads a WAV file as mono. Multichannel audio is averaged across channels.</summary>
     /// <param name="path">Path to the WAV file.</param>
     /// <returns>Mono samples in [-1, 1] and the sample rate.</returns>
     public static (float[] Samples, int SampleRate) ReadWavMono(string path)
@@ -111,7 +106,8 @@ public static class AudioFile
         return (mono, sampleRate);
     }
 
-    /// <summary>Reads a WAV file as mono and resamples it with <see cref="AudioResampler.Resample(float[], int, int)"/>.</summary>
+    /// <summary>Reads a WAV file as mono and resamples it with <see
+    /// cref="AudioResampler.Resample(float[], int, int)"/>.</summary>
     /// <param name="path">Path to the WAV file</param>
     /// <param name="targetSampleRate">Output sample rate in Hz</param>
     /// <returns>Mono samples at <paramref name="targetSampleRate"/></returns>
@@ -175,7 +171,9 @@ public static class AudioFile
         File.WriteAllBytes(path, buffer);
     }
 
-    /// <summary>Loads any audio file NAudio can read on this platform as mono at <paramref name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with <see cref="AudioResampler.Resample(float[], int, int)"/>.</summary>
+    /// <summary>Loads any audio file NAudio can read on this platform as mono at <paramref
+    /// name="targetSampleRate"/>. Channels are averaged, then the audio is resampled with <see
+    /// cref="AudioResampler.Resample(float[], int, int)"/>.</summary>
     /// <param name="path">Path to the audio file</param>
     /// <param name="targetSampleRate">Output sample rate in Hz</param>
     /// <returns>Mono samples at <paramref name="targetSampleRate"/></returns>
@@ -237,10 +235,12 @@ public static class AudioFile
                 for (var i = 0; i < samples.Length; i++)
                     samples[i] = (data[i] - 128) / 128f;
                 break;
+
             case 16:
                 for (var i = 0; i < samples.Length; i++)
                     samples[i] = BinaryPrimitives.ReadInt16LittleEndian(data[(i * 2)..]) / 32768f;
                 break;
+
             case 24:
                 for (var i = 0; i < samples.Length; i++)
                 {
@@ -248,6 +248,7 @@ public static class AudioFile
                     samples[i] = ((data[o] << 8 | data[o + 1] << 16 | data[o + 2] << 24) >> 8) / 8388608f;
                 }
                 break;
+
             default:
                 for (var i = 0; i < samples.Length; i++)
                     samples[i] = BinaryPrimitives.ReadInt32LittleEndian(data[(i * 4)..]) / 2147483648f;
@@ -255,9 +256,7 @@ public static class AudioFile
         }
     }
 
-    /// <summary>
-    /// Averages all channels into one, for any channel count.
-    /// </summary>
+    /// <summary>Averages all channels into one, for any channel count.</summary>
     private sealed class DownmixSampleProvider : ISampleProvider
     {
         private readonly ISampleProvider _source;

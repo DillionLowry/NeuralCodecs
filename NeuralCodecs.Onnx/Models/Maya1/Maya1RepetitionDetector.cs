@@ -1,8 +1,6 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Detects a repetition loop: the last 14 tokens are the same 7 tokens (one SNAC frame) twice.
-/// </summary>
+/// <summary>Detects a repetition loop: the last 14 tokens are the same 7 tokens (one SNAC frame) twice.</summary>
 internal sealed class Maya1RepetitionDetector
 {
     public const int FrameTokens = 7;
@@ -12,9 +10,7 @@ internal sealed class Maya1RepetitionDetector
     private int _next;
     private int _count;
 
-    /// <summary>
-    /// The tokens up to the first repeated frame, without the repeat.
-    /// </summary>
+    /// <summary>The tokens up to the first repeated frame, without the repeat.</summary>
     public static long[] CutAtRepeat(long[] tokens)
     {
         var detector = new Maya1RepetitionDetector();
@@ -26,9 +22,7 @@ internal sealed class Maya1RepetitionDetector
         return tokens;
     }
 
-    /// <summary>
-    /// Adds a generated token. Returns true when it completes a repeated frame.
-    /// </summary>
+    /// <summary>Adds a generated token. Returns true when it completes a repeated frame.</summary>
     public bool Add(long token)
     {
         _window[_next] = token;

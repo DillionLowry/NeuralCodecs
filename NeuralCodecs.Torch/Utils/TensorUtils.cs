@@ -5,8 +5,7 @@ using static TorchSharp.torch;
 namespace NeuralCodecs.Torch.Utils;
 
 /// <summary>
-/// Provides utility methods for working with TorchSharp tensors and audio data conversions.
-/// Contains helper methods for tensor manipulation, validation, and audio processing operations.
+/// Tensor manipulation, validation and audio conversion helpers for TorchSharp.
 /// </summary>
 public static class TensorUtils
 {

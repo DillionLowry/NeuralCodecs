@@ -7,18 +7,14 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Counts tokens and occurrences of special tokens in a sequence.
-/// </summary>
+/// <summary>Counts tokens and occurrences of special tokens in a sequence.</summary>
 internal readonly struct TokenInfo
 {
     public int TotalTokens { get; init; }
     public Dictionary<string, int> SpecialTokenCounts { get; init; }
 }
 
-/// <summary>
-/// Loads the vocabulary of a Parakeet CTC export and decodes its token ids.
-/// </summary>
+/// <summary>Loads the vocabulary of a Parakeet CTC export and decodes its token ids.</summary>
 internal sealed partial class ParakeetCtcTokenizer : IDisposable
 {
     public const string UnkToken = "<unk>";
@@ -41,16 +37,12 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
 
     public int VocabSize => _vocab.Count;
 
-    /// <summary>
-    /// Id of the CTC blank: the id of the tokenizer's padding token.
-    /// </summary>
+    /// <summary>Id of the CTC blank: the id of the tokenizer's padding token.</summary>
     public int BlankTokenId { get; }
 
     public int UnknownTokenId => UnkTokenId;
 
-    /// <summary>
-    /// Initializes the tokenizer from a tokenizer.json file.
-    /// </summary>
+    /// <summary>Initializes the tokenizer from a tokenizer.json file.</summary>
     /// <param name="tokenizerJsonPath">Path to the tokenizer.json file.</param>
     public ParakeetCtcTokenizer(string tokenizerJsonPath)
     {
@@ -123,9 +115,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Decodes token IDs from a span to text.
-    /// </summary>
+    /// <summary>Decodes token IDs from a span to text.</summary>
     public string Decode(ReadOnlySpan<int> tokenIds, bool skipSpecialTokens = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -177,9 +167,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         return Decode(tokenIds.AsSpan(), skipSpecialTokens);
     }
 
-    /// <summary>
-    /// Decodes a sequence of logits with greedy CTC argmax.
-    /// </summary>
+    /// <summary>Decodes a sequence of logits with greedy CTC argmax.</summary>
     /// <param name="logits">Logits tensor [time_steps, vocab_size]</param>
     /// <returns>Decoded text</returns>
     public string DecodeCtc(float[,] logits)
@@ -234,9 +222,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Decodes multiple CTC sequences.
-    /// </summary>
+    /// <summary>Decodes multiple CTC sequences.</summary>
     /// <param name="logitsBatch">Array of logits tensors</param>
     /// <returns>Array of decoded texts</returns>
     public string[] DecodeCtcBatch(float[][,] logitsBatch)
@@ -252,18 +238,14 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         return results;
     }
 
-    /// <summary>
-    /// Applies CTC decoding rules to a path of token IDs.
-    /// </summary>
+    /// <summary>Applies CTC decoding rules to a path of token IDs.</summary>
     public string DecodeCtcPath(int[] path)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return DecodeCtcPath(path.AsSpan());
     }
 
-    /// <summary>
-    /// Applies CTC decoding rules to a path of token IDs using spans.
-    /// </summary>
+    /// <summary>Applies CTC decoding rules to a path of token IDs using spans.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public string DecodeCtcPath(ReadOnlySpan<int> path)
     {
@@ -296,9 +278,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         }
     }
 
-    /// <summary>
-    /// Reports the token count and occurrences of special tokens.
-    /// </summary>
+    /// <summary>Reports the token count and occurrences of special tokens.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TokenInfo GetTokenInfo(int[] tokenIds)
     {
@@ -306,9 +286,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         return GetTokenInfo(tokenIds.AsSpan());
     }
 
-    /// <summary>
-    /// Reports token count and special-token occurrences using a span.
-    /// </summary>
+    /// <summary>Reports token count and special-token occurrences using a span.</summary>
     public TokenInfo GetTokenInfo(ReadOnlySpan<int> tokenIds)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -331,9 +309,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         };
     }
 
-    /// <summary>
-    /// Reports whether a token ID exists in the vocabulary.
-    /// </summary>
+    /// <summary>Reports whether a token ID exists in the vocabulary.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsValidTokenId(int tokenId)
     {
@@ -341,9 +317,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         return _reverseVocab.ContainsKey(tokenId);
     }
 
-    /// <summary>
-    /// Gets the token string for an ID, or null if the ID is not in the vocabulary.
-    /// </summary>
+    /// <summary>Gets the token string for an ID, or null if the ID is not in the vocabulary.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public string? GetTokenString(int tokenId)
     {
@@ -351,9 +325,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         return _reverseVocab.GetValueOrDefault(tokenId);
     }
 
-    /// <summary>
-    /// Gets the token ID for a string, or null if the string is not in the vocabulary.
-    /// </summary>
+    /// <summary>Gets the token ID for a string, or null if the string is not in the vocabulary.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int? GetTokenId(string token)
     {
@@ -361,9 +333,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
         return _vocab.TryGetValue(token, out var id) ? id : null;
     }
 
-    /// <summary>
-    /// Creates a character-level vocabulary for testing when tokenizer.json is unavailable.
-    /// </summary>
+    /// <summary>Creates a character-level vocabulary for testing when tokenizer.json is unavailable.</summary>
     public static ParakeetCtcTokenizer CreateTestTokenizer()
     {
         const string chars = "abcdefghijklmnopqrstuvwxyz0123456789.,!?-' ";
@@ -421,9 +391,7 @@ internal sealed partial class ParakeetCtcTokenizer : IDisposable
 
     private bool _disposed;
 
-    /// <summary>
-    /// Marks the tokenizer as disposed. The tokenizer has no unmanaged resources.
-    /// </summary>
+    /// <summary>Marks the tokenizer as disposed. The tokenizer has no unmanaged resources.</summary>
     public void Dispose()
     {
         _disposed = true;

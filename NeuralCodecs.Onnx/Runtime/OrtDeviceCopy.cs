@@ -5,7 +5,8 @@ using System.Runtime.InteropServices;
 namespace NeuralCodecs.Onnx.Runtime;
 
 /// <summary>Copies tensors between host and CUDA memory with <see cref="OrtEnv.CopyTensors"/>.</summary>
-/// <remarks><see cref="OrtEnv.CopyTensors"/> needs the CUDA provider library registered with the environment, which <see cref="IsAvailable"/> does once per process. Registering it does not affect sessions that add the CUDA provider through session options.</remarks>
+/// <remarks>Needs the CUDA provider library registered with the environment, which <see
+/// cref="IsAvailable"/> does once. Sessions are not affected.</remarks>
 internal static class OrtDeviceCopy
 {
     private const string RegistrationName = "NeuralCodecs.CudaDataTransfer";

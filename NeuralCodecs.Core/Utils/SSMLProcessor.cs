@@ -5,17 +5,13 @@ using System.Xml.Linq;
 
 namespace NeuralCodecs.Core.Utils
 {
-    /// <summary>
-    /// Handles SSML (Speech Synthesis Markup Language) parsing and processing.
-    /// </summary>
+    /// <summary>Handles SSML (Speech Synthesis Markup Language) parsing and processing.</summary>
     public class SSMLProcessor
     {
         private static readonly Regex SsmlPattern = new Regex(@"<\s*speak[^>]*>.*?<\s*/\s*speak\s*>",
             RegexOptions.Singleline | RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        /// <summary>
-        /// Checks whether a string contains SSML markup.
-        /// </summary>
+        /// <summary>Checks whether a string contains SSML markup.</summary>
         /// <param name="text">Text to check</param>
         /// <returns>True if SSML markup is present</returns>
         public bool IsSSML(string text)
@@ -26,9 +22,7 @@ namespace NeuralCodecs.Core.Utils
             return SsmlPattern.IsMatch(text);
         }
 
-        /// <summary>
-        /// Parses SSML and returns plain text with speech parameters.
-        /// </summary>
+        /// <summary>Parses SSML and returns plain text with speech parameters.</summary>
         /// <param name="ssmlText">SSML text to parse</param>
         /// <returns>Plain text and the list of speech parameters</returns>
         public (string plainText, List<SpeechParameter> parameters) ParseSSML(string ssmlText)
@@ -64,9 +58,7 @@ namespace NeuralCodecs.Core.Utils
             return (plainText, parameters);
         }
 
-        /// <summary>
-        /// Extracts global settings from the speak element.
-        /// </summary>
+        /// <summary>Extracts global settings from the speak element.</summary>
         /// <param name="speakElement">The speak XML element</param>
         /// <param name="parameters">Speech parameter list</param>
         private void ExtractGlobalSettings(XElement speakElement, List<SpeechParameter> parameters)
@@ -84,9 +76,7 @@ namespace NeuralCodecs.Core.Utils
             }
         }
 
-        /// <summary>
-        /// Extracts plain text and speech parameters from an XML element and its children.
-        /// </summary>
+        /// <summary>Extracts plain text and speech parameters from an XML element and its children.</summary>
         /// <param name="element">XML element to process</param>
         /// <param name="currentPosition">Current character position in the output text</param>
         /// <param name="parameters">Speech parameter list to populate</param>
@@ -243,9 +233,7 @@ namespace NeuralCodecs.Core.Utils
             return plainText.ToString();
         }
 
-        /// <summary>
-        /// Gets the visible pause text for a break strength and time.
-        /// </summary>
+        /// <summary>Gets the visible pause text for a break strength and time.</summary>
         /// <param name="strength">Break strength</param>
         /// <param name="time">Break time</param>
         /// <returns>Visible pause marker</returns>
@@ -268,9 +256,7 @@ namespace NeuralCodecs.Core.Utils
             };
         }
 
-        /// <summary>
-        /// Parses break duration from strength and time attributes.
-        /// </summary>
+        /// <summary>Parses break duration from strength and time attributes.</summary>
         /// <param name="strength">Break strength</param>
         /// <param name="time">Break time</param>
         /// <returns>Pause duration in milliseconds</returns>
@@ -308,9 +294,7 @@ namespace NeuralCodecs.Core.Utils
             };
         }
 
-        /// <summary>
-        /// Transforms text according to say-as rules.
-        /// </summary>
+        /// <summary>Transforms text according to say-as rules.</summary>
         /// <param name="text">Input text</param>
         /// <param name="interpretAs">How to interpret the text</param>
         /// <param name="format">Optional format specifier</param>
@@ -387,9 +371,7 @@ namespace NeuralCodecs.Core.Utils
         }
     }
 
-    /// <summary>
-    /// Types of speech parameters extracted from SSML.
-    /// </summary>
+    /// <summary>Types of speech parameters extracted from SSML.</summary>
     public enum ParameterType
     {
         Pause,
@@ -400,34 +382,22 @@ namespace NeuralCodecs.Core.Utils
         Language
     }
 
-    /// <summary>
-    /// Represents a speech parameter extracted from SSML processing.
-    /// </summary>
+    /// <summary>Represents a speech parameter extracted from SSML processing.</summary>
     public class SpeechParameter
     {
-        /// <summary>
-        /// Type of the speech parameter
-        /// </summary>
+        /// <summary>Type of the speech parameter</summary>
         public ParameterType Type { get; }
 
-        /// <summary>
-        /// Value of the speech parameter
-        /// </summary>
+        /// <summary>Value of the speech parameter</summary>
         public string Value { get; }
 
-        /// <summary>
-        /// Start position in the plain text
-        /// </summary>
+        /// <summary>Start position in the plain text</summary>
         public int StartPosition { get; }
 
-        /// <summary>
-        /// End position in the plain text
-        /// </summary>
+        /// <summary>End position in the plain text</summary>
         public int EndPosition { get; }
 
-        /// <summary>
-        /// Creates a speech parameter.
-        /// </summary>
+        /// <summary>Creates a speech parameter.</summary>
         /// <param name="type">Parameter type</param>
         /// <param name="value">Parameter value</param>
         /// <param name="startPosition">Start position in the text</param>

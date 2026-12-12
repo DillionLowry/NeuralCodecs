@@ -16,8 +16,8 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Models;
 
 /// <summary>
-/// Neural audio codec implementation combining SEANet architecture with residual vector quantization.
-/// Provides high-quality audio compression with configurable bandwidth and streaming capabilities.
+/// Neural audio codec with a SEANet architecture and residual vector quantization, with configurable
+/// bandwidth and streaming.
 /// </summary>
 public class Encodec : Module<Tensor, Tensor>, INeuralCodec<List<EncodedFrame>>, IWeightLoadable
 {

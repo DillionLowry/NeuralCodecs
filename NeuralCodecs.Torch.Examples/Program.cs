@@ -198,7 +198,322 @@ namespace NeuralCodecs.Torch.Examples
             AnsiConsole.MarkupLine("[blue]Exiting...[/]");
         }
 
-        public static async Task CompressDecompress(Encodec model, string inputPath, string addToFilenames = "", EncodecConfig? config = null)
+        /// <summary>
+        /// Tests all combinations of codec models and sample rates on a given input file.
+        /// Generates spectrograms for comparison and saves the processed audio files.
+        /// </summary>
+        /// <param name="inputFilePath">Path to the input WAV file to test</param>
+        /// <param name="outputDirectory">Directory to save output files (will be created if it doesn't exist)</param>
+        /// <param name="generateSpectrograms">Whether to generate comparison spectrograms</param>
+        /// <returns>A task for the operation</returns>
+        public static async Task TestAllModelCombinations(string inputFilePath, string outputDirectory = "model_test_results", bool generateSpectrograms = true)
+        {
+            if (!File.Exists(inputFilePath))
+            {
+                throw new FileNotFoundException($"Input file not found: {inputFilePath}");
+            }
+
+            // Create output directory if it doesn't exist
+            Directory.CreateDirectory(outputDirectory);
+
+            // Define all codec and sample rate combinations to test
+            var combinations = new List<(string Codec, string SampleRate, IModelConfig Config, string ModelPath)>
+    {
+        // SNAC models
+        //("SNAC", "24khz", SNACConfig.SNAC24kHz, "hubertsiuzdak/snac_24khz"),
+        //("SNAC", "32khz", SNACConfig.SNAC32kHz, "hubertsiuzdak/snac_32khz"),
+        //("SNAC", "44.1khz", SNACConfig.SNAC44kHz, "hubertsiuzdak/snac_44khz"),
+
+        // DAC models
+        ("DAC", "16khz", DACConfig.DAC16kHz, "descript/dac_16khz"),
+        ("DAC", "24khz", DACConfig.DAC24kHz, "descript/dac_24khz"),
+        ("DAC", "44.1khz", DACConfig.DAC44kHz, "descript/dac_44khz"),
+        ("DAC", "44.1khz-16kbps", DACConfig.DAC44kHz_16kbps, @"https://github.com/descriptinc/descript-audio-codec/"),
+
+        //// Encodec models
+        //("Encodec", "24khz", EncodecConfig.Encodec24Khz, "facebook/encodec_24khz"),
+        //("Encodec", "48khz", EncodecConfig.Encodec48Khz, "facebook/encodec_48khz")
+    };
+
+            // Create a summary file
+            string summaryFilePath = Path.Combine(outputDirectory, "test_results_summary.txt");
+            using var summaryWriter = new StreamWriter(summaryFilePath, false);
+            summaryWriter.WriteLine($"Model Test Results - {DateTime.Now}");
+            summaryWriter.WriteLine($"Input file: {Path.GetFileName(inputFilePath)}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"{"Codec",-10} {"Sample Rate",-12} {"Status",-10} {"Duration (ms)",-15} {"Notes",-30}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+
+            // Process each combination
+            foreach (var (codec, sampleRate, config, modelPath) in combinations)
+            {
+                string outputFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_output.wav");
+                string spectrogramFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_spectrogram.png");
+
+                AnsiConsole.MarkupLine($"Testing [blue]{codec}[/] at [green]{sampleRate}[/]...");
+
+                Stopwatch stopwatch = new Stopwatch();
+                string status = "Success";
+                string notes = "";
+
+                try
+                {
+                    stopwatch.Start();
+
+                    await AnsiConsole.Status()
+                        .StartAsync($"Processing {codec} {sampleRate}...", async ctx =>
+                        {
+                            if (codec == "SNAC")
+                            {
+                                await SNACEncodeDecode(modelPath, inputFilePath, outputFilename, (SNACConfig)config, ctx);
+                            }
+                            else if (codec == "DAC")
+                            {
+                                await DACEncodeDecode(modelPath, inputFilePath, outputFilename, (DACConfig)config, ctx: ctx);
+                            }
+                            else // Encodec
+                            {
+                                await EncodecEncodeDecode(modelPath, inputFilePath, outputFilename, (EncodecConfig)config, ctx);
+                            }
+                        });
+
+                    stopwatch.Stop();
+
+                    // Generate spectrogram if requested
+                    if (generateSpectrograms && File.Exists(outputFilename))
+                    {
+                        AudioVisualizer.CompareAudioSpectrograms(inputFilePath, outputFilename, config.SampleRate, spectrogramFilename);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    status = "Failed";
+                    notes = ex.Message;
+                    stopwatch.Stop();
+                    string errorMessage = ex.Message.Length > 100 ? ex.Message.Substring(0, 100) : ex.Message;
+
+                    AnsiConsole.MarkupLine($"[red]Error processing {codec} {sampleRate}: {errorMessage}[/]");
+                }
+
+                // Log results to summary
+                summaryWriter.WriteLine($"{codec,-10} {sampleRate,-12} {status,-10} {stopwatch.ElapsedMilliseconds,-15} {notes,-30}");
+
+                // Force garbage collection between models
+                GC.Collect();
+                await Task.Delay(500); // Small delay to ensure resources are released
+            }
+
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"Test completed at: {DateTime.Now}");
+
+            AnsiConsole.MarkupLine($"[green]Testing completed! Results saved to:[/] {outputDirectory}");
+            AnsiConsole.MarkupLine($"[green]Summary report:[/] {summaryFilePath}");
+        }
+
+        /// <summary>
+        /// Tests all combinations of codec models and sample rates with appropriate input files.
+        /// Generates spectrograms for comparison and saves the processed audio files.
+        /// </summary>
+        /// <param name="inputDirectory">Directory containing input WAV files (optional)</param>
+        /// <param name="outputDirectory">Directory to save output files (will be created if it doesn't exist)</param>
+        /// <param name="generateSpectrograms">Whether to generate comparison spectrograms</param>
+        /// <returns>A task for the operation</returns>
+        public static async Task TestAllModelCombinationsDifferentAudio(string inputDirectory = "test_audio", string outputDirectory = "model_test_results", bool generateSpectrograms = true)
+        {
+            // Create directories if they don't exist
+            Directory.CreateDirectory(inputDirectory);
+            Directory.CreateDirectory(outputDirectory);
+
+            // Define test combinations with matching test file requirements
+            var combinations = new List<(string Codec, string SampleRate, IModelConfig Config, string ModelPath, string InputFileName)>
+    {
+        // SNAC models
+        ("SNAC", "24khz", SNACConfig.SNAC24kHz, "hubertsiuzdak/snac_24khz", "test_24khz.wav"),
+        ("SNAC", "32khz", SNACConfig.SNAC32kHz, "hubertsiuzdak/snac_32khz", "test_32khz.wav"),
+        ("SNAC", "44.1khz", SNACConfig.SNAC44kHz, "hubertsiuzdak/snac_44khz", "test_44khz.wav"),
+
+        // DAC models
+        ("DAC", "16khz", DACConfig.DAC16kHz, "descript/dac_16khz", "test_16khz.wav"),
+        ("DAC", "24khz", DACConfig.DAC24kHz, "descript/dac_24khz", "test_24khz.wav"),
+        ("DAC", "44.1khz", DACConfig.DAC44kHz, "descript/dac_44khz", "test_44khz.wav"),
+        ("DAC", "44.1khz-16kbps", DACConfig.DAC44kHz_16kbps, @"https://github.com/descriptinc/descript-audio-codec/", "test_44khz.wav"),
+
+        // Encodec models
+        ("Encodec", "24khz", EncodecConfig.Encodec24Khz, "facebook/encodec_24khz", "test_24khz.wav"),
+        ("Encodec", "48khz", EncodecConfig.Encodec48Khz, "facebook/encodec_48khz", "test_48khz.wav")
+    };
+
+            // Check for missing test files
+            var missingFiles = combinations
+                .Select(c => Path.Combine(inputDirectory, c.InputFileName))
+                .Where(path => !File.Exists(path))
+                .ToList();
+
+            if (missingFiles.Any())
+            {
+                AnsiConsole.MarkupLine("[yellow]Warning: The following test audio files are missing:[/]");
+                foreach (var file in missingFiles)
+                {
+                    AnsiConsole.MarkupLine($"  [yellow]- {file}[/]");
+                }
+                return;
+                //if (!AnsiConsole.Confirm("Some required test files are missing. Do you want to generate sample files?", false))
+                //{
+                //    AnsiConsole.MarkupLine("[red]Test aborted. Please provide the required test audio files.[/]");
+                //    return;
+                //}
+
+                //await GenerateSampleFiles(inputDirectory, combinations);
+            }
+
+            // Create a summary file
+            string summaryFilePath = Path.Combine(outputDirectory, "test_results_summary.txt");
+            using var summaryWriter = new StreamWriter(summaryFilePath, false);
+            summaryWriter.WriteLine($"Model Test Results - {DateTime.Now}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"{"Codec",-10} {"Sample Rate",-12} {"Status",-10} {"Duration (ms)",-15} {"Input File",-20} {"Notes",-30}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+
+            // Process each combination
+            foreach (var (codec, sampleRate, config, modelPath, inputFileName) in combinations)
+            {
+                string inputFilePath = Path.Combine(inputDirectory, inputFileName);
+                if (!File.Exists(inputFilePath))
+                {
+                    summaryWriter.WriteLine($"{codec,-10} {sampleRate,-12} {"Skipped",-10} {0,-15} {inputFileName,-20} {"Input file not found",-30}");
+                    continue;
+                }
+
+                string outputFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_output.wav");
+                string spectrogramFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_spectrogram.png");
+
+                AnsiConsole.MarkupLine($"Testing [blue]{codec}[/] at [green]{sampleRate}[/] with input file [yellow]{inputFileName}[/]...");
+
+                Stopwatch stopwatch = new Stopwatch();
+                string status = "Success";
+                string notes = "";
+
+                try
+                {
+                    stopwatch.Start();
+
+                    await AnsiConsole.Status()
+                        .StartAsync($"Processing {codec} {sampleRate}...", async ctx =>
+                        {
+                            if (codec == "SNAC")
+                            {
+                                await SNACEncodeDecode(modelPath, inputFilePath, outputFilename, (SNACConfig)config, ctx);
+                            }
+                            else if (codec == "DAC")
+                            {
+                                await DACEncodeDecode(modelPath, inputFilePath, outputFilename, (DACConfig)config, ctx: ctx);
+                            }
+                            else // Encodec
+                            {
+                                await EncodecEncodeDecode(modelPath, inputFilePath, outputFilename, (EncodecConfig)config, ctx);
+                            }
+                        });
+
+                    stopwatch.Stop();
+
+                    // Generate spectrogram if requested
+                    if (generateSpectrograms && File.Exists(outputFilename))
+                    {
+                        AudioVisualizer.CompareAudioSpectrograms(inputFilePath, outputFilename, config.SampleRate, spectrogramFilename);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    status = "Failed";
+                    notes = ex.Message;
+                    stopwatch.Stop();
+                    AnsiConsole.MarkupLine($"[red]Error processing {codec} {sampleRate}: {ex.Message}[/]");
+                }
+
+                // Log results to summary
+                summaryWriter.WriteLine($"{codec,-10} {sampleRate,-12} {status,-10} {stopwatch.ElapsedMilliseconds,-15} {inputFileName,-20} {notes,-30}");
+
+                // Force garbage collection between models
+                GC.Collect();
+                await Task.Delay(500); // Small delay to ensure resources are released
+            }
+
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"Test completed at: {DateTime.Now}");
+
+            AnsiConsole.MarkupLine($"[green]Testing completed! Results saved to:[/] {outputDirectory}");
+            AnsiConsole.MarkupLine($"[green]Summary report:[/] {summaryFilePath}");
+
+            // Open summary report
+            if (AnsiConsole.Confirm("Open the summary report?", true))
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = summaryFilePath,
+                        UseShellExecute = true
+                    };
+                    Process.Start(psi);
+                }
+                catch (Exception ex)
+                {
+                    AnsiConsole.MarkupLine($"[red]Failed to open summary report: {ex.Message}[/]");
+                }
+            }
+        }
+
+        private static async Task EncodeAllSpeech()
+        {
+            var sconfig = EncodecConfig.Encodec24Khz;
+            var inputPath = @"models\encodec_48khz\encodec_24khz_clean_speech_1_ground_truth.wav";
+            for (int i = 0; i < sconfig.TargetBandwidths.Length; i++)
+            {
+                sconfig.Bandwidth = sconfig.TargetBandwidths[i];
+                var outputPath = $"encodec_output_24khz_clean_speech_1_{sconfig.TargetBandwidths[i].ToString()}kbps.wav";
+                await EncodecEncodeDecode("models\\encodec_24khz\\pytorch_model.bin", inputPath, outputPath, sconfig);
+                AudioVisualizer.CompareAudioSpectrograms(inputPath, outputPath, sconfig.SampleRate, $"spectrogram_encodec_24khz_clean_speech_1_{sconfig.TargetBandwidths[i].ToString()}kbps.png");
+            }
+        }
+
+        private static async Task EncodeAllMusic(string addToFilenames = "")
+        {
+            var sconfig = EncodecConfig.Encodec48Khz;
+            var inputPath = @"models\encodec_48khz\encodec_48khz_music_ground_truth_1.wav";
+            for (int i = 0; i < sconfig.TargetBandwidths.Length; i++)
+            {
+                sconfig.Bandwidth = sconfig.TargetBandwidths[i];
+                var outputPath = $"encodec_output_48khz_music_2_{sconfig.TargetBandwidths[i].ToString()}kbps_{addToFilenames}.wav";
+                await EncodecEncodeDecode("models\\encodec_48khz\\pytorch_model.bin", inputPath, outputPath, sconfig);
+                AudioVisualizer.CompareAudioSpectrograms(inputPath, outputPath, sconfig.SampleRate, $"spectrogram_encodec_48khz_music_1_{sconfig.TargetBandwidths[i].ToString()}kbps_{addToFilenames}.png");
+            }
+        }
+
+        public static async Task CompressAllBandwidths(string inputPath, string addToFilenames = "", EncodecConfig? config = null)
+        {
+            config ??= EncodecConfig.Encodec48Khz;
+            var khz = $"{config.SampleRate / 1000}khz";
+            var modelPath = $"models\\encodec_{khz}\\pytorch_model.bin";
+            var model = await NeuralCodecs.CreateEncodecAsync(modelPath, config);
+            for (int i = 0; i < config.TargetBandwidths.Length; i++)
+            {
+                model.SetTargetBandwidth(config.TargetBandwidths[i]);
+                await Compress(model, inputPath, addToFilenames, config);
+            }
+        }
+
+        private static async Task Compress(string inputPath, string addToFilenames = "", EncodecConfig? config = null)
+        {
+            config ??= EncodecConfig.Encodec48Khz;
+            var khz = $"{config.SampleRate / 1000}khz";
+            var modelPath = $"models\\encodec_{khz}\\pytorch_model.bin";
+
+            var model = await NeuralCodecs.CreateEncodecAsync(modelPath, config);
+
+            await Compress(model, inputPath, addToFilenames, config);
+        }
+
+        public static async Task Compress(Encodec model, string inputPath, string addToFilenames = "", EncodecConfig? config = null)
         {
             config ??= EncodecConfig.Encodec48Khz;
             var khz = $"{config.SampleRate / 1000}khz";

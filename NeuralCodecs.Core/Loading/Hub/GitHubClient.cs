@@ -5,7 +5,8 @@ using System.Text.Json;
 namespace NeuralCodecs.Core.Loading;
 
 /// <summary>Lists and downloads the assets of one GitHub release.</summary>
-/// <remarks>Assets download through their public address, so releases of private repositories are not supported.</remarks>
+/// <remarks>Assets download through their public address, so releases of private repositories are
+/// not supported.</remarks>
 internal sealed class GitHubClient : HostClient
 {
     internal const string ApiEndpoint = "https://api.github.com";

@@ -1,11 +1,9 @@
-using System.Text.Json;
 using NeuralCodecs.Core.Exceptions;
+using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Config;
 
-/// <summary>
-/// Finds and reads the Hugging Face <c>config.json</c> that describes an exported model.
-/// </summary>
+/// <summary>Finds and reads the Hugging Face <c>config.json</c> that describes an exported model.</summary>
 internal static class ModelConfigFile
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -15,11 +13,9 @@ internal static class ModelConfigFile
         AllowTrailingCommas = true
     };
 
-    /// <summary>
-    /// Returns the first <paramref name="fileName"/> found next to <paramref name="modelPath"/> or in
-    /// its parent folder, which is where Hugging Face exports keep it (<c>onnx/model.onnx</c>
-    /// with <c>config.json</c> one level up). Returns null when there is none.
-    /// </summary>
+    /// <summary>Returns the first <paramref name="fileName"/> next to <paramref name="modelPath"/>
+    /// or in its parent folder, where Hugging Face exports keep it ( <c>onnx/model.onnx</c> with
+    /// <c>config.json</c> one level up). Returns null when there is none.</summary>
     public static string? Find(string modelPath, string fileName = "config.json")
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(modelPath));
@@ -33,9 +29,7 @@ internal static class ModelConfigFile
         return null;
     }
 
-    /// <summary>
-    /// Reads <paramref name="path"/> as <typeparamref name="T"/>. Unknown keys are ignored.
-    /// </summary>
+    /// <summary>Reads <paramref name="path"/> as <typeparamref name="T"/>. Unknown keys are ignored.</summary>
     /// <exception cref="ConfigurationException">The file cannot be read or parsed.</exception>
     public static T Read<T>(string path) where T : class
     {

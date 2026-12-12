@@ -1,14 +1,9 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace NeuralCodecs.Onnx.Runtime;
 
-/// <summary>
-/// Utilities for OrtIoBinding, GPU memory binding, and model chaining.
-/// </summary>
+/// <summary>Utilities for OrtIoBinding, GPU memory binding, and model chaining.</summary>
 internal static class IoBindingUtils
 {
     /// <summary>Creates and configures an OrtIoBinding with the given inputs and output allocations.</summary>
@@ -24,7 +19,7 @@ internal static class IoBindingUtils
         OrtMemoryInfo? memoryInfo = null)
     {
         var binding = session.CreateIoBinding();
-        
+
         try
         {
             foreach (var (name, value) in inputs)
@@ -51,7 +46,8 @@ internal static class IoBindingUtils
     /// <param name="session">Inference session</param>
     /// <param name="inputs">Named inputs, in any memory the session accepts</param>
     /// <param name="outputNames">Outputs to compute, in the order they are returned</param>
-    /// <param name="outputMemory">Memory for every output. Null uses each output's device as the session reports it, which is device memory for a CUDA session</param>
+    /// <param name="outputMemory">Memory for every output. Null uses each output's device as the
+    /// session reports it, which is device memory for a CUDA session</param>
     /// <returns>The outputs. The caller disposes them</returns>
     public static IDisposableReadOnlyCollection<OrtValue> Run(
         InferenceSession session,
@@ -109,7 +105,7 @@ internal static class IoBindingUtils
         Dictionary<string, OrtValue> outputs)
     {
         var binding = session.CreateIoBinding();
-        
+
         try
         {
             foreach (var (name, value) in inputs)
@@ -131,7 +127,8 @@ internal static class IoBindingUtils
         }
     }
 
-    /// <summary>Runs inference with IoBinding and extracts the output values. Synchronizes the device so GPU execution providers finish before the outputs are read.</summary>
+    /// <summary>Runs inference with IoBinding and extracts the output values. Synchronizes the
+    /// device so GPU execution providers finish before the outputs are read.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">Configured IoBinding</param>
     /// <param name="runOptions">Optional run options</param>
@@ -158,7 +155,8 @@ internal static class IoBindingUtils
         return binding.GetOutputValues();
     }
 
-    /// <summary>Extracts outputs from an IoBinding as a dictionary keyed by output name. The caller disposes the returned collection, which owns the OrtValues.</summary>
+    /// <summary>Extracts outputs from an IoBinding as a dictionary keyed by output name. The caller
+    /// disposes the returned collection, which owns the OrtValues.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">IoBinding after inference</param>
     /// <param name="outputCollection">Disposable output collection. The caller disposes it</param>
@@ -170,17 +168,18 @@ internal static class IoBindingUtils
     {
         var outputNames = session.OutputNames;
         outputCollection = binding.GetOutputValues();
-        
+
         var result = new Dictionary<string, OrtValue>();
         for (int i = 0; i < outputNames.Count && i < outputCollection.Count; i++)
         {
             result[outputNames[i]] = outputCollection[i];
         }
-        
+
         return result;
     }
 
-    /// <summary>Extracts outputs from an IoBinding as a dictionary keyed by output name. Copies the data, so the result stays valid after the binding is cleared or disposed.</summary>
+    /// <summary>Extracts outputs from an IoBinding as a dictionary keyed by output name. Copies the
+    /// data, so the result stays valid after the binding is cleared or disposed.</summary>
     /// <param name="session">Inference session</param>
     /// <param name="binding">IoBinding after inference</param>
     /// <returns>Dictionary of output names to copied arrays</returns>
@@ -190,7 +189,7 @@ internal static class IoBindingUtils
     {
         var outputNames = session.OutputNames;
         using var outputs = binding.GetOutputValues();
-        
+
         var result = new Dictionary<string, (TensorElementType, long[], Array)>();
         for (int i = 0; i < outputNames.Count && i < outputs.Count; i++)
         {
@@ -198,7 +197,7 @@ internal static class IoBindingUtils
             var typeAndShape = output.GetTensorTypeAndShape();
             var shape = typeAndShape.Shape;
             var elementType = typeAndShape.ElementDataType;
-            
+
             Array data = elementType switch
             {
                 TensorElementType.Float => output.GetTensorDataAsSpan<float>().ToArray(),
@@ -214,16 +213,14 @@ internal static class IoBindingUtils
                 TensorElementType.Bool => output.GetTensorDataAsSpan<bool>().ToArray(),
                 _ => throw new NotSupportedException($"Element type {elementType} not supported for copy")
             };
-            
+
             result[outputNames[i]] = (elementType, shape, data);
         }
-        
+
         return result;
     }
 
-    /// <summary>
-    /// Clears all input and output bindings to prepare for reuse.
-    /// </summary>
+    /// <summary>Clears all input and output bindings to prepare for reuse.</summary>
     /// <param name="binding">IoBinding to clear</param>
     public static void ClearBindings(OrtIoBinding binding)
     {
@@ -231,9 +228,7 @@ internal static class IoBindingUtils
         binding.ClearBoundOutputs();
     }
 
-    /// <summary>
-    /// Rebinds inputs on an existing IoBinding for efficient reuse.
-    /// </summary>
+    /// <summary>Rebinds the inputs of an existing IoBinding.</summary>
     /// <param name="binding">IoBinding to update</param>
     /// <param name="inputs">New input tensors</param>
     public static void RebindInputs(OrtIoBinding binding, Dictionary<string, OrtValue> inputs)
@@ -245,9 +240,7 @@ internal static class IoBindingUtils
         }
     }
 
-    /// <summary>
-    /// Rebinds outputs on an existing IoBinding for efficient reuse.
-    /// </summary>
+    /// <summary>Rebinds the outputs of an existing IoBinding.</summary>
     /// <param name="binding">IoBinding to update</param>
     /// <param name="outputs">New output tensors or memory allocations</param>
     public static void RebindOutputs(OrtIoBinding binding, Dictionary<string, OrtValue> outputs)
@@ -260,9 +253,7 @@ internal static class IoBindingUtils
     }
 }
 
-/// <summary>
-/// Reusable IoBinding wrapper that manages binding lifecycle and pre-allocated buffers.
-/// </summary>
+/// <summary>Reusable IoBinding wrapper that manages binding lifecycle and pre-allocated buffers.</summary>
 internal sealed class ReusableIoBinding : IDisposable
 {
     private readonly InferenceSession _session;
@@ -271,9 +262,7 @@ internal sealed class ReusableIoBinding : IDisposable
     private readonly Dictionary<string, OrtValue> _outputBuffers = [];
     private bool _disposed;
 
-    /// <summary>
-    /// Creates a reusable IoBinding for the specified session.
-    /// </summary>
+    /// <summary>Creates a reusable IoBinding for the specified session.</summary>
     /// <param name="session">Inference session</param>
     public ReusableIoBinding(InferenceSession session)
     {
@@ -370,9 +359,7 @@ internal sealed class ReusableIoBinding : IDisposable
         return ortValue.GetTensorDataAsSpan<T>();
     }
 
-    /// <summary>
-    /// Updates the IoBinding with current input/output buffers.
-    /// </summary>
+    /// <summary>Updates the IoBinding with current input/output buffers.</summary>
     public void UpdateBindings()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -398,10 +385,8 @@ internal sealed class ReusableIoBinding : IDisposable
         }
     }
 
-    /// <summary>
-    /// Runs inference with the current bindings.
-    /// Includes synchronization calls for proper GPU execution provider support.
-    /// </summary>
+    /// <summary>Runs inference with the current bindings. Includes synchronization calls for proper
+    /// GPU execution provider support.</summary>
     /// <param name="runOptions">Optional run options</param>
     public void Run(RunOptions? runOptions = null)
     {
@@ -427,9 +412,7 @@ internal sealed class ReusableIoBinding : IDisposable
         _binding.SynchronizeBoundOutputs();
     }
 
-    /// <summary>
-    /// Convenience method to update bindings and run inference in one call.
-    /// </summary>
+    /// <summary>Convenience method to update bindings and run inference in one call.</summary>
     /// <param name="runOptions">Optional run options</param>
     public void UpdateAndRun(RunOptions? runOptions = null)
     {
@@ -437,18 +420,14 @@ internal sealed class ReusableIoBinding : IDisposable
         Run(runOptions);
     }
 
-    /// <summary>
-    /// Gets statistics about allocated buffers.
-    /// </summary>
+    /// <summary>Gets statistics about allocated buffers.</summary>
     /// <returns>Number of input and output buffers</returns>
     public (int InputCount, int OutputCount) GetBufferStats()
     {
         return (_inputBuffers.Count, _outputBuffers.Count);
     }
 
-    /// <summary>
-    /// Releases the binding and the buffers it allocated.
-    /// </summary>
+    /// <summary>Releases the binding and the buffers it allocated.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -473,8 +452,11 @@ internal sealed class ReusableIoBinding : IDisposable
     }
 }
 
-/// <summary>Chains models by feeding the outputs of one model as inputs to the next, for pipelines such as encoder to decoder or ASR to TTS.</summary>
-/// <remarks>Each stage after the first receives the outputs of the previous stage whose names match its own input names. An output mapping adds or replaces inputs with outputs of any earlier stage. The chain owns the outputs of every stage except the last until the next <see cref="Run"/> or <see cref="Dispose"/>. The caller owns the collection that <see cref="Run"/> returns.</remarks>
+/// <summary>Chains models by feeding the outputs of one model as inputs to the next, for pipelines
+/// such as encoder to decoder or ASR to TTS.</summary>
+/// <remarks>Stages receive same-named outputs of the previous stage, and output mappings can feed
+/// them from any earlier stage. The chain owns intermediate outputs until the next <see
+/// cref="Run"/> or <see cref="Dispose"/>. The caller owns the result.</remarks>
 internal sealed class ModelChain : IDisposable
 {
     private readonly List<(InferenceSession session, string name)> _stages = [];
@@ -501,11 +483,13 @@ internal sealed class ModelChain : IDisposable
 
     /// <summary>Runs the chain with the given initial inputs.</summary>
     /// <param name="initialInputs">Inputs for the first stage</param>
-    /// <param name="outputMapping">Optional mapping of outputs of earlier stages to inputs of later stages. Format: ["stage1:output1->stage2:input1", "stage1:output2->stage3:input2"]</param>
+    /// <param name="outputMapping">Optional mapping of outputs of earlier stages to inputs of later
+    /// stages. Format: ["stage1:output1-&gt;stage2:input1", "stage1:output2-&gt;stage3:input2"]</param>
     /// <param name="runOptions">Optional run options. The chain does not dispose them</param>
     /// <returns>Outputs of the final stage. The caller disposes them</returns>
     /// <exception cref="InvalidOperationException">No stages were added</exception>
-    /// <exception cref="ArgumentException">A mapping is malformed, names an unknown stage, output or input, or reads from a stage that does not run before its target</exception>
+    /// <exception cref="ArgumentException">A mapping is malformed, names an unknown stage, output
+    /// or input, or reads from a stage that does not run before its target</exception>
     public IDisposableReadOnlyCollection<OrtValue> Run(
         Dictionary<string, OrtValue> initialInputs,
         string[]? outputMapping = null,
@@ -617,7 +601,8 @@ internal sealed class ModelChain : IDisposable
         return mappings;
     }
 
-    /// <summary>Gets intermediate outputs of a stage. They stay valid until the next <see cref="Run"/> or <see cref="Dispose"/>. The last stage's outputs are not kept here.</summary>
+    /// <summary>Gets intermediate outputs of a stage. They stay valid until the next <see
+    /// cref="Run"/> or <see cref="Dispose"/>. The last stage's outputs are not kept here.</summary>
     /// <param name="stageName">Stage name</param>
     /// <returns>Outputs of that stage</returns>
     /// <exception cref="KeyNotFoundException">The stage does not exist, has not run, or is the last stage</exception>
@@ -640,9 +625,7 @@ internal sealed class ModelChain : IDisposable
         _intermediateOutputs.Clear();
     }
 
-    /// <summary>
-    /// Releases the intermediate outputs. The sessions belong to the caller and are not disposed.
-    /// </summary>
+    /// <summary>Releases the intermediate outputs. The sessions belong to the caller and are not disposed.</summary>
     public void Dispose()
     {
         if (_disposed)

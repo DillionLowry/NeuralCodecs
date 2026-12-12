@@ -2,10 +2,8 @@ using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Settings of a Parakeet CTC export: the audio front end the model was trained with and
-/// descriptive metadata. The values match the onnx-community exports.
-/// </summary>
+/// <summary>Settings of a Parakeet CTC export: the audio front end the model was trained with and
+/// descriptive metadata. The values match the onnx-community exports.</summary>
 public sealed record ParakeetConfig
 {
     /// <summary>Parakeet CTC 0.6B (24 encoder layers), the default.</summary>
@@ -14,10 +12,8 @@ public sealed record ParakeetConfig
     /// <summary>Parakeet CTC 1.1B (42 encoder layers).</summary>
     public static ParakeetConfig Parakeet11B { get; } = new() { Metadata = ReleasedMetadata("1.1B", encoderLayers: 42) };
 
-    /// <summary>
-    /// The config.json values of nvidia/parakeet-ctc-0.6b and 1.1b, which differ only in the
-    /// number of encoder layers.
-    /// </summary>
+    /// <summary>The config.json values of nvidia/parakeet-ctc-0.6b and 1.1b, which differ only in
+    /// the number of encoder layers.</summary>
     private static IReadOnlyDictionary<string, string> ReleasedMetadata(string size, int encoderLayers) =>
         new Dictionary<string, string>
         {
@@ -61,9 +57,7 @@ public sealed record ParakeetConfig
     /// <summary>Descriptive model metadata, reported by <see cref="ParakeetCtc.GetModelInfo"/>.</summary>
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>
-    /// Checks that the STFT and mel settings can produce features.
-    /// </summary>
+    /// <summary>Checks that the STFT and mel settings can produce features.</summary>
     /// <exception cref="ConfigurationException">A setting is out of range.</exception>
     public void Validate()
     {

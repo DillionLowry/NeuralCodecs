@@ -23,18 +23,12 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>
-    /// Asynchronously creates an instance of the <see cref="SNAC"/> model by loading it from the specified file path.
+    /// Loads a <see cref="SNAC"/> model from a file and sets it to evaluation mode.
     /// </summary>
-    /// <remarks>The returned <see cref="SNAC"/> model is set to evaluation mode after loading. This method is
-    /// designed for scenarios where the model needs to be loaded asynchronously, such as in applications with
-    /// non-blocking I/O requirements.</remarks>
-    /// <param name="path">The file path to the model to be loaded. This cannot be null or empty.</param>
-    /// <param name="config">An optional configuration object of type <see cref="SNACConfig"/> to customize the model's behavior. If null,
-    /// default configuration settings will be used.</param>
-    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/> to control how the model is loaded. If
-    /// null, default options will be applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="SNAC"/> model
-    /// instance.</returns>
+    /// <param name="path">Path to the model file. Cannot be null or empty.</param>
+    /// <param name="config">Model configuration. Null uses the defaults.</param>
+    /// <param name="options">Loading options. Null uses the defaults.</param>
+    /// <returns>The loaded <see cref="SNAC"/> model.</returns>
     public static async Task<SNAC> CreateSNACAsync(string path, SNACConfig? config = null, ModelLoadOptions? options = null)
     {
         var loader = new TorchModelLoader();
@@ -49,10 +43,9 @@ public static partial class NeuralCodecs
     /// <remarks>The method uses a <see cref="TorchModelLoader"/> to load the model and sets it to evaluation
     /// mode after loading.</remarks>
     /// <param name="path">The file path to the model to be loaded. This cannot be null or empty.</param>
-    /// <param name="config">An optional configuration object of type <see cref="DACConfig"/> to customize the model loading process. If
-    /// null, default configuration settings will be used.</param>
-    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/>. If null, default options will be applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="DAC"/> model.</returns>
+    /// <param name="config">Model configuration. Null uses the defaults.</param>
+    /// <param name="options">Loading options. Null uses the defaults.</param>
+    /// <returns>The loaded <see cref="DAC"/> model.</returns>
     public static async Task<DAC> CreateDACAsync(string path, DACConfig? config = null, ModelLoadOptions? options = null)
     {
         var loader = new TorchModelLoader();
@@ -62,15 +55,12 @@ public static partial class NeuralCodecs
         return model;
     }
     /// <summary>
-    /// Asynchronously creates an instance of the <see cref="Encodec"/> model using the specified file path and optional
-    /// configuration.
+    /// Loads an <see cref="Encodec"/> model from a file and sets it to evaluation mode.
     /// </summary>
-    /// <param name="path">The file path to the model file. This cannot be null or empty.</param>
-    /// <param name="config">An optional <see cref="EncodecConfig"/> object to configure the model. If null, default configuration is used.</param>
-    /// <param name="options">Optional <see cref="ModelLoadOptions"/> to customize the model loading process. If null, default options are
-    /// applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the initialized <see
-    /// cref="Encodec"/> model.</returns>
+    /// <param name="path">Path to the model file. Cannot be null or empty.</param>
+    /// <param name="config">Model configuration. Null uses the defaults.</param>
+    /// <param name="options">Loading options. Null uses the defaults.</param>
+    /// <returns>The loaded <see cref="Encodec"/> model.</returns>
     public static async Task<Encodec> CreateEncodecAsync(string path, EncodecConfig? config = null, ModelLoadOptions? options = null)
     {
         var loader = new TorchModelLoader();
@@ -80,15 +70,12 @@ public static partial class NeuralCodecs
     }
 
     /// <summary>
-    /// Asynchronously creates a new instance of the <see cref="Dia"/> model from the specified file path.
+    /// Loads a <see cref="Dia"/> model from a file and sets it to evaluation mode.
     /// </summary>
-    /// <remarks>The method uses a <see cref="TorchModelLoader"/> to load the model asynchronously. The model
-    /// is returned in evaluation mode, ready for inference.</remarks>
-    /// <param name="path">The file path to the model file to be loaded. This cannot be null or empty.</param>
-    /// <param name="config">An optional configuration object of type <see cref="DiaConfig"/> to customize the model loading process. If
-    /// null, default configuration settings will be used.</param>
-    /// <param name="options">Optional model loading options of type <see cref="ModelLoadOptions"/>. If null, default options will be applied.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the loaded <see cref="Dia"/> model.</returns>
+    /// <param name="path">Path to the model file. Cannot be null or empty.</param>
+    /// <param name="config">Model configuration. Null uses the defaults.</param>
+    /// <param name="options">Loading options. Null uses the defaults.</param>
+    /// <returns>The loaded <see cref="Dia"/> model.</returns>
     public static async Task<Dia> CreateDiaAsync(string path, DiaConfig? config = null, ModelLoadOptions? options = null)
     {
         var loader = new TorchModelLoader();

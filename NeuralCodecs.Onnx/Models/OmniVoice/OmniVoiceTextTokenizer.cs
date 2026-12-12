@@ -5,9 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Reads the Qwen byte-level BPE tokenizer from a Hugging Face tokenizer.json file.
-/// </summary>
+/// <summary>Reads the Qwen byte-level BPE tokenizer from a Hugging Face tokenizer.json file.</summary>
 internal sealed class OmniVoiceTextTokenizer
 {
     private const char AstralLetter = '一';
@@ -21,7 +19,9 @@ internal sealed class OmniVoiceTextTokenizer
     private readonly Dictionary<string, int> _addedTokens;
     private readonly Regex _addedTokenPattern;
     private readonly Regex _splitPattern;
-    // Shared by concurrent calls. Calls that miss on the same piece may both encode it, with the same result.
+
+    // Shared by concurrent calls. Calls that miss on the same piece may both encode it, with the
+    // same result.
     private readonly ConcurrentDictionary<string, int[]> _cache = new(StringComparer.Ordinal);
 
     public OmniVoiceTextTokenizer(string tokenizerJsonPath)
@@ -54,9 +54,7 @@ internal sealed class OmniVoiceTextTokenizer
         _splitPattern = new Regex(splitRegex, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     }
 
-    /// <summary>
-    /// Qwen adds no implicit special tokens.
-    /// </summary>
+    /// <summary>Qwen adds no implicit special tokens.</summary>
     public long[] Encode(string text)
     {
         var ids = new List<long>(text.Length / 2 + 4);
@@ -86,10 +84,8 @@ internal sealed class OmniVoiceTextTokenizer
 
     private static string Sanitize(string text) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text));
 
-    /// <summary>
-    /// Applies the tokenizer regex by code point. .NET regexes see surrogate halves, so
-    /// supplementary characters are matched through a same-class BMP stand-in.
-    /// </summary>
+    /// <summary>Applies the tokenizer regex by code point. .NET regexes see surrogate halves, so
+    /// supplementary characters are matched through a same-class BMP stand-in.</summary>
     private IEnumerable<string> SplitPieces(string text)
     {
         var shadow = new StringBuilder(text.Length);

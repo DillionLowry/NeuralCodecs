@@ -1,7 +1,10 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Runs the talker for every caller of one model on a single worker, which batches the queued sequences together.</summary>
-/// <remarks>The talker owns one set of KV buffers and CUDA graphs, so only one generation loop can run at a time. Callers submit jobs from any thread. The worker takes the oldest jobs, as many as the batch size and the KV buffers allow, and runs them in one loop. Jobs that arrive during a loop wait for the next one. Jobs run in submission order, and the jobs of one <see cref="Submit"/> call stay adjacent in the queue. The worker is one thread for the life of the scheduler, because the CUDA provider keeps captured CUDA graphs per thread and a new thread would capture them again on its first loop.</remarks>
+/// <summary>Runs all of a model's talker jobs on one worker thread, batching the queued sequences.</summary>
+/// <remarks>The talker's KV buffers and CUDA graphs allow one loop at a time. The worker takes the
+/// oldest jobs that fit the batch size and KV buffers. Later jobs wait for the next loop. The jobs
+/// of one <see cref="Submit"/> call stay adjacent. The thread lives as long as the scheduler,
+/// because CUDA graphs are captured per thread.</remarks>
 internal sealed class Qwen3GenerationScheduler : IDisposable
 {
     private readonly Qwen3Talker _talker;
@@ -86,10 +89,8 @@ internal sealed class Qwen3GenerationScheduler : IDisposable
         }
     }
 
-    /// <summary>
-    /// Takes the oldest jobs that fit in one loop. Canceled jobs are completed and skipped. Called
-    /// under the lock.
-    /// </summary>
+    /// <summary>Takes the oldest jobs that fit in one loop. Canceled jobs are completed and
+    /// skipped. Called under the lock.</summary>
     private List<TalkerJob> TakeBatch()
     {
         var batch = new List<TalkerJob>();
@@ -118,10 +119,8 @@ internal sealed class Qwen3GenerationScheduler : IDisposable
         return batch;
     }
 
-    /// <summary>
-    /// Stops the scheduler: fails the queued jobs, stops the running loop at its next step and waits
-    /// for the worker to exit. Later submissions throw <see cref="ObjectDisposedException"/>.
-    /// </summary>
+    /// <summary>Stops the scheduler: fails the queued jobs, stops the running loop at its next step
+    /// and waits for the worker to exit. Later submissions throw <see cref="ObjectDisposedException"/>.</summary>
     public void Shutdown()
     {
         Thread? worker;

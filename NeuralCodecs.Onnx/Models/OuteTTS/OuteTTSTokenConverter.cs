@@ -6,48 +6,30 @@ using System.Runtime.InteropServices;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Convert OuteTTS model tokens to DAC audio codes. OuteTTS uses c1 tokens 128256-129279 and c2
-/// tokens 129281-130304 for the two DAC codebooks.
-/// </summary>
+/// <summary>Convert OuteTTS model tokens to DAC audio codes. OuteTTS uses c1 tokens 128256-129279
+/// and c2 tokens 129281-130304 for the two DAC codebooks.</summary>
 internal static class OuteTtsTokenConverter
 {
-    /// <summary>
-    /// Start of c1 codebook tokens (codebook 1).
-    /// </summary>
+    /// <summary>Start of c1 codebook tokens (codebook 1).</summary>
     public const int C1_TOKEN_START = 128256;
 
-    /// <summary>
-    /// End of c1 codebook tokens (codebook 1).
-    /// </summary>
+    /// <summary>End of c1 codebook tokens (codebook 1).</summary>
     public const int C1_TOKEN_END = 129279;
 
-    /// <summary>
-    /// Start of c2 codebook tokens (codebook 2).
-    /// Token 129280 is unused, so c2 starts at 129281.
-    /// </summary>
+    /// <summary>Start of c2 codebook tokens (codebook 2). Token 129280 is unused, so c2 starts at 129281.</summary>
     public const int C2_TOKEN_START = 129281;
 
-    /// <summary>
-    /// End of c2 codebook tokens (codebook 2).
-    /// </summary>
+    /// <summary>End of c2 codebook tokens (codebook 2).</summary>
     public const int C2_TOKEN_END = 130304;
 
-    /// <summary>
-    /// Number of DAC codebooks used by OuteTTS (c1 and c2).
-    /// </summary>
+    /// <summary>Number of DAC codebooks used by OuteTTS (c1 and c2).</summary>
     private const int NUM_CODEBOOKS = 2;
 
-    /// <summary>
-    /// DAC codebook size: 1024 codes per codebook, from the DAC speech configuration.
-    /// </summary>
+    /// <summary>DAC codebook size: 1024 codes per codebook, from the DAC speech configuration.</summary>
     private const int CODEBOOK_SIZE = 1024;
 
-
-    /// <summary>
-    /// Converts OuteTTS token IDs to DAC audio codes of shape [1, 2, frames]. The frames are the
-    /// pairs that <see cref="PairCodes"/> finds.
-    /// </summary>
+    /// <summary>Converts OuteTTS token IDs to DAC audio codes of shape [1, 2, frames]. The frames
+    /// are the pairs that <see cref="PairCodes"/> finds.</summary>
     /// <param name="tokenIds">Token IDs from OuteTTS model</param>
     /// <returns>Collection holding one OrtValue with the c1 codes followed by the c2 codes</returns>
     /// <exception cref="ArgumentException">The tokens hold no complete frame.</exception>
@@ -68,11 +50,9 @@ internal static class OuteTtsTokenConverter
         return ConvertSeparatedCodebooksToDacCodes(c1, c2);
     }
 
-    /// <summary>
-    /// Collects the audio frames of a token sequence. A frame is a c1 token directly followed by a
-    /// c2 token. A c1 or c2 token without its partner is skipped with a trace warning, so one bad
-    /// token cannot shift the pairing of later frames.
-    /// </summary>
+    /// <summary>Collects the audio frames of a token sequence. A frame is a c1 token directly
+    /// followed by a c2 token. A c1 or c2 token without its partner is skipped with a trace
+    /// warning, so one bad token cannot shift the pairing of later frames.</summary>
     /// <returns>The c1 and c2 codes from 0 to 1023, one of each per frame.</returns>
     public static (int[] C1, int[] C2) PairCodes(ReadOnlySpan<long> tokenIds)
     {
@@ -115,7 +95,6 @@ internal static class OuteTtsTokenConverter
     public static ReadOnlyCollection<OrtValue> ConvertTokensToDacCodes(long[] tokenIds)
         => ConvertTokensToDacCodes(tokenIds.AsSpan());
 
-
     /// <inheritdoc cref="ConvertTokensToDacCodes(ReadOnlySpan{long})"/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ReadOnlyCollection<OrtValue> ConvertTokensToDacCodes(List<long> tokenIds)
@@ -124,10 +103,8 @@ internal static class OuteTtsTokenConverter
         return ConvertTokensToDacCodes(span);
     }
 
-    /// <summary>
-    /// Converts an int array of DAC codes to OrtValue collection. Used for batch processing where
-    /// codes are extracted from text.
-    /// </summary>
+    /// <summary>Converts an int array of DAC codes to OrtValue collection. Used for batch
+    /// processing where codes are extracted from text.</summary>
     /// <param name="dacCodesArray">DAC codes as int array [batch, num_codebooks, time_steps]</param>
     /// <returns>Collection of OrtValue objects</returns>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -168,9 +145,7 @@ internal static class OuteTtsTokenConverter
         return new ReadOnlyCollection<OrtValue>([ortValue]);
     }
 
-    /// <summary>
-    /// Converts separate arrays for two codebooks to an OrtValue collection.
-    /// </summary>
+    /// <summary>Converts separate arrays for two codebooks to an OrtValue collection.</summary>
     /// <param name="c1Codes">Codebook 1 codes (size: timeSteps)</param>
     /// <param name="c2Codes">Codebook 2 codes (size: timeSteps)</param>
     /// <returns>Collection of OrtValue objects</returns>
@@ -205,10 +180,7 @@ internal static class OuteTtsTokenConverter
         return new ReadOnlyCollection<OrtValue>([ortValue]);
     }
 
-    /// <summary>
-    /// Gets total tokens, audio tokens, and time steps (complete c1/c2 frames) for a token
-    /// sequence.
-    /// </summary>
+    /// <summary>Gets total tokens, audio tokens, and time steps (complete c1/c2 frames) for a token sequence.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static (int totalTokens, int audioTokens, int timeSteps) GetTokenStats(ReadOnlySpan<long> tokenIds)
     {
@@ -228,9 +200,7 @@ internal static class OuteTtsTokenConverter
         return (tokenIds.Length, audioTokenCount, timeSteps);
     }
 
-    /// <summary>
-    /// Extracts c1 tokens 128256-129279 and c2 tokens 129281-130304 from a token sequence.
-    /// </summary>
+    /// <summary>Extracts c1 tokens 128256-129279 and c2 tokens 129281-130304 from a token sequence.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static ReadOnlyMemory<long> ExtractAudioTokens(ReadOnlySpan<long> allTokens)
     {

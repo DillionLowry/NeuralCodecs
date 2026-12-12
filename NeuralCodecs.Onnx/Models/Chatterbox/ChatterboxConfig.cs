@@ -3,9 +3,7 @@ using System.Text.Json;
 
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>
-/// Chatterbox model variant.
-/// </summary>
+/// <summary>Chatterbox model variant.</summary>
 public enum ChatterboxVersion
 {
     /// <summary>The original Chatterbox model, Llama-based.</summary>
@@ -15,10 +13,8 @@ public enum ChatterboxVersion
     Turbo
 }
 
-/// <summary>
-/// Settings of a Chatterbox export. <see cref="LoadFromDirectory"/> reads them from the model's
-/// config.json. Based on the onnx-community/chatterbox-ONNX exports.
-/// </summary>
+/// <summary>Settings of a Chatterbox export. <see cref="LoadFromDirectory"/> reads them from the
+/// model's config.json. Based on the onnx-community/chatterbox-ONNX exports.</summary>
 public sealed record ChatterboxConfig
 {
     /// <summary>Standard Chatterbox (Llama-based, 30 layers).</summary>
@@ -54,24 +50,20 @@ public sealed record ChatterboxConfig
     /// <summary>Language model vocabulary size. Standard: 8194, Turbo: 6563.</summary>
     public int VocabSize { get; init; }
 
-    /// <summary>
-    /// Hidden size of the language model, used when the embed_tokens export does not state it.
-    /// </summary>
+    /// <summary>Hidden size of the language model, used when the embed_tokens export does not state it.</summary>
     public int HiddenSize { get; init; }
 
-    /// <summary>
-    /// Maximum sequence length of the language model, voice conditioning and prompt included.
-    /// </summary>
+    /// <summary>Maximum sequence length of the language model, voice conditioning and prompt included.</summary>
     public int MaxPositionEmbeddings { get; init; }
 
-    /// <summary>
-    /// Rows of the learned text position table in Standard's embed_tokens export (2050, upstream
-    /// max_text_tokens + 2). The prompt's text positions must stay below it. 0 when the export
-    /// has no such table (Turbo).
-    /// </summary>
+    /// <summary>Size of Standard's text position table (2050), which text positions must stay
+    /// below. 0 for Turbo, which has none.</summary>
     public int TextPositionEmbeddings { get; init; }
 
-    /// <summary>Rows of the learned speech position table in Standard's embed_tokens export (4100, upstream max_speech_tokens + 4). Generated token i is embedded at position i, so <see cref="ChatterboxGenerationOptions.MaxNewTokens"/> cannot exceed it. 0 when the export has no such table, as in Turbo.</summary>
+    /// <summary>Rows of the learned speech position table in Standard's embed_tokens export (4100,
+    /// upstream max_speech_tokens + 4). Generated token i is embedded at position i, so <see
+    /// cref="ChatterboxGenerationOptions.MaxNewTokens"/> cannot exceed it. 0 when the export has no
+    /// such table, as in Turbo.</summary>
     public int SpeechPositionEmbeddings { get; init; }
 
     /// <summary>Token that starts the speech tokens.</summary>
@@ -89,18 +81,14 @@ public sealed record ChatterboxConfig
     /// <summary>Whether this is the Turbo variant.</summary>
     public bool IsTurbo => Version == ChatterboxVersion.Turbo;
 
-    /// <summary>
-    /// Most new tokens the language model positions allow: the speech position table when the
-    /// export has one, otherwise the whole context.
-    /// </summary>
+    /// <summary>Most new tokens the language model positions allow: the speech position table when
+    /// the export has one, otherwise the whole context.</summary>
     internal int MaxNewTokensLimit => SpeechPositionEmbeddings > 0
         ? Math.Min(SpeechPositionEmbeddings, MaxPositionEmbeddings)
         : MaxPositionEmbeddings;
 
-    /// <summary>
-    /// Loads the settings from a model directory and detects Standard or Turbo from the text
-    /// model type or vocabulary size. A directory without config.json uses <see cref="Standard"/>.
-    /// </summary>
+    /// <summary>Loads the settings from a model directory and detects Standard or Turbo from the
+    /// text model type or vocabulary size. A directory without config.json uses <see cref="Standard"/>.</summary>
     /// <exception cref="ConfigurationException">config.json exists but could not be parsed.</exception>
     public static ChatterboxConfig LoadFromDirectory(string modelDirectory)
     {
