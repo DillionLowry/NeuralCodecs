@@ -3,7 +3,6 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Exceptions;
 using NeuralCodecs.Onnx.Config;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -61,7 +60,8 @@ internal static class GenAiModelLoader
             }
             catch (OnnxRuntimeGenAIException ex)
             {
-                Trace.TraceWarning($"CUDA load failed for '{modelPath}', falling back to CPU: {ex.Message}");
+                OnnxSessionFactory.RaiseCpuFallback(modelPath, device, CpuFallbackReason.CudaSessionFailed,
+                    $"CUDA load failed for '{modelPath}', falling back to CPU: {ex.Message}");
             }
         }
 
