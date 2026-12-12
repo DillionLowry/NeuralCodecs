@@ -311,7 +311,9 @@ public static class ModelHub
         return full;
     }
 
-    internal static string ResolveCacheRoot(ModelDownloadOptions? options)
+    /// <summary>Gets the cache root used for <paramref name="options"/>: <see cref="ModelDownloadOptions.CacheDirectory"/>,
+    /// then the <c>NEURALCODECS_CACHE</c> environment variable, then <see cref="DefaultCacheDirectory"/>.</summary>
+    public static string ResolveCacheRoot(ModelDownloadOptions? options)
     {
         var root = options?.CacheDirectory;
         if (string.IsNullOrWhiteSpace(root))
