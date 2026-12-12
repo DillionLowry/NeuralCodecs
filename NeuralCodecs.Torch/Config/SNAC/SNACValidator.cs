@@ -31,12 +31,12 @@ public class SNACValidator : IModelValidator<SNACConfig>
         if (config.DecoderDim <= 0)
             errors.Add($"Invalid decoder dimension: {config.DecoderDim}");
 
-        if (config.EncoderRates.IsNullOrEmpty())
+        if (config.EncoderRates is not { Length: > 0 })
             errors.Add("Missing encoder rates");
         else if (config.EncoderRates.Any(r => r <= 0))
             errors.Add("Invalid encoder rate values");
 
-        if (config.DecoderRates.IsNullOrEmpty())
+        if (config.DecoderRates is not { Length: > 0 })
             errors.Add("Missing decoder rates");
         else if (config.DecoderRates.Any(r => r <= 0))
             errors.Add("Invalid decoder rate values");
@@ -50,7 +50,7 @@ public class SNACValidator : IModelValidator<SNACConfig>
         if (config.CodebookDim <= 0)
             errors.Add($"Invalid codebook dimension: {config.CodebookDim}");
 
-        if (config.VQStrides.IsNullOrEmpty())
+        if (config.VQStrides is not { Length: > 0 })
             errors.Add("Missing VQ strides");
         else if (config.VQStrides.Any(s => s <= 0))
             errors.Add("Invalid VQ stride values");
