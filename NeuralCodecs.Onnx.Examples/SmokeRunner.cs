@@ -297,7 +297,7 @@ public static class SmokeRunner
         var settings = ExampleSettings.Current.NeuTts;
         var codes = NeuTts.LoadReferenceCodes(settings.ReferenceCodesPath);
         var model = new NeuCodec(settings.CodecModelPath, runtimeOptions: Runtime(gpu));
-        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Decode(new global::NeuralCodecs.Core.AudioCodes(codes, 1, codes.Length)).ToArray(), NeuCodec.SampleRate)));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Decode(new Core.AudioCodes(codes, 1, codes.Length)).ToArray(), NeuCodec.SampleRate)));
     }
 
     private static SmokeCase LoadParakeet(bool gpu, string _)
@@ -368,22 +368,22 @@ public static class SmokeRunner
     private static SmokeCase LoadPiper(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Piper;
-        var model = new global::NeuralCodecs.Onnx.Models.PiperSynthesizer(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
+        var model = new PiperSynthesizer(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
         return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Generate(SpeechText).ToArray(), model.SampleRate)));
     }
 
     private static SmokeCase LoadKitten(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Kitten;
-        var model = new global::NeuralCodecs.Onnx.Models.KittenTts(settings.ModelDirectory, settings.EspeakDataPath, Runtime(gpu));
-        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Generate(SpeechText, new global::NeuralCodecs.Onnx.Models.KittenTtsGenerationOptions { Voice = settings.Voice }).ToArray(), model.SampleRate)));
+        var model = new KittenTts(settings.ModelDirectory, settings.EspeakDataPath, Runtime(gpu));
+        return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Generate(SpeechText, new KittenTtsGenerationOptions { Voice = settings.Voice }).ToArray(), model.SampleRate)));
     }
 
     private static SmokeCase LoadNemotron(bool gpu, string _)
     {
         var settings = ExampleSettings.Current;
         var audioPath = settings.Parakeet.SampleAudioPath;
-        var model = new global::NeuralCodecs.Onnx.Models.NemotronStreamingAsr(settings.Nemotron.ModelDirectory, Runtime(gpu));
+        var model = new NemotronStreamingAsr(settings.Nemotron.ModelDirectory, Runtime(gpu));
         var inputSeconds = AudioFileSeconds(audioPath);
         return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(null, 16000, model.TranscribeFile(audioPath).Text, inputSeconds)));
     }
@@ -391,10 +391,10 @@ public static class SmokeRunner
     private static SmokeCase LoadKokoro(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Kokoro;
-        var model = new global::NeuralCodecs.Onnx.Models.KokoroTts(settings.ModelPath, settings.VoicesPath, runtimeOptions: Runtime(gpu));
+        var model = new KokoroTts(settings.ModelPath, settings.VoicesPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, () =>
         {
-            var result = model.Generate(SpeechText, new global::NeuralCodecs.Onnx.Models.KokoroGenerationOptions { Voice = settings.Voice });
+            var result = model.Generate(SpeechText, new KokoroGenerationOptions { Voice = settings.Voice });
             return Task.FromResult(new SmokeOutput(result.ToArray(), result.SampleRate));
         });
     }
@@ -402,9 +402,9 @@ public static class SmokeRunner
     private static SmokeCase LoadPocketTts(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.PocketTts;
-        var model = new global::NeuralCodecs.Onnx.Models.PocketTts(settings.ModelsDirectory, runtimeOptions: Runtime(gpu));
+        var model = new PocketTts(settings.ModelsDirectory, runtimeOptions: Runtime(gpu));
         // The predefined voices are gated downloads, so clone the reference clip.
-        var options = new global::NeuralCodecs.Onnx.Models.PocketTtsGenerationOptions { Voice = settings.ReferenceAudioPath };
+        var options = new PocketTtsGenerationOptions { Voice = settings.ReferenceAudioPath };
         return new SmokeCase(model, () =>
         {
             var result = model.Generate(SpeechText, options);
@@ -415,7 +415,7 @@ public static class SmokeRunner
     private static SmokeCase LoadOmniVoice(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.OmniVoice;
-        var model = new global::NeuralCodecs.Onnx.Models.OmniVoiceTts(settings.ModelDirectory, runtimeOptions: Runtime(gpu));
+        var model = new OmniVoiceTts(settings.ModelDirectory, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, () =>
         {
             var result = model.Generate(SpeechText);

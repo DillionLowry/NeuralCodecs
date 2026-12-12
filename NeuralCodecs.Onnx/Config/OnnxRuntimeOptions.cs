@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Onnx.Runtime;
 
 namespace NeuralCodecs.Onnx.Config;
 
@@ -41,11 +42,11 @@ public sealed record OnnxRuntimeOptions
     /// </summary>
     public bool? EnableCpuMemArena { get; init; }
 
-    /// <summary>Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables spinning for sessions created by <see cref="global::NeuralCodecs.Onnx.Runtime.OnnxSessionFactory"/>, unlike the ONNX Runtime default. For GenAI models, null keeps the genai_config.json value.</summary>
+    /// <summary>Lets idle intra-op and inter-op threads busy-wait for new work. Null or false disables spinning for sessions created by <see cref="OnnxSessionFactory"/>, unlike the ONNX Runtime default. For GenAI models, null keeps the genai_config.json value.</summary>
     /// <remarks>Each session has its own thread pool, and spinning threads keep cores busy after each run, which slows the next session in a multi-session model. Measured with spinning disabled, Chatterbox on CUDA ran 5x faster (38 s to 7.7 s) and Supertonic on CPU ran 24x faster (4.2 s to 0.17 s). Enable it only for a single CPU session where wake-up latency matters.</remarks>
     public bool? AllowSpinning { get; init; }
 
-    /// <summary>Runs CPU work on the shared pools of <see cref="Runtime.OrtGlobalThreadPool"/> instead of per-session pools. <see cref="IntraOpNumThreads"/> and <see cref="InterOpNumThreads"/> are then ignored. Requires <see cref="Runtime.OrtGlobalThreadPool.Initialize"/> before the model loads. GenAI models do not support it.</summary>
+    /// <summary>Runs CPU work on the shared pools of <see cref="OrtGlobalThreadPool"/> instead of per-session pools. <see cref="IntraOpNumThreads"/> and <see cref="InterOpNumThreads"/> are then ignored. Requires <see cref="OrtGlobalThreadPool.Initialize"/> before the model loads. GenAI models do not support it.</summary>
     /// <remarks>Use it when several threads call CPU models at once, so the total thread count stays at the pool size. With per-session pools, lower <see cref="IntraOpNumThreads"/> instead.</remarks>
     public bool? UseGlobalThreadPool { get; init; }
 

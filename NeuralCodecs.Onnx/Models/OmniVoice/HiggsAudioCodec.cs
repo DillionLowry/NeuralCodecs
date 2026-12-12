@@ -4,6 +4,7 @@ using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Onnx.Config;
 using NeuralCodecs.Onnx.Runtime;
+using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -56,7 +57,7 @@ public sealed class HiggsAudioCodec : INeuralCodec<AudioCodes>
     /// </summary>
     /// <param name="directory">Directory holding the graphs.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults (CPU, full graph optimization).</param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
     public HiggsAudioCodec(string directory, OnnxRuntimeOptions? runtimeOptions = null)
     {
         var options = OnnxRuntimeOptions.Resolve(runtimeOptions, new OnnxRuntimeOptions

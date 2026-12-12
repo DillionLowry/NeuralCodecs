@@ -9,6 +9,7 @@ using NeuralCodecs.Onnx.Utils;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -53,7 +54,7 @@ public sealed class KittenTts : ITextToSpeech<KittenTtsGenerationOptions>
     /// <param name="runtimeOptions">
     /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
     /// </param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">
+    /// <exception cref="LoadException">
     /// kitten_config.json, the voices file or the model is missing or cannot be loaded. The inner
     /// exception is <see cref="InvalidDataException"/> when kitten_config.json is not valid (a value of
     /// the wrong type, a speed prior that is not a positive number, or an alias for a voice the voices

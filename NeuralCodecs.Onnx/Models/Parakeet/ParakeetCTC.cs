@@ -654,7 +654,7 @@ public class ParakeetCtc : IAutomaticSpeechRecognition
         for (int frameIdx = 0; frameIdx < numFrames; frameIdx++)
         {
             ExtractWindowedFrame(preemphasizedAudio, frameIdx * config.HopLength, window, frame);
-            global::NeuralCodecs.Onnx.Audio.PowerSpectrum.Compute(frame, powerSpectrum);
+            PowerSpectrum.Compute(frame, powerSpectrum);
 
             var row = mel.Slice(frameIdx * numMels, numMels);
             for (int melIdx = 0; melIdx < numMels; melIdx++)

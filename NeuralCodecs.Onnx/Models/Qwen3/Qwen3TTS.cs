@@ -97,7 +97,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="onnxDir">Folder with config.json, the graphs, vocab.json, merges.txt and tokenizer_config.json</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
     /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded</exception>
+    /// <exception cref="LoadException">The model files are missing, invalid or cannot be loaded</exception>
     public Qwen3Tts(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
         : this(onnxDir, onnxDir, runtimeOptions, codecDir)
     {
@@ -108,7 +108,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
     /// <param name="onnxDir">Graph folder with config.json and the graphs, written by OnnxTools/Qwen3/export_qwen3.py</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default</param>
     /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing, invalid or cannot be loaded</exception>
+    /// <exception cref="LoadException">The model files are missing, invalid or cannot be loaded</exception>
     public Qwen3Tts(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
     {
         // Managed state first: the config and the text tokenizer need no cleanup if they throw.

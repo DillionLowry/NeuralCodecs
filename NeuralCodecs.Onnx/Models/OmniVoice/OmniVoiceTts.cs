@@ -58,7 +58,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// contains the core, otherwise to "{modelDirectory}-Bidirectional".</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
     public OmniVoiceTts(
         string modelDirectory,
         string? coreDirectory = null,

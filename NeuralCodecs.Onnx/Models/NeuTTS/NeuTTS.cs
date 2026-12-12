@@ -58,11 +58,11 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
         _ownsDecoder = true;
         try
         {
-            _model = global::NeuralCodecs.Onnx.Runtime.GenAiModelLoader.Load(modelPath, runtimeOptions);
+            _model = GenAiModelLoader.Load(modelPath, runtimeOptions);
         }
-        catch (Exception ex) when (global::NeuralCodecs.Onnx.Runtime.ModelLoad.IsLoadFailure(ex))
+        catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            throw global::NeuralCodecs.Onnx.Runtime.ModelLoad.Wrap("NeuTTS", modelPath, ex);
+            throw ModelLoad.Wrap("NeuTTS", modelPath, ex);
         }
         try
         {
