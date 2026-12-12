@@ -178,15 +178,15 @@ internal sealed class Qwen3CodePredictor : IDisposable
     /// returns the next talker embeddings [rows, 1, H], in GPU memory if <see
     /// cref="UsesCudaGraph"/>. They are valid until the next call. <see cref="Codes"/> holds the codes.</summary>
     /// <param name="rows">Rows to run</param>
-    /// <param name="gate">Held exclusively while the run's graph may be captured</param>
-    public OrtValue Run(int rows, CudaGraphCaptureGate gate)
+    /// <param name="captureLock">Held exclusively while the run's graph may be captured</param>
+    public OrtValue Run(int rows, CudaGraphCaptureLock captureLock)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, _rows);
         var frame = GetFrame(rows);
         if (UsesCudaGraph)
             OrtDeviceCopy.Copy(frame.HostInputs, frame.DeviceInputs!);
         frame.Binding.SynchronizeBoundInputs();
-        using (UsesCudaGraph && frame.Runs++ < CudaGraphCaptureGate.CaptureRuns ? gate.EnterCapture() : default)
+        using (UsesCudaGraph && frame.Runs++ < CudaGraphCaptureLock.CaptureRuns ? captureLock.EnterCapture() : default)
             _session.RunWithBinding(frame.Options, frame.Binding);
         frame.Binding.SynchronizeBoundOutputs();
         if (UsesCudaGraph)

@@ -38,8 +38,8 @@ internal sealed class Qwen3Talker : IDisposable
             _frame = Qwen3CodePredictor.Open(
                 modelConfig.RequireModel(Qwen3TtsConfig.CodePredictorFile), runtimeOptions,
                 _talker.RunsOnCuda, config.HiddenSize, config.NumCodeGroups);
-            CaptureGate = new CudaGraphCaptureGate(_talker.UsesCudaGraph || _frame.UsesCudaGraph);
-            _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions, CaptureGate);
+            CaptureLock = new CudaGraphCaptureLock(_talker.UsesCudaGraph || _frame.UsesCudaGraph);
+            _embeddings = new Qwen3Embeddings(modelConfig, runtimeOptions, CaptureLock);
         }
         catch
         {
@@ -53,9 +53,9 @@ internal sealed class Qwen3Talker : IDisposable
     /// <summary>Gets whether the talker's decode steps and the code predictor replay captured CUDA graphs.</summary>
     internal (bool Talker, bool CodePredictor) UsesCudaGraphs => (_talker.UsesCudaGraph, _frame.UsesCudaGraph);
 
-    /// <summary>Gets the gate that the model's other GPU runs enter, so they stay off the device
+    /// <summary>Gets the lock that the model's other GPU runs enter, so they stay off the device
     /// while a graph of this talker is captured.</summary>
-    public CudaGraphCaptureGate CaptureGate { get; } = null!;
+    public CudaGraphCaptureLock CaptureLock { get; } = null!;
 
     /// <summary>Gets the embedding lookups.</summary>
     public Qwen3Embeddings Embeddings => _embeddings;
@@ -175,7 +175,7 @@ internal sealed class Qwen3Talker : IDisposable
                 if (producing == 0)
                     break;
 
-                var nextEmbeddings = _frame.Run(rows, CaptureGate);
+                var nextEmbeddings = _frame.Run(rows, CaptureLock);
                 var running = 0;
                 for (var r = 0; r < rows; r++)
                 {
@@ -213,7 +213,7 @@ internal sealed class Qwen3Talker : IDisposable
                         sequence.Position++;
                     stepPositions[r] = sequence.Position;
                 }
-                _talker.Step(rows, nextEmbeddings, CaptureGate);
+                _talker.Step(rows, nextEmbeddings, CaptureLock);
             }
 
             // Every exit of a sequence completes its job, including rows of a loop that stopped
@@ -268,7 +268,7 @@ internal sealed class Qwen3Talker : IDisposable
         _talker?.Dispose();
         _frame?.Dispose();
         _embeddings?.Dispose();
-        CaptureGate?.Dispose();
+        CaptureLock?.Dispose();
     }
 
     /// <summary>The state of one sequence during generation.</summary>
