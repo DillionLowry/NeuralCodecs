@@ -419,7 +419,7 @@ public class OuteTts : ITextToSpeech<OuteTtsGenerationOptions>
             var audio = DecodeCodes(CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2), options);
             return new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not (CodecException or ArgumentException or OperationCanceledException or ObjectDisposedException))
         {
             throw new CodecException($"Error generating speech: {ex.Message}", "OuteTTS", CodecOperation.Encoding, innerException: ex);
         }
@@ -484,7 +484,7 @@ public class OuteTts : ITextToSpeech<OuteTtsGenerationOptions>
             var audio = DecodeTokensToAudio(tokens.Span, OptionChecks.Required(options.ApplyPostProcessing));
             return new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not (CodecException or ArgumentException or OperationCanceledException or ObjectDisposedException))
         {
             throw new CodecException($"Error generating speech: {ex.Message}", "OuteTTS", CodecOperation.Encoding, innerException: ex);
         }
@@ -631,7 +631,7 @@ public class OuteTts : ITextToSpeech<OuteTtsGenerationOptions>
             var audio = DecodeCodes(CollectionsMarshal.AsSpan(allC1), CollectionsMarshal.AsSpan(allC2), options);
             return new AudioResult(audio, SampleRate) { ReachedLengthLimit = outcome.ReachedLengthLimit };
         }
-        catch (Exception ex) when (ex is not CodecException and not ArgumentException and not OperationCanceledException)
+        catch (Exception ex) when (ex is not (CodecException or ArgumentException or OperationCanceledException or ObjectDisposedException))
         {
             throw new CodecException(
                 $"Error in batch speech generation: {ex.Message}",
