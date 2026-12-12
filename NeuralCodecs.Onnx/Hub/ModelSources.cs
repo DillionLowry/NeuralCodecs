@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace NeuralCodecs.Onnx.Hub;
 
-/// <summary>Default sources for every model, used by the <c>OnnxModel.Create*Async</c> overloads
+/// <summary>Default sources for every model, used by the <c>OnnxModels.Create*Async</c> overloads
 /// that download.</summary>
 /// <remarks>Read from the embedded <c>Hub/model_sources.json</c>. A file named by the
 /// <c>NEURALCODECS_MODEL_SOURCES</c> environment variable, read on first use, replaces entries by
