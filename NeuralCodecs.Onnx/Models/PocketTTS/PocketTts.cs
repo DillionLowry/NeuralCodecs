@@ -9,6 +9,7 @@ using NeuralCodecs.Onnx.Utils;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using NeuralCodecs.Core.Exceptions;
 
 namespace NeuralCodecs.Onnx.Models;
 
@@ -74,7 +75,7 @@ public sealed partial class PocketTts : ITextToSpeech<PocketTtsGenerationOptions
     /// ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.
     /// </param>
     /// <param name="voicesDirectory">Directory containing predefined voice .safetensors files.</param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The bundle is missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">The bundle is missing or cannot be loaded.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="precision"/> is not Int8 or Fp32.</exception>
     public PocketTts(
         string modelsDirectory,

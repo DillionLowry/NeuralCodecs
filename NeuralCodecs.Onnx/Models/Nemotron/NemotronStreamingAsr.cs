@@ -42,7 +42,7 @@ public sealed partial class NemotronStreamingAsr : IAutomaticSpeechRecognition
     /// <param name="modelDirectory">Directory containing genai_config.json.</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults. Runs on CPU by default.</param>
     /// <param name="languageIndex">Raw lang_id passed to the encoder. Null uses the runtime default.</param>
-    /// <exception cref="global::NeuralCodecs.Core.Exceptions.LoadException">The model files are missing or cannot be loaded.</exception>
+    /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
     public NemotronStreamingAsr(string modelDirectory, OnnxRuntimeOptions? runtimeOptions = null, int? languageIndex = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
