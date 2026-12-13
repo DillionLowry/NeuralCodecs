@@ -14,6 +14,7 @@
         TorchJit = 128,          // .jit files
         Config = 256,            // .json config files
         Weights = 512,           // .bin, .h5 weight files
-        StateDict = 1024         // PyTorch state dictionary
+        StateDict = 1024,        // PyTorch state dictionary
+        ShardedCheckpoint = 2048 // Sharded checkpoint directory with index files
     }
 }

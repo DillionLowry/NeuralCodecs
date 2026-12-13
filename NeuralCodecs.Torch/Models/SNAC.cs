@@ -207,9 +207,18 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
     /// <param name="path">Path to the weights file</param>
     /// <exception cref="FileNotFoundException">Thrown when the weights file is not found</exception>
     /// <exception cref="InvalidOperationException">Thrown when loading weights fails</exception>
-    public void LoadWeights(string path)
+    public void LoadWeights(string path) => LoadWeights(path, null);
+
+    /// <summary>
+    /// Loads the neural codec weights from the specified file path with optional loading options.
+    /// </summary>
+    /// <param name="path">The file path to the weights file or directory containing sharded checkpoint.</param>
+    /// <param name="options">Optional loading options (currently not used by SNAC, provided for interface compatibility).</param>
+    /// <exception cref="FileNotFoundException">Thrown when the weights file is not found</exception>
+    /// <exception cref="InvalidOperationException">Thrown when loading weights fails</exception>
+    public void LoadWeights(string path, ModelLoadOptions? options)
     {
-        if (!File.Exists(path))
+        if (!File.Exists(path) && !Directory.Exists(path))
             throw new FileNotFoundException($"PyTorch weights not found at {path}");
 
         try
@@ -235,6 +244,9 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
                 case ModelFileType.Checkpoint:
                     this.load_checkpoint(path);
                     break;
+                case ModelFileType.ShardedCheckpoint:
+                    LoadShardedCheckpoint(path, options);
+                    break;
                 default:
                     this.load(path);
                     break;
@@ -253,6 +265,28 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
         {
             throw new InvalidOperationException($"Failed to load PyTorch weights from {path} {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Loads sharded checkpoint from a directory containing model shards and index file.
+    /// </summary>
+    /// <param name="directoryPath">Path to directory containing sharded checkpoint files.</param>
+    /// <param name="options">Loading options containing sharded checkpoint parameters.</param>
+    private void LoadShardedCheckpoint(string directoryPath, ModelLoadOptions? options)
+    {
+        var checkpointName = options?.CheckpointName ?? "model";
+        var strict = options?.StrictLoading ?? true;
+        var skip = options?.SkipParameters?.ToArray();
+        var useTqdm = options?.UseTqdm ?? true;
+
+        this.load_checkpoint(
+            directoryPath,
+            checkpointName,
+            strict,
+            skip,
+            loadedParameters: null,
+            useTqdm
+        );
     }
 
     /// <summary>

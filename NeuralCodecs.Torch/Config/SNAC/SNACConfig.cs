@@ -35,6 +35,12 @@ public class SNACConfig() : IModelConfig
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
 
     /// <summary>
+    /// Gets or sets the default model path (usually a HuggingFace repository identifier).
+    /// </summary>
+    [JsonIgnore]
+    public string? DefaultModelPath { get; set; } = "hubertsiuzdak/snac_44khz";
+
+    /// <summary>
     /// Gets or sets the audio sampling rate in Hz.
     /// </summary>
     [JsonPropertyName("sampling_rate")]
@@ -151,4 +157,6 @@ public class SNACConfig() : IModelConfig
         Noise = true,
         Depthwise = true,
     };
+
+    public string? ModelPath { get => ((IModelConfig)SNAC44kHz).ModelPath; set => ((IModelConfig)SNAC44kHz).ModelPath = value; }
 }

@@ -1,4 +1,5 @@
 using NeuralCodecs.Core.Configuration;
+using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Torch.Config.Encodec;
 
@@ -12,6 +13,12 @@ public class EncodecLanguageModelConfig : IModelConfig
     public string Architecture { get; set; } = "language_model";
     public string Version { get; set; } = "1.0";
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Gets or sets the default model path (usually a HuggingFace repository identifier).
+    /// </summary>
+    [JsonIgnore]
+    public string? ModelPath { get; set; } = "facebook/encodec_48khz";
 
     // Default constructor parameters from LanguageModel
     public int NumCodebooks { get; set; } = 32;
