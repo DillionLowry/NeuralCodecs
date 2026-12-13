@@ -1,3 +1,4 @@
+using NAudio.CoreAudioApi;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
@@ -395,9 +396,18 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<List<EncodedFrame>>,
     /// <param name="path">Path to the weights file.</param>
     /// <exception cref="FileNotFoundException">Thrown when weights file is not found.</exception>
     /// <exception cref="InvalidOperationException">Thrown when loading weights fails.</exception>
-    public void LoadWeights(string path)
+    public void LoadWeights(string path) => LoadWeights(path, null);
+
+    /// <summary>
+    /// Loads model weights from the specified file path with optional loading options.
+    /// </summary>
+    /// <param name="path">The file path to the weights file or directory containing sharded checkpoint.</param>
+    /// <param name="options">Optional loading options (currently not used by Encodec, provided for interface compatibility).</param>
+    /// <exception cref="FileNotFoundException">Thrown when weights file is not found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when loading weights fails.</exception>
+    public void LoadWeights(string path, ModelLoadOptions? options)
     {
-        if (!File.Exists(path))
+        if (!File.Exists(path) && !Directory.Exists(path))
         {
             throw new FileNotFoundException($"Weights not found at {path}");
         }
@@ -429,6 +439,10 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<List<EncodedFrame>>,
                     this.load_checkpoint(path);
                     break;
 
+                case ModelFileType.ShardedCheckpoint:
+                    LoadShardedCheckpoint(path, options);
+                    break;
+
                 default:
                     this.load(path, false);
                     break;
@@ -449,6 +463,28 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec<List<EncodedFrame>>,
         {
             throw new InvalidOperationException($"Failed to load weights from {path}: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Loads sharded checkpoint from a directory containing model shards and index file.
+    /// </summary>
+    /// <param name="directoryPath">Path to directory containing sharded checkpoint files.</param>
+    /// <param name="options">Loading options containing sharded checkpoint parameters.</param>
+    private void LoadShardedCheckpoint(string directoryPath, ModelLoadOptions? options)
+    {
+        var checkpointName = options?.CheckpointName ?? "model";
+        var strict = options?.StrictLoading ?? true;
+        var skip = options?.SkipParameters?.ToArray();
+        var useTqdm = options?.UseTqdm ?? true;
+
+        this.load_checkpoint(
+            directoryPath,
+            checkpointName,
+            strict,
+            skip,
+            loadedParameters: null,
+            useTqdm
+        );
     }
 
     /// <summary>

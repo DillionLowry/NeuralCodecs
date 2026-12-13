@@ -101,6 +101,12 @@ public class EncodecConfig : IModelConfig
     [JsonIgnore]
     public IDictionary<string, string> Metadata { get; set; } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// Gets or sets the default model path (usually a HuggingFace repository identifier).
+    /// </summary>
+    [JsonIgnore]
+    public string? DefaultModelPath { get; set; } = "facebook/encodec_24khz";
+
     [JsonPropertyName("model_type")]
     public string ModelType { get; set; } = "encodec";
 
@@ -151,4 +157,5 @@ public class EncodecConfig : IModelConfig
 
     [JsonIgnore]
     public string Version { get; set; } = "1.0.0";
+    public string? ModelPath { get => ((IModelConfig)Encodec48Khz).ModelPath; set => ((IModelConfig)Encodec48Khz).ModelPath = value; }
 }
