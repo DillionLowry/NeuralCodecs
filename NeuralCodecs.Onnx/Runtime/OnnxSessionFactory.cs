@@ -27,7 +27,7 @@ public static class OnnxSessionFactory
     /// created or, for the Qwen3 codec decoders, after the GPU runs out of memory. The sender is
     /// null, and handlers run on the thread that creates or runs the session.</summary>
     /// <remarks>A trace warning is also written. Exceptions thrown by a handler are traced and
-    /// swallowed. Sessions created by ONNX Runtime GenAI do not raise this event.</remarks>
+    /// swallowed. ONNX Runtime GenAI models raise it only when loading on CUDA fails.</remarks>
     public static event EventHandler<CpuFallbackEventArgs>? CpuFallback;
 
     internal static void RaiseCpuFallback(string modelPath, DeviceConfiguration requestedDevice, CpuFallbackReason reason, string message)

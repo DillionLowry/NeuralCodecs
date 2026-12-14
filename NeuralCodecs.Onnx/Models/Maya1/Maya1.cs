@@ -52,7 +52,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
             _model = GenAiModelLoader.Load(modelPath, runtimeOptions);
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
-            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
+            _decoder = Snac.FromDecoder(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {
@@ -86,7 +86,7 @@ public sealed class Maya1 : ITextToSpeech<Maya1GenerationOptions>
         {
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
-            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
+            _decoder = Snac.FromDecoder(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {

@@ -77,7 +77,7 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
             _phonemizer = CreatePhonemizer(espeakConfig);
             // The codec keeps its own device (NeuCodecConfig.Device, CPU), where the int8 export is
             // fastest. The other runtime settings carry over.
-            _neuCodecDecoder = new NeuCodec(codecModelPath,
+            _neuCodecDecoder = NeuCodec.FromDecoder(codecModelPath,
                 runtimeOptions: runtimeOptions is null ? null : runtimeOptions with { Device = null, ExecutionProviderName = null });
         }
         catch (Exception ex)
@@ -120,7 +120,7 @@ public sealed partial class NeuTts : ITextToSpeech<NeuTtsGenerationOptions>
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             VerifySpeechTokenLayout(_tokenizer, _modelPath);
             _phonemizer = CreatePhonemizer(espeakConfig);
-            _neuCodecDecoder = new NeuCodec(codecModelPath, runtimeOptions: codecRuntimeOptions);
+            _neuCodecDecoder = NeuCodec.FromDecoder(codecModelPath, runtimeOptions: codecRuntimeOptions);
         }
         catch (Exception ex)
         {

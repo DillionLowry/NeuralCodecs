@@ -57,7 +57,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             CheckPromptTokens(_tokenizer);
-            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
+            _decoder = Snac.FromDecoder(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {
@@ -94,7 +94,7 @@ public sealed class Orpheus : ITextToSpeech<OrpheusGenerationOptions>
             _tokenizer = new Tokenizer(_model);
             _endTokenIds = GenAiTokens.EndTokenIds(_tokenizer);
             CheckPromptTokens(_tokenizer);
-            _decoder = new Snac(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
+            _decoder = Snac.FromDecoder(snacDecoderPath, SnacConfig.Snac24kHz, runtimeOptions);
         }
         catch (Exception ex)
         {

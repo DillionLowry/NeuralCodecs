@@ -296,7 +296,7 @@ public static class SmokeRunner
     {
         var settings = ExampleSettings.Current.NeuTts;
         var codes = NeuTts.LoadReferenceCodes(settings.ReferenceCodesPath);
-        var model = new NeuCodec(settings.CodecModelPath, runtimeOptions: Runtime(gpu));
+        var model = NeuCodec.FromDecoder(settings.CodecModelPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Decode(new Core.AudioCodes(codes, 1, codes.Length)).ToArray(), NeuCodec.SampleRate)));
     }
 

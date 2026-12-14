@@ -154,7 +154,7 @@ public static class MimiExample
         string decoderPath = ExampleSettings.Current.Mimi.DecoderPath;
 
         // Create decoder-only instance
-        using var mimiDecoder = new Mimi(decoderPath);
+        using var mimiDecoder = Mimi.FromDecoder(decoderPath);
 
         Console.WriteLine("Decoder-only instance created");
         Console.WriteLine("Note: This instance can only decode, not encode");

@@ -55,9 +55,7 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     {
     }
 
-    /// <summary>Initializes a Mimi codec with the decoder only.</summary>
-    /// <remarks>Pass the null config by name ( <c>config: null</c>). A bare null second argument
-    /// also matches the encoder and decoder constructor and is ambiguous.</remarks>
+    /// <summary>Creates a Mimi codec with the decoder only.</summary>
     /// <param name="decoderPath">Path to the Mimi decoder ONNX model</param>
     /// <param name="config">Export settings. Null reads config.json next to the decoder or in its
     /// parent folder. Without one, <see cref="MimiConfig.Default"/> is used</param>
@@ -66,10 +64,8 @@ public partial class Mimi : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">The model file is missing or cannot be loaded, or <paramref
     /// name="config"/> does not match the export</exception>
-    public Mimi(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), decoderPath, config)
-    {
-    }
+    public static Mimi FromDecoder(string decoderPath, MimiConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null) =>
+        new(CodecSessions.Create("Mimi", null, decoderPath, runtimeOptions), decoderPath, config);
 
     private Mimi(CodecSessions sessions, string decoderPath, MimiConfig? config)
     {

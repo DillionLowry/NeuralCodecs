@@ -73,9 +73,7 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     {
     }
 
-    /// <summary>Initializes a NeMo Nano codec with the decoder only, for playback and decoding.</summary>
-    /// <remarks>Pass the null config by name ( <c>config: null</c>). A bare null second argument
-    /// also matches the encoder and decoder constructor and is ambiguous.</remarks>
+    /// <summary>Creates a NeMo Nano codec with the decoder only, for playback and decoding.</summary>
     /// <param name="decoderPath">Path to the NeMo Nano decoder ONNX model</param>
     /// <param name="config">Variant settings. Null selects the variant that matches the model's
     /// codebook count</param>
@@ -84,10 +82,8 @@ public class NeMoNano : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">The decoder file is missing, <paramref name="config"/> fails
     /// <see cref="NeMoNanoConfig.Validate"/>, or it has a different codebook count than the model</exception>
-    public NeMoNano(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions), null, decoderPath, config)
-    {
-    }
+    public static NeMoNano FromDecoder(string decoderPath, NeMoNanoConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null) =>
+        new(CodecSessions.Create("NeMoNano", null, decoderPath, runtimeOptions), null, decoderPath, config);
 
     private NeMoNano(CodecSessions sessions, string? encoderPath, string decoderPath, NeMoNanoConfig? config)
     {

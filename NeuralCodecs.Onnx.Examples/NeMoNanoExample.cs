@@ -144,7 +144,7 @@ public class NeMoNanoExample
         try
         {
             // Initialize decoder-only codec
-            using var codec = new NeMoNano(decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
+            using var codec = NeMoNano.FromDecoder(decoderPath, runtimeOptions: OnnxRuntimeOptions.Cpu);
 
             codec.GetModelMetadata();
             Console.WriteLine($"\nConfiguration: {codec.Config}");
