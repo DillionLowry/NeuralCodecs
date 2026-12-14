@@ -95,49 +95,49 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
 
     /// <summary>Loads a graph folder that holds the ONNX graphs, their config.json and the
     /// tokenizer files, as written by OnnxTools/Qwen3/export_qwen3.py.</summary>
-    /// <param name="onnxDir">Folder with config.json, the graphs, vocab.json, merges.txt and tokenizer_config.json</param>
+    /// <param name="onnxDirectory">Folder with config.json, the graphs, vocab.json, merges.txt and tokenizer_config.json</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
     /// Runs on CPU by default</param>
-    /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By
-    /// default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
+    /// <param name="codecDirectory">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By
+    /// default, a "codec" folder is searched for in <paramref name="onnxDirectory"/> and its two parents</param>
     /// <exception cref="LoadException">The model files are missing, invalid or cannot be loaded</exception>
-    public Qwen3Tts(string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
-        : this(onnxDir, onnxDir, runtimeOptions, codecDir)
+    public Qwen3Tts(string onnxDirectory, OnnxRuntimeOptions? runtimeOptions = null, string? codecDirectory = null)
+        : this(onnxDirectory, onnxDirectory, runtimeOptions, codecDirectory)
     {
     }
 
     /// <summary>Loads the ONNX graphs of one folder with the model settings and tokenizer files of another.</summary>
-    /// <param name="modelDir">Folder with config.json, vocab.json, merges.txt and
+    /// <param name="modelDirectory">Folder with config.json, vocab.json, merges.txt and
     /// tokenizer_config.json, such as the PyTorch checkpoint folder. Its model type and size must
     /// match the graphs</param>
-    /// <param name="onnxDir">Graph folder with config.json and the graphs, written by OnnxTools/Qwen3/export_qwen3.py</param>
+    /// <param name="onnxDirectory">Graph folder with config.json and the graphs, written by OnnxTools/Qwen3/export_qwen3.py</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
     /// Runs on CPU by default</param>
-    /// <param name="codecDir">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By
-    /// default, a "codec" folder is searched for in <paramref name="onnxDir"/> and its two parents</param>
+    /// <param name="codecDirectory">Optional codec directory with codec_encoder.onnx and vocoder.onnx. By
+    /// default, a "codec" folder is searched for in <paramref name="onnxDirectory"/> and its two parents</param>
     /// <exception cref="LoadException">The model files are missing, invalid or cannot be loaded</exception>
-    public Qwen3Tts(string modelDir, string onnxDir, OnnxRuntimeOptions? runtimeOptions = null, string? codecDir = null)
+    public Qwen3Tts(string modelDirectory, string onnxDirectory, OnnxRuntimeOptions? runtimeOptions = null, string? codecDirectory = null)
     {
         // Managed state first: the config and the text tokenizer need no cleanup if they throw.
         Qwen3TtsConfig cfg;
         try
         {
-            cfg = Qwen3TtsConfig.Load(modelDir, onnxDir);
+            cfg = Qwen3TtsConfig.Load(modelDirectory, onnxDirectory);
             _bpeTokenizer = BpeTokenizer.Create(new TokenizerConfig
             {
-                VocabPath = Path.Combine(modelDir, "vocab.json"),
-                MergesPath = Path.Combine(modelDir, "merges.txt"),
-                TokenizerConfigPath = Path.Combine(modelDir, "tokenizer_config.json")
+                VocabPath = Path.Combine(modelDirectory, "vocab.json"),
+                MergesPath = Path.Combine(modelDirectory, "merges.txt"),
+                TokenizerConfigPath = Path.Combine(modelDirectory, "tokenizer_config.json")
             });
             CheckChatTemplateTokens(_bpeTokenizer, cfg);
         }
         catch (ConfigurationException ex)
         {
-            throw new LoadException(ex.Message, ex, "Qwen3TTS", onnxDir);
+            throw new LoadException(ex.Message, ex, "Qwen3TTS", onnxDirectory);
         }
         catch (Exception ex) when (ModelLoad.IsLoadFailure(ex))
         {
-            throw ModelLoad.Wrap("Qwen3TTS", modelDir, ex);
+            throw ModelLoad.Wrap("Qwen3TTS", modelDirectory, ex);
         }
 
         _config = cfg;
@@ -149,7 +149,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         try
         {
             _talker = new Qwen3Talker(cfg, sessionOptions);
-            _codec = new Qwen3Codec(onnxDir, codecDir, sessionOptions, _talker.CaptureLock);
+            _codec = new Qwen3Codec(onnxDirectory, codecDirectory, sessionOptions, _talker.CaptureLock);
             _batchSize = Math.Min(DefaultBatchSize, _talker.MaxBatch);
             _scheduler = new Qwen3GenerationScheduler(_talker, () => BatchSize);
             if (cfg.GetModelPath(Qwen3TtsConfig.SpeakerEncoderFile) is { } speakerEncoder)
@@ -164,7 +164,7 @@ public class Qwen3Tts : ITextToSpeech<Qwen3GenerationOptions>
         {
             ReleaseNativeResources();
             if (ModelLoad.IsLoadFailure(ex))
-                throw ModelLoad.Wrap("Qwen3TTS", onnxDir, ex);
+                throw ModelLoad.Wrap("Qwen3TTS", onnxDirectory, ex);
             throw;
         }
     }

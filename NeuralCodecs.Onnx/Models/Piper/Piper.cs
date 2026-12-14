@@ -19,7 +19,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// use. <see cref="StartGeneration"/> and <see cref="TryGenerateNext"/> share one queue per
 /// instance, so use them from one thread. <see cref="Dispose"/> waits for running calls. An open
 /// stream's next sentence then throws <see cref="ObjectDisposedException"/>.</remarks>
-public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
+public sealed class Piper : ITextToSpeech<PiperGenerationOptions>
 {
     private const long PadId = 0;
     private const long BosId = 1;
@@ -48,7 +48,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     private readonly IReadOnlyDictionary<int, long[]> _phonemeIdMap;
     private readonly int _hopLength;
 
-    private readonly LifetimeGuard _lifetime = new(typeof(PiperSynthesizer));
+    private readonly LifetimeGuard _lifetime = new(typeof(Piper));
 
     // The queue of StartGeneration and TryGenerateNext.
     private readonly PiperSequence _incremental = new();
@@ -78,7 +78,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     /// <summary>Settings read from the voice JSON file.</summary>
     public PiperConfig Config { get; }
 
-    private PiperSynthesizer((InferenceSession Session, PiperConfig Config, EspeakPhonemizer Phonemizer) voice)
+    private Piper((InferenceSession Session, PiperConfig Config, EspeakPhonemizer Phonemizer) voice)
     {
         var (session, config, phonemizer) = voice;
         _session = session;
@@ -129,7 +129,7 @@ public sealed class PiperSynthesizer : ITextToSpeech<PiperGenerationOptions>
     /// Runs on CPU by default.</param>
     /// <exception cref="LoadException">A file is missing or cannot be loaded, the voice config is
     /// unusable, or the model is not a Piper voice.</exception>
-    public PiperSynthesizer(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
+    public Piper(string modelPath, string? configPath, string espeakDataPath, OnnxRuntimeOptions? runtimeOptions = null)
         : this(Load(modelPath, configPath, espeakDataPath, runtimeOptions))
     {
     }

@@ -1,9 +1,9 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>Per-call Kokoro settings. A null value uses the model default, shown in <see cref="KokoroTts.DefaultOptions"/>.</summary>
+/// <summary>Per-call Kokoro settings. A null value uses the model default, shown in <see cref="Kokoro.DefaultOptions"/>.</summary>
 public sealed record KokoroGenerationOptions
 {
-    /// <summary>Voice name from the voice bank. Default: <see cref="KokoroTts.DefaultVoice"/>.</summary>
+    /// <summary>Voice name from the voice bank. Default: <see cref="Kokoro.DefaultVoice"/>.</summary>
     public string? Voice { get; init; }
 
     /// <summary>Speech rate, from 0.5 to 2.0. Some exports accept only whole numbers and reject

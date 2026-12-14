@@ -1,7 +1,7 @@
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Reusable voice-clone conditioning created from reference audio by <see
-/// cref="OmniVoiceTts.CreateVoice(string, string?, bool)"/>.</summary>
+/// cref="OmniVoice.CreateVoice(string, string?, bool)"/>.</summary>
 public sealed class OmniVoiceClonePrompt
 {
     /// <summary>Reference codes shaped (codebooks, frames).</summary>

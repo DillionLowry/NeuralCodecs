@@ -12,7 +12,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>Kokoro text-to-speech.</summary>
 /// <remarks>Safe for concurrent use. <see cref="Dispose"/> waits for running calls. An open stream
 /// keeps the session alive, but its next batch throws <see cref="ObjectDisposedException"/>.</remarks>
-public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
+public sealed partial class Kokoro : ITextToSpeech<KokoroGenerationOptions>
 {
     private readonly InferenceSession _session;
     private readonly VoiceBank _voices;
@@ -34,7 +34,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// <exception cref="LoadException">The model, the voices, or a vocabulary (when <paramref
     /// name="vocabConfigPath"/> is null) was not found or cannot be loaded, or the warm-up run on
     /// the loaded model failed.</exception>
-    public KokoroTts(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public Kokoro(string modelPath, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null, OnnxRuntimeOptions? runtimeOptions = null)
         // Arguments are evaluated left to right, so the vocabulary loads before the session is
         // built. A bad vocabulary therefore cannot leak a session.
         : this(LoadVocabulary(modelPath, vocabConfigPath), BuildSession(modelPath, runtimeOptions), voicesPath, espeakConfig, ownsSession: true)
@@ -46,7 +46,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
     /// name="vocabConfigPath"/> reads config.json from the application directory ( <see
     /// cref="AppContext.BaseDirectory"/>), since there is no model path to search.</summary>
     /// <exception cref="LoadException">The voices or the vocabulary file cannot be loaded.</exception>
-    public static KokoroTts FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null)
+    public static Kokoro FromSession(InferenceSession session, string voicesPath, EspeakConfig? espeakConfig = null, string? vocabConfigPath = null)
     {
         var vocabPath = vocabConfigPath ?? Path.Combine(AppContext.BaseDirectory, "config.json");
         Dictionary<string, int> vocab;
@@ -61,7 +61,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         return new(vocab, session, voicesPath, espeakConfig, ownsSession: false);
     }
 
-    private KokoroTts(Dictionary<string, int> vocab, InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, bool ownsSession)
+    private Kokoro(Dictionary<string, int> vocab, InferenceSession session, string voicesPath, EspeakConfig? espeakConfig, bool ownsSession)
     {
         _session = session;
         _ownsSession = ownsSession;
@@ -398,7 +398,7 @@ public sealed partial class KokoroTts : ITextToSpeech<KokoroGenerationOptions>
         });
     }
 
-    private readonly LifetimeGuard _lifetime = new(typeof(KokoroTts));
+    private readonly LifetimeGuard _lifetime = new(typeof(Kokoro));
 
     [GeneratedRegex("([.,!?;])", RegexOptions.Compiled)]
     private static partial Regex Punctuation();

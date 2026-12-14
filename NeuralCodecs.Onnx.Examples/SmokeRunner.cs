@@ -368,7 +368,7 @@ public static class SmokeRunner
     private static SmokeCase LoadPiper(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Piper;
-        var model = new PiperSynthesizer(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
+        var model = new Piper(settings.ModelPath, null, settings.EspeakDataPath, Runtime(gpu));
         return new SmokeCase(model, () => Task.FromResult(new SmokeOutput(model.Generate(SpeechText).ToArray(), model.SampleRate)));
     }
 
@@ -391,7 +391,7 @@ public static class SmokeRunner
     private static SmokeCase LoadKokoro(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.Kokoro;
-        var model = new KokoroTts(settings.ModelPath, settings.VoicesPath, runtimeOptions: Runtime(gpu));
+        var model = new Kokoro(settings.ModelPath, settings.VoicesPath, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, () =>
         {
             var result = model.Generate(SpeechText, new KokoroGenerationOptions { Voice = settings.Voice });
@@ -415,7 +415,7 @@ public static class SmokeRunner
     private static SmokeCase LoadOmniVoice(bool gpu, string _)
     {
         var settings = ExampleSettings.Current.OmniVoice;
-        var model = new OmniVoiceTts(settings.ModelDirectory, runtimeOptions: Runtime(gpu));
+        var model = new OmniVoice(settings.ModelDirectory, runtimeOptions: Runtime(gpu));
         return new SmokeCase(model, () =>
         {
             var result = model.Generate(SpeechText);
