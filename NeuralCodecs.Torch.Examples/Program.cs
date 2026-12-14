@@ -101,8 +101,8 @@ namespace NeuralCodecs.Torch.Examples
                     ("Encodec", "48khz") => (IModelConfig)EncodecConfig.Encodec48Khz,
                     ("Dia TTS", _) => (IModelConfig)new DiaConfig(),
                     _ => throw new InvalidDataException("Selection was invalid")
-                }; 
-                
+                };
+
                 string filePath;
                 string textInput = "";
 
@@ -676,63 +676,63 @@ namespace NeuralCodecs.Torch.Examples
             }
 
             using var reader = new WaveFileReader(filePath);
-                if (reader.WaveFormat.Channels != 2)
-                {
-                    throw new ArgumentException("Input file must be stereo (2 channels)");
-                }
-
-                if (reader.WaveFormat.BitsPerSample != bitDepth)
-                {
-                    throw new ArgumentException($"Input file has {reader.WaveFormat.BitsPerSample} bits per sample, but {bitDepth} was requested");
-                }
-                if (reader.WaveFormat.SampleRate != targetSampleRate)
-                {
-                    throw new NotImplementedException("Encodec stereo resampling is not implemented");
-                }
-
-                int bytesPerSample = bitDepth / 8;
-                long totalSamplesPerChannel = reader.Length / (bytesPerSample * 2);
-                float[] result = new float[totalSamplesPerChannel * 2];
-
-                byte[] audioData = new byte[reader.Length];
-
-                if (reader.Read(audioData, 0, audioData.Length) == 0)
-                {
-                    throw new ArgumentException("Input file is empty");
-                }
-
-                if (bitDepth == 16)
-                {
-                    // convert value range -32768 to 32767 => -1.0 to 1.0
-                    for (long i = 0; i < totalSamplesPerChannel; i++)
-                    {
-                        int leftOffset = (int)(i * 2 * bytesPerSample);
-                        short leftSample = BitConverter.ToInt16(audioData, leftOffset);
-                        result[i] = leftSample / 32768f;
-
-                        // Get right channel sample and convert to float
-                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
-                        short rightSample = BitConverter.ToInt16(audioData, rightOffset);
-                        result[i + totalSamplesPerChannel] = rightSample / 32768f;
-                    }
-                }
-                else
-                {
-                    // Convert value range -2147483648 to 2147483647 => -1.0 to 1.0
-                    for (long i = 0; i < totalSamplesPerChannel; i++)
-                    {
-                        int leftOffset = (int)(i * 2 * bytesPerSample);
-                        int leftSample = BitConverter.ToInt32(audioData, leftOffset);
-                        result[i] = leftSample / 2147483648f;
-
-                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
-                        int rightSample = BitConverter.ToInt32(audioData, rightOffset);
-                        result[i + totalSamplesPerChannel] = rightSample / 2147483648f;
-                    }
-                }
-
-                return result;
+            if (reader.WaveFormat.Channels != 2)
+            {
+                throw new ArgumentException("Input file must be stereo (2 channels)");
             }
+
+            if (reader.WaveFormat.BitsPerSample != bitDepth)
+            {
+                throw new ArgumentException($"Input file has {reader.WaveFormat.BitsPerSample} bits per sample, but {bitDepth} was requested");
+            }
+            if (reader.WaveFormat.SampleRate != targetSampleRate)
+            {
+                throw new NotImplementedException("Encodec stereo resampling is not implemented");
+            }
+
+            int bytesPerSample = bitDepth / 8;
+            long totalSamplesPerChannel = reader.Length / (bytesPerSample * 2);
+            float[] result = new float[totalSamplesPerChannel * 2];
+
+            byte[] audioData = new byte[reader.Length];
+
+            if (reader.Read(audioData, 0, audioData.Length) == 0)
+            {
+                throw new ArgumentException("Input file is empty");
+            }
+
+            if (bitDepth == 16)
+            {
+                // convert value range -32768 to 32767 => -1.0 to 1.0
+                for (long i = 0; i < totalSamplesPerChannel; i++)
+                {
+                    int leftOffset = (int)(i * 2 * bytesPerSample);
+                    short leftSample = BitConverter.ToInt16(audioData, leftOffset);
+                    result[i] = leftSample / 32768f;
+
+                    // Get right channel sample and convert to float
+                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
+                    short rightSample = BitConverter.ToInt16(audioData, rightOffset);
+                    result[i + totalSamplesPerChannel] = rightSample / 32768f;
+                }
+            }
+            else
+            {
+                // Convert value range -2147483648 to 2147483647 => -1.0 to 1.0
+                for (long i = 0; i < totalSamplesPerChannel; i++)
+                {
+                    int leftOffset = (int)(i * 2 * bytesPerSample);
+                    int leftSample = BitConverter.ToInt32(audioData, leftOffset);
+                    result[i] = leftSample / 2147483648f;
+
+                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
+                    int rightSample = BitConverter.ToInt32(audioData, rightOffset);
+                    result[i + totalSamplesPerChannel] = rightSample / 2147483648f;
+                }
+            }
+
+            return result;
+        }
 
         public static float[,] LoadAndDeinterleaveWavMultidimensional(string filePath, int targetSampleRate, int bitDepth = 16)
         {
@@ -742,63 +742,63 @@ namespace NeuralCodecs.Torch.Examples
             }
 
             using var reader = new WaveFileReader(filePath);
-                if (reader.WaveFormat.Channels != 2)
-                {
-                    throw new ArgumentException("Input file must be stereo (2 channels)");
-                }
-
-                if (reader.WaveFormat.BitsPerSample != bitDepth)
-                {
-                    throw new ArgumentException($"Input file has {reader.WaveFormat.BitsPerSample} bits per sample, but {bitDepth} was requested");
-                }
-                if (reader.WaveFormat.SampleRate != targetSampleRate)
-                {
-                    throw new NotImplementedException("Encodec stereo resampling is not implemented");
-                }
-
-                int bytesPerSample = bitDepth / 8;
-                long totalSamplesPerChannel = reader.Length / (bytesPerSample * 2);
-                float[,] result = new float[2, totalSamplesPerChannel];
-
-                byte[] audioData = new byte[reader.Length];
-
-                if (reader.Read(audioData, 0, audioData.Length) == 0)
-                {
-                    throw new ArgumentException("Input file is empty");
-                }
-
-                if (bitDepth == 16)
-                {
-                    // convert value range -32768 to 32767 => -1.0 to 1.0
-                    for (long i = 0; i < totalSamplesPerChannel; i++)
-                    {
-                        int leftOffset = (int)(i * 2 * bytesPerSample);
-                        short leftSample = BitConverter.ToInt16(audioData, leftOffset);
-                        result[0, i] = leftSample / 32768f;
-
-                        // Get right channel sample and convert to float
-                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
-                        short rightSample = BitConverter.ToInt16(audioData, rightOffset);
-                        result[1, i] = rightSample / 32768f;
-                    }
-                }
-                else
-                {
-                    // Convert value range -2147483648 to 2147483647 => -1.0 to 1.0
-                    for (long i = 0; i < totalSamplesPerChannel; i++)
-                    {
-                        int leftOffset = (int)(i * 2 * bytesPerSample);
-                        int leftSample = BitConverter.ToInt32(audioData, leftOffset);
-                        result[0, i] = leftSample / 2147483648f;
-
-                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
-                        int rightSample = BitConverter.ToInt32(audioData, rightOffset);
-                        result[1, i] = rightSample / 2147483648f;
-                    }
-                }
-
-                return result;
+            if (reader.WaveFormat.Channels != 2)
+            {
+                throw new ArgumentException("Input file must be stereo (2 channels)");
             }
+
+            if (reader.WaveFormat.BitsPerSample != bitDepth)
+            {
+                throw new ArgumentException($"Input file has {reader.WaveFormat.BitsPerSample} bits per sample, but {bitDepth} was requested");
+            }
+            if (reader.WaveFormat.SampleRate != targetSampleRate)
+            {
+                throw new NotImplementedException("Encodec stereo resampling is not implemented");
+            }
+
+            int bytesPerSample = bitDepth / 8;
+            long totalSamplesPerChannel = reader.Length / (bytesPerSample * 2);
+            float[,] result = new float[2, totalSamplesPerChannel];
+
+            byte[] audioData = new byte[reader.Length];
+
+            if (reader.Read(audioData, 0, audioData.Length) == 0)
+            {
+                throw new ArgumentException("Input file is empty");
+            }
+
+            if (bitDepth == 16)
+            {
+                // convert value range -32768 to 32767 => -1.0 to 1.0
+                for (long i = 0; i < totalSamplesPerChannel; i++)
+                {
+                    int leftOffset = (int)(i * 2 * bytesPerSample);
+                    short leftSample = BitConverter.ToInt16(audioData, leftOffset);
+                    result[0, i] = leftSample / 32768f;
+
+                    // Get right channel sample and convert to float
+                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
+                    short rightSample = BitConverter.ToInt16(audioData, rightOffset);
+                    result[1, i] = rightSample / 32768f;
+                }
+            }
+            else
+            {
+                // Convert value range -2147483648 to 2147483647 => -1.0 to 1.0
+                for (long i = 0; i < totalSamplesPerChannel; i++)
+                {
+                    int leftOffset = (int)(i * 2 * bytesPerSample);
+                    int leftSample = BitConverter.ToInt32(audioData, leftOffset);
+                    result[0, i] = leftSample / 2147483648f;
+
+                    int rightOffset = (int)((i * 2 * bytesPerSample) + bytesPerSample);
+                    int rightSample = BitConverter.ToInt32(audioData, rightOffset);
+                    result[1, i] = rightSample / 2147483648f;
+                }
+            }
+
+            return result;
+        }
 
         public static void InterleaveAndSaveAudio(Tensor audioTensor, string outputPath, int channels, int sampleRate)
         {
@@ -1096,6 +1096,187 @@ namespace NeuralCodecs.Torch.Examples
             catch (Exception ex)
             {
                 Console.WriteLine($"Failed to open image: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Demonstrates Dia voice cloning capabilities using an audio prompt file.
+        /// </summary>
+        /// <param name="modelPath">Path to the Dia model weights</param>
+        /// <param name="audioPromptPath">Path to the reference audio file (5-10 seconds recommended)</param>
+        /// <param name="referenceTranscript">Transcript of the reference audio with proper [S1]/[S2] tags</param>
+        /// <param name="targetText">Text to generate in the cloned voice</param>
+        /// <param name="outputPath">Output path for the generated audio</param>
+        /// <param name="config">Dia configuration</param>
+        /// <param name="ctx">Optional status context for progress reporting</param>
+        public static async Task DiaVoiceCloning(
+            string modelPath,
+            string audioPromptPath,
+            string referenceTranscript,
+            string targetText,
+            string outputPath,
+            DiaConfig config,
+            StatusContext? ctx = null)
+        {
+            try
+            {
+                using (var scope = NewDisposeScope())
+                {
+                    if (cuda.is_available())
+                    {
+                        config.Device = DeviceConfiguration.CUDA();
+                    }
+
+                    // Remove escape chars added for Spectre console
+                    referenceTranscript = referenceTranscript.Replace("[[", "[").Replace("]]", "]");
+                    targetText = targetText.Replace("[[", "[").Replace("]]", "]");
+
+                    // Validate reference audio exists
+                    if (!File.Exists(audioPromptPath))
+                    {
+                        throw new FileNotFoundException($"Audio prompt file not found: {audioPromptPath}");
+                    }
+
+                    Report("Creating Dia TTS Model with DAC support for voice cloning...", ctx);
+
+                    // Enable DAC model loading for audio prompt processing
+                    config.LoadDACModel = true;
+                    config.Model.WeightDtype = "float16";
+
+                    using var model = await NeuralCodecs.CreateDiaAsync(modelPath, config);
+
+                    Report($"Loading audio prompt: {Path.GetFileName(audioPromptPath)}", ctx);
+
+                    // Construct the full text prompt: reference transcript + target text
+                    var fullTextPrompt = $"{referenceTranscript.Trim()} {targetText.Trim()}";
+
+                    Report($"Reference transcript: \"{referenceTranscript.EscapeMarkup()}\"", ctx);
+                    Report($"Target text: \"{targetText.EscapeMarkup()}\"", ctx);
+                    Report("Generating speech with voice cloning...", ctx);
+
+                    //var aud = tensor(LoadAudio(audioPromptPath, config.SampleRate, mono: true)); // Ensure audio is loaded for processing
+
+                    // Generate audio with voice cloning using audio prompt
+                    var audio = model.Generate(
+                        text: fullTextPrompt,
+                        maxTokens: null, // Let the model determine based on text length
+                        cfgScale: 3.0f,
+                        temperature: 1.2f,
+                        topP: 0.95f,
+                        cfgFilterTopK: 45,
+                        audioPrompt: null,
+                        audioPromptPath: audioPromptPath,
+                        verbose: true);
+
+                    Report("Saving cloned voice audio...", ctx);
+                    Dia.SaveAudio(outputPath, audio);
+
+                    // Get audio duration estimate (approximately 86 tokens per second)
+                    var estimatedDuration = audio.Length / (float)config.SampleRate;
+                    Report($"Voice cloning completed successfully!", ctx);
+                    Report($"Output saved to: {outputPath}", ctx);
+                    Report($"Generated audio duration: {estimatedDuration:F2} seconds", ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                Report($"Error during voice cloning: {ex.Message}", ctx);
+                Report($"Stack Trace: {ex.StackTrace}", ctx);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Demonstrates batch voice cloning with multiple target texts using the same reference voice.
+        /// </summary>
+        /// <param name="modelPath">Path to the Dia model weights</param>
+        /// <param name="audioPromptPath">Path to the reference audio file</param>
+        /// <param name="referenceTranscript">Transcript of the reference audio</param>
+        /// <param name="targetTexts">List of texts to generate in the cloned voice</param>
+        /// <param name="outputDirectory">Directory to save the generated audio files</param>
+        /// <param name="config">Dia configuration</param>
+        /// <param name="ctx">Optional status context for progress reporting</param>
+        public static async Task DiaBatchVoiceCloning(
+            string modelPath,
+            string audioPromptPath,
+            string referenceTranscript,
+            List<string> targetTexts,
+            string outputDirectory,
+            DiaConfig config,
+            StatusContext? ctx = null)
+        {
+            try
+            {
+                using (var scope = NewDisposeScope())
+                {
+                    if (cuda.is_available())
+                    {
+                        config.Device = DeviceConfiguration.CUDA();
+                    }
+
+                    // Ensure output directory exists
+                    Directory.CreateDirectory(outputDirectory);
+
+                    // Remove escape chars
+                    referenceTranscript = referenceTranscript.Replace("[[", "[").Replace("]]", "]");
+                    targetTexts = targetTexts.Select(t => t.Replace("[[", "[").Replace("]]", "]")).ToList();
+
+                    // Validate reference audio exists
+                    if (!File.Exists(audioPromptPath))
+                    {
+                        throw new FileNotFoundException($"Audio prompt file not found: {audioPromptPath}");
+                    }
+
+                    Report("Creating Dia TTS Model for batch voice cloning...", ctx);
+                    config.LoadDACModel = true;
+                    config.Model.WeightDtype = "float16";
+
+                    // voice cloning seems to produce faster audio
+                    config.DynamicSlowdownStartLength = 250;
+                    using var model = await NeuralCodecs.CreateDiaAsync(modelPath, config);
+
+                    // Prepare batch prompts
+                    var fullTextPrompts = targetTexts
+                        .Select(targetText => $"{referenceTranscript.Trim()} {targetText.Trim()}")
+                        .ToList();
+
+                    Report($"Processing {targetTexts.Count} texts with voice cloning...", ctx);
+                    Report($"Reference: \"{referenceTranscript.EscapeMarkup()}\"", ctx);
+
+                    // Prepare audio prompt paths for batch generation
+                    var audioPromptPaths = Enumerable.Repeat(audioPromptPath, targetTexts.Count).ToList();
+
+
+                    // Generate batch audio with voice cloning
+                    var audioResults = model.Generate(
+                        text: fullTextPrompts,
+                        maxTokens: null,
+                        cfgScale: 3.0f,
+                        temperature: 1.2f,
+                        topP: 0.95f,
+                        cfgFilterTopK: 45,
+                        audioPrompt: null,
+                        audioPromptPath: audioPromptPaths,
+                        verbose: true);
+
+                    // Save each result
+                    for (int i = 0; i < audioResults.Count; i++)
+                    {
+                        var outputPath = Path.Combine(outputDirectory, $"cloned_voice_{i + 1:D3}.wav");
+                        Dia.SaveAudio(outputPath, audioResults[i]);
+
+                        var duration = audioResults[i].Length / (float)config.SampleRate;
+                        Report($"Saved cloned voice {i + 1}/{audioResults.Count}: {Path.GetFileName(outputPath)} ({duration:F2}s)", ctx);
+                    }
+
+                    Report($"Batch voice cloning completed! {audioResults.Count} files saved to: {outputDirectory}", ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                Report($"Error during batch voice cloning: {ex.Message}", ctx);
+                Report($"Stack Trace: {ex.StackTrace}", ctx);
+                throw;
             }
         }
     }
