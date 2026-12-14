@@ -9,21 +9,15 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Torch", "Neura
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution Items", "{8CD219C6-C9AD-4C84-B0B8-487298C20CD1}"
 	ProjectSection(SolutionItems) = preProject
-		.editorconfig = .editorconfig
 		LICENSE.txt = LICENSE.txt
-		MODEL_TRACKING.md = MODEL_TRACKING.md
 		nc_logo.png = nc_logo.png
-		NeuralCodecs.Onnx\Models\NeuralCodecs.Onnx.code-workspace = NeuralCodecs.Onnx\Models\NeuralCodecs.Onnx.code-workspace
+		NeuralCodecs.Onnx.Package.props = NeuralCodecs.Onnx.Package.props
 		README.md = README.md
-		THIRD-PARTY-NOTICES.TXT = THIRD-PARTY-NOTICES.TXT
+		THIRD-PARTY-NOTICES.md = THIRD-PARTY-NOTICES.md
 		TODO.md = TODO.md
 	EndProjectSection
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "NeuralCodecs.Torch.Examples", "NeuralCodecs.Torch.Examples\NeuralCodecs.Torch.Examples.csproj", "{BE93E11F-D3AA-45DA-928A-A24393688D15}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Torch.Tests", "NeuralCodecs.Torch.Tests\NeuralCodecs.Torch.Tests.csproj", "{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Core.Tests", "NeuralCodecs.Core.Tests\NeuralCodecs.Core.Tests.csproj", "{66AC98AF-D7CC-447F-A561-8EFFC2413E29}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx", "NeuralCodecs.Onnx\NeuralCodecs.Onnx.csproj", "{EF69196F-3760-1305-6800-7F096921102B}"
 EndProject
@@ -32,10 +26,6 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.CPU", "NeuralCodecs.Onnx.CPU\NeuralCodecs.Onnx.CPU.csproj", "{1DB8133E-C836-E8BC-BF2A-574B88CB8003}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.Examples", "NeuralCodecs.Onnx.Examples\NeuralCodecs.Onnx.Examples.csproj", "{67326AD3-3D33-DAE7-2590-716535C42663}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.Benchmarks", "NeuralCodecs.Onnx.Benchmarks\NeuralCodecs.Onnx.Benchmarks.csproj", "{7AAA078D-797E-4F57-B302-40879636F128}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.Tests", "NeuralCodecs.Onnx.Tests\NeuralCodecs.Onnx.Tests.csproj", "{8D32724D-320A-4635-884D-5488558BA4B8}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NeuralCodecs.Onnx.GPU.Linux", "NeuralCodecs.Onnx.GPU.Linux\NeuralCodecs.Onnx.GPU.Linux.csproj", "{49A74C7B-C228-8139-1936-A2196821D766}"
 EndProject
@@ -85,30 +75,6 @@ Global
 		{BE93E11F-D3AA-45DA-928A-A24393688D15}.Release|x64.Build.0 = Release|x64
 		{BE93E11F-D3AA-45DA-928A-A24393688D15}.Release|x86.ActiveCfg = Release|Any CPU
 		{BE93E11F-D3AA-45DA-928A-A24393688D15}.Release|x86.Build.0 = Release|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Debug|x64.ActiveCfg = Debug|x64
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Debug|x64.Build.0 = Debug|x64
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Debug|x86.Build.0 = Debug|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Release|Any CPU.Build.0 = Release|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Release|x64.ActiveCfg = Release|x64
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Release|x64.Build.0 = Release|x64
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Release|x86.ActiveCfg = Release|Any CPU
-		{2ECC909F-89E5-4EB5-BF63-E85F442D02BE}.Release|x86.Build.0 = Release|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Debug|x64.ActiveCfg = Debug|x64
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Debug|x64.Build.0 = Debug|x64
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Debug|x86.Build.0 = Debug|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Release|Any CPU.Build.0 = Release|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Release|x64.ActiveCfg = Release|x64
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Release|x64.Build.0 = Release|x64
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Release|x86.ActiveCfg = Release|Any CPU
-		{66AC98AF-D7CC-447F-A561-8EFFC2413E29}.Release|x86.Build.0 = Release|Any CPU
 		{EF69196F-3760-1305-6800-7F096921102B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{EF69196F-3760-1305-6800-7F096921102B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{EF69196F-3760-1305-6800-7F096921102B}.Debug|x64.ActiveCfg = Debug|x64
@@ -157,30 +123,6 @@ Global
 		{67326AD3-3D33-DAE7-2590-716535C42663}.Release|x64.Build.0 = Release|Any CPU
 		{67326AD3-3D33-DAE7-2590-716535C42663}.Release|x86.ActiveCfg = Release|Any CPU
 		{67326AD3-3D33-DAE7-2590-716535C42663}.Release|x86.Build.0 = Release|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Debug|x64.Build.0 = Debug|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Debug|x86.Build.0 = Debug|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Release|Any CPU.Build.0 = Release|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Release|x64.ActiveCfg = Release|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Release|x64.Build.0 = Release|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Release|x86.ActiveCfg = Release|Any CPU
-		{7AAA078D-797E-4F57-B302-40879636F128}.Release|x86.Build.0 = Release|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Debug|x64.Build.0 = Debug|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Debug|x86.Build.0 = Debug|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Release|Any CPU.Build.0 = Release|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Release|x64.ActiveCfg = Release|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Release|x64.Build.0 = Release|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Release|x86.ActiveCfg = Release|Any CPU
-		{8D32724D-320A-4635-884D-5488558BA4B8}.Release|x86.Build.0 = Release|Any CPU
 		{49A74C7B-C228-8139-1936-A2196821D766}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{49A74C7B-C228-8139-1936-A2196821D766}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{49A74C7B-C228-8139-1936-A2196821D766}.Debug|x64.ActiveCfg = Debug|Any CPU

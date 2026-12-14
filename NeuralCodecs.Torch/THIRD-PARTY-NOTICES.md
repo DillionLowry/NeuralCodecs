@@ -140,6 +140,8 @@ https://go.microsoft.com/fwlink/?linkid=868515
 
 Copyright © Microsoft Corporation. All rights reserved.
 
+Licensed under MIT
+
 License available at https://go.microsoft.com/fwlink/?linkid=868514
 
 
@@ -152,6 +154,8 @@ https://go.microsoft.com/fwlink/?linkid=868515
 
 Copyright © Microsoft Corporation. All rights reserved.
 
+Licensed under MIT
+
 License available at https://go.microsoft.com/fwlink/?linkid=868514
 
 
@@ -163,6 +167,8 @@ https://github.com/mono/SkiaSharp
 https://go.microsoft.com/fwlink/?linkid=868515
 
 Copyright © Microsoft Corporation. All rights reserved.
+
+Licensed under MIT
 
 License available at https://go.microsoft.com/fwlink/?linkid=868514
 
@@ -210,9 +216,9 @@ https://github.com/naudio/NAudio
 
 Copyright © Mark Heath 2023
 
-Available at https://aka.ms/deprecateLicenseUrl
+Licensed under MIT
 
-license.txt
+Available at https://licenses.nuget.org/MIT
 
 
 License notice for TorchSharp-cuda-windows
@@ -349,213 +355,3 @@ Copyright © Microsoft Corporation. All rights reserved.
 Licensed under MIT
 
 Available at https://licenses.nuget.org/MIT
-
-
-
-
-======================================================================
-NeuralCodecs.Onnx package dependencies
-======================================================================
-
-License notice for ONNX Runtime (Microsoft.ML.OnnxRuntime, Microsoft.ML.OnnxRuntime.Managed,
-Microsoft.ML.OnnxRuntime.Gpu, Microsoft.ML.OnnxRuntime.Gpu.Windows, Microsoft.ML.OnnxRuntime.Gpu.Linux)
-------------------------------------
-
-https://github.com/microsoft/onnxruntime
-
-Copyright (c) Microsoft Corporation
-
-Licensed under MIT
-
-Available at https://licenses.nuget.org/MIT
-
-The native ONNX Runtime packages ship their own ThirdPartyNotices.txt, which covers the
-libraries linked into the runtime (CUDA, cuDNN, protobuf and others).
-
-
-License notice for ONNX Runtime GenAI (Microsoft.ML.OnnxRuntimeGenAI, Microsoft.ML.OnnxRuntimeGenAI.Managed,
-Microsoft.ML.OnnxRuntimeGenAI.Cuda)
-------------------------------------
-
-https://github.com/microsoft/onnxruntime-genai
-
-Copyright (c) Microsoft Corporation.
-
-Licensed under MIT
-
-Available at https://licenses.nuget.org/MIT
-
-
-License notice for Microsoft.ML.Tokenizers
-------------------------------------
-
-https://github.com/dotnet/machinelearning
-
-Copyright (c) .NET Foundation and Contributors
-
-Licensed under MIT
-
-Available at https://licenses.nuget.org/MIT
-
-
-======================================================================
-Ported upstream logic and embedded data in NeuralCodecs.Onnx
-======================================================================
-
-The following parts of NeuralCodecs.Onnx are C# ports of, or are derived from, the
-listed upstream projects. The ported code has been translated to C# and modified to run
-on ONNX Runtime. Model weights are not included in any NeuralCodecs package; each model
-has its own license, published with the model files.
-
-Apache License 2.0 text: https://www.apache.org/licenses/LICENSE-2.0
-MIT License text: https://licenses.nuget.org/MIT
-
-
-License notice for OuteTTS
-------------------------------------
-
-https://github.com/edwko/OuteTTS
-
-Copyright (c) OuteAI
-
-Licensed under Apache-2.0
-
-Used in: Models/OuteTTS (PromptFormatter, OuteTTSTokenConverter, SpeakerProfile) and
-Text/TextChunker.cs, ported from the OuteTTS v3 prompt processor and text chunker.
-Embedded resource Models/OuteTTS/default-speaker.json is the upstream default speaker
-outetts/version/v3/default_speakers/json/en-female-1-neutral.json, unmodified.
-
-
-License notice for KittenTTS
-------------------------------------
-
-https://github.com/KittenML/KittenTTS
-
-Copyright (c) KittenML
-
-Licensed under Apache-2.0
-
-Used in: Models/KittenTTS (text normalization and the inference pipeline).
-
-
-License notice for Kokoro
-------------------------------------
-
-https://github.com/hexgrad/kokoro
-
-Copyright (c) hexgrad
-
-Licensed under Apache-2.0
-
-https://github.com/thewh1teagle/kokoro-onnx
-
-Copyright (c) 2025 github.com/thewh1teagle
-
-Licensed under MIT
-
-Used in: Models/Kokoro (phoneme tokenization, voice bank loading, and the inference pipeline).
-
-
-License notice for Chatterbox
-------------------------------------
-
-https://github.com/resemble-ai/chatterbox
-
-Copyright (c) 2025 Resemble AI
-
-Licensed under MIT
-
-Used in: Models/Chatterbox (text normalization, tokenization, and the standard and turbo
-generation pipelines).
-
-
-License notice for Qwen3-TTS
-------------------------------------
-
-https://github.com/QwenLM/Qwen3-TTS
-
-Copyright 2026 Alibaba Cloud
-
-Licensed under Apache-2.0
-
-Used in: Models/Qwen3 (input construction, tokenization, and the generation pipeline).
-
-
-License notice for OmniVoice
-------------------------------------
-
-https://github.com/k2-fsa/OmniVoice
-
-Copyright 2026 Xiaomi Corp.
-
-Licensed under Apache-2.0
-
-Used in: Models/OmniVoice (text processing and the generation pipeline). Embedded resource Models/OmniVoice/omnivoice_languages.json is
-the LANG_NAME_TO_ID table from omnivoice/utils/lang_map.py, converted to JSON.
-
-
-License notice for Supertonic
-------------------------------------
-
-https://github.com/supertone-inc/supertonic
-
-Copyright (c) 2025 Supertone Inc.
-
-Licensed under MIT
-
-Used in: Models/Supertonic (text processing and the inference pipeline).
-
-
-License notice for Pocket TTS
-------------------------------------
-
-https://github.com/kyutai-labs/pocket-tts
-
-Copyright (c) Kyutai
-
-Licensed under MIT
-
-Used in: Models/PocketTTS (text preparation and the generation pipeline).
-
-
-License notice for Piper
-------------------------------------
-
-https://github.com/rhasspy/piper
-
-Copyright (c) 2022 Michael Hansen
-
-Licensed under MIT
-
-Used in: Models/Piper (voice config format, phoneme-to-ID mapping, and the synthesis pipeline).
-
-
-License notice for NVIDIA NeMo
-------------------------------------
-
-https://github.com/NVIDIA/NeMo
-
-Copyright (c) NVIDIA CORPORATION & AFFILIATES
-
-Licensed under Apache-2.0
-
-Used in: Models/NeMoNano.cs, Models/Parakeet and Models/Nemotron (preprocessing and
-decoding logic).
-
-
-======================================================================
-Dynamically loaded, not distributed
-======================================================================
-
-License notice for eSpeak NG
-------------------------------------
-
-https://github.com/espeak-ng/espeak-ng
-
-Licensed under GPL-3.0-or-later
-
-https://www.gnu.org/licenses/gpl-3.0.html
-
-NeuralCodecs does not include or redistribute eSpeak NG. Kokoro, Piper and KittenTTS load
-the libespeak-ng shared library at run time from a path the user provides, which must
-point to the user's own eSpeak NG installation.

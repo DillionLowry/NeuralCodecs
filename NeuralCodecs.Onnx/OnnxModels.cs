@@ -1126,7 +1126,7 @@ public static class OnnxModels
     /// Orpheus and OuteTTS repositories ship without one. A config the download itself holds is
     /// never replaced.</summary>
     /// <param name="model">The download</param>
-    /// <param name="configName">Folder name under Documentation/GenAIConfigs</param>
+    /// <param name="configName">Folder name under Docs/GenAIConfigs</param>
     /// <param name="options">Download settings. With <see
     /// cref="ModelDownloadOptions.ForceDownload"/>, a config written earlier is replaced</param>
     internal static void WriteGenAiConfig(DownloadedModel model, string configName, ModelDownloadOptions? options)
@@ -1138,7 +1138,7 @@ public static class OnnxModels
 
     /// <summary>Writes the library's tested <c>genai_config.json</c> into <paramref name="directory"/>.</summary>
     /// <param name="directory">Download folder</param>
-    /// <param name="configName">Folder name under Documentation/GenAIConfigs</param>
+    /// <param name="configName">Folder name under Docs/GenAIConfigs</param>
     /// <param name="overwrite">Replaces an existing config</param>
     internal static void WriteGenAiConfig(string directory, string configName, bool overwrite)
     {
