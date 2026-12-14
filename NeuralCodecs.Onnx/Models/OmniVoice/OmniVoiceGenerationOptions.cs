@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Per-call OmniVoice settings for voice, pacing, iterative decoding, and post-processing.
-/// A null value uses the model default, shown in <see cref="OmniVoiceTts.DefaultOptions"/>. With no
+/// A null value uses the model default, shown in <see cref="OmniVoice.DefaultOptions"/>. With no
 /// <see cref="Voice"/> and no <see cref="Instruct"/>, OmniVoice picks a voice automatically.</summary>
 public sealed record OmniVoiceGenerationOptions
 {
@@ -15,7 +15,7 @@ public sealed record OmniVoiceGenerationOptions
     public string? Instruct { get; init; }
 
     /// <summary>
-    /// Voice to clone. Create it with <see cref="OmniVoiceTts.CreateVoice(string, string?, bool)"/>.
+    /// Voice to clone. Create it with <see cref="OmniVoice.CreateVoice(string, string?, bool)"/>.
     /// Default: null.</summary>
     public OmniVoiceClonePrompt? Voice { get; init; }
 
@@ -160,7 +160,7 @@ public sealed record OmniVoiceGenerationOptions
     }
 }
 
-/// <summary>One item of <see cref="OmniVoiceTts.GenerateBatch"/>. A null value uses the batch options.</summary>
+/// <summary>One item of <see cref="OmniVoice.GenerateBatch"/>. A null value uses the batch options.</summary>
 public sealed record OmniVoiceRequest
 {
     /// <summary>Creates a request for <paramref name="text"/>.</summary>
@@ -175,7 +175,7 @@ public sealed record OmniVoiceRequest
     /// <summary>Voice design instruction. Null uses the batch options.</summary>
     public string? Instruct { get; init; }
 
-    /// <summary>Voice to clone, created with <see cref="OmniVoiceTts.CreateVoice(string, string?,
+    /// <summary>Voice to clone, created with <see cref="OmniVoice.CreateVoice(string, string?,
     /// bool)"/>. Null uses <see cref="RefAudioPath"/>, then the batch options.</summary>
     public OmniVoiceClonePrompt? Voice { get; init; }
 

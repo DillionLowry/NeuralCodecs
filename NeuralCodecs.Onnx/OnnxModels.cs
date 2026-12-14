@@ -9,12 +9,12 @@ using NeuralCodecs.Onnx.Text;
 namespace NeuralCodecs.Onnx;
 
 /// <summary>Factory methods that create ONNX Runtime models from local files or from a download.</summary>
-/// <remarks>Overloads that take a path find the files in a model file or an export directory.
-/// Overloads that take a <see cref="ModelSource"/> download the files on first use and reuse the
-/// cache afterward. A null source uses the model's default in <see cref="ModelSources"/>, and
-/// <see cref="ModelDownloadOptions"/> sets the cache, token and progress. Factories construct the
-/// model on a worker thread, since session creation is slow. The caller disposes the model. Use the
-/// constructors to pass explicit file paths.</remarks>
+/// <remarks><c>Load*Async</c> methods read local files and find them in a model file or an export
+/// directory. <c>Create*Async</c> methods take a <see cref="ModelSource"/>, download the files on
+/// first use and reuse the cache afterward. A null source uses the model's default in <see
+/// cref="ModelSources"/>, and <see cref="ModelDownloadOptions"/> sets the cache, token and
+/// progress. Both construct the model on a worker thread, since session creation is slow. The
+/// caller disposes the model. Use the constructors to pass explicit file paths.</remarks>
 public static class OnnxModels
 {
     private static readonly string[] EncoderFileNames = ["encoder_model.onnx", "encoder.onnx"];
@@ -22,7 +22,7 @@ public static class OnnxModels
     private static readonly string[] SingleModelFileNames = ["model.onnx"];
     private const string GenAiConfigFileName = "genai_config.json";
 
-    /// <summary>Creates a <see cref="Snac"/> codec.</summary>
+    /// <summary>Loads a <see cref="Snac"/> codec.</summary>
     /// <param name="path">Export directory holding <c>encoder_model.onnx</c> and
     /// <c>decoder_model.onnx</c>, directly or in an <c>onnx</c> subfolder. Also accepts a decoder
     /// <c>.onnx</c> file for a decoder-only codec. The encoder is optional in a directory</param>
@@ -33,7 +33,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">The decoder file was not found</exception>
-    public static Task<Snac> CreateSnacAsync(
+    public static Task<Snac> LoadSnacAsync(
         string path,
         SnacConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -62,10 +62,10 @@ public static class OnnxModels
         CancellationToken cancellationToken = default)
     {
         var model = await DownloadAsync(source ?? ModelSources.Snac24kHz, downloadOptions, cancellationToken).ConfigureAwait(false);
-        return await CreateSnacAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
+        return await LoadSnacAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Creates a <see cref="Dac"/> codec.</summary>
+    /// <summary>Loads a <see cref="Dac"/> codec.</summary>
     /// <param name="path">Export directory holding <c>encoder_model.onnx</c> and
     /// <c>decoder_model.onnx</c>, directly or in an <c>onnx</c> subfolder. Also accepts a decoder
     /// <c>.onnx</c> file for a decoder-only codec. The encoder is optional in a directory</param>
@@ -75,7 +75,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">The decoder file was not found</exception>
-    public static Task<Dac> CreateDacAsync(
+    public static Task<Dac> LoadDacAsync(
         string path,
         DacConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -104,10 +104,10 @@ public static class OnnxModels
         CancellationToken cancellationToken = default)
     {
         var model = await DownloadAsync(source ?? ModelSources.Dac44kHz, downloadOptions, cancellationToken).ConfigureAwait(false);
-        return await CreateDacAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
+        return await LoadDacAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Creates a <see cref="Mimi"/> codec.</summary>
+    /// <summary>Loads a <see cref="Mimi"/> codec.</summary>
     /// <param name="path">Export directory holding <c>encoder_model.onnx</c> and
     /// <c>decoder_model.onnx</c>, directly or in an <c>onnx</c> subfolder. Also accepts a decoder
     /// <c>.onnx</c> file for a decoder-only codec. The encoder is optional in a directory</param>
@@ -116,7 +116,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">The decoder file was not found</exception>
-    public static Task<Mimi> CreateMimiAsync(
+    public static Task<Mimi> LoadMimiAsync(
         string path,
         MimiConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -145,10 +145,10 @@ public static class OnnxModels
         CancellationToken cancellationToken = default)
     {
         var model = await DownloadAsync(source ?? ModelSources.Mimi, downloadOptions, cancellationToken).ConfigureAwait(false);
-        return await CreateMimiAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
+        return await LoadMimiAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Creates a <see cref="NeMoNano"/> codec.</summary>
+    /// <summary>Loads a <see cref="NeMoNano"/> codec.</summary>
     /// <param name="path">Export directory holding <c>encoder.onnx</c> and <c>decoder.onnx</c>, or
     /// <c>encoder_model.onnx</c> and <c>decoder_model.onnx</c>, directly or in an <c>onnx</c>
     /// subfolder. Also accepts a decoder <c>.onnx</c> file for a decoder-only codec. The encoder is
@@ -158,7 +158,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">The decoder file was not found</exception>
-    public static Task<NeMoNano> CreateNeMoNanoAsync(
+    public static Task<NeMoNano> LoadNeMoNanoAsync(
         string path,
         NeMoNanoConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -187,16 +187,15 @@ public static class OnnxModels
         CancellationToken cancellationToken = default)
     {
         var model = await DownloadAsync(source ?? ModelSources.NeMoNano0_6Kbps, downloadOptions, cancellationToken).ConfigureAwait(false);
-        return await CreateNeMoNanoAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
+        return await LoadNeMoNanoAsync(model.Directory, config, runtimeOptions, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Creates a <see cref="NeuCodec"/>, optionally with its encoder.</summary>
-    /// <param name="decoderPath">Decoder <c>.onnx</c> file, or a directory holding
-    /// <c>model.onnx</c>, <c>decoder_model.onnx</c> or <c>decoder.onnx</c>, directly or in an
-    /// <c>onnx</c> subfolder</param>
-    /// <param name="encoderPath">Encoder <c>.onnx</c> file or directory, found the same way. Null
-    /// creates a decoder-only codec, where <see cref="NeuCodec.Encode"/> and <see
-    /// cref="NeuCodec.EncodeAudio"/> are unavailable</param>
+    /// <summary>Loads a <see cref="NeuCodec"/>, optionally with its encoder.</summary>
+    /// <param name="encoderPath">Encoder <c>.onnx</c> file, or a directory holding
+    /// <c>model.onnx</c>, <c>encoder_model.onnx</c> or <c>encoder.onnx</c>, directly or in an
+    /// <c>onnx</c> subfolder. Null creates a decoder-only codec, where <see
+    /// cref="NeuCodec.Encode"/> and <see cref="NeuCodec.EncodeAudio"/> are unavailable</param>
+    /// <param name="decoderPath">Decoder <c>.onnx</c> file or directory, found the same way</param>
     /// <param name="config">Codec settings. Null uses the defaults</param>
     /// <param name="runtimeOptions">ONNX Runtime settings for the encoder, and for the decoder when
     /// <paramref name="decoderRuntimeOptions"/> is null. Unset values use this model's defaults.
@@ -206,18 +205,18 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded codec</returns>
     /// <exception cref="LoadException">A model file was not found</exception>
-    public static Task<NeuCodec> CreateNeuCodecAsync(
+    public static Task<NeuCodec> LoadNeuCodecAsync(
+        string? encoderPath,
         string decoderPath,
-        string? encoderPath = null,
         NeuCodecConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         OnnxRuntimeOptions? decoderRuntimeOptions = null,
         CancellationToken cancellationToken = default)
     {
-        var decoder = ResolveSingleModel(decoderPath, "NeuCodec-Decoder", [.. SingleModelFileNames, .. DecoderFileNames]);
         var encoder = encoderPath is null
             ? null
             : ResolveSingleModel(encoderPath, "NeuCodec-Encoder", [.. SingleModelFileNames, .. EncoderFileNames]);
+        var decoder = ResolveSingleModel(decoderPath, "NeuCodec-Decoder", [.. SingleModelFileNames, .. DecoderFileNames]);
 
         return Task.Run(() => encoder is null
             ? NeuCodec.FromDecoder(decoder, config, decoderRuntimeOptions ?? runtimeOptions)
@@ -225,11 +224,11 @@ public static class OnnxModels
     }
 
     /// <summary>Downloads a <see cref="NeuCodec"/>, optionally with its encoder, and creates it.</summary>
+    /// <param name="encoderSource">Encoder files, such as <see
+    /// cref="ModelSources.NeuCodecEncoder"/>. Null creates a decoder-only codec</param>
     /// <param name="decoderSource">Decoder files. Null uses <see
     /// cref="ModelSources.NeuCodecDecoder"/>, which is gated: accept its terms on Hugging Face and
     /// log in with <c>hf auth login</c></param>
-    /// <param name="encoderSource">Encoder files, such as <see
-    /// cref="ModelSources.NeuCodecEncoder"/>. Null creates a decoder-only codec</param>
     /// <param name="config">Codec settings. Null uses the defaults</param>
     /// <param name="runtimeOptions">ONNX Runtime settings for the encoder, and for the decoder when
     /// <paramref name="decoderRuntimeOptions"/> is null. Runs on CPU by default</param>
@@ -241,8 +240,8 @@ public static class OnnxModels
     /// <exception cref="LoadException">The download failed, or a model file is not among the
     /// downloaded files</exception>
     public static async Task<NeuCodec> CreateNeuCodecAsync(
-        ModelSource? decoderSource = null,
         ModelSource? encoderSource = null,
+        ModelSource? decoderSource = null,
         NeuCodecConfig? config = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         OnnxRuntimeOptions? decoderRuntimeOptions = null,
@@ -254,8 +253,25 @@ public static class OnnxModels
             ? null
             : await DownloadAsync(encoderSource, downloadOptions, cancellationToken).ConfigureAwait(false);
 
-        return await CreateNeuCodecAsync(decoder.Directory, encoder?.Directory, config, runtimeOptions, decoderRuntimeOptions, cancellationToken)
+        return await LoadNeuCodecAsync(encoder?.Directory, decoder.Directory, config, runtimeOptions, decoderRuntimeOptions, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>Loads a <see cref="HiggsAudioCodec"/> from local files.</summary>
+    /// <param name="path">Directory holding <c>acoustic_encoder.onnx</c> and the other codec
+    /// graphs, directly or in an <c>audio_tokenizer</c> or <c>onnx</c> subfolder</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded codec</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<HiggsAudioCodec> LoadHiggsAudioCodecAsync(
+        string path,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "HiggsAudioCodec", "acoustic_encoder.onnx", "audio_tokenizer", "onnx");
+        return Task.Run(() => new HiggsAudioCodec(directory, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Downloads the <see cref="HiggsAudioCodec"/> graphs and creates the codec.</summary>
@@ -277,7 +293,7 @@ public static class OnnxModels
         return await Task.Run(() => new HiggsAudioCodec(directory, runtimeOptions), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Creates a <see cref="ParakeetCtc"/> speech recognizer.</summary>
+    /// <summary>Loads a <see cref="ParakeetCtc"/> speech recognizer.</summary>
     /// <param name="path">The <c>model.onnx</c> file, or an export directory holding it directly or
     /// in an <c>onnx</c> subfolder. <c>tokenizer.json</c> must sit next to the model file or in its
     /// parent folder</param>
@@ -288,7 +304,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the wait before the session is created</param>
     /// <returns>The loaded recognizer</returns>
     /// <exception cref="LoadException">The model file was not found</exception>
-    public static Task<ParakeetCtc> CreateParakeetCtcAsync(
+    public static Task<ParakeetCtc> LoadParakeetCtcAsync(
         string path,
         ParakeetConfig? config = null,
         ParakeetTranscriptionOptions? defaultOptions = null,
@@ -319,7 +335,26 @@ public static class OnnxModels
         CancellationToken cancellationToken = default)
     {
         var model = await DownloadAsync(source ?? ModelSources.ParakeetCtc, downloadOptions, cancellationToken).ConfigureAwait(false);
-        return await CreateParakeetCtcAsync(model.Directory, config, defaultOptions, runtimeOptions, cancellationToken).ConfigureAwait(false);
+        return await LoadParakeetCtcAsync(model.Directory, config, defaultOptions, runtimeOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="NemotronStreamingAsr"/> from local files.</summary>
+    /// <param name="path">Export directory holding <c>genai_config.json</c>, directly or in an
+    /// <c>onnx</c> subfolder</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="languageIndex">Language prompt index. Null uses the model's default</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded recognizer</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<NemotronStreamingAsr> LoadNemotronStreamingAsrAsync(
+        string path,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        int? languageIndex = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "Nemotron", GenAiConfigFileName, "onnx");
+        return Task.Run(() => new NemotronStreamingAsr(directory, runtimeOptions, languageIndex), cancellationToken);
     }
 
     /// <summary>Downloads a <see cref="NemotronStreamingAsr"/> speech recognizer and creates it.</summary>
@@ -344,6 +379,23 @@ public static class OnnxModels
         return await Task.Run(() => new NemotronStreamingAsr(directory, runtimeOptions, languageIndex), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Loads <see cref="Chatterbox"/> from local files.</summary>
+    /// <param name="path">Export directory with <c>tokenizer.json</c> and an <c>onnx</c> subfolder
+    /// holding the graphs</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<Chatterbox> LoadChatterboxAsync(
+        string path,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return Task.Run(() => new Chatterbox(path, runtimeOptions), cancellationToken);
+    }
+
     /// <summary>Downloads <see cref="Chatterbox"/> and creates it.</summary>
     /// <param name="source">Files to download. Null uses <see cref="ModelSources.Chatterbox"/>.
     /// Pass <see cref="ModelSources.ChatterboxTurbo"/> for Turbo</param>
@@ -361,6 +413,26 @@ public static class OnnxModels
     {
         var model = await DownloadAsync(source ?? ModelSources.Chatterbox, downloadOptions, cancellationToken).ConfigureAwait(false);
         return await Task.Run(() => new Chatterbox(model.Directory, runtimeOptions), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="KittenTts"/> from local files.</summary>
+    /// <param name="path">Export directory holding <c>kitten_config.json</c>, directly or in an
+    /// <c>onnx</c> subfolder</param>
+    /// <param name="espeakDataPath">eSpeak NG install or data directory</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<KittenTts> LoadKittenTtsAsync(
+        string path,
+        string espeakDataPath,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
+        var directory = ResolveDirectory(path, "KittenTTS", "kitten_config.json", "onnx");
+        return Task.Run(() => new KittenTts(directory, espeakDataPath, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Downloads <see cref="KittenTts"/> and creates it.</summary>
@@ -385,7 +457,31 @@ public static class OnnxModels
         return await Task.Run(() => new KittenTts(directory, espeakDataPath, runtimeOptions), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Downloads <see cref="KokoroTts"/> and creates it.</summary>
+    /// <summary>Loads <see cref="Kokoro"/> from local files.</summary>
+    /// <param name="path">Model <c>.onnx</c> file, or an export directory holding <c>model.onnx</c>
+    /// or a single <c>.onnx</c> file, directly or in an <c>onnx</c> subfolder. The <c>voices</c>
+    /// folder must sit next to the model file or in its parent folder</param>
+    /// <param name="espeakConfig">eSpeak NG settings. Null uses the defaults</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<Kokoro> LoadKokoroAsync(
+        string path,
+        EspeakConfig? espeakConfig = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var modelPath = Path.GetFullPath(ResolveOnlyModel(path, "Kokoro"));
+        var modelDirectory = Path.GetDirectoryName(modelPath)!;
+        var voices = Path.Combine(modelDirectory, "voices");
+        if (!Directory.Exists(voices))
+            voices = Path.Combine(Path.GetDirectoryName(modelDirectory) ?? modelDirectory, "voices");
+        return Task.Run(() => new Kokoro(modelPath, voices, espeakConfig, null, runtimeOptions), cancellationToken);
+    }
+
+    /// <summary>Downloads <see cref="Kokoro"/> and creates it.</summary>
     /// <param name="source">Files to download, with exactly one .onnx file and the voices folder.
     /// Null uses <see cref="ModelSources.Kokoro"/></param>
     /// <param name="espeakConfig">espeak-ng library and data paths. Null uses the defaults</param>
@@ -396,7 +492,7 @@ public static class OnnxModels
     /// <returns>The loaded model</returns>
     /// <exception cref="LoadException">The download failed, it holds more than one .onnx file, or a
     /// model file is missing</exception>
-    public static async Task<KokoroTts> CreateKokoroTtsAsync(
+    public static async Task<Kokoro> CreateKokoroAsync(
         ModelSource? source = null,
         EspeakConfig? espeakConfig = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -406,7 +502,28 @@ public static class OnnxModels
         var model = await DownloadAsync(source ?? ModelSources.Kokoro, downloadOptions, cancellationToken).ConfigureAwait(false);
         var modelPath = model.FindSingleByExtension(".onnx");
         var voices = Path.Combine(model.Directory, "voices");
-        return await Task.Run(() => new KokoroTts(modelPath, voices, espeakConfig, null, runtimeOptions), cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => new Kokoro(modelPath, voices, espeakConfig, null, runtimeOptions), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="Maya1"/> from local files.</summary>
+    /// <param name="path">ONNX Runtime GenAI directory holding <c>genai_config.json</c>, directly
+    /// or in an <c>onnx</c> subfolder</param>
+    /// <param name="snacPath">SNAC 24 kHz decoder <c>.onnx</c> file, or a SNAC export
+    /// directory</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<Maya1> LoadMaya1Async(
+        string path,
+        string snacPath,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "Maya1", GenAiConfigFileName, "onnx");
+        var snacDecoder = ResolveEncoderDecoder(snacPath, "SNAC").Decoder;
+        return Task.Run(() => new Maya1(directory, snacDecoder, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Downloads <see cref="Maya1"/> and its SNAC decoder and creates the model.</summary>
@@ -430,6 +547,28 @@ public static class OnnxModels
         var snacDecoder = await DownloadSnacDecoderAsync(snacSource, downloadOptions, cancellationToken).ConfigureAwait(false);
         var directory = FolderOf(model, "genai_config.json");
         return await Task.Run(() => new Maya1(directory, snacDecoder, runtimeOptions), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="NeuTts"/> from local files.</summary>
+    /// <param name="path">ONNX Runtime GenAI directory holding <c>genai_config.json</c>, directly
+    /// or in an <c>onnx</c> subfolder</param>
+    /// <param name="codecPath">NeuCodec decoder <c>.onnx</c> file or directory</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="espeakConfig">eSpeak NG settings. Null uses the defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<NeuTts> LoadNeuTtsAsync(
+        string path,
+        string codecPath,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        EspeakConfig? espeakConfig = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "NeuTTS", GenAiConfigFileName, "onnx");
+        var decoder = ResolveSingleModel(codecPath, "NeuCodec-Decoder", [.. SingleModelFileNames, .. DecoderFileNames]);
+        return Task.Run(() => new NeuTts(directory, decoder, runtimeOptions, espeakConfig), cancellationToken);
     }
 
     /// <summary>Downloads <see cref="NeuTts"/> and its NeuCodec decoder and creates the model.</summary>
@@ -460,7 +599,29 @@ public static class OnnxModels
         return await Task.Run(() => new NeuTts(directory, codecPath, runtimeOptions, espeakConfig), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Downloads <see cref="OmniVoiceTts"/> and creates it.</summary>
+    /// <summary>Loads <see cref="OmniVoice"/> from local files.</summary>
+    /// <param name="path">Export directory with <c>tokenizer.json</c> and
+    /// <c>audio_tokenizer</c></param>
+    /// <param name="coreDirectory">Directory holding <c>omnivoice_core.onnx</c>, such as
+    /// <c>fp16</c>. Null uses <paramref name="path"/> or its Bidirectional sibling</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="transcriber">Transcribes reference audio that has no text</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<OmniVoice> LoadOmniVoiceAsync(
+        string path,
+        string? coreDirectory = null,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        Func<float[], int, string>? transcriber = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return Task.Run(() => new OmniVoice(path, coreDirectory, runtimeOptions, transcriber), cancellationToken);
+    }
+
+    /// <summary>Downloads <see cref="OmniVoice"/> and creates it.</summary>
     /// <param name="source">Files to download, with one omnivoice_core.onnx. Null uses <see
     /// cref="ModelSources.OmniVoice"/>. <see cref="ModelSources.OmniVoiceFp16"/> is faster on CUDA</param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's defaults.
@@ -470,7 +631,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the download, or the wait before the sessions are created</param>
     /// <returns>The loaded model</returns>
     /// <exception cref="LoadException">The download failed, or a model file is missing</exception>
-    public static async Task<OmniVoiceTts> CreateOmniVoiceTtsAsync(
+    public static async Task<OmniVoice> CreateOmniVoiceAsync(
         ModelSource? source = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         Func<float[], int, string>? transcriber = null,
@@ -480,7 +641,28 @@ public static class OnnxModels
         var model = await DownloadAsync(source ?? ModelSources.OmniVoice, downloadOptions, cancellationToken).ConfigureAwait(false);
         var directory = FolderOf(model, "tokenizer.json");
         var coreDirectory = FolderOf(model, "omnivoice_core.onnx");
-        return await Task.Run(() => new OmniVoiceTts(directory, coreDirectory, runtimeOptions, transcriber), cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => new OmniVoice(directory, coreDirectory, runtimeOptions, transcriber), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="Orpheus"/> from local files.</summary>
+    /// <param name="path">ONNX Runtime GenAI directory holding <c>genai_config.json</c>, directly
+    /// or in an <c>onnx</c> subfolder</param>
+    /// <param name="snacPath">SNAC 24 kHz decoder <c>.onnx</c> file, or a SNAC export
+    /// directory</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<Orpheus> LoadOrpheusAsync(
+        string path,
+        string snacPath,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "Orpheus", GenAiConfigFileName, "onnx");
+        var snacDecoder = ResolveEncoderDecoder(snacPath, "SNAC").Decoder;
+        return Task.Run(() => new Orpheus(directory, snacDecoder, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Downloads <see cref="Orpheus"/> and its SNAC decoder and creates the model.</summary>
@@ -503,6 +685,27 @@ public static class OnnxModels
         var model = await DownloadGenAiModelAsync(source ?? ModelSources.Orpheus, "Orpheus", downloadOptions, cancellationToken).ConfigureAwait(false);
         var snacDecoder = await DownloadSnacDecoderAsync(snacSource, downloadOptions, cancellationToken).ConfigureAwait(false);
         return await Task.Run(() => new Orpheus(model.Directory, snacDecoder, runtimeOptions), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="OuteTts"/> from local files.</summary>
+    /// <param name="path">ONNX Runtime GenAI directory holding <c>genai_config.json</c>, directly
+    /// or in an <c>onnx</c> subfolder</param>
+    /// <param name="dacPath">DAC speech decoder <c>.onnx</c> file, or an export directory. A
+    /// directory with an encoder enables voice cloning</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<OuteTts> LoadOuteTtsAsync(
+        string path,
+        string dacPath,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "OuteTTS", GenAiConfigFileName, "onnx");
+        var (encoder, decoder) = ResolveEncoderDecoder(dacPath, "DAC");
+        return Task.Run(() => new OuteTts(directory, encoder, decoder, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Downloads <see cref="OuteTts"/> and its DAC speech codec and creates the model.</summary>
@@ -530,7 +733,27 @@ public static class OnnxModels
         return await Task.Run(() => new OuteTts(model.Directory, encoder, decoder, runtimeOptions), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Downloads a Piper voice and creates a <see cref="PiperSynthesizer"/>.</summary>
+    /// <summary>Loads a <see cref="Piper"/> voice from local files.</summary>
+    /// <param name="path">Voice <c>.onnx</c> file, or a directory holding one. Its
+    /// <c>.onnx.json</c> config must sit next to it</param>
+    /// <param name="espeakDataPath">eSpeak NG install or data directory</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded voice</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<Piper> LoadPiperAsync(
+        string path,
+        string espeakDataPath,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
+        var modelPath = ResolveOnlyModel(path, "Piper");
+        return Task.Run(() => new Piper(modelPath, null, espeakDataPath, runtimeOptions), cancellationToken);
+    }
+
+    /// <summary>Downloads a Piper voice and creates a <see cref="Piper"/>.</summary>
     /// <param name="espeakDataPath">espeak-ng data directory</param>
     /// <param name="source">Files to download, with exactly one .onnx file and its .onnx.json. Null
     /// uses <see cref="ModelSources.Piper"/>. <see cref="ModelSources.PiperVoice"/> selects another voice</param>
@@ -540,7 +763,7 @@ public static class OnnxModels
     /// <param name="cancellationToken">Cancels the download, or the wait before the session is created</param>
     /// <returns>The loaded synthesizer</returns>
     /// <exception cref="LoadException">The download failed or does not hold exactly one .onnx file</exception>
-    public static async Task<PiperSynthesizer> CreatePiperSynthesizerAsync(
+    public static async Task<Piper> CreatePiperAsync(
         string espeakDataPath,
         ModelSource? source = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -550,7 +773,33 @@ public static class OnnxModels
         ArgumentException.ThrowIfNullOrEmpty(espeakDataPath);
         var model = await DownloadAsync(source ?? ModelSources.Piper, downloadOptions, cancellationToken).ConfigureAwait(false);
         var modelPath = model.FindSingleByExtension(".onnx");
-        return await Task.Run(() => new PiperSynthesizer(modelPath, null, espeakDataPath, runtimeOptions), cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => new Piper(modelPath, null, espeakDataPath, runtimeOptions), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="PocketTts"/> from local files.</summary>
+    /// <param name="path">A bundle directory, or a directory of language bundles, directly or in an
+    /// <c>onnx</c> subfolder</param>
+    /// <param name="language">Bundle name</param>
+    /// <param name="precision">Graph precision, Int8 or Fp32</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="voicesDirectory">Directory of predefined voices. Null uses the bundle's default
+    /// location</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<PocketTts> LoadPocketTtsAsync(
+        string path,
+        string language = PocketTts.DefaultLanguage,
+        ModelPrecision precision = ModelPrecision.Int8,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        string? voicesDirectory = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentException.ThrowIfNullOrEmpty(language);
+        var root = ResolvePocketTtsRoot(path, language);
+        return Task.Run(() => new PocketTts(root, language, precision, runtimeOptions, voicesDirectory), cancellationToken);
     }
 
     /// <summary>Downloads a PocketTTS language bundle and its predefined voices and creates <see cref="PocketTts"/>.</summary>
@@ -594,20 +843,17 @@ public static class OnnxModels
     /// <remarks>Model parameters, including the model size, are read from config.json in <paramref name="path"/>.</remarks>
     /// <param name="path">Graph folder holding the ONNX graphs, their config.json and the tokenizer
     /// files. Also accepts a folder with config.json, vocab.json, merges.txt and
-    /// tokenizer_config.json, such as the PyTorch checkpoint</param>
-    /// <param name="onnxDirectory">Graph folder with the ONNX graphs and their config.json. Null
-    /// uses <paramref name="path"/> when it has them, otherwise finds one from the model size and
-    /// type with <see cref="Qwen3Tts.ResolveOnnxDirectory"/></param>
+    /// tokenizer_config.json, such as the PyTorch checkpoint, and then finds the graph folder from
+    /// the model size and type with <see cref="Qwen3Tts.ResolveOnnxDirectory"/></param>
     /// <param name="runtimeOptions">ONNX Runtime settings. Runs on CPU by default. With a CUDA
-    /// device and an installed CUDA provider, the cuda_fp16 variant is preferred when <paramref
-    /// name="onnxDirectory"/> is null</param>
+    /// device and an installed CUDA provider, the cuda_fp16 variant is preferred when the graph
+    /// folder is searched for</param>
     /// <param name="codecDirectory">Codec directory with codec_encoder.onnx and vocoder.onnx. Null
     /// searches for a "codec" folder in the graph folder and its two parents</param>
     /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
     /// <returns>The loaded model</returns>
-    public static Task<Qwen3Tts> CreateQwen3TtsAsync(
+    public static Task<Qwen3Tts> LoadQwen3TtsAsync(
         string path,
-        string? onnxDirectory = null,
         OnnxRuntimeOptions? runtimeOptions = null,
         string? codecDirectory = null,
         CancellationToken cancellationToken = default)
@@ -618,10 +864,30 @@ public static class OnnxModels
         var preferGpu = runtimeOptions?.Device?.Type == DeviceType.CUDA && Runtime.OnnxSessionFactory.IsCudaAvailable;
         return Task.Run(() =>
         {
-            var onnxPath = onnxDirectory
-                ?? (Qwen3TtsConfig.IsModelFolder(path) ? path : Qwen3Tts.ResolveOnnxDirectory(path, preferGpu: preferGpu));
-            return new Qwen3Tts(path, onnxPath, runtimeOptions, codecDirectory);
+            var onnxDirectory = Qwen3TtsConfig.IsModelFolder(path) ? path : Qwen3Tts.ResolveOnnxDirectory(path, preferGpu: preferGpu);
+            return new Qwen3Tts(path, onnxDirectory, runtimeOptions, codecDirectory);
         }, cancellationToken);
+    }
+
+    /// <summary>Loads Qwen3-TTS with the model settings and the graphs in separate folders.</summary>
+    /// <param name="modelDirectory">Folder with config.json, vocab.json, merges.txt and
+    /// tokenizer_config.json, such as the PyTorch checkpoint</param>
+    /// <param name="onnxDirectory">Graph folder with the ONNX graphs and their config.json</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Runs on CPU by default</param>
+    /// <param name="codecDirectory">Codec directory with codec_encoder.onnx and vocoder.onnx. Null
+    /// searches for a "codec" folder in the graph folder and its two parents</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    public static Task<Qwen3Tts> LoadQwen3TtsAsync(
+        string modelDirectory,
+        string onnxDirectory,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        string? codecDirectory = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(modelDirectory);
+        ArgumentException.ThrowIfNullOrEmpty(onnxDirectory);
+        return Task.Run(() => new Qwen3Tts(modelDirectory, onnxDirectory, runtimeOptions, codecDirectory), cancellationToken);
     }
 
     /// <summary>Downloads a Qwen3 TTS export variant and its codec and creates the model.</summary>
@@ -649,6 +915,23 @@ public static class OnnxModels
         var graphDirectory = FolderOf(model, "config.json");
         var codecDirectory = FolderOf(codec, "vocoder.onnx");
         return await Task.Run(() => new Qwen3Tts(graphDirectory, runtimeOptions, codecDirectory), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Loads <see cref="Supertonic"/> from local files.</summary>
+    /// <param name="path">Export directory holding <c>tts.json</c>, directly or in an <c>onnx</c>
+    /// subfolder</param>
+    /// <param name="runtimeOptions">ONNX Runtime settings. Unset values use this model's
+    /// defaults</param>
+    /// <param name="cancellationToken">Cancels the wait before the sessions are created</param>
+    /// <returns>The loaded model</returns>
+    /// <exception cref="LoadException">A model file was not found</exception>
+    public static Task<Supertonic> LoadSupertonicAsync(
+        string path,
+        OnnxRuntimeOptions? runtimeOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        var directory = ResolveDirectory(path, "Supertonic", "tts.json", "onnx");
+        return Task.Run(() => new Supertonic(directory, runtimeOptions), cancellationToken);
     }
 
     /// <summary>Downloads <see cref="Supertonic"/> and creates it.</summary>
@@ -721,6 +1004,70 @@ public static class OnnxModels
             "in the directory or its onnx subfolder.",
             modelName,
             path);
+    }
+
+    /// <summary>Returns the first of <paramref name="path"/> and its subfolders holding <paramref name="fileName"/>.</summary>
+    internal static string ResolveDirectory(string path, string modelName, string fileName, params string[] subfolders)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        if (!Directory.Exists(path))
+            throw new LoadException($"{modelName} model directory not found: {path}", modelName, path);
+
+        foreach (var directory in subfolders.Select(subfolder => Path.Combine(path, subfolder)).Prepend(path))
+        {
+            if (File.Exists(Path.Combine(directory, fileName)))
+                return directory;
+        }
+
+        throw new LoadException(
+            $"{modelName} {fileName} not found in {path} or its {string.Join(" or ", subfolders)} subfolder.",
+            modelName,
+            path);
+    }
+
+    /// <summary>Returns a model file, preferring model.onnx over a single .onnx file with another name.</summary>
+    internal static string ResolveOnlyModel(string path, string modelName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        if (File.Exists(path))
+            return path;
+
+        if (!Directory.Exists(path))
+            throw new LoadException($"{modelName} model path not found: {path}", modelName, path);
+
+        foreach (var dir in CandidateDirectories(path))
+        {
+            var preferred = FirstExisting(dir, SingleModelFileNames);
+            if (preferred is not null)
+                return preferred;
+
+            var models = Directory.GetFiles(dir, "*.onnx");
+            if (models.Length == 1)
+                return models[0];
+            if (models.Length > 1)
+            {
+                throw new LoadException(
+                    $"{modelName} found {models.Length} .onnx files in {dir}. Pass the model file instead.",
+                    modelName,
+                    path);
+            }
+        }
+
+        throw new LoadException($"{modelName} found no .onnx file in {path} or its onnx subfolder.", modelName, path);
+    }
+
+    // A downloaded PocketTTS repository keeps its language bundles under onnx. A path without a
+    // bundle is returned unchanged so the constructor reports it.
+    private static string ResolvePocketTtsRoot(string path, string language)
+    {
+        bool HasBundle(string root) =>
+            Directory.Exists(Path.Combine(root, PocketTts.ResolveLanguage(root, language)))
+            || File.Exists(Path.Combine(root, "bundle.json"));
+
+        var onnx = Path.Combine(path, "onnx");
+        return !HasBundle(path) && HasBundle(onnx) ? onnx : path;
     }
 
     private static IEnumerable<string> CandidateDirectories(string directory)

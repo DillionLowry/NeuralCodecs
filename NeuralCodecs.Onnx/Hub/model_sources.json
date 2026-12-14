@@ -1,4 +1,4 @@
-// Default sources for the NeuralCodecs.Create*Async factories.
+// Default sources for the OnnxModels.Create*Async factories.
 // Each entry selects the files the model reads at the precision NeuralCodecs is tested with.
 // "host" is HuggingFace (the default), GitHub or Url. For GitHub, "repo" is owner/name and "revision" a release
 // tag or latest. For Url, "repo" is a base address and the files are plain paths under it.

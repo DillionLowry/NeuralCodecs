@@ -14,7 +14,7 @@ namespace NeuralCodecs.Onnx.Models;
 /// <summary>Runs OmniVoice text-to-speech through ONNX Runtime with voice cloning, voice design,
 /// automatic voice selection, batching, and long-text chunking.</summary>
 /// <remarks>Safe for concurrent use. <see cref="Dispose"/> waits for running calls.</remarks>
-public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
+public sealed class OmniVoice : ITextToSpeech<OmniVoiceGenerationOptions>
 {
     /// <summary>Sample rate of the generated audio, in Hz.</summary>
     public const int OutputSampleRate = HiggsAudioCodec.SampleRate;
@@ -40,7 +40,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     private readonly VoiceDesignResolver _voiceDesign = new();
     private readonly RuleDurationEstimator _durationEstimator = new();
     private readonly Func<float[], int, string>? _transcriber;
-    private readonly LifetimeGuard _lifetime = new(typeof(OmniVoiceTts));
+    private readonly LifetimeGuard _lifetime = new(typeof(OmniVoice));
 
     /// <summary>Loads OmniVoice from its export and core directories.</summary>
     /// <param name="modelDirectory">Export directory containing tokenizer.json and audio_tokenizer.
@@ -51,7 +51,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
     /// Runs on CPU by default.</param>
     /// <param name="transcriber">Optional speech recognizer for references with no transcript.</param>
     /// <exception cref="LoadException">The model files are missing or cannot be loaded.</exception>
-    public OmniVoiceTts(
+    public OmniVoice(
         string modelDirectory,
         string? coreDirectory = null,
         OnnxRuntimeOptions? runtimeOptions = null,
@@ -340,7 +340,7 @@ public sealed class OmniVoiceTts : ITextToSpeech<OmniVoiceGenerationOptions>
             if (_transcriber is null)
             {
                 throw new InvalidOperationException(
-                    "A reference transcript is required because no transcriber was supplied to OmniVoiceTts.");
+                    "A reference transcript is required because no transcriber was supplied to OmniVoice.");
             }
 
             refText = _transcriber(audio, OutputSampleRate).Trim();

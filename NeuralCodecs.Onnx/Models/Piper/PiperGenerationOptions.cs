@@ -3,7 +3,7 @@ using NeuralCodecs.Onnx.Config;
 namespace NeuralCodecs.Onnx.Models;
 
 /// <summary>Per-call Piper settings. A null value uses the voice default, shown in <see
-/// cref="PiperSynthesizer.DefaultOptions"/>: speaker 0 and the scales of the voice config.</summary>
+/// cref="Piper.DefaultOptions"/>: speaker 0 and the scales of the voice config.</summary>
 public sealed record PiperGenerationOptions
 {
     /// <summary>Speaker of a multi-speaker voice. Default: 0.</summary>

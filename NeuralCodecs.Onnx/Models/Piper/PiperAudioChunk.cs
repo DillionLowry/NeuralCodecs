@@ -1,7 +1,7 @@
 namespace NeuralCodecs.Onnx.Models;
 
-/// <summary>One sentence of generated audio, backed by the owning <see cref="PiperSynthesizer"/>'s
-/// internal buffers. The next call to <see cref="PiperSynthesizer.TryGenerateNext"/> overwrites
+/// <summary>One sentence of generated audio, backed by the owning <see cref="Piper"/>'s
+/// internal buffers. The next call to <see cref="Piper.TryGenerateNext"/> overwrites
 /// them, so spans must not be kept past that call.</summary>
 public readonly ref struct PiperAudioChunk
 {
