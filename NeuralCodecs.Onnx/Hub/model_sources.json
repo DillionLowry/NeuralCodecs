@@ -81,7 +81,7 @@
       ]
     },
     "OuteTts": {
-      "repo": "OuteAI/Llama-OuteTTS-1.0-1B-ONNX",
+      "repo": "NeuralCodecs/Llama-OuteTTS-1.0-1B-ONNX",
       "files": [
         "config.json",
         "generation_config.json",

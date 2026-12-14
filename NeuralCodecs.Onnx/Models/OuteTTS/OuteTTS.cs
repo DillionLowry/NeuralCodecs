@@ -376,8 +376,9 @@ public class OuteTts : ITextToSpeech<OuteTtsGenerationOptions>
 
     #region Speech Generation
 
-    /// <summary>Generates speech in the voice of <see cref="OuteTtsGenerationOptions.Speaker"/>. An
-    /// empty profile, such as <see cref="OuteTtsSpeakerProfile.None"/>, uses the model's own voice.
+    /// <summary>Generates speech in the voice of <see cref="OuteTtsGenerationOptions.Speaker"/>,
+    /// which defaults to <see cref="OuteTtsSpeakerProfile.Default"/>. An empty profile, such as
+    /// <see cref="OuteTtsSpeakerProfile.None"/>, uses the model's own voice.
     /// <see cref="OuteTtsGenerationOptions.GenerationType"/> selects regular, chunked or batch generation.</summary>
     /// <param name="text">Text to speak</param>
     /// <param name="options">Generation options. Unset values use <see cref="DefaultOptions"/></param>
