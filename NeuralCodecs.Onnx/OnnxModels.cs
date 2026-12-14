@@ -41,7 +41,7 @@ public static class OnnxModels
     {
         var (encoder, decoder) = ResolveEncoderDecoder(path, "SNAC");
         return Task.Run(() => encoder is null
-            ? new Snac(decoder, config, runtimeOptions)
+            ? Snac.FromDecoder(decoder, config, runtimeOptions)
             : new Snac(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
@@ -83,7 +83,7 @@ public static class OnnxModels
     {
         var (encoder, decoder) = ResolveEncoderDecoder(path, "DAC");
         return Task.Run(() => encoder is null
-            ? new Dac(decoder, config, runtimeOptions)
+            ? Dac.FromDecoder(decoder, config, runtimeOptions)
             : new Dac(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
@@ -124,7 +124,7 @@ public static class OnnxModels
     {
         var (encoder, decoder) = ResolveEncoderDecoder(path, "Mimi");
         return Task.Run(() => encoder is null
-            ? new Mimi(decoder, config, runtimeOptions)
+            ? Mimi.FromDecoder(decoder, config, runtimeOptions)
             : new Mimi(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
@@ -166,7 +166,7 @@ public static class OnnxModels
     {
         var (encoder, decoder) = ResolveEncoderDecoder(path, "NeMoNano");
         return Task.Run(() => encoder is null
-            ? new NeMoNano(decoder, config, runtimeOptions)
+            ? NeMoNano.FromDecoder(decoder, config, runtimeOptions)
             : new NeMoNano(encoder, decoder, config, runtimeOptions), cancellationToken);
     }
 
@@ -220,7 +220,7 @@ public static class OnnxModels
             : ResolveSingleModel(encoderPath, "NeuCodec-Encoder", [.. SingleModelFileNames, .. EncoderFileNames]);
 
         return Task.Run(() => encoder is null
-            ? new NeuCodec(decoder, config, decoderRuntimeOptions ?? runtimeOptions)
+            ? NeuCodec.FromDecoder(decoder, config, decoderRuntimeOptions ?? runtimeOptions)
             : new NeuCodec(encoder, decoder, config, runtimeOptions, decoderRuntimeOptions), cancellationToken);
     }
 

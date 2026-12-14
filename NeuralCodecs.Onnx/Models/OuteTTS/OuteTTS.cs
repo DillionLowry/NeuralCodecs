@@ -83,7 +83,7 @@ public class OuteTts : ITextToSpeech<OuteTtsGenerationOptions>
             _stopTokenIds = [.. _endTokenIds.Append(OuteTtsSpecialTokens.EosTokenId).Append(OuteTtsSpecialTokens.AudioEndTokenId).Distinct()];
             _dac = _hasEncoder
                 ? new Dac(dacEncoderPath!, dacDecoderPath, config: DacConfig.DacSpeech, runtimeOptions: runtimeOptions)
-                : new Dac(dacDecoderPath, config: DacConfig.DacSpeech, runtimeOptions: runtimeOptions);
+                : Dac.FromDecoder(dacDecoderPath, config: DacConfig.DacSpeech, runtimeOptions: runtimeOptions);
         }
         catch (Exception ex)
         {

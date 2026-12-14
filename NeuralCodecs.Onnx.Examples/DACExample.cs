@@ -164,7 +164,7 @@ public static class DacExample
             var config = DacConfig.Dac16kHz;
 
             // Initialize decoder-only DAC processor
-            using var dac = new Dac(decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
+            using var dac = Dac.FromDecoder(decoderPath, config, useGpu ? OnnxRuntimeOptions.Cuda() : OnnxRuntimeOptions.Cpu);
 
             // Display model metadata
             dac.GetModelMetadata();

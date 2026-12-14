@@ -63,9 +63,7 @@ public class Snac : INeuralCodec<long[][]>
     {
     }
 
-    /// <summary>Initializes a SNAC codec with the decoder only.</summary>
-    /// <remarks>Pass a null config by name ( <c>config: null</c>), since a bare null is ambiguous
-    /// with the other constructor.</remarks>
+    /// <summary>Creates a SNAC codec with the decoder only.</summary>
     /// <param name="decoderPath">Path to the SNAC decoder ONNX model</param>
     /// <param name="config">Export settings. Null reads config.json next to the decoder or in its
     /// parent folder. Without one, <see cref="SnacConfig.Snac24kHz"/> is picked for a three-level
@@ -75,10 +73,8 @@ public class Snac : INeuralCodec<long[][]>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">The model file is missing, or <paramref name="config"/> has
     /// a different number of levels than the model</exception>
-    public Snac(string decoderPath, SnacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config)
-    {
-    }
+    public static Snac FromDecoder(string decoderPath, SnacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null) =>
+        new(CodecSessions.Create("SNAC", null, decoderPath, runtimeOptions), null, decoderPath, config);
 
     private Snac(CodecSessions sessions, string? encoderPath, string decoderPath, SnacConfig? config)
     {

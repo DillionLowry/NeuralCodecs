@@ -56,9 +56,7 @@ public partial class Dac : INeuralCodec<AudioCodes>
     {
     }
 
-    /// <summary>Initializes a decoder-only DAC instance for inference.</summary>
-    /// <remarks>Pass the null config by name ( <c>config: null</c>). A bare null second argument
-    /// also matches the encoder and decoder constructor and is ambiguous.</remarks>
+    /// <summary>Creates a decoder-only DAC instance, which cannot encode.</summary>
     /// <param name="decoderPath">Path to the DAC decoder ONNX model</param>
     /// <param name="config">Export settings. Null reads config.json next to the decoder or in its
     /// parent folder. Without one, the preset for the decoder's codebook count is used</param>
@@ -67,10 +65,8 @@ public partial class Dac : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentNullException"><paramref name="decoderPath"/> is null</exception>
     /// <exception cref="LoadException">The model file is missing or cannot be loaded, or the config
     /// does not match the model</exception>
-    public Dac(string decoderPath, DacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
-        : this(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions), decoderPath, config)
-    {
-    }
+    public static Dac FromDecoder(string decoderPath, DacConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null) =>
+        new(CodecSessions.Create("DAC", null, decoderPath, runtimeOptions), decoderPath, config);
 
     private Dac(CodecSessions sessions, string decoderPath, DacConfig? config)
     {

@@ -50,7 +50,7 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <inheritdoc/>
     public bool CanEncode => _encoder is not null;
 
-    /// <summary>Initializes the NeuCodec ONNX decoder.</summary>
+    /// <summary>Creates a decoder-only NeuCodec, which cannot encode.</summary>
     /// <param name="modelPath">Path to the NeuCodec ONNX model file</param>
     /// <param name="config">Model configuration. Null uses the defaults. Decoding rejects codes
     /// outside <see cref="NeuCodecConfig.MinCode"/>.. <see cref="NeuCodecConfig.MaxCode"/></param>
@@ -61,7 +61,10 @@ public class NeuCodec : INeuralCodec<AudioCodes>
     /// <exception cref="ArgumentNullException"><paramref name="modelPath"/> is null or empty</exception>
     /// <exception cref="LoadException">The model cannot be loaded, or <paramref name="config"/>
     /// does not match the decoder (see <see cref="NeuCodecConfig.Validate"/>)</exception>
-    public NeuCodec(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null)
+    public static NeuCodec FromDecoder(string modelPath, NeuCodecConfig? config = null, OnnxRuntimeOptions? runtimeOptions = null) =>
+        new(modelPath, config, runtimeOptions);
+
+    private NeuCodec(string modelPath, NeuCodecConfig? config, OnnxRuntimeOptions? runtimeOptions)
     {
         if (string.IsNullOrEmpty(modelPath))
             throw new ArgumentNullException(nameof(modelPath));
