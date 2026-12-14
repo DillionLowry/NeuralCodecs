@@ -20,8 +20,9 @@ public enum OuteTtsGenerationType
 /// penalty 1.1 over the last 64 tokens, from the OuteTTS model card.</summary>
 public sealed record OuteTtsGenerationOptions : SamplingOptions
 {
-    /// <summary>Speaker profile for voice cloning. Default: null, the model's own voice. An empty
-    /// profile, such as <see cref="OuteTtsSpeakerProfile.None"/>, does the same.</summary>
+    /// <summary>Speaker profile that sets the voice. Default: <see cref="OuteTtsSpeakerProfile.Default"/>,
+    /// an English speaker. An empty profile, such as <see cref="OuteTtsSpeakerProfile.None"/>, uses the
+    /// model's own voice, which can drop words or produce no audio.</summary>
     public OuteTtsSpeakerProfile? Speaker { get; init; }
 
     /// <summary>
@@ -94,6 +95,7 @@ public sealed record OuteTtsGenerationOptions : SamplingOptions
     /// <summary>The defaults of every OuteTTS model.</summary>
     internal static OuteTtsGenerationOptions ModelDefaults { get; } = new()
     {
+        Speaker = OuteTtsSpeakerProfile.Default,
         Temperature = 0.4f,
         TopK = 40,
         TopP = 0.9f,
