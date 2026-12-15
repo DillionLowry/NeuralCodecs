@@ -8,8 +8,8 @@
 	  <GenerateDocumentationFile>true</GenerateDocumentationFile>
 	  <IncludeSymbols>true</IncludeSymbols>
 	  <SymbolPackageFormat>snupkg</SymbolPackageFormat>
-	  <Title>NeuralCodecs</Title>
-	  <PackageId>NeuralCodecs</PackageId>
+	  <Title>NeuralCodecs.Torch</Title>
+	  <PackageId>NeuralCodecs.Torch</PackageId>
 	  <Version>0.5.0</Version>
 	  <Authors>Dillion Lowry</Authors>
 	  <Company></Company>
