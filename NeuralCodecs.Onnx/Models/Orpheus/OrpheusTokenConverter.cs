@@ -1,0 +1,180 @@
+using Microsoft.ML.OnnxRuntime;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace NeuralCodecs.Onnx.Models;
+
+/// <summary>Converts Orpheus tokens, in frames of 7, to SNAC's three code levels.</summary>
+/// <remarks>The n-th token at or above <see cref="CODE_TOKEN_OFFSET"/> is slot <c>n % 7</c> of
+/// frame <c>n / 7</c>, with code <c>token - CODE_TOKEN_OFFSET - slot * 4096</c>. A frame with a
+/// code outside 0 to 4095 is skipped whole, so later frames keep their slots.</remarks>
+internal static class OrpheusTokenConverter
+{
+    public const int CODE_TOKEN_OFFSET = 128266;
+    private const int TOKENS_PER_FRAME = SnacFrames.CodesPerFrame;
+    private const int CODEBOOK_SIZE = SnacFrames.CodebookSize;
+
+    /// <summary>Converts Orpheus TTS token IDs to SNAC audio codes. Tokens below <see
+    /// cref="CODE_TOKEN_OFFSET"/> (stop tokens, padding) are ignored, an incomplete last frame is
+    /// dropped, and frames with an invalid code are skipped.</summary>
+    /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
+    /// <returns>Three OrtValues holding the SNAC codes at each hierarchy level</returns>
+    /// <exception cref="ArgumentException">The tokens contain no complete frame, or no frame with
+    /// valid codes.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static OrtValue[] ConvertTokensToSnacCodes(ReadOnlySpan<long> tokenIds)
+    {
+        if (TryConvertTokensToSnacCodes(tokenIds, out var values, out string? error))
+            return values;
+        throw new ArgumentException(error, nameof(tokenIds));
+    }
+
+    /// <summary>Converts tokens as <see cref="ConvertTokensToSnacCodes(ReadOnlySpan{long})"/> does,
+    /// but returns false instead of throwing when no complete frame with valid codes remains.</summary>
+    /// <param name="tokenIds">Token IDs from Orpheus TTS model</param>
+    /// <param name="values">The SNAC codes at the three levels, when the result is true.</param>
+    /// <param name="error">Why no codes were produced, when the result is false.</param>
+    public static bool TryConvertTokensToSnacCodes(
+        ReadOnlySpan<long> tokenIds,
+        [NotNullWhen(true)] out OrtValue[]? values,
+        [NotNullWhen(false)] out string? error)
+    {
+        values = null;
+        int audioCount = 0;
+        foreach (var token in tokenIds)
+        {
+            if (token >= CODE_TOKEN_OFFSET)
+                audioCount++;
+        }
+
+        if (audioCount == 0)
+        {
+            error = "No audio tokens found in input";
+            return false;
+        }
+
+        int numFrames = audioCount / TOKENS_PER_FRAME;
+
+        if (numFrames == 0)
+        {
+            error = $"Not enough audio tokens to form a complete frame. Need at least {TOKENS_PER_FRAME}, got {audioCount}.";
+            return false;
+        }
+
+        // The OrtValues pin these arrays, so they are allocated rather than rented.
+        var codes0 = new long[numFrames];
+        var codes1 = new long[numFrames * 2];
+        var codes2 = new long[numFrames * 4];
+
+        Span<long> frameTokens = stackalloc long[TOKENS_PER_FRAME];
+        Span<long> frameCodes = stackalloc long[TOKENS_PER_FRAME];
+        int filled = 0;
+        int framesRead = 0;
+        int validFrames = 0;
+
+        foreach (var token in tokenIds)
+        {
+            if (token < CODE_TOKEN_OFFSET)
+                continue;
+
+            frameTokens[filled++] = token;
+            if (filled < TOKENS_PER_FRAME)
+                continue;
+
+            filled = 0;
+            if (TryMapFrame(frameTokens, frameCodes))
+                SnacFrames.Write(frameCodes, validFrames++, codes0, codes1, codes2);
+
+            if (++framesRead == numFrames)
+                break;
+        }
+
+        if (validFrames == 0)
+        {
+            error = $"None of the {numFrames} frames has valid SNAC codes.";
+            return false;
+        }
+
+        if (validFrames < numFrames)
+            Trace.TraceWarning($"Orpheus: skipped {numFrames - validFrames} of {numFrames} frames that contain a token for the wrong slot.");
+
+        values = SnacFrames.CreateOrtValues(codes0, codes1, codes2, validFrames);
+        error = null;
+        return true;
+    }
+
+    public static OrtValue[] ConvertTokensToSnacCodes(long[] tokenIds)
+        => ConvertTokensToSnacCodes(tokenIds.AsSpan());
+
+    public static OrtValue[] ConvertTokensToSnacCodes(List<long> tokenIds)
+        => ConvertTokensToSnacCodes(CollectionsMarshal.AsSpan(tokenIds));
+
+    /// <summary>Maps the seven audio tokens of one frame to SNAC codes.</summary>
+    /// <param name="frameTokens">Seven consecutive audio tokens, starting at slot 0.</param>
+    /// <param name="frameCodes">Receives the seven codes.</param>
+    /// <returns>False when a token's code is outside its slot's 0 to 4095 range.</returns>
+    internal static bool TryMapFrame(ReadOnlySpan<long> frameTokens, Span<long> frameCodes)
+    {
+        for (int slot = 0; slot < TOKENS_PER_FRAME; slot++)
+            frameCodes[slot] = frameTokens[slot] - CODE_TOKEN_OFFSET - (long)slot * CODEBOOK_SIZE;
+
+        return SnacFrames.IsValid(frameCodes[..TOKENS_PER_FRAME]);
+    }
+
+    /// <summary>Validates that token IDs are within the expected range for Orpheus audio tokens.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool ValidateTokens(ReadOnlySpan<long> tokenIds)
+    {
+        ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
+
+        for (int i = 0; i < tokenIds.Length; i++)
+        {
+            long token = Unsafe.Add(ref tokenRef, i);
+
+            if (token >= CODE_TOKEN_OFFSET)
+            {
+                long codeValue = token - CODE_TOKEN_OFFSET;
+                if ((ulong)codeValue >= TOKENS_PER_FRAME * CODEBOOK_SIZE)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Gets statistics about Orpheus tokens for debugging.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static (int totalTokens, int audioTokens, int frames) GetTokenStats(ReadOnlySpan<long> tokenIds)
+    {
+        int audioTokenCount = 0;
+        ref long tokenRef = ref MemoryMarshal.GetReference(tokenIds);
+
+        for (int i = 0; i < tokenIds.Length; i++)
+        {
+            long token = Unsafe.Add(ref tokenRef, i);
+            if (token >= CODE_TOKEN_OFFSET)
+            {
+                audioTokenCount++;
+            }
+        }
+
+        return (tokenIds.Length, audioTokenCount, audioTokenCount / TOKENS_PER_FRAME);
+    }
+
+    /// <summary>Batch converts multiple token sequences.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static OrtValue[][] ConvertTokensToSnacCodesBatch(ReadOnlySpan<long[]> tokenSequences)
+    {
+        var results = new OrtValue[tokenSequences.Length][];
+
+        for (int i = 0; i < tokenSequences.Length; i++)
+        {
+            results[i] = ConvertTokensToSnacCodes(tokenSequences[i]);
+        }
+
+        return results;
+    }
+}

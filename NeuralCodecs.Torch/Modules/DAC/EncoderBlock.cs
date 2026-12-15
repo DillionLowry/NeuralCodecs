@@ -5,8 +5,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.DAC;
 
 /// <summary>
-/// Represents an encoder block in the DAC architecture that processes audio signals through
-/// a sequence of residual units, snake activation, and convolution.
+/// DAC encoder block: residual units, a Snake activation and a convolution.
 /// </summary>
 public class EncoderBlock : Module<Tensor, Tensor>, IDisposable
 {

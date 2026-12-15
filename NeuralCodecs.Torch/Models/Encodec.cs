@@ -1,8 +1,10 @@
+using NAudio.CoreAudioApi;
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Torch.AudioTools;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.Encodec;
 using NeuralCodecs.Torch.Modules.Encodec;
 using NeuralCodecs.Torch.Utils;
@@ -15,10 +17,10 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Models;
 
 /// <summary>
-/// Neural audio codec implementation combining SEANet architecture with residual vector quantization.
-/// Provides high-quality audio compression with configurable bandwidth and streaming capabilities.
+/// Neural audio codec with a SEANet architecture and residual vector quantization, with configurable
+/// bandwidth and streaming.
 /// </summary>
-public class Encodec : Module<Tensor, Tensor>, INeuralCodec
+public class Encodec : Module<Tensor, Tensor>, INeuralCodec<List<EncodedFrame>>, IWeightLoadable
 {
     #region Fields
 
@@ -32,7 +34,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     private float? _bandwidth;
     private EncodecLanguageModel? _lm;
     private bool _lmModelWeightsLoaded;
-    public torch.Device Device => TorchUtils.GetDevice(_config.Device);
+
 
     #endregion Fields
 
@@ -140,6 +142,19 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     #region Properties
 
     /// <summary>
+    /// Gets the device the model runs on.
+    /// </summary>
+    public torch.Device Device => TorchUtils.GetDevice(_config.Device);
+    /// <inheritdoc/>
+    public bool CanEncode => encoder is not null && quantizer is not null;
+
+    /// <inheritdoc/>
+    public int InputSampleRate => SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => SampleRate;
+
+    /// <summary>
     /// Gets the number of bits used per codebook entry.
     /// </summary>
     public int BitsPerCodebook { get; }
@@ -210,7 +225,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     /// <param name="encodedFrames">List of encoded frames to decode.</param>
     /// <returns>Decoded audio tensor.</returns>
     /// <exception cref="ArgumentException">Thrown when no frames are provided or when segmentation configuration is invalid.</exception>
-    public Tensor Decode(List<EncodedFrame> encodedFrames)
+    public Tensor DecodeTensor(List<EncodedFrame> encodedFrames)
     {
         if (encodedFrames.Count == 0)
         {
@@ -235,19 +250,43 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     }
 
     /// <summary>
-    /// Encodes raw audio samples into compressed frames.
+    /// Decodes frames from <see cref="Encode(ReadOnlyMemory{float})"/> to audio.
     /// </summary>
-    /// <param name="audioData">Array of audio samples to encode.</param>
-    /// <returns>List of encoded frames.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when audioData is null.</exception>
-    public List<EncodedFrame> Encode(float[] audioData)
+    /// <param name="codes">Encoded frames in order.</param>
+    /// <returns>
+    /// Audio at <see cref="SampleRate"/>. With more than one channel the samples are channel-major.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException">No frames are given, or the frame count does not fit the segmentation.</exception>
+    public AudioResult Decode(List<EncodedFrame> codes)
     {
-        ArgumentNullException.ThrowIfNull(audioData);
+        ArgumentNullException.ThrowIfNull(codes);
+        using var scope = torch.NewDisposeScope();
+        using var inference = torch.inference_mode();
+        return new AudioResult(DecodeTensor(codes).ToFloatArray(), SampleRate);
+    }
 
-        // Convert input audio data to tensor
-        var inputTensor = tensor(audioData, dtype: float32, device: Device)
-                                .reshape(1, _config.Channels, -1);
-        return Encode(inputTensor);
+    /// <summary>
+    /// Encodes audio into compressed frames, one per segment, or one for the whole input when the
+    /// model has no segmentation.
+    /// </summary>
+    /// <param name="audio">
+    /// Samples at <see cref="SampleRate"/>. With more than one channel the samples are channel-major
+    /// (all of channel 0, then channel 1).
+    /// </param>
+    /// <returns>List of encoded frames.</returns>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty or not a whole number of frames.</exception>
+    public List<EncodedFrame> Encode(ReadOnlyMemory<float> audio)
+    {
+        using var scope = torch.NewDisposeScope();
+        var inputTensor = TorchUtils.AudioToTensor(audio, Device, _config.Channels);
+        var frames = EncodeTensor(inputTensor);
+        foreach (var frame in frames)
+        {
+            frame.Codes.MoveToOuterDisposeScope();
+            frame.Scale?.MoveToOuterDisposeScope();
+        }
+        return frames;
     }
 
     /// <summary>
@@ -256,7 +295,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     /// <param name="x">Audio tensor to encode [batch, channels, time].</param>
     /// <returns>List of encoded frames.</returns>
     /// <exception cref="ArgumentException">Thrown when input tensor has invalid shape or channels.</exception>
-    public List<EncodedFrame> Encode(Tensor x)
+    public List<EncodedFrame> EncodeTensor(Tensor x)
     {
         using var inference = torch.inference_mode();
 
@@ -291,8 +330,20 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     /// <returns>Reconstructed audio tensor.</returns>
     public override Tensor forward(Tensor x)
     {
-        var frames = Encode(x);
-        return Decode(frames).slice(2, 0, x.size(-1), 1);
+        var frames = EncodeTensor(x);
+        return DecodeTensor(frames).slice(2, 0, x.size(-1), 1);
+    }
+
+
+
+    /// <inheritdoc/>
+    /// <remarks>With more than one channel the input and output samples are channel-major.</remarks>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
+    {
+        using var scope = torch.NewDisposeScope();
+        var inputTensor = TorchUtils.AudioToTensor(audio, Device, _config.Channels);
+        using var inference = torch.inference_mode();
+        return new AudioResult(forward(inputTensor).ToFloatArray(), SampleRate);
     }
 
     /// <summary>
@@ -345,9 +396,18 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
     /// <param name="path">Path to the weights file.</param>
     /// <exception cref="FileNotFoundException">Thrown when weights file is not found.</exception>
     /// <exception cref="InvalidOperationException">Thrown when loading weights fails.</exception>
-    public void LoadWeights(string path)
+    public void LoadWeights(string path) => LoadWeights(path, null);
+
+    /// <summary>
+    /// Loads model weights from the specified file path with optional loading options.
+    /// </summary>
+    /// <param name="path">The file path to the weights file or directory containing sharded checkpoint.</param>
+    /// <param name="options">Optional loading options (currently not used by Encodec, provided for interface compatibility).</param>
+    /// <exception cref="FileNotFoundException">Thrown when weights file is not found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when loading weights fails.</exception>
+    public void LoadWeights(string path, ModelLoadOptions? options)
     {
-        if (!File.Exists(path))
+        if (!File.Exists(path) && !Directory.Exists(path))
         {
             throw new FileNotFoundException($"Weights not found at {path}");
         }
@@ -379,6 +439,10 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
                     this.load_checkpoint(path);
                     break;
 
+                case ModelFileType.ShardedCheckpoint:
+                    LoadShardedCheckpoint(path, options);
+                    break;
+
                 default:
                     this.load(path, false);
                     break;
@@ -399,6 +463,28 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
         {
             throw new InvalidOperationException($"Failed to load weights from {path}: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Loads sharded checkpoint from a directory containing model shards and index file.
+    /// </summary>
+    /// <param name="directoryPath">Path to directory containing sharded checkpoint files.</param>
+    /// <param name="options">Loading options containing sharded checkpoint parameters.</param>
+    private void LoadShardedCheckpoint(string directoryPath, ModelLoadOptions? options)
+    {
+        var checkpointName = options?.CheckpointName ?? "model";
+        var strict = options?.StrictLoading ?? true;
+        var skip = options?.SkipParameters?.ToArray();
+        var useTqdm = options?.UseTqdm ?? true;
+
+        this.load_checkpoint(
+            directoryPath,
+            checkpointName,
+            strict,
+            skip,
+            loadedParameters: null,
+            useTqdm
+        );
     }
 
     /// <summary>
@@ -429,6 +515,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
             encoder?.Dispose();
             decoder?.Dispose();
             quantizer?.Dispose();
+            _lm?.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -454,6 +541,7 @@ public class Encodec : Module<Tensor, Tensor>, INeuralCodec
         }
     }
 
+    // TODO: offset is not used
     private EncodedFrame EncodeFrame(Tensor x, long offset)
     {
         var length = x.size(-1);

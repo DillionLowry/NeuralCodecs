@@ -1,7 +1,8 @@
-﻿using NeuralCodecs.Core;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.SNAC;
 using NeuralCodecs.Torch.Modules.SNAC;
 using NeuralCodecs.Torch.Utils;
@@ -16,7 +17,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Implements a neural audio codec that combines encoding, quantization, and decoding
 /// for efficient audio compression and reconstruction.
 /// </summary>
-public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, INeuralCodec
+public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, INeuralCodec<long[][]>, IWeightLoadable
 {
     private readonly int _hopLength;
     private torch.Device _device => TorchUtils.GetDevice(_config.Device);
@@ -26,6 +27,19 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
 
     private SNACConfig _config;
     public IModelConfig Config => _config;
+    /// <summary>
+    /// Gets the sample rate in Hz of the audio the model takes and returns.
+    /// </summary>
+    public int SampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public int InputSampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => _config.SampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => true;
 
     /// <summary>
     /// Initializes a new instance of the SNAC neural audio codec.
@@ -105,6 +119,15 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
         return (audioHat.MoveToOuterDisposeScope(), codes);
     }
 
+    /// <inheritdoc/>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
+    {
+        using var scope = torch.NewDisposeScope();
+        var inputTensor = TorchUtils.AudioToTensor(audio, _device);
+        var (outputTensor, _) = forward(inputTensor);
+        return new AudioResult(outputTensor.ToFloatArray(), _config.SampleRate);
+    }
+
     /// <summary>
     /// Encodes audio data into a list of quantized codes.
     /// </summary>
@@ -115,39 +138,32 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
         using var mode = inference_mode();
 
         using var preprocessed = Preprocess(audioData);
-        using var z = encoder.forward(audioData);
+        using var z = encoder.forward(preprocessed);
         var (_, codes) = quantizer.forward(z);
 
         return codes;
     }
 
     /// <summary>
-    /// Encodes audio data into a list of quantized codes.
+    /// Encodes mono audio to one code array per level, coarsest level first. The audio is padded
+    /// to a whole number of frames first.
     /// </summary>
-    /// <param name="audioData">Input audio samples</param>
-    /// <returns>A list of quantized code arrays</returns>
-    public List<float[]> Encode(float[] audioData)
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <returns>Codes per level. Each level holds twice as many codes as the one before it.</returns>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    public long[][] Encode(ReadOnlyMemory<float> audio)
     {
-        ArgumentNullException.ThrowIfNull(audioData);
-
         using var scope = torch.NewDisposeScope();
-        using var mode = inference_mode();
-
-        // Convert input audio data to tensor
-        var inputTensor = torch.tensor(audioData, dtype: torch.float32)
-                              .reshape(1, 1, -1)
-                              .to(_device);
-
-        // Preprocess and encode
-        var preprocessed = Preprocess(inputTensor);
-        var z = encoder.forward(preprocessed);
-        var (_, codes) = quantizer.forward(z);
-
-        // Convert codes to float arrays
-        var codeArrays = codes.ConvertAll(code => code.cpu().detach().to(torch.float32).data<float>().ToArray());
-
-        return codeArrays;
+        var inputTensor = TorchUtils.AudioToTensor(audio, _device);
+        var codes = Encode(inputTensor);
+        return [.. codes.Select(code => code.cpu().to(torch.int64).data<long>().ToArray())];
     }
+
+    /// <summary>
+    /// Same as <see cref="Encode(ReadOnlyMemory{float})"/>. This overload exists because a float array also converts to
+    /// <see cref="Tensor"/>, which makes a call with an array ambiguous.
+    /// </summary>
+    public long[][] Encode(float[] audio) => Encode((ReadOnlyMemory<float>)audio);
 
     /// <summary>
     /// Decodes a list of quantized codes back into audio.
@@ -166,29 +182,23 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
 
 
     /// <summary>
-    /// Decodes a list of quantized codes back into audio.
+    /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/> to mono audio.
     /// </summary>
-    /// <param name="codes">List of quantized code arrays</param>
-    /// <returns>Reconstructed audio samples</returns>
-    public float[] Decode(List<float[]> codes)
+    /// <param name="codes">One code array per level, coarsest level first.</param>
+    /// <returns>Audio at <see cref="SampleRate"/>, covering whole frames.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> does not hold one non-null array per level.</exception>
+    public AudioResult Decode(long[][] codes)
     {
         ArgumentNullException.ThrowIfNull(codes);
-
-        if (codes.Count == 0 || codes.Any(code => code == null))
-        {
-            throw new ArgumentException("Codes list cannot be empty or contain null arrays", nameof(codes));
-        }
+        if (codes.Length != _config.VQStrides.Length || codes.Any(code => code is null))
+            throw new ArgumentException(
+                $"SNAC decodes {_config.VQStrides.Length} non-null code levels, got {codes.Length}.", nameof(codes));
 
         using var scope = torch.NewDisposeScope();
-
-        // Convert code arrays to tensors with int64 dtype for indices
-        var codeTensors = codes.ConvertAll(code => torch.tensor(code, dtype: torch.int64).reshape(1, -1).to(_device));
-
-        var zQ = quantizer.FromCodes(codeTensors);
-        var audio = decoder.forward(zQ);
-
-        // Convert output tensor to float array
-        return audio.cpu().detach().data<float>().ToArray();
+        using var mode = inference_mode();
+        var codeTensors = codes.Select(code => torch.tensor(code, dtype: torch.int64).reshape(1, -1).to(_device)).ToList();
+        return new AudioResult(Decode(codeTensors).ToFloatArray(), _config.SampleRate);
     }
 
     /// <summary>
@@ -197,9 +207,18 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
     /// <param name="path">Path to the weights file</param>
     /// <exception cref="FileNotFoundException">Thrown when the weights file is not found</exception>
     /// <exception cref="InvalidOperationException">Thrown when loading weights fails</exception>
-    public void LoadWeights(string path)
+    public void LoadWeights(string path) => LoadWeights(path, null);
+
+    /// <summary>
+    /// Loads the neural codec weights from the specified file path with optional loading options.
+    /// </summary>
+    /// <param name="path">The file path to the weights file or directory containing sharded checkpoint.</param>
+    /// <param name="options">Optional loading options (currently not used by SNAC, provided for interface compatibility).</param>
+    /// <exception cref="FileNotFoundException">Thrown when the weights file is not found</exception>
+    /// <exception cref="InvalidOperationException">Thrown when loading weights fails</exception>
+    public void LoadWeights(string path, ModelLoadOptions? options)
     {
-        if (!File.Exists(path))
+        if (!File.Exists(path) && !Directory.Exists(path))
             throw new FileNotFoundException($"PyTorch weights not found at {path}");
 
         try
@@ -225,6 +244,9 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
                 case ModelFileType.Checkpoint:
                     this.load_checkpoint(path);
                     break;
+                case ModelFileType.ShardedCheckpoint:
+                    LoadShardedCheckpoint(path, options);
+                    break;
                 default:
                     this.load(path);
                     break;
@@ -243,6 +265,28 @@ public partial class SNAC : Module<Tensor, (Tensor audio, List<Tensor> codes)>, 
         {
             throw new InvalidOperationException($"Failed to load PyTorch weights from {path} {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Loads sharded checkpoint from a directory containing model shards and index file.
+    /// </summary>
+    /// <param name="directoryPath">Path to directory containing sharded checkpoint files.</param>
+    /// <param name="options">Loading options containing sharded checkpoint parameters.</param>
+    private void LoadShardedCheckpoint(string directoryPath, ModelLoadOptions? options)
+    {
+        var checkpointName = options?.CheckpointName ?? "model";
+        var strict = options?.StrictLoading ?? true;
+        var skip = options?.SkipParameters?.ToArray();
+        var useTqdm = options?.UseTqdm ?? true;
+
+        this.load_checkpoint(
+            directoryPath,
+            checkpointName,
+            strict,
+            skip,
+            loadedParameters: null,
+            useTqdm
+        );
     }
 
     /// <summary>

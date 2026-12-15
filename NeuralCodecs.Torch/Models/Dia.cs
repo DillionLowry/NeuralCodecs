@@ -19,10 +19,13 @@
 // limitations under the License.
 
 using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using NeuralCodecs.Core;
+using NeuralCodecs.Core.Audio;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Core.Tts;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Config.Dia;
 using NeuralCodecs.Torch.Modules.Dia;
@@ -31,14 +34,18 @@ using System.Diagnostics;
 using System.Text;
 using TorchSharp;
 using static TorchSharp.torch;
-using AudioUtils = NeuralCodecs.Torch.Modules.Dia.AudioUtils;
 
 namespace NeuralCodecs.Torch.Models;
 
 /// <summary>
 /// Dia model for text-to-speech generation.
 /// </summary>
-public class Dia : INeuralCodec
+/// <remarks>
+/// The text is a dialogue with speaker tags such as <c>[S1]</c> and <c>[S2]</c>. Generation is not
+/// streamed, so <see cref="GenerateStreamAsync(string, DiaOptions?, CancellationToken)"/> yields the
+/// whole result once, and cancellation is checked before generation starts.
+/// </remarks>
+public class Dia : ITextToSpeech<DiaOptions>, IWeightLoadable
 {
     #region Constants
 
@@ -76,7 +83,11 @@ public class Dia : INeuralCodec
         set => _config.SpeedCorrectionMethod = value;
     }
 
-    IModelConfig INeuralCodec.Config => _config;
+    /// <inheritdoc/>
+    public IModelConfig Config => _config;
+
+    /// <inheritdoc/>
+    public int SampleRate => _config.SampleRate;
 
     /// <summary>
     /// Gets the device used for computation.
@@ -141,7 +152,8 @@ public class Dia : INeuralCodec
     /// Loads weights from the specified path.
     /// </summary>
     /// <param name="path">Path to the weights file</param>
-    public void LoadWeights(string path) => _model.LoadWeights(path);
+    /// <param name="options">Optional loading options</param>
+    public void LoadWeights(string path, ModelLoadOptions? options) => _model.LoadWeights(path, options);
 
 #pragma warning disable IDE1006 // Naming Styles
 
@@ -384,13 +396,13 @@ public class Dia : INeuralCodec
             }
         }
 
-        (Tensor t_idx_BxTxC, Tensor indices_BTCx3) delayPrecomp = AudioUtils.BuildDelayIndices(
+        (Tensor t_idx_BxTxC, Tensor indices_BTCx3) delayPrecomp = DiaAudioUtils.BuildDelayIndices(
                 B: batch,
                 T: (int)maxlength,
                 C: numChannels,
                 delayPattern: delayPattern);
 
-        var delayedBatch = AudioUtils.ApplyAudioDelay(
+        var delayedBatch = DiaAudioUtils.ApplyAudioDelay(
             audio_BxTxC: prefill,
             padValue: -1,
             bosValue: audioBosValue,
@@ -568,6 +580,35 @@ public class Dia : INeuralCodec
         Dispose(true);
         GC.SuppressFinalize(this);
     }
+
+    /// <inheritdoc/>
+    public AudioResult Generate(string text, DiaOptions? options, CancellationToken cancellationToken = default)
+    {
+        options = CheckRequest(text, options);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new AudioResult(Generate(options, text), SampleRate);
+    }
+
+    /// <inheritdoc/>
+    public IAsyncEnumerable<AudioResult> GenerateStreamAsync(string text, DiaOptions? options, CancellationToken cancellationToken = default)
+    {
+        options = CheckRequest(text, options);
+        return TtsStreaming.FromSynchronous(() => [Generate(options, text)], SampleRate, cancellationToken);
+    }
+
+    private DiaOptions CheckRequest(string text, DiaOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        options ??= new DiaOptions();
+        options.Validate();
+        return options;
+    }
+
+    private float[] Generate(DiaOptions options, string text) =>
+        Generate(text, options.MaxTokens, options.CfgScale, options.Temperature, options.TopP,
+            options.CfgFilterTopK, audioPromptPath: options.AudioPromptPath);
 
     /// <summary>
     /// Generates audio from a single text dialog prompt.
@@ -845,7 +886,7 @@ public class Dia : INeuralCodec
 
             // Read samples
             var buffer = new float[samplesPerChannel * channels];
-            reader.Read(buffer, 0, buffer.Length);
+            reader.Read(buffer.AsSpan(0, buffer.Length));
 
             // Convert to mono if needed
             if (channels > 1)
@@ -966,6 +1007,19 @@ public class Dia : INeuralCodec
     }
 
     /// <summary>
+    /// Resamples <paramref name="audio"/> from <see cref="DefaultSampleRate"/> to <paramref
+    /// name="targetSampleRate"/> with <see cref="AudioResampler.Resample(float[], int, int)"/>.
+    /// The result is played back at the original rate, so it changes speed and pitch together.
+    /// It is truncated to the length implied by <paramref name="speedFactor"/>.
+    /// </summary>
+    private static float[] ResampleForSpeed(float[] audio, int targetSampleRate, float speedFactor)
+    {
+        var resampled = AudioResampler.Resample(audio, DefaultSampleRate, targetSampleRate);
+        var outputLength = Math.Clamp((int)(audio.Length / speedFactor), 0, resampled.Length);
+        return outputLength == resampled.Length ? resampled : resampled[..outputLength];
+    }
+
+    /// <summary>
     /// Decodes DAC codebook indices to audio waveform
     /// </summary>
     /// <param name="audioCodes">Input code tensor [T, C]</param>
@@ -1020,7 +1074,7 @@ public class Dia : INeuralCodec
         using (var scope = torch.NewDisposeScope())
         {
             // Build indices to undo the channel delays
-            var revertPrecomp = AudioUtils.BuildRevertIndices(
+            var revertPrecomp = DiaAudioUtils.BuildRevertIndices(
                 B: batchSize,
                 T: sequenceLength,
                 C: numChannels,
@@ -1028,7 +1082,7 @@ public class Dia : INeuralCodec
             );
 
             // Apply the revert operation to undo delays
-            var unmaskedCodebook = AudioUtils.RevertAudioDelay(
+            var unmaskedCodebook = DiaAudioUtils.RevertAudioDelay(
                 audio_BxTxC: generatedCodes,
                 padValue: audioPadValue,
                 precomp: revertPrecomp,
@@ -1102,21 +1156,10 @@ public class Dia : INeuralCodec
                         using var cpuTensor = halfSlowedAudio.cpu();
                         using var detachedTensor = cpuTensor.detach();
                         var audioFloats = detachedTensor.data<float>().ToArray();
-                        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(DefaultSampleRate, 1);
-                        var sampleProvider = new NAudioUtils.FloatArraySampleProvider(waveFormat, audioFloats);
 
                         // Apply half resampling for speed adjustment
                         var targetSampleRate = (int)(DefaultSampleRate * (1 + ((1 - speedfactor) / 2)));
-                        var highQualityResampler = new WdlResamplingSampleProvider(sampleProvider, targetSampleRate);
-
-                        // Read resampled audio
-                        var outputLength = (int)(audioFloats.Length / speedfactor);
-                        var outputBuffer = new float[outputLength];
-                        var samplesRead = highQualityResampler.Read(outputBuffer, 0, outputLength);
-
-                        var processedAudio = new float[samplesRead];
-                        Array.Copy(outputBuffer, processedAudio, samplesRead);
-                        audios.Add(processedAudio);
+                        audios.Add(ResampleForSpeed(audioFloats, targetSampleRate, speedfactor));
                     }
                     catch (Exception e)
                     {
@@ -1139,31 +1182,20 @@ public class Dia : INeuralCodec
                         using var cpuTensor = audioTensor.cpu();
                         using var detachedTensor = cpuTensor.detach();
                         var audioFloats = detachedTensor.data<float>().ToArray();
-                        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(DefaultSampleRate, 1);
-                        var sampleProvider = new NAudioUtils.FloatArraySampleProvider(waveFormat, audioFloats);
 
                         // Apply full resampling for speed adjustment
                         var targetSampleRate = (int)(DefaultSampleRate * (1 + (1 - speedfactor)));
-                        var highQualityResampler = new WdlResamplingSampleProvider(sampleProvider, targetSampleRate);
-
-                        // Read resampled audio
-                        var outputLength = (int)(audioFloats.Length / speedfactor);
-                        var outputBuffer = new float[outputLength];
-                        var samplesRead = highQualityResampler.Read(outputBuffer, 0, outputLength);
-
-                        var processedAudio = new float[samplesRead];
-                        Array.Copy(outputBuffer, processedAudio, samplesRead);
-                        audios.Add(processedAudio);
+                        audios.Add(ResampleForSpeed(audioFloats, targetSampleRate, speedfactor));
                     }
                     catch (Exception e)
                     {
                         if (AudioCorrectionMethod != AudioSpeedCorrectionMethod.All)
                         {
-                            throw new InvalidOperationException($"NAudio resampling failed: {e.Message}", e);
+                            throw new InvalidOperationException($"Resampling failed: {e.Message}", e);
                         }
                         else if (_verbose)
                         {
-                            Debug.WriteLine($"NAudio resampling failed: {e.Message}");
+                            Debug.WriteLine($"Resampling failed: {e.Message}");
                         }
                     }
                 }

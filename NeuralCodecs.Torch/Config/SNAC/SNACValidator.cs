@@ -1,15 +1,15 @@
-﻿using NeuralCodecs.Core;
+using NeuralCodecs.Core;
 using NeuralCodecs.Core.Utils;
 using NeuralCodecs.Core.Validation;
 using NeuralCodecs.Torch.Utils;
 using TorchSharp;
+using NeuralCodecs.Torch.Loading;
 using DeviceType = NeuralCodecs.Core.Configuration.DeviceType;
 
 namespace NeuralCodecs.Torch.Config.SNAC;
 
 /// <summary>
-/// Validates SNAC (Simplified Neural Audio Codec) configuration and model implementations.
-/// Ensures both the configuration parameters and the model's runtime behavior meet expected requirements.
+/// Validates a SNAC (Simplified Neural Audio Codec) configuration and the model's runtime behavior.
 /// </summary>
 public class SNACValidator : IModelValidator<SNACConfig>
 {
@@ -31,12 +31,12 @@ public class SNACValidator : IModelValidator<SNACConfig>
         if (config.DecoderDim <= 0)
             errors.Add($"Invalid decoder dimension: {config.DecoderDim}");
 
-        if (config.EncoderRates.IsNullOrEmpty())
+        if (config.EncoderRates is not { Length: > 0 })
             errors.Add("Missing encoder rates");
         else if (config.EncoderRates.Any(r => r <= 0))
             errors.Add("Invalid encoder rate values");
 
-        if (config.DecoderRates.IsNullOrEmpty())
+        if (config.DecoderRates is not { Length: > 0 })
             errors.Add("Missing decoder rates");
         else if (config.DecoderRates.Any(r => r <= 0))
             errors.Add("Invalid decoder rate values");
@@ -50,7 +50,7 @@ public class SNACValidator : IModelValidator<SNACConfig>
         if (config.CodebookDim <= 0)
             errors.Add($"Invalid codebook dimension: {config.CodebookDim}");
 
-        if (config.VQStrides.IsNullOrEmpty())
+        if (config.VQStrides is not { Length: > 0 })
             errors.Add("Missing VQ strides");
         else if (config.VQStrides.Any(s => s <= 0))
             errors.Add("Invalid VQ stride values");
@@ -66,7 +66,7 @@ public class SNACValidator : IModelValidator<SNACConfig>
     /// <param name="model">The neural codec model to validate</param>
     /// <param name="config">The configuration associated with the model</param>
     /// <returns>A ValidationResult indicating success or containing error messages if validation failed</returns>
-    public async Task<ValidationResult> ValidateModel(INeuralCodec model, SNACConfig config)
+    public async Task<ValidationResult> ValidateModel(IWeightLoadable model, SNACConfig config)
     {
         if (model is not Models.SNAC snacModel)
         {

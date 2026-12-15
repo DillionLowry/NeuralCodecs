@@ -1,5 +1,7 @@
 using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
+using NeuralCodecs.Core.Loading;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.Encodec;
 using TorchSharp.Modules;
 using TorchSharp.PyBridge;
@@ -13,7 +15,7 @@ namespace NeuralCodecs.Torch.Modules.Encodec;
 /// Language Model to estimate probabilities of each codebook entry.
 /// Predicts all codebooks in parallel for a given time step.
 /// </summary>
-public class EncodecLanguageModel : Module<Tensor, (Tensor probabilities, List<Tensor> states, int offset)>, INeuralCodec
+public class EncodecLanguageModel : Module<Tensor, (Tensor probabilities, List<Tensor> states, int offset)>, IWeightLoadable
 {
     private readonly EncodecLanguageModelConfig _config;
     private readonly ModuleList<Embedding> emb;
@@ -303,8 +305,10 @@ public class EncodecLanguageModel : Module<Tensor, (Tensor probabilities, List<T
     /// Load pre-trained weights from a file
     /// </summary>
     /// <param name="path">Path to weights file</param>
-    public void LoadWeights(string path)
+    /// <param name="options">Optional loading options</param>
+    public void LoadWeights(string path, ModelLoadOptions? options = null)
     {
+        // TODO: Implement loading options handling
         // Validate path
         if (string.IsNullOrEmpty(path))
         {

@@ -1,19 +1,15 @@
 namespace NeuralCodecs.Core.Utils;
 
-/// <summary>
-/// Provides extension methods for Stream and Collection types.
-/// </summary>
+/// <summary>Provides extension methods for Stream and Collection types.</summary>
 internal static class Extensions
 {
-    /// <summary>
-    /// Asynchronously copies data from the source stream to the destination stream with progress reporting.
-    /// </summary>
-    /// <param name="source">The source stream to copy from.</param>
-    /// <param name="destination">The destination stream to copy to.</param>
-    /// <param name="bufferSize">The size of the buffer to use for copying.</param>
-    /// <param name="progress">Optional progress reporter for bytes read.</param>
-    /// <param name="ct">Cancellation token to cancel the operation.</param>
-    /// <returns>A task representing the asynchronous copy operation.</returns>
+    /// <summary>Asynchronously copies a stream to another stream with progress reporting.</summary>
+    /// <param name="source">Stream to copy from</param>
+    /// <param name="destination">Stream to copy to</param>
+    /// <param name="bufferSize">Copy buffer size</param>
+    /// <param name="progress">Optional progress reporter for bytes read</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <returns>Task for the copy operation</returns>
     public static async Task CopyToAsync(
         this Stream source,
         Stream destination,
@@ -51,14 +47,12 @@ internal static class Extensions
         await destination.FlushAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Asynchronously copies data from the source stream to the destination stream with progress reporting.
-    /// </summary>
-    /// <param name="source">The source stream to copy from.</param>
-    /// <param name="destination">The destination stream to copy to.</param>
-    /// <param name="progress">Progress reporter for bytes read.</param>
-    /// <param name="ct">Cancellation token to cancel the operation.</param>
-    /// <returns>A task representing the asynchronous copy operation.</returns>
+    /// <summary>Asynchronously copies a stream to another stream with progress reporting.</summary>
+    /// <param name="source">Stream to copy from</param>
+    /// <param name="destination">Stream to copy to</param>
+    /// <param name="progress">Progress reporter for bytes read</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <returns>Task for the copy operation</returns>
     public static Task CopyToAsync(
         this Stream source,
         Stream destination,
@@ -68,12 +62,10 @@ internal static class Extensions
         return source.CopyToAsync(destination, 81920, progress, ct);
     }
 
-    /// <summary>
-    /// Determines whether the specified collection is null or contains no elements.
-    /// </summary>
-    /// <typeparam name="T">The type of elements in the collection.</typeparam>
-    /// <param name="collection">The collection to check.</param>
-    /// <returns>True if the collection is null or empty; otherwise, false.</returns>
+    /// <summary>Returns true if the collection is null or empty.</summary>
+    /// <typeparam name="T">Element type</typeparam>
+    /// <param name="collection">Collection to check</param>
+    /// <returns>True if the collection is null or empty</returns>
     public static bool IsNullOrEmpty<T>(this ICollection<T>? collection)
     {
         return collection == null || collection.Count == 0;

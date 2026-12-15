@@ -1,4 +1,4 @@
-﻿using NAudio.Utils;
+using NAudio.Utils;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using NeuralCodecs.Core.Configuration;
@@ -198,7 +198,322 @@ namespace NeuralCodecs.Torch.Examples
             AnsiConsole.MarkupLine("[blue]Exiting...[/]");
         }
 
-        public static async Task CompressDecompress(Encodec model, string inputPath, string addToFilenames = "", EncodecConfig? config = null)
+        /// <summary>
+        /// Tests all combinations of codec models and sample rates on a given input file.
+        /// Generates spectrograms for comparison and saves the processed audio files.
+        /// </summary>
+        /// <param name="inputFilePath">Path to the input WAV file to test</param>
+        /// <param name="outputDirectory">Directory to save output files (will be created if it doesn't exist)</param>
+        /// <param name="generateSpectrograms">Whether to generate comparison spectrograms</param>
+        /// <returns>A task for the operation</returns>
+        public static async Task TestAllModelCombinations(string inputFilePath, string outputDirectory = "model_test_results", bool generateSpectrograms = true)
+        {
+            if (!File.Exists(inputFilePath))
+            {
+                throw new FileNotFoundException($"Input file not found: {inputFilePath}");
+            }
+
+            // Create output directory if it doesn't exist
+            Directory.CreateDirectory(outputDirectory);
+
+            // Define all codec and sample rate combinations to test
+            var combinations = new List<(string Codec, string SampleRate, IModelConfig Config, string ModelPath)>
+    {
+        // SNAC models
+        //("SNAC", "24khz", SNACConfig.SNAC24kHz, "hubertsiuzdak/snac_24khz"),
+        //("SNAC", "32khz", SNACConfig.SNAC32kHz, "hubertsiuzdak/snac_32khz"),
+        //("SNAC", "44.1khz", SNACConfig.SNAC44kHz, "hubertsiuzdak/snac_44khz"),
+
+        // DAC models
+        ("DAC", "16khz", DACConfig.DAC16kHz, "descript/dac_16khz"),
+        ("DAC", "24khz", DACConfig.DAC24kHz, "descript/dac_24khz"),
+        ("DAC", "44.1khz", DACConfig.DAC44kHz, "descript/dac_44khz"),
+        ("DAC", "44.1khz-16kbps", DACConfig.DAC44kHz_16kbps, @"https://github.com/descriptinc/descript-audio-codec/"),
+
+        //// Encodec models
+        //("Encodec", "24khz", EncodecConfig.Encodec24Khz, "facebook/encodec_24khz"),
+        //("Encodec", "48khz", EncodecConfig.Encodec48Khz, "facebook/encodec_48khz")
+    };
+
+            // Create a summary file
+            string summaryFilePath = Path.Combine(outputDirectory, "test_results_summary.txt");
+            using var summaryWriter = new StreamWriter(summaryFilePath, false);
+            summaryWriter.WriteLine($"Model Test Results - {DateTime.Now}");
+            summaryWriter.WriteLine($"Input file: {Path.GetFileName(inputFilePath)}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"{"Codec",-10} {"Sample Rate",-12} {"Status",-10} {"Duration (ms)",-15} {"Notes",-30}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+
+            // Process each combination
+            foreach (var (codec, sampleRate, config, modelPath) in combinations)
+            {
+                string outputFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_output.wav");
+                string spectrogramFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_spectrogram.png");
+
+                AnsiConsole.MarkupLine($"Testing [blue]{codec}[/] at [green]{sampleRate}[/]...");
+
+                Stopwatch stopwatch = new Stopwatch();
+                string status = "Success";
+                string notes = "";
+
+                try
+                {
+                    stopwatch.Start();
+
+                    await AnsiConsole.Status()
+                        .StartAsync($"Processing {codec} {sampleRate}...", async ctx =>
+                        {
+                            if (codec == "SNAC")
+                            {
+                                await SNACEncodeDecode(modelPath, inputFilePath, outputFilename, (SNACConfig)config, ctx);
+                            }
+                            else if (codec == "DAC")
+                            {
+                                await DACEncodeDecode(modelPath, inputFilePath, outputFilename, (DACConfig)config, ctx: ctx);
+                            }
+                            else // Encodec
+                            {
+                                await EncodecEncodeDecode(modelPath, inputFilePath, outputFilename, (EncodecConfig)config, ctx);
+                            }
+                        });
+
+                    stopwatch.Stop();
+
+                    // Generate spectrogram if requested
+                    if (generateSpectrograms && File.Exists(outputFilename))
+                    {
+                        AudioVisualizer.CompareAudioSpectrograms(inputFilePath, outputFilename, config.SampleRate, spectrogramFilename);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    status = "Failed";
+                    notes = ex.Message;
+                    stopwatch.Stop();
+                    string errorMessage = ex.Message.Length > 100 ? ex.Message.Substring(0, 100) : ex.Message;
+
+                    AnsiConsole.MarkupLine($"[red]Error processing {codec} {sampleRate}: {errorMessage}[/]");
+                }
+
+                // Log results to summary
+                summaryWriter.WriteLine($"{codec,-10} {sampleRate,-12} {status,-10} {stopwatch.ElapsedMilliseconds,-15} {notes,-30}");
+
+                // Force garbage collection between models
+                GC.Collect();
+                await Task.Delay(500); // Small delay to ensure resources are released
+            }
+
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"Test completed at: {DateTime.Now}");
+
+            AnsiConsole.MarkupLine($"[green]Testing completed! Results saved to:[/] {outputDirectory}");
+            AnsiConsole.MarkupLine($"[green]Summary report:[/] {summaryFilePath}");
+        }
+
+        /// <summary>
+        /// Tests all combinations of codec models and sample rates with appropriate input files.
+        /// Generates spectrograms for comparison and saves the processed audio files.
+        /// </summary>
+        /// <param name="inputDirectory">Directory containing input WAV files (optional)</param>
+        /// <param name="outputDirectory">Directory to save output files (will be created if it doesn't exist)</param>
+        /// <param name="generateSpectrograms">Whether to generate comparison spectrograms</param>
+        /// <returns>A task for the operation</returns>
+        public static async Task TestAllModelCombinationsDifferentAudio(string inputDirectory = "test_audio", string outputDirectory = "model_test_results", bool generateSpectrograms = true)
+        {
+            // Create directories if they don't exist
+            Directory.CreateDirectory(inputDirectory);
+            Directory.CreateDirectory(outputDirectory);
+
+            // Define test combinations with matching test file requirements
+            var combinations = new List<(string Codec, string SampleRate, IModelConfig Config, string ModelPath, string InputFileName)>
+    {
+        // SNAC models
+        ("SNAC", "24khz", SNACConfig.SNAC24kHz, "hubertsiuzdak/snac_24khz", "test_24khz.wav"),
+        ("SNAC", "32khz", SNACConfig.SNAC32kHz, "hubertsiuzdak/snac_32khz", "test_32khz.wav"),
+        ("SNAC", "44.1khz", SNACConfig.SNAC44kHz, "hubertsiuzdak/snac_44khz", "test_44khz.wav"),
+
+        // DAC models
+        ("DAC", "16khz", DACConfig.DAC16kHz, "descript/dac_16khz", "test_16khz.wav"),
+        ("DAC", "24khz", DACConfig.DAC24kHz, "descript/dac_24khz", "test_24khz.wav"),
+        ("DAC", "44.1khz", DACConfig.DAC44kHz, "descript/dac_44khz", "test_44khz.wav"),
+        ("DAC", "44.1khz-16kbps", DACConfig.DAC44kHz_16kbps, @"https://github.com/descriptinc/descript-audio-codec/", "test_44khz.wav"),
+
+        // Encodec models
+        ("Encodec", "24khz", EncodecConfig.Encodec24Khz, "facebook/encodec_24khz", "test_24khz.wav"),
+        ("Encodec", "48khz", EncodecConfig.Encodec48Khz, "facebook/encodec_48khz", "test_48khz.wav")
+    };
+
+            // Check for missing test files
+            var missingFiles = combinations
+                .Select(c => Path.Combine(inputDirectory, c.InputFileName))
+                .Where(path => !File.Exists(path))
+                .ToList();
+
+            if (missingFiles.Any())
+            {
+                AnsiConsole.MarkupLine("[yellow]Warning: The following test audio files are missing:[/]");
+                foreach (var file in missingFiles)
+                {
+                    AnsiConsole.MarkupLine($"  [yellow]- {file}[/]");
+                }
+                return;
+                //if (!AnsiConsole.Confirm("Some required test files are missing. Do you want to generate sample files?", false))
+                //{
+                //    AnsiConsole.MarkupLine("[red]Test aborted. Please provide the required test audio files.[/]");
+                //    return;
+                //}
+
+                //await GenerateSampleFiles(inputDirectory, combinations);
+            }
+
+            // Create a summary file
+            string summaryFilePath = Path.Combine(outputDirectory, "test_results_summary.txt");
+            using var summaryWriter = new StreamWriter(summaryFilePath, false);
+            summaryWriter.WriteLine($"Model Test Results - {DateTime.Now}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"{"Codec",-10} {"Sample Rate",-12} {"Status",-10} {"Duration (ms)",-15} {"Input File",-20} {"Notes",-30}");
+            summaryWriter.WriteLine("---------------------------------------------------");
+
+            // Process each combination
+            foreach (var (codec, sampleRate, config, modelPath, inputFileName) in combinations)
+            {
+                string inputFilePath = Path.Combine(inputDirectory, inputFileName);
+                if (!File.Exists(inputFilePath))
+                {
+                    summaryWriter.WriteLine($"{codec,-10} {sampleRate,-12} {"Skipped",-10} {0,-15} {inputFileName,-20} {"Input file not found",-30}");
+                    continue;
+                }
+
+                string outputFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_output.wav");
+                string spectrogramFilename = Path.Combine(outputDirectory, $"{codec}_{sampleRate}_spectrogram.png");
+
+                AnsiConsole.MarkupLine($"Testing [blue]{codec}[/] at [green]{sampleRate}[/] with input file [yellow]{inputFileName}[/]...");
+
+                Stopwatch stopwatch = new Stopwatch();
+                string status = "Success";
+                string notes = "";
+
+                try
+                {
+                    stopwatch.Start();
+
+                    await AnsiConsole.Status()
+                        .StartAsync($"Processing {codec} {sampleRate}...", async ctx =>
+                        {
+                            if (codec == "SNAC")
+                            {
+                                await SNACEncodeDecode(modelPath, inputFilePath, outputFilename, (SNACConfig)config, ctx);
+                            }
+                            else if (codec == "DAC")
+                            {
+                                await DACEncodeDecode(modelPath, inputFilePath, outputFilename, (DACConfig)config, ctx: ctx);
+                            }
+                            else // Encodec
+                            {
+                                await EncodecEncodeDecode(modelPath, inputFilePath, outputFilename, (EncodecConfig)config, ctx);
+                            }
+                        });
+
+                    stopwatch.Stop();
+
+                    // Generate spectrogram if requested
+                    if (generateSpectrograms && File.Exists(outputFilename))
+                    {
+                        AudioVisualizer.CompareAudioSpectrograms(inputFilePath, outputFilename, config.SampleRate, spectrogramFilename);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    status = "Failed";
+                    notes = ex.Message;
+                    stopwatch.Stop();
+                    AnsiConsole.MarkupLine($"[red]Error processing {codec} {sampleRate}: {ex.Message}[/]");
+                }
+
+                // Log results to summary
+                summaryWriter.WriteLine($"{codec,-10} {sampleRate,-12} {status,-10} {stopwatch.ElapsedMilliseconds,-15} {inputFileName,-20} {notes,-30}");
+
+                // Force garbage collection between models
+                GC.Collect();
+                await Task.Delay(500); // Small delay to ensure resources are released
+            }
+
+            summaryWriter.WriteLine("---------------------------------------------------");
+            summaryWriter.WriteLine($"Test completed at: {DateTime.Now}");
+
+            AnsiConsole.MarkupLine($"[green]Testing completed! Results saved to:[/] {outputDirectory}");
+            AnsiConsole.MarkupLine($"[green]Summary report:[/] {summaryFilePath}");
+
+            // Open summary report
+            if (AnsiConsole.Confirm("Open the summary report?", true))
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = summaryFilePath,
+                        UseShellExecute = true
+                    };
+                    Process.Start(psi);
+                }
+                catch (Exception ex)
+                {
+                    AnsiConsole.MarkupLine($"[red]Failed to open summary report: {ex.Message}[/]");
+                }
+            }
+        }
+
+        private static async Task EncodeAllSpeech()
+        {
+            var sconfig = EncodecConfig.Encodec24Khz;
+            var inputPath = @"models\encodec_48khz\encodec_24khz_clean_speech_1_ground_truth.wav";
+            for (int i = 0; i < sconfig.TargetBandwidths.Length; i++)
+            {
+                sconfig.Bandwidth = sconfig.TargetBandwidths[i];
+                var outputPath = $"encodec_output_24khz_clean_speech_1_{sconfig.TargetBandwidths[i].ToString()}kbps.wav";
+                await EncodecEncodeDecode("models\\encodec_24khz\\pytorch_model.bin", inputPath, outputPath, sconfig);
+                AudioVisualizer.CompareAudioSpectrograms(inputPath, outputPath, sconfig.SampleRate, $"spectrogram_encodec_24khz_clean_speech_1_{sconfig.TargetBandwidths[i].ToString()}kbps.png");
+            }
+        }
+
+        private static async Task EncodeAllMusic(string addToFilenames = "")
+        {
+            var sconfig = EncodecConfig.Encodec48Khz;
+            var inputPath = @"models\encodec_48khz\encodec_48khz_music_ground_truth_1.wav";
+            for (int i = 0; i < sconfig.TargetBandwidths.Length; i++)
+            {
+                sconfig.Bandwidth = sconfig.TargetBandwidths[i];
+                var outputPath = $"encodec_output_48khz_music_2_{sconfig.TargetBandwidths[i].ToString()}kbps_{addToFilenames}.wav";
+                await EncodecEncodeDecode("models\\encodec_48khz\\pytorch_model.bin", inputPath, outputPath, sconfig);
+                AudioVisualizer.CompareAudioSpectrograms(inputPath, outputPath, sconfig.SampleRate, $"spectrogram_encodec_48khz_music_1_{sconfig.TargetBandwidths[i].ToString()}kbps_{addToFilenames}.png");
+            }
+        }
+
+        public static async Task CompressAllBandwidths(string inputPath, string addToFilenames = "", EncodecConfig? config = null)
+        {
+            config ??= EncodecConfig.Encodec48Khz;
+            var khz = $"{config.SampleRate / 1000}khz";
+            var modelPath = $"models\\encodec_{khz}\\pytorch_model.bin";
+            var model = await NeuralCodecs.CreateEncodecAsync(modelPath, config);
+            for (int i = 0; i < config.TargetBandwidths.Length; i++)
+            {
+                model.SetTargetBandwidth(config.TargetBandwidths[i]);
+                await Compress(model, inputPath, addToFilenames, config);
+            }
+        }
+
+        private static async Task Compress(string inputPath, string addToFilenames = "", EncodecConfig? config = null)
+        {
+            config ??= EncodecConfig.Encodec48Khz;
+            var khz = $"{config.SampleRate / 1000}khz";
+            var modelPath = $"models\\encodec_{khz}\\pytorch_model.bin";
+
+            var model = await NeuralCodecs.CreateEncodecAsync(modelPath, config);
+
+            await Compress(model, inputPath, addToFilenames, config);
+        }
+
+        public static async Task Compress(Encodec model, string inputPath, string addToFilenames = "", EncodecConfig? config = null)
         {
             config ??= EncodecConfig.Encodec48Khz;
             var khz = $"{config.SampleRate / 1000}khz";
@@ -246,7 +561,7 @@ namespace NeuralCodecs.Torch.Examples
             var processedAudio = model.Decode(codes);
 
             Report("Saving Audio...", ctx);
-            SaveAudio(outputPath, processedAudio, model.Config.SampleRate, channels: 1);
+            SaveAudio(outputPath, processedAudio.ToArray(), processedAudio.SampleRate, channels: 1);
         }
 
         public static async Task DACEncodeDecode(string modelPath, string inputPath, string outputPath, DACConfig config, bool useAudioSignal = false, StatusContext? ctx = null)
@@ -286,7 +601,7 @@ namespace NeuralCodecs.Torch.Examples
                 var decoded = model.Decode(encoded);
 
                 Report("Saving Audio...", ctx);
-                SaveAudio(outputPath, decoded, model.Config.SampleRate, channels: 1);
+                SaveAudio(outputPath, decoded.ToArray(), decoded.SampleRate, channels: 1);
             }
         }
 
@@ -309,7 +624,7 @@ namespace NeuralCodecs.Torch.Examples
                 List<EncodedFrame> encoded = model.Encode(audio);
 
                 Report("Decoding audio...", ctx);
-                var decoded = model.Decode(encoded);
+                var decoded = model.DecodeTensor(encoded);
 
                 Report("Saving Audio...", ctx);
                 SaveEncodecAudio(decoded, outputPath, model.Config.SampleRate, rescale: false);
@@ -574,7 +889,7 @@ namespace NeuralCodecs.Torch.Examples
             var buffer = new List<float>();
             var readBuffer = new float[audioFile.WaveFormat.SampleRate * 4];
             int samplesRead;
-            while ((samplesRead = audioFile.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            while ((samplesRead = audioFile.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
             {
                 buffer.AddRange(readBuffer.Take(samplesRead));
             }
@@ -608,7 +923,7 @@ namespace NeuralCodecs.Torch.Examples
             var readBuffer = new float[reader.WaveFormat.SampleRate * reader.WaveFormat.Channels];
             int samplesRead;
 
-            while ((samplesRead = reader.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            while ((samplesRead = reader.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
             {
                 allSamples.AddRange(readBuffer.Take(samplesRead));
             }
@@ -664,7 +979,7 @@ namespace NeuralCodecs.Torch.Examples
             var buffer = new List<float>();
             var readBuffer = new float[reader.WaveFormat.SampleRate * channels];
             int samplesRead;
-            while ((samplesRead = reader.Read(readBuffer, 0, readBuffer.Length)) > 0)
+            while ((samplesRead = reader.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
             {
                 buffer.AddRange(readBuffer.Take(samplesRead));
             }
@@ -781,6 +1096,187 @@ namespace NeuralCodecs.Torch.Examples
             catch (Exception ex)
             {
                 Console.WriteLine($"Failed to open image: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Demonstrates Dia voice cloning capabilities using an audio prompt file.
+        /// </summary>
+        /// <param name="modelPath">Path to the Dia model weights</param>
+        /// <param name="audioPromptPath">Path to the reference audio file (5-10 seconds recommended)</param>
+        /// <param name="referenceTranscript">Transcript of the reference audio with proper [S1]/[S2] tags</param>
+        /// <param name="targetText">Text to generate in the cloned voice</param>
+        /// <param name="outputPath">Output path for the generated audio</param>
+        /// <param name="config">Dia configuration</param>
+        /// <param name="ctx">Optional status context for progress reporting</param>
+        public static async Task DiaVoiceCloning(
+            string modelPath, 
+            string audioPromptPath, 
+            string referenceTranscript, 
+            string targetText, 
+            string outputPath, 
+            DiaConfig config, 
+            StatusContext? ctx = null)
+        {
+            try
+            {
+                using (var scope = NewDisposeScope())
+                {
+                    if (cuda.is_available())
+                    {
+                        config.Device = DeviceConfiguration.CUDA();
+                    }
+
+                    // Remove escape chars added for Spectre console
+                    referenceTranscript = referenceTranscript.Replace("[[", "[").Replace("]]", "]");
+                    targetText = targetText.Replace("[[", "[").Replace("]]", "]");
+
+                    // Validate reference audio exists
+                    if (!File.Exists(audioPromptPath))
+                    {
+                        throw new FileNotFoundException($"Audio prompt file not found: {audioPromptPath}");
+                    }
+
+                    Report("Creating Dia TTS Model with DAC support for voice cloning...", ctx);
+                    
+                    // Enable DAC model loading for audio prompt processing
+                    config.LoadDACModel = true;
+                    config.Model.WeightDtype = "float16";
+
+                    using var model = await NeuralCodecs.CreateDiaAsync(modelPath, config);
+
+                    Report($"Loading audio prompt: {Path.GetFileName(audioPromptPath)}", ctx);
+                    
+                    // Construct the full text prompt: reference transcript + target text
+                    var fullTextPrompt = $"{referenceTranscript.Trim()} {targetText.Trim()}";
+                    
+                    Report($"Reference transcript: \"{referenceTranscript.EscapeMarkup()}\"", ctx);
+                    Report($"Target text: \"{targetText.EscapeMarkup()}\"", ctx);
+                    Report("Generating speech with voice cloning...", ctx);
+
+                    //var aud = tensor(LoadAudio(audioPromptPath, config.SampleRate, mono: true)); // Ensure audio is loaded for processing
+
+                    // Generate audio with voice cloning using audio prompt
+                    var audio = model.Generate(
+                        text: fullTextPrompt,
+                        maxTokens: null, // Let the model determine based on text length
+                        cfgScale: 3.0f,
+                        temperature: 1.2f,
+                        topP: 0.95f,
+                        cfgFilterTopK: 45,
+                        audioPrompt: null,
+                        audioPromptPath: audioPromptPath,
+                        verbose: true);
+
+                    Report("Saving cloned voice audio...", ctx);
+                    Dia.SaveAudio(outputPath, audio);
+
+                    // Get audio duration estimate (approximately 86 tokens per second)
+                    var estimatedDuration = audio.Length / (float)config.SampleRate;
+                    Report($"Voice cloning completed successfully!", ctx);
+                    Report($"Output saved to: {outputPath}", ctx);
+                    Report($"Generated audio duration: {estimatedDuration:F2} seconds", ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                Report($"Error during voice cloning: {ex.Message}", ctx);
+                Report($"Stack Trace: {ex.StackTrace}", ctx);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Demonstrates batch voice cloning with multiple target texts using the same reference voice.
+        /// </summary>
+        /// <param name="modelPath">Path to the Dia model weights</param>
+        /// <param name="audioPromptPath">Path to the reference audio file</param>
+        /// <param name="referenceTranscript">Transcript of the reference audio</param>
+        /// <param name="targetTexts">List of texts to generate in the cloned voice</param>
+        /// <param name="outputDirectory">Directory to save the generated audio files</param>
+        /// <param name="config">Dia configuration</param>
+        /// <param name="ctx">Optional status context for progress reporting</param>
+        public static async Task DiaBatchVoiceCloning(
+            string modelPath,
+            string audioPromptPath,
+            string referenceTranscript,
+            List<string> targetTexts,
+            string outputDirectory,
+            DiaConfig config,
+            StatusContext? ctx = null)
+        {
+            try
+            {
+                using (var scope = NewDisposeScope())
+                {
+                    if (cuda.is_available())
+                    {
+                        config.Device = DeviceConfiguration.CUDA();
+                    }
+
+                    // Ensure output directory exists
+                    Directory.CreateDirectory(outputDirectory);
+
+                    // Remove escape chars
+                    referenceTranscript = referenceTranscript.Replace("[[", "[").Replace("]]", "]");
+                    targetTexts = targetTexts.Select(t => t.Replace("[[", "[").Replace("]]", "]")).ToList();
+
+                    // Validate reference audio exists
+                    if (!File.Exists(audioPromptPath))
+                    {
+                        throw new FileNotFoundException($"Audio prompt file not found: {audioPromptPath}");
+                    }
+
+                    Report("Creating Dia TTS Model for batch voice cloning...", ctx);
+                    config.LoadDACModel = true;
+                    config.Model.WeightDtype = "float16";
+
+                    // voice cloning seems to produce faster audio
+                    config.DynamicSlowdownStartLength = 250;
+                    using var model = await NeuralCodecs.CreateDiaAsync(modelPath, config);
+
+                    // Prepare batch prompts
+                    var fullTextPrompts = targetTexts
+                        .Select(targetText => $"{referenceTranscript.Trim()} {targetText.Trim()}")
+                        .ToList();
+
+                    Report($"Processing {targetTexts.Count} texts with voice cloning...", ctx);
+                    Report($"Reference: \"{referenceTranscript.EscapeMarkup()}\"", ctx);
+
+                    // Prepare audio prompt paths for batch generation
+                    var audioPromptPaths = Enumerable.Repeat(audioPromptPath, targetTexts.Count).ToList();
+
+
+                    // Generate batch audio with voice cloning
+                    var audioResults = model.Generate(
+                        text: fullTextPrompts,
+                        maxTokens: null,
+                        cfgScale: 3.0f,
+                        temperature: 1.2f,
+                        topP: 0.95f,
+                        cfgFilterTopK: 45,
+                        audioPrompt: null,
+                        audioPromptPath: audioPromptPaths,
+                        verbose: true);
+
+                    // Save each result
+                    for (int i = 0; i < audioResults.Count; i++)
+                    {
+                        var outputPath = Path.Combine(outputDirectory, $"cloned_voice_{i + 1:D3}.wav");
+                        Dia.SaveAudio(outputPath, audioResults[i]);
+                        
+                        var duration = audioResults[i].Length / (float)config.SampleRate;
+                        Report($"Saved cloned voice {i + 1}/{audioResults.Count}: {Path.GetFileName(outputPath)} ({duration:F2}s)", ctx);
+                    }
+
+                    Report($"Batch voice cloning completed! {audioResults.Count} files saved to: {outputDirectory}", ctx);
+                }
+            }
+            catch (Exception ex)
+            {
+                Report($"Error during batch voice cloning: {ex.Message}", ctx);
+                Report($"Stack Trace: {ex.StackTrace}", ctx);
+                throw;
             }
         }
     }

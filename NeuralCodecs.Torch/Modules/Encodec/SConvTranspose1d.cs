@@ -5,8 +5,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.Encodec;
 
 /// <summary>
-/// Transposed convolution with integrated padding and causality handling.
-/// Provides support for asymmetric padding and causal convolution with configurable right trimming.
+/// Transposed convolution with asymmetric padding, causal mode and configurable right trimming.
 /// </summary>
 public class SConvTranspose1d : Module<Tensor, Tensor>
 {

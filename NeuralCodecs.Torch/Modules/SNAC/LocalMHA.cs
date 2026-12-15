@@ -6,9 +6,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.SNAC;
 
 /// <summary>
-/// Implements Local Multi-Head Attention with windowed attention patterns.
-/// Processes sequences by dividing them into fixed-size windows and applying
-/// attention mechanisms within each window independently.
+/// Local multi-head attention, applied independently within fixed-size windows.
 /// </summary>
 public class LocalMHA : Module<Tensor, Tensor>
 {

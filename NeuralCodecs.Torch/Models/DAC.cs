@@ -2,6 +2,7 @@ using NeuralCodecs.Core;
 using NeuralCodecs.Core.Configuration;
 using NeuralCodecs.Core.Loading;
 using NeuralCodecs.Core.Utils;
+using NeuralCodecs.Torch.Config;
 using NeuralCodecs.Torch.Config.DAC;
 using NeuralCodecs.Torch.Modules.DAC;
 using NeuralCodecs.Torch.Utils;
@@ -17,7 +18,7 @@ namespace NeuralCodecs.Torch.Models;
 /// Implements the Differentiable Audio Codec (DAC) neural network model.
 /// This model consists of an encoder, vector quantizer, and decoder for audio compression.
 /// </summary>
-public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
+public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec<AudioCodes>, IWeightLoadable
 {
     private readonly int _encoderDim;
     private readonly int[] _encoderRates;
@@ -36,6 +37,19 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
 
     private DACConfig _config;
     public IModelConfig Config => _config;
+    /// <summary>
+    /// Gets the sample rate in Hz of the audio the model takes and returns.
+    /// </summary>
+    public int SampleRate => _sampleRate;
+
+    /// <inheritdoc/>
+    public int InputSampleRate => _sampleRate;
+
+    /// <inheritdoc/>
+    public int OutputSampleRate => _sampleRate;
+
+    /// <inheritdoc/>
+    public bool CanEncode => true;
     public ResidualVectorQuantizer Quantizer => quantizer;
 
     /// <summary>
@@ -43,10 +57,9 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     /// </summary>
     /// <param name="config">Configuration parameters for the codec</param>
     /// <remarks>
-    /// In the original Python implementation, the quantizerDropout is a bool parameter which is passed to
-    /// the quantizer as a float, effectively setting dropout to either 1.0 or 0, which the quantizer uses
-    /// to determine what fraction of the batch will have randomized quantizer counts. This contradicts the
-    /// original research paper, which shows the optimal value to be 0.5.
+    /// The Python implementation passes the bool quantizerDropout to the quantizer as a float, so dropout is
+    /// 1.0 or 0. The quantizer uses it as the fraction of the batch that gets randomized quantizer counts.
+    /// The original research paper shows the optimal value to be 0.5.
     /// </remarks>
     public DAC(DACConfig config) : base("DAC")
     {
@@ -198,29 +211,52 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     }
 
     /// <summary>
-    /// Encodes audio data into a list of quantized codes.
+    /// Encodes mono audio to codes shaped [codebooks, frames]. The audio is zero-padded to a whole
+    /// number of hops first.
+    /// </summary>
+    /// <param name="audio">Mono samples at <see cref="SampleRate"/>.</param>
+    /// <returns>Codes from every quantizer.</returns>
+    /// <exception cref="ArgumentException"><paramref name="audio"/> is empty.</exception>
+    public AudioCodes Encode(ReadOnlyMemory<float> audio)
+    {
+        using var scope = torch.NewDisposeScope();
+        using var inferenceScope = torch.inference_mode();
+
+        var input = TorchUtils.AudioToTensor(audio, _device);
+        var (_, codes, _, _, _) = Encode(input);
+
+        // codes: [batch = 1, codebooks, frames]
+        var codebooks = (int)codes.size(1);
+        var frames = (int)codes.size(2);
+        return new AudioCodes(codes.cpu().to(int64).data<long>().ToArray(), codebooks, frames);
+    }
+
+    /// <summary>
+    /// Same as <see cref="Encode(ReadOnlyMemory{float})"/>. This overload exists because a float array also converts to
+    /// <see cref="Tensor"/>, which makes a call with an array ambiguous.
+    /// </summary>
+    public AudioCodes Encode(float[] audio) => Encode((ReadOnlyMemory<float>)audio);
+
+    /// <summary>
+    /// Encodes mono audio to the quantized latent, shaped [latent dim, frames] and flattened.
     /// </summary>
     /// <param name="audioData">Input audio samples</param>
-    /// <returns>Quantized audio array</returns>
-    public float[] Encode(float[] audioData)
+    /// <returns>Quantized latent as a flat array</returns>
+    public float[] EncodeLatents(float[] audioData)
     {
         ArgumentNullException.ThrowIfNull(audioData);
 
         using var scope = torch.NewDisposeScope();
         using var inferenceScope = torch.inference_mode();
 
-        // Convert input audio data to tensor
-        var inputTensor = torch.tensor(audioData, dtype: torch.float32, _device)
-                              .reshape(1, 1, -1)
-                              .to(_device);
+        var inputTensor = TorchUtils.AudioToTensor(audioData, _device);
 
         // Preprocess and encode
         inputTensor = Preprocess(inputTensor);
         var z = encoder.forward(inputTensor);
         var (quantized, _, _, _, _) = quantizer.forward(z);
 
-        // Convert quantized to float array
-        return quantized.cpu().detach().to(torch.float32).data<float>().ToArray();
+        return quantized.ToFloatArray();
     }
 
     /// <summary>
@@ -234,22 +270,42 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     }
 
     /// <summary>
-    /// Decodes the latent representation back to audio.
+    /// Decodes a flat quantized latent from <see cref="EncodeLatents"/> back to audio.
     /// </summary>
     /// <param name="qAudio">Latent representation to decode.</param>
     /// <returns>Reconstructed audio array.</returns>
-    public float[] Decode(float[] qAudio)
+    public float[] DecodeLatents(float[] qAudio)
     {
         ArgumentNullException.ThrowIfNull(qAudio);
         using var scope = torch.NewDisposeScope();
-        // Convert input latent data to tensor
-        var inputTensor = torch.tensor(qAudio, dtype: torch.float32, _device)
+        using var inferenceScope = torch.inference_mode();
+        var inputTensor = torch.tensor(qAudio, dtype: torch.float32)
                               .reshape(1, _latentDim, -1)
                               .to(_device);
-        // Decode
-        var audio = decoder.forward(inputTensor);
-        // Convert audio to float array
-        return audio.cpu().detach().to(torch.float32).data<float>().ToArray();
+        return decoder.forward(inputTensor).ToFloatArray();
+    }
+
+    /// <summary>
+    /// Decodes codes from <see cref="Encode(ReadOnlyMemory{float})"/> to mono audio.
+    /// </summary>
+    /// <param name="codes">Codes shaped [codebooks, frames]. Fewer codebooks than the model has are allowed.</param>
+    /// <returns>Audio at <see cref="SampleRate"/>, covering whole hops.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="codes"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="codes"/> has more codebooks than the model.</exception>
+    public AudioResult Decode(AudioCodes codes)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Codebooks > _config.NumCodebooks)
+            throw new ArgumentException(
+                $"DAC has {_config.NumCodebooks} codebooks, but the codes have {codes.Codebooks}.", nameof(codes));
+
+        using var scope = torch.NewDisposeScope();
+        using var inferenceScope = torch.inference_mode();
+        var codeTensor = torch.tensor(codes.Data, dtype: torch.int64)
+                              .reshape(1, codes.Codebooks, codes.Frames)
+                              .to(_device);
+        var audio = decoder.forward(FromCodes(codeTensor));
+        return new AudioResult(audio.ToFloatArray(), _sampleRate);
     }
 
     /// <summary>
@@ -259,7 +315,7 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     /// <param name="sampleRate">Sample rate of the input audio.</param>
     /// <param name="nQuantizers">Number of quantizers to use.</param>
     /// <returns>Dictionary containing the model's outputs including reconstructed audio and losses.</returns>
-    public Dictionary<string, Tensor> forward(
+    public Dictionary<string, Tensor> Run(
         Tensor audioData,
         int? sampleRate,
         int? nQuantizers)
@@ -302,23 +358,15 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
         };
     }
 
-    /// <summary>
-    /// Performs a forward pass through the model.
-    /// </summary>
-    /// <param name="audioData">Input audio tensor.</param>
-    /// <returns>Reconstructed audio tensor.</returns>
-    public float[] forward(float[] audioData)
+    /// <inheritdoc/>
+    public AudioResult Run(ReadOnlyMemory<float> audio)
     {
-        ArgumentNullException.ThrowIfNull(audioData);
         using var scope = torch.NewDisposeScope();
-        // Convert input audio data to tensor
-        var inputTensor = torch.tensor(audioData, dtype: torch.float32, _device)
-                              .reshape(1, 1, -1)
-                              .to(_device);
-        // Preprocess and forward
-        var outputs = forward(inputTensor);
-        // Convert audio to float array
-        return outputs["audio"].cpu().detach().to(torch.float32).data<float>().ToArray();
+        var inputTensor = TorchUtils.AudioToTensor(audio, _device);
+        var reconstructed = forward(inputTensor)["audio"].ToFloatArray();
+
+        // The input was padded to whole hops, drop the reconstruction of that padding.
+        return new AudioResult(reconstructed.Length > audio.Length ? reconstructed[..audio.Length] : reconstructed, _sampleRate);
     }
 
     /// <summary>
@@ -342,9 +390,18 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
     /// <param name="path">The file path to load the weights from.</param>
     /// <exception cref="FileNotFoundException">Thrown when the specified file is not found.</exception>
     /// <exception cref="InvalidOperationException">Thrown when there is an error loading the weights.</exception>
-    public void LoadWeights(string path)
+    public void LoadWeights(string path) => LoadWeights(path, null);
+
+    /// <summary>
+    /// Loads the model weights from the specified file path with optional loading options.
+    /// </summary>
+    /// <param name="path">The file path to the weights file or directory containing sharded checkpoint.</param>
+    /// <param name="options">Optional loading options (currently not used by DAC, provided for interface compatibility).</param>
+    /// <exception cref="FileNotFoundException">Thrown when the specified file is not found.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when there is an error loading the weights.</exception>
+    public void LoadWeights(string path, ModelLoadOptions? options)
     {
-        if (!File.Exists(path))
+        if (!File.Exists(path) && !Directory.Exists(path))
         {
             throw new FileNotFoundException($"DAC weights not found at {path}");
         }
@@ -364,6 +421,10 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
             {
                 case ModelFileType.Checkpoint:
                     this.load_checkpoint(path);
+                    break;
+
+                case ModelFileType.ShardedCheckpoint:
+                    LoadShardedCheckpoint(path, options);
                     break;
 
                 default:
@@ -386,5 +447,27 @@ public class DAC : Module<Tensor, Dictionary<string, Tensor>>, INeuralCodec
         {
             throw new InvalidOperationException($"Failed to load DAC weights from {path} {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Loads sharded checkpoint from a directory containing model shards and index file.
+    /// </summary>
+    /// <param name="directoryPath">Path to directory containing sharded checkpoint files.</param>
+    /// <param name="options">Loading options containing sharded checkpoint parameters.</param>
+    private void LoadShardedCheckpoint(string directoryPath, ModelLoadOptions? options)
+    {
+        var checkpointName = options?.CheckpointName ?? "model";
+        var strict = options?.StrictLoading ?? true;
+        var skip = options?.SkipParameters?.ToArray();
+        var useTqdm = options?.UseTqdm ?? true;
+
+        this.load_checkpoint(
+            directoryPath,
+            checkpointName,
+            strict,
+            skip,
+            loadedParameters: null,
+            useTqdm
+        );
     }
 }

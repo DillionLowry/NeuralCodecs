@@ -1,26 +1,26 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\NeuralCodecs.Onnx.Package.props" />
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net10.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-	  <IsPackable>false</IsPackable>
-	  <AssemblyName>NeuralCodecs.Core</AssemblyName>
-	  <Platforms>AnyCPU;x64</Platforms>
+    <AssemblyName>NeuralCodecs.Core</AssemblyName>
+    <Platforms>AnyCPU;x64</Platforms>
+
+    <PackageId>NeuralCodecs.Core</PackageId>
+    <Title>NeuralCodecs.Core</Title>
+    <Description>Shared abstractions for NeuralCodecs: codec and text-to-speech interfaces, audio results, configuration, validation and audio utilities. Referenced by NeuralCodecs.Onnx.</Description>
+    <PackageTags>audio;codec;tts;text-to-speech;neural-network</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Utils\TensorUtils.cs" />
   </ItemGroup>
 
 	<ItemGroup>
-		<AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
-			<_Parameter1>NeuralCodecs.Torch</_Parameter1>
-		</AssemblyAttribute>
-	</ItemGroup>
-
-	<ItemGroup>
-	  <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.5" />
-	  <PackageReference Include="NAudio" Version="2.2.1" />
+	  <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
+	  <PackageReference Include="NAudio" Version="3.3.0" />
+	  <PackageReference Include="System.Numerics.Tensors" Version="10.0.6" />
 	</ItemGroup>
 </Project>

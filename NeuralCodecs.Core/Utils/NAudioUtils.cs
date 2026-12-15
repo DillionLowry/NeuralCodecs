@@ -1,5 +1,5 @@
-﻿using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
+using NAudio.Wave;
+using NeuralCodecs.Core.Audio;
 
 namespace NeuralCodecs.Core.Utils;
 
@@ -7,15 +7,13 @@ internal static class NAudioUtils
 {
     private static Func<string, WaveFileReader> _readerFactory = path => new WaveFileReader(path);
 
-    /// <summary>
-    /// Loads audio from a file and converts it to float array format
-    /// </summary>
+    /// <summary>Loads audio from a file as a float array.</summary>
     /// <param name="path">Path to the audio file</param>
-    /// <param name="targetSampleRate">Desired sample rate, will resample if needed</param>
-    /// <param name="format">Format of the output data (interleaved or deinterleaved)</param>
-    /// <param name="mono">Whether to convert to mono (single channel)</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
-    /// <returns>Audio data as float array with values from -1.0 to 1.0</returns>
+    /// <param name="targetSampleRate">Target sample rate, resampling if needed</param>
+    /// <param name="format">Interleaved or deinterleaved output</param>
+    /// <param name="mono">Convert to mono</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
+    /// <returns>Float samples in the range -1.0 to 1.0</returns>
     public static float[] LoadAudio(string path, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Deinterleaved, bool mono = true, int bitDepth = 16)
     {
@@ -28,14 +26,12 @@ internal static class NAudioUtils
         return LoadAudioFromReader(reader, targetSampleRate, format, mono, bitDepth);
     }
 
-    /// <summary>
-    /// Loads stereo audio from a file into a float array
-    /// </summary>
+    /// <summary>Loads stereo audio from a file as a float array.</summary>
     /// <param name="path">Path to the audio file</param>
-    /// <param name="targetSampleRate">Desired sample rate</param>
-    /// <param name="format">Format of the output data (interleaved or deinterleaved)</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
-    /// <returns>Stereo audio data as float array</returns>
+    /// <param name="targetSampleRate">Target sample rate</param>
+    /// <param name="format">Interleaved or deinterleaved output</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
+    /// <returns>Stereo float samples</returns>
     public static float[] LoadStereoAudio(string path, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Interleaved, int bitDepth = 16)
     {
@@ -48,13 +44,11 @@ internal static class NAudioUtils
         return LoadStereoAudioFromReader(reader, targetSampleRate, format, bitDepth);
     }
 
-    /// <summary>
-    /// Loads stereo audio in deinterleaved format to a multidimensional array [channel, sample]
-    /// </summary>
+    /// <summary>Loads stereo audio in deinterleaved form as a [channel, sample] array.</summary>
     /// <param name="filePath">Path to the audio file</param>
-    /// <param name="targetSampleRate">Desired sample rate</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
-    /// <returns>Stereo audio as [2, samples] float array</returns>
+    /// <param name="targetSampleRate">Target sample rate</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
+    /// <returns>Stereo audio as a [2, samples] float array</returns>
     public static float[,] LoadStereoAudioMultidimensional(string filePath, int targetSampleRate, int bitDepth = 16)
     {
         if (bitDepth is not 16 and not 32)
@@ -122,38 +116,13 @@ internal static class NAudioUtils
         return result;
     }
 
-    /// <summary>
-    /// Resamples audio using NAudio's high-quality resampler
-    /// </summary>
-    public static float[] Resample(float[] input, int channels, int sourceSampleRate, int targetSampleRate)
-    {
-        var waveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sourceSampleRate, channels);
-        var resampler = new WdlResamplingSampleProvider(
-            new FloatArraySampleProvider(waveFormat, input),
-            targetSampleRate
-        );
-
-        var outputLength = (int)((long)input.Length * targetSampleRate / sourceSampleRate);
-        if (outputLength % channels != 0)
-        {
-            outputLength += channels - (outputLength % channels);
-        }
-
-        var output = new float[outputLength];
-        resampler.Read(output, 0, output.Length);
-
-        return output;
-    }
-
-    /// <summary>
-    /// Saves audio data to a WAV file
-    /// </summary>
+    /// <summary>Saves audio data to a WAV file.</summary>
     /// <param name="path">Output file path</param>
-    /// <param name="buffer">Audio data as float array</param>
+    /// <param name="buffer">Float audio samples</param>
     /// <param name="sampleRate">Sample rate in Hz</param>
-    /// <param name="channels">Number of channels</param>
-    /// <param name="format">Format of the input data (interleaved or deinterleaved)</param>
-    /// <param name="bitDepth">Bit depth (16 or 32)</param>
+    /// <param name="channels">Channel count</param>
+    /// <param name="format">Interleaved or deinterleaved input</param>
+    /// <param name="bitDepth">Bit depth, 16 or 32</param>
     public static void SaveAudio(string path, float[] buffer, int sampleRate, int channels,
         AudioInterleaving format = AudioInterleaving.Interleaved, int bitDepth = 16)
     {
@@ -185,9 +154,7 @@ internal static class NAudioUtils
         writer.WriteSamples(buffer, 0, buffer.Length);
     }
 
-    /// <summary>
-    /// Loads audio from a reader and converts it to float array format
-    /// </summary>
+    /// <summary>Loads audio from a reader and converts it to float array format</summary>
     internal static float[] LoadAudioFromReader(WaveFileReader reader, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Deinterleaved, bool mono = true, int bitDepth = 16)
     {
@@ -221,7 +188,7 @@ internal static class NAudioUtils
 
         if (reader.WaveFormat.SampleRate != targetSampleRate)
         {
-            buffer = NAudioUtils.Resample(buffer, channels, reader.WaveFormat.SampleRate, targetSampleRate);
+            buffer = AudioResampler.Resample(buffer, channels, reader.WaveFormat.SampleRate, targetSampleRate);
         }
 
         if (channels == 2 && format == AudioInterleaving.Deinterleaved)
@@ -232,9 +199,7 @@ internal static class NAudioUtils
         return buffer;
     }
 
-    /// <summary>
-    /// Loads stereo audio from a reader into a float array
-    /// </summary>
+    /// <summary>Loads stereo audio from a reader into a float array</summary>
     internal static float[] LoadStereoAudioFromReader(WaveFileReader reader, int targetSampleRate,
         AudioInterleaving format = AudioInterleaving.Interleaved, int bitDepth = 16)
     {
@@ -266,7 +231,7 @@ internal static class NAudioUtils
 
         if (reader.WaveFormat.SampleRate != targetSampleRate)
         {
-            buffer = NAudioUtils.Resample(buffer, 2, reader.WaveFormat.SampleRate, targetSampleRate);
+            buffer = AudioResampler.Resample(buffer, 2, reader.WaveFormat.SampleRate, targetSampleRate);
         }
 
         if (format == AudioInterleaving.Deinterleaved)
@@ -277,25 +242,19 @@ internal static class NAudioUtils
         return buffer;
     }
 
-    /// <summary>
-    /// Sets a custom reader factory for creating WaveFileReader instances
-    /// </summary>
+    /// <summary>Sets a custom reader factory for creating WaveFileReader instances</summary>
     internal static void SetReaderFactory(Func<string, WaveFileReader> factory)
     {
         _readerFactory = factory;
     }
 
-    /// <summary>
-    /// Creates a wave file reader using the configured factory
-    /// </summary>
+    /// <summary>Creates a wave file reader using the configured factory</summary>
     internal static WaveFileReader CreateReader(string path)
     {
         return _readerFactory(path);
     }
 
-    /// <summary>
-    /// Helper class for providing float arrays as NAudio sample providers
-    /// </summary>
+    /// <summary>Helper class for providing float arrays as NAudio sample providers</summary>
     public class FloatArraySampleProvider : ISampleProvider
     {
         private readonly float[] _samples;
@@ -312,13 +271,18 @@ internal static class NAudioUtils
 
         public int Read(float[] buffer, int offset, int count)
         {
-            var availableSamples = Math.Min(count, _samples.Length - _position);
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public int Read(Span<float> buffer)
+        {
+            var availableSamples = Math.Min(buffer.Length, _samples.Length - _position);
             if (availableSamples > 0)
             {
-                Array.Copy(_samples, _position, buffer, offset, availableSamples);
+                _samples.AsSpan(_position, availableSamples).CopyTo(buffer);
                 _position += availableSamples;
             }
-            return availableSamples;
+            return Math.Max(availableSamples, 0);
         }
     }
 }

@@ -1,0 +1,36 @@
+<Project>
+  <!--
+    Shared NuGet metadata for the ONNX package family:
+    NeuralCodecs.Core, NeuralCodecs.Onnx, NeuralCodecs.Onnx.CPU,
+    NeuralCodecs.Onnx.GPU.Windows and NeuralCodecs.Onnx.GPU.Linux.
+    Change NeuralCodecsOnnxVersion here to version every package in the family together.
+  -->
+  <PropertyGroup>
+    <NeuralCodecsOnnxVersion>0.5.0</NeuralCodecsOnnxVersion>
+
+    <Version>$(NeuralCodecsOnnxVersion)</Version>
+    <Authors>Dillion Lowry</Authors>
+    <Copyright>Copyright (c) Dillion Lowry</Copyright>
+    <PackageProjectUrl>https://github.com/DillionLowry/NeuralCodecs</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/DillionLowry/NeuralCodecs</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageIcon>nc_logo.png</PackageIcon>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)LICENSE.txt" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)nc_logo.png" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+</Project>

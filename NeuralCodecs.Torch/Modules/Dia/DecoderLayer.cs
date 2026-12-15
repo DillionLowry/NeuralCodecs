@@ -102,19 +102,16 @@ public class DecoderLayer : Module<Tensor, DecoderInferenceState, KVCache?, KVCa
         forward(x, state, null, null, false);
 
     /// <summary>
-    /// Processes the input tensor through a decoder layer, applying self-attention, cross-attention,  and a
-    /// feed-forward network with pre-normalization at each stage.
+    /// Runs a pre-norm decoder layer: self-attention, cross-attention and a feed-forward network.
     /// </summary>
-    /// <param name="x">The input tensor to the decoder layer.</param>
-    /// <param name="state">The current decoder inference state, including positional information and attention masks.</param>
-    /// <param name="selfAttnCache">An optional cache for self-attention key-value pairs. </param>
-    /// <param name="crossAttnCache">An optional cache for cross-attention key-value pairs. </param>
-    /// <param name="prefill">A boolean value indicating whether the method is in prefill mode. If <see langword="true"/>,  causal masking
-    /// is applied during self-attention to ensure autoregressive behavior.</param>
-    /// <param name="currentIndex">The current decoding step index. This is used to select the appropriate positions and attention masks for
-    /// the current step in the decoding process.</param>
-    /// <returns>A tensor representing the output of the decoder layer after applying self-attention, cross-attention, and
-    /// the feed-forward network.</returns>
+    /// <param name="x">Layer input.</param>
+    /// <param name="state">Decoder inference state with positions and attention masks.</param>
+    /// <param name="selfAttnCache">Optional self-attention key-value cache.</param>
+    /// <param name="crossAttnCache">Optional cross-attention key-value cache.</param>
+    /// <param name="prefill">Whether this is the prefill pass, which applies causal masking to
+    /// self-attention.</param>
+    /// <param name="currentIndex">Decoding step index, which selects positions and attention masks.</param>
+    /// <returns>Layer output.</returns>
     public override Tensor forward(
         Tensor x,
         DecoderInferenceState state,

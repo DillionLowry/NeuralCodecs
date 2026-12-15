@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Packed into buildTransitive of each runtime package (NeuralCodecs.Onnx.CPU, NeuralCodecs.Onnx.GPU.Windows,
+    NeuralCodecs.Onnx.GPU.Linux) under the package id, so MSBuildThisFileName is the package id.
+    Records which runtime packages a project references for the check in NeuralCodecs.Onnx.Runtime.targets.
+  -->
+  <PropertyGroup>
+    <NeuralCodecsOnnxRuntimePackages>$(NeuralCodecsOnnxRuntimePackages);$(MSBuildThisFileName)</NeuralCodecsOnnxRuntimePackages>
+  </PropertyGroup>
+</Project>

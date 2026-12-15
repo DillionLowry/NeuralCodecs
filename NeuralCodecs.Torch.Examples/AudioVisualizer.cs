@@ -75,7 +75,7 @@ public class AudioVisualizer
         var buffer = new List<float>();
         var readBuffer = new float[audioFile.WaveFormat.SampleRate * 4];
         int samplesRead;
-        while ((samplesRead = audioFile.Read(readBuffer, 0, readBuffer.Length)) > 0)
+        while ((samplesRead = audioFile.Read(readBuffer.AsSpan(0, readBuffer.Length))) > 0)
         {
             buffer.AddRange(readBuffer.Take(samplesRead));
         }

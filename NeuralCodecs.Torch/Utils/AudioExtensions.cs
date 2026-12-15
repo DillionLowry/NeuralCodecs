@@ -23,8 +23,7 @@ public static class AudioExtensions
     }
 
     /// <summary>
-    /// Converts frequencies from Hertz to mel scale. The mel scale is a perceptual scale
-    /// where equal distances in mel correspond to equal perceived distances in pitch.
+    /// Converts Hertz to the mel scale, on which equal distances sound like equal pitch distances.
     /// </summary>
     /// <param name="hertz">Tensor containing frequencies in Hertz</param>
     /// <returns>Tensor containing frequencies in mel scale</returns>

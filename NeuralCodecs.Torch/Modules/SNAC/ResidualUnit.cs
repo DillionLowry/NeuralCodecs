@@ -5,8 +5,7 @@ using static TorchSharp.torch.nn;
 namespace NeuralCodecs.Torch.Modules.SNAC;
 
 /// <summary>
-/// Implements a residual unit block commonly used in neural networks for audio processing.
-/// This unit consists of dilated convolutions with weight normalization and Snake activations.
+/// Residual unit of dilated convolutions with weight normalization and Snake activations.
 /// </summary>
 public class ResidualUnit : Module<Tensor, Tensor>
 {

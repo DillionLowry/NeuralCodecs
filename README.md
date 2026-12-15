@@ -1,377 +1,118 @@
-# NeuralCodecs [![NuGet Version](https://img.shields.io/nuget/v/NeuralCodecs?style=flat)](https://www.nuget.org/packages/NeuralCodecs)
+# <img src="https://raw.githubusercontent.com/DillionLowry/NeuralCodecs/main/nc_logo.png" width="50" height="50">  NeuralCodecs
 
-NeuralCodecs is a .NET library for neural audio codec implementations and TTS models written purely in C#. It includes implementations of SNAC, DAC, Encodec, and Dia, along with advanced audio processing tools.
+[![NuGet](https://img.shields.io/nuget/v/NeuralCodecs.Onnx?style=flat)](https://www.nuget.org/packages/NeuralCodecs.Onnx)
 
-## Features
-- **SNAC**: [Multi-**S**cale **N**eural **A**udio **C**odec](https://github.com/hubertsiuzdak/snac)
-  - Support for multiple sampling rates: 24kHz, 32kHz, and 44.1kHz
-  - Attention mechanisms with adjustable window sizes for improved quality
-  - Automatic resampling for input flexibility
-- **DAC**: [Descript Audio Codec](https://github.com/descriptinc/descript-audio-codec)
-  - Supports multiple sampling rates: 16kHz, 24kHz, and 44.1kHz
-  - Configurable encoder/decoder architecture with variable rates
-  - Flexible bitrate configurations from 8kbps to 16kbps
-- **Encodec**: [Meta's Encodec neural audio compression](https://github.com/facebookresearch/encodec)
-  - Supports stereo audio at 24kHz and 48kHz sample rates
-  - Variable bitrate compression (1.5-24 kbps)
-  - Neural language model for enhanced compression quality
-  - Direct file compression to .ecdc format
-- **Dia**: [Nari Labs' Dia text-to-speech model](https://github.com/nari-labs/dia)
-  - 1.6B parameter text-to-speech model for highly realistic dialogue generation
-  - Direct transcript-to-speech generation with emotion and tone control
-  - Audio-conditioned generation for voice cloning and style transfer
-  - Support for non-verbal communications (laughter, coughing, throat clearing, etc.)
-  - Speaker-aware dialogue generation with [S1] and [S2] tags
-  - Custom dynamic speed control to handle Dia's issue with automatic speed-up on long inputs
-- **AudioTools**: Advanced audio processing utilities
-  - Based on Descript's [audiotools](https://github.com/descriptinc/audiotools) Python package
-  - Extended with .NET-specific optimizations and additional features
-  - Audio filtering, transformation, and effects processing
-  - Works with Descript's AudioSignal or Tensors
-- **Audio Visualization**: Example project includes spectrogram generation and comparison tools
+NeuralCodecs runs neural audio codecs, text-to-speech models, and speech-to-text models in .NET 10 on [ONNX Runtime](https://onnxruntime.ai/) and [ONNX Runtime GenAI](https://github.com/microsoft/onnxruntime-genai). CPU and CUDA are the tested primary targets.
 
-## Requirements
-- .NET 8.0 or later
-- TorchSharp or libTorch compatible with your platform
-- NAudio (for audio processing)
-- SkiaSharp (for visualization features)
+## Supported models
 
-## Installation  
-Install the main package from NuGet:  
+| Model | Type | Verification |
+|---|---|---|
+| DAC, SNAC, Mimi | Audio codec | Codes match Python, exactly on CPU |
+| NeMo Nano | Audio codec | Tokens match Python, exactly on CPU |
+| NeuCodec | Audio codec | Encoder codes match PyTorch, exactly on CPU. Decoder output is not compared with a reference. Tests check its length and level, and that batch decodes equal single decodes |
+| Parakeet CTC | Speech-to-text | Reference clip within 5% word error rate |
+| Nemotron streaming | Speech-to-text | Reference clip within 8% word error rate, with voice activity detection off |
+| Kokoro | TTS | Waveform matches Python on CPU. On CUDA only the loudness envelope is checked, within 2% |
+| Piper | TTS | Phoneme IDs and noise-free waveform match a Python reference |
+| KittenTTS 0.8 Nano, Micro, Mini | TTS | Tokens and seeded CPU waveform match a Python reference |
+| Qwen3 TTS | TTS | Talker and code predictor match PyTorch step by step. With `cuda_fp16`, 95% to 98% of greedy predictor codes match |
+| Chatterbox, Chatterbox Turbo | TTS | The ONNX export conditions on the voice differently, so only 44% (Standard) and 55% (Turbo) of next tokens match PyTorch. Test clips transcribe as accurately as PyTorch's. Seeded audio varies between runs |
+| OmniVoice | TTS | The core graph's logits are within 0.00065 of PyTorch. Greedy codes match on 69% of steps for the model's own voice and 82% for a cloned voice. Noise of the same size added to PyTorch's logits changes 42% of its own codes |
+| PocketTTS | TTS | Voice embeddings, latents and audio match Python at temperature 0 |
+| NeuTTS | TTS | Greedy output matches the official ONNX export |
+| OuteTTS | TTS | Matches PyTorch on 98.9% of greedy steps using the edwko/OuteTTS prompt and DAC |
+| Orpheus | TTS | Matches PyTorch on 99.2% of greedy steps. Emotive tags are not tested |
+| Maya1 | TTS | Matches PyTorch on 98.9% of greedy steps |
+| Supertonic | TTS | Audio matches the official Python example for the same noise. Long text is trimmed differently, but identical when trimmed the same |
+
+The comparison method and per-model details are in [Comparisons with Python](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/Docs/ComparisonsToPython.md).
+
+Model files are not included in the packages, and each model has its own license, listed on its source repository. The factories download each model from a default Hugging Face source. The Maya1, NeuTTS, OmniVoice, OuteTTS, Qwen3 TTS, NeMo Nano and NeuCodec encoder exports are published by [NeuralCodecs](https://huggingface.co/NeuralCodecs), and the scripts that build and verify them are in [OnnxTools](https://github.com/DillionLowry/OnnxTools). The source and expected files of every model are listed in the guide under [Model files](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/README.md#model-files).
+
+
+## Install
+
+The library ships as a managed package plus one runtime package that brings in the native ONNX Runtime and ONNX Runtime GenAI libraries:
+
+| Package | Platforms | Use |
+|---|---|---|
+| `NeuralCodecs.Onnx` | Any | Managed code for every model. Depends on `NeuralCodecs.Core` |
+| `NeuralCodecs.Onnx.CPU` | Windows, Linux, macOS | CPU only |
+| `NeuralCodecs.Onnx.GPU.Windows` | Windows | CUDA + CPU |
+| `NeuralCodecs.Onnx.GPU.Linux` | Linux | CUDA + CPU |
+
+Windows and Linux on x64 are tested. The ONNX Runtime libraries also cover ARM64 on Windows, Linux and macOS, which is untested.
+
+Each runtime package depends on `NeuralCodecs.Onnx`, so one reference is enough:
+
 ```bash
-dotnet add package NeuralCodecs
+dotnet add package NeuralCodecs.Onnx.GPU.Windows
 ```
 
-Or the Package Manager Console:  
-```powershell
-Install-Package NeuralCodecs
-```
+The CPU package and a GPU package cannot be combined, because both ship ONNX Runtime native libraries for the same platforms. Referencing both fails the build with error `NCONNX001`. `NeuralCodecs.Onnx.GPU.Windows` and `NeuralCodecs.Onnx.GPU.Linux` can be referenced together.
 
-## Model Downloads
+The GPU packages need CUDA 13 and cuDNN 9 for CUDA 13, which they do not include. Install both from NVIDIA and put their library folders on `PATH` (Windows) or `LD_LIBRARY_PATH` (Linux). The ONNX Runtime 1.32 and GenAI 0.20 CUDA libraries link CUDA 13, so a CUDA 12 install does not work.
 
-Models will be automatically downloaded given the huggingface user/model, or can be downloaded separately:
+`NeuralCodecs.Onnx` has no native libraries of its own, so it can also run on your own ONNX Runtime build with another execution provider. This is untested. See [Other execution providers](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/README.md#other-execution-providers).
 
-**SNAC Models** - Available from [hubersiuzdak's HuggingFace](https://huggingface.co/hubertsiuzdak)
+### espeak-ng
 
-**DAC Models** - Available from [Descript's HuggingFace](https://https://huggingface.co/descript)
+Kokoro, Piper, KittenTTS, and NeuTTS phonemize text with [espeak-ng](https://github.com/espeak-ng/espeak-ng), which you install yourself. NeuralCodecs does not include or redistribute it.
+These models load the `libespeak-ng` shared library at run time from the install directory you pass to their constructors.
 
-**Encodec Models** - Available from [Meta's HuggingFace](https://huggingface.co/facebook)
+espeak-ng is initialized once per process and sets the library and data paths on first use.
 
-**Dia Model** - Available from [Nari Labs' HuggingFace](https://https://huggingface.co/nari-labs/Dia-1.6B)
-- *Requires both Dia model weights and DAC codec for full audio generation*
+## Quick start
 
-## Quick Start
-
-Here's a simple example to get you started:
+Text-to-speech with KittenTTS. The factory downloads the model from Hugging Face on first use and caches it. Models run on CPU unless runtime options say otherwise:
 
 ```csharp
-using NeuralCodecs;
+using NeuralCodecs.Onnx;
+using NeuralCodecs.Onnx.Config;
+using NeuralCodecs.Onnx.Models;
+using NeuralCodecs.Core.Audio;
 
-// Load a SNAC model
-var model = await NeuralCodecs.CreateSNACAsync("path/to/model.pt");
+using var tts = await OnnxModels.CreateKittenTtsAsync(
+    @"C:\Program Files\eSpeak NG",
+    runtimeOptions: OnnxRuntimeOptions.Cuda());
 
-// Process audio
-float[] audioData = LoadAudioFile("input.wav");
-var compressed = model.ProcessAudio(audioData, sampleRate: 24000);
-
-// Save the result
-SaveAudioFile("output.wav", compressed);
+var result = tts.Generate("Hello from NeuralCodecs.", new KittenTtsGenerationOptions { Voice = "Jasper" });
+AudioFile.WriteWav("output.wav", result.Samples.Span, result.SampleRate, WavSampleFormat.Float32);
 ```
 
-For more detailed examples, see the examples section below.
+You can use the `OnnxModels.Load*Async` factories to load models from an export directory, or pass their folder to the model's constructor, as in `new KittenTts(@"path\to\KittenTTS-Mini-v0.8-ONNX", espeakDirectory)`. See [Model downloads](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/Docs/ModelDownloads.md) for the cache, tokens for gated repositories, and offline use.
 
-## Usage
+Every TTS model implements `ITextToSpeech` with `Generate` and `GenerateStreamAsync`. See [Text to speech](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/README.md#text-to-speech) in the guide.
 
-### Creating/loading the model
-
-There are several ways to load a model:
-
-1. #### Using static factory method:
-```csharp
-// Load SNAC model with static method provided for built-in models
-var model = await NeuralCodecs.CreateSNACAsync("model.pt");
-```
-
-2. #### Using  premade config:
-    SnacConfig provides premade configurations for 24kHz, 32kHz, and 44kHz sampling rates.
-```csharp
-var model = await NeuralCodecs.CreateSNACAsync(modelPath, SNACConfig.SNAC24Khz);
-```
-
-3. #### Using IModelLoader instance with default config:
-    Allows the use of custom loader implementations
-```csharp
-// Load model with default config from IModelLoader instance
-var torchLoader = NeuralCodecs.CreateTorchLoader();
-var model = await torchLoader.LoadModelAsync<SNAC, SNACConfig>("model.pt");
-```
-
-4. #### Using IModelLoader instance with custom config:
-```csharp
-// For Encodec with custom bandwidth and settings
-var encodecConfig = new EncodecConfig { 
-    SampleRate = 48000,
-    Bandwidth = 12.0f,
-    Channels = 2,  // Stereo audio
-    Normalize = true
-};
-var encodecModel = await torchLoader.LoadModelAsync<Encodec, EncodecConfig>("encodec_model.pt", encodecConfig);
-```
-
-5. #### Using factory method for custom models:
-      Allows the use of custom model implementations with built-in or custom loaders
-```csharp
-// Load custom model with factory method
-var model = await torchLoader.LoadModelAsync<CustomModel, CustomConfig>(
-    "model.pt",
-    config => new CustomModel(config, ...),
-    config);
-```
-
-Models can be loaded in Pytorch or Safetensors format.
-
-### AudioTools Features
-
-The AudioTools namespace provides extensive audio processing capabilities:
+Streaming speech-to-text with Nemotron:
 
 ```csharp
-var audio = new Tensor(...); // Load or create audio tensor
+using NeuralCodecs.Onnx.Models;
 
-// Apply effects
-var processedAudio = AudioEffects.ApplyCompressor(
-    audio, 
-    sampleRate: 48000,
-    threshold: -20f,
-    ratio: 4.0f);
-
-// Compute spectrograms and transforms
-var spectrogram = DSP.MelSpectrogram(audio, sampleRate);
-var stft = DSP.STFT(audio, windowSize: 1024, hopSize: 512, windowType: "hann");
+using var asr = new NemotronStreamingAsr("path/to/nemotron-3.5-asr-streaming-0.6b-onnx-int4");
+Console.WriteLine(asr.TranscribeFile("speech.wav").Text);
 ```
 
-### Encoding and Decoding Audio
+## Thread safety and disposal
 
-There are two main ways to process audio:
+Model instances are safe for concurrent use. Load each model once, share it, and dispose it to release its memory. Details are in [Errors, threading and disposal](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/README.md#errors-threading-and-disposal).
 
-1. Using the simplified ProcessAudio method:
-```csharp
-// Compress audio in one step
-var processedAudio = model.ProcessAudio(audioData, sampleRate);
-```
+Third-party code notices are in [THIRD-PARTY-NOTICES.TXT](https://github.com/DillionLowry/NeuralCodecs/blob/main/THIRD-PARTY-NOTICES.TXT).
 
-2. Using separate encode and decode steps:
-```csharp
-// Encode audio to compressed format
-var codes = model.Encode(buffer);
+## Documentation
 
-// Decode back to audio
-var processedAudio = model.Decode(codes);
-```
+- [Full guide](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/README.md): runtime options, every model, codecs, audio utilities, errors, and performance
+- [Model downloads](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/Docs/ModelDownloads.md): cache, offline use, authentication and other hosts
+- [Model peculiarities](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/Docs/ModelPeculiarities.md): behavior details for callers and maintainers
+- [Comparisons with Python](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/Docs/ComparisonsToPython.md)
+- [Qwen3 TTS details](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Onnx/Docs/Qwen3TTS.md)
+- [Changelog](https://github.com/DillionLowry/NeuralCodecs/blob/main/CHANGELOG.md)
 
-3. Saving the processed audio
-    
-    Use your preferred method to save WAV files
-```csharp
-// using NAudio
-await using var writer = new WaveFileWriter(
-    outputPath,
-    new WaveFormat(model.Config.SamplingRate, channels: model.Channels)
-);
-writer.WriteSamples(processedAudio, 0, processedAudio.Length);
-```
-### Encodec-Specific Features
+## Legacy TorchSharp engine
 
-Encodec provides additional capabilities:
-
-```csharp
-// Set target bandwidth for compression (supported values depend on model)
-encodecModel.SetTargetBandwidth(12.0f); // 12 kbps
-
-// Get available bandwidth options
-var availableBandwidths = encodecModel.TargetBandwidths; // e.g. [1.5, 3, 6, 12, 24]
-
-// Use language model for enhanced compression quality
-var lm = await encodecModel.GetLanguageModel();
-// Apply LM during encoding/decoding for better quality
-
-// Direct file compression
-await EncodecCompressor.CompressToFileAsync(encodecModel, audioTensor, "audio.ecdc", useLm: true);
-
-// Decompress from file
-var (decompressedAudio, sampleRate) = await EncodecCompressor.DecompressFromFileAsync("audio.ecdc");
-
-```
-
-### Dia Text-to-Speech Features
-
-Dia is a 1.6B parameter text-to-speech model that generates highly realistic dialogue directly from transcripts:
-
-```csharp
-// Load Dia model with optional DAC codec
-var diaConfig = new DiaConfig 
-{ 
-    LoadDACModel = true,
-    SampleRate = 44100 
-};
-var diaModel = NeuralCodecs.CreateDiaAsync("model.pt", diaconfig)
-
-// or use LoadDACModel = false in config and manually load DAC:
-diaModel.LoadDacModel("dac_model.pt");
-
-// Basic text-to-speech generation
-var text = "[S1] Hello, how are you today? [S2] I'm doing great, thanks for asking!";
-var audioOutput = diaModel.Generate(
-    text: text,
-    maxTokens: 1000,
-    cfgScale: 3.0f,
-    temperature: 1.2f,
-    topP: 0.95f);
-
-// Voice cloning with audio prompt
-var audioPromptPath = "reference_voice.wav";
-var clonedAudio = diaModel.Generate(
-    text: "[S1] This is my cloned voice speaking new words.",
-    audioPromptPath: audioPromptPath,
-    maxTokens: 1000);
-
-// Batch generation for multiple texts
-var texts = new List<string>
-{
-    "[S1] First dialogue line.",
-    "[S2] Second dialogue line with (laughs) non-verbal."
-};
-var batchResults = diaModel.Generate(texts, maxTokens: 800);
-
-// Save generated audio
-Dia.SaveAudio("output.wav", audioOutput);
-```
-
-#### Advanced Dia Configuration
-
-**Audio Speed Correction:**
-Dia includes built-in speed correction to handle the automatic speed-up issue on longer inputs:
-
-```csharp
-var diaConfig = new DiaConfig 
-{ 
-    LoadDACModel = true,
-    SampleRate = 44100,
-    // Configure speed correction method
-    SpeedCorrectionMethod = AudioSpeedCorrectionMethod.Hybrid, // Default: best quality
-    // Configure slowdown mode
-    SlowdownMode = AudioSlowdownMode.Dynamic // Default: adapts to text length
-};
-```
-
-#### Available speed correction methods:
-- **None**: No speed correction applied
-- **TorchSharp**: TorchSharp-based linear interpolation
-- **Hybrid**: Combines TorchSharp and NAudio methods (recommended)
-- **NAudioResampling**: Uses NAudio resampling for speed correction
-- **All**: Creates separate outputs using all methods (for testing/comparison)
-
-#### Available slowdown modes:
-- **Static**: Uses a fixed slowdown factor
-- **Dynamic**: Adjusts slowdown based on text length (recommended)
-
-
-**Speed Correction Examples:**
-```csharp
-// For highest quality output (default)
-var highQualityConfig = new DiaConfig 
-{ 
-    SpeedCorrectionMethod = AudioSpeedCorrectionMethod.Hybrid,
-    SlowdownMode = AudioSlowdownMode.Dynamic
-};
-
-// For testing multiple correction methods
-var testConfig = new DiaConfig 
-{ 
-    SpeedCorrectionMethod = AudioSpeedCorrectionMethod.All // Generates multiple output variants
-};
-
-// For no speed correction (fastest processing)
-var fastConfig = new DiaConfig 
-{ 
-    SpeedCorrectionMethod = AudioSpeedCorrectionMethod.None
-};
-```
-
-#### Dia Generation Guidelines
-
-**Text Format Requirements:**
-- Always begin input text with `[S1]` speaker tag
-- Alternate between `[S1]` and `[S2]` for dialogue (repeating the same speaker tag consecutively may impact generation)
-- Keep input text moderate length (10-20 seconds of corresponding audio)
-
-**Non-Verbal Communications:**
-Dia supports various non-verbal tags. Some work more consistently than others (laughs, chuckles), but be prepared for occasional unexpected output from some tags (sneezes, applause, coughs ...) 
-```csharp
-var textWithNonVerbals = "[S1] I can't believe it! (gasps) [S2] That's amazing! (laughs)";
-```
-
-Supported non-verbals: `(laughs)`, `(clears throat)`, `(sighs)`, `(gasps)`, `(coughs)`, `(singing)`, `(sings)`, `(mumbles)`, `(beep)`, `(groans)`, `(sniffs)`, `(claps)`, `(screams)`, `(inhales)`, `(exhales)`, `(applause)`, `(burps)`, `(humming)`, `(sneezes)`, `(chuckle)`, `(whistles)`
-
-**Voice Cloning Best Practices:**
-- Provide 5-10 seconds of reference audio for optimal results
-- Include the transcript of the reference audio before your generation text
-- Use correct speaker tags in the reference transcript
-- Approximately 1 second  per 86 tokens for duration estimation
-
-```csharp
-// Voice cloning example with transcript
-var referenceTranscript = "[S1] This is the reference voice speaking clearly.";
-var newText = "[S1] Now I will say something completely different.";
-var clonedOutput = diaModel.Generate(
-    text: referenceTranscript + " " + newText,
-    audioPromptPath: "reference.wav");
-```
-
-#### Dia Performance
-
-**Memory Usage:** Similar to the python implementation, ~10-11GB GPU memory is required for the Dia model with DAC codec.
-
-**Speed Comparison (RTX 3090):**
-The C# implementation shows slight performance improvement compared to the original Python version in my limited testing (Windows/no torch compile):
-
-- **Python (original)**: ~35 tokens/second (without torch.compile)
-- **C# (NeuralCodecs)**: ~40 tokens/second
-
-**Performance Notes:**
-- TorchSharp currently lacks torch.compile support, which limits potential speed gains compared to PyTorch
-- Dia's performance is reduced on Windows machines compared to Linux environments 
-- Actual performance will vary based on hardware configuration, text length, and generation parameters
-
-## Example
-
-Check out the Example project for a complete implementation, including:
-- Model loading and configuration
-- Audio processing workflows
-- Command-line interface implementation
-- Audio Visualization
-
-The example includes tools for visualizing and comparing audio spectrograms:
-
-*Audio before and after compression with DAC Codec 24kHz*  
-<img src="Docs/Images/spectrogram_DAC_24k.png" width="500" height="300">
-
-## Acknowledgments
-- [SNAC](https://github.com/hubertsiuzdak/snac) - hubertsiuzdak's original python implementation
-- [Descript Audio Codec](https://github.com/descriptinc/descript-audio-codec) - Descript's original python implementation
-- [Encodec](https://github.com/facebookresearch/encodec) - Meta's original python implementation
-- [Dia](https://github.com/nari-labs/dia) - Nari Labs' original python implementation
-
-## Contributing
-
-Suggestions and contributions are welcome! Here's how you can help:
-
-### Ways to Contribute
-- **Bug Reports**: Submit issues with reproduction steps
-- **Feature Requests**: Propose new codec implementations or features
-- **Code Contributions**: Submit pull requests with improvements
-- **Documentation**: Help improve examples and documentation
-- **Testing**: Test with different models and platforms
+The earlier TorchSharp engine is published as the `NeuralCodecs.Torch` package. Versions up to 0.4.0 were published as `NeuralCodecs`. Its documentation is in [NeuralCodecs.Torch/README.md](https://github.com/DillionLowry/NeuralCodecs/blob/main/NeuralCodecs.Torch/README.md).
 
 ## License
-This project is licensed under the Apache-2.0 License, see the LICENSE file for more information.  
-This project uses libraries under several different licenses, see THIRD-PARTY-NOTICES for more information.
+
+Apache-2.0. See [LICENSE.txt](https://github.com/DillionLowry/NeuralCodecs/blob/main/LICENSE.txt).

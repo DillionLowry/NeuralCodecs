@@ -166,8 +166,7 @@ public class DiaConfig : IModelConfig
     /// <summary>
     /// Initializes a new instance of the <see cref="DiaConfig"/> class.
     /// </summary>
-    /// <remarks>This constructor initializes the <see cref="Model"/> and <see cref="Data"/> properties with
-    /// their default configurations.</remarks>
+    /// <remarks><see cref="Model"/> and <see cref="Data"/> get their default configurations.</remarks>
     public DiaConfig()
     {
         Model = new DiaModelConfig();

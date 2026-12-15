@@ -1,0 +1,16 @@
+{
+  "profiles": {
+    "NeuralCodecs.Onnx.Examples": {
+      "commandName": "Project"
+    },
+    "WSL": {
+      "commandName": "WSL2",
+      "distributionName": ""
+    },
+    "Smoke test": {
+      "commandName": "Project",
+      "commandLineArgs": "-c Release --smoke --device cuda --runs 3",
+      "hotReloadEnabled": false
+    }
+  }
+}

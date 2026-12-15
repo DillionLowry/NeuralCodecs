@@ -1,13 +1,11 @@
-﻿namespace NeuralCodecs.Core.Utils;
+namespace NeuralCodecs.Core.Utils;
 
 public static class MathUtils
 {
-    /// <summary>
-    /// Calculates Greatest Common Divisor (GCD) of two numbers.
-    /// </summary>
-    /// <param name="a">The first number</param>
-    /// <param name="b">The second number</param>
-    /// <returns>The greatest common divisor of the two numbers</returns>
+    /// <summary>Calculates the greatest common divisor of two numbers.</summary>
+    /// <param name="a">First number</param>
+    /// <param name="b">Second number</param>
+    /// <returns>The greatest common divisor</returns>
     public static long GCD(long a, long b)
     {
         if (a == 0 && b == 0)
@@ -26,12 +24,10 @@ public static class MathUtils
         return a;
     }
 
-    /// <summary>
-    /// Calculates Greatest Common Divisor (GCD) of two numbers.
-    /// </summary>
-    /// <param name="a">The first number</param>
-    /// <param name="b">The second number</param>
-    /// <returns>The greatest common divisor of the two numbers</returns>
+    /// <summary>Calculates the greatest common divisor of two numbers.</summary>
+    /// <param name="a">First number</param>
+    /// <param name="b">Second number</param>
+    /// <returns>The greatest common divisor</returns>
     public static long GCD(int a, int b)
     {
         if (a == 0 && b == 0)
@@ -50,32 +46,26 @@ public static class MathUtils
         return a;
     }
 
-    /// <summary>
-    /// Calculates Least Common Multiple (LCM) of two numbers.
-    /// </summary>
-    /// <param name="a">The first number</param>
-    /// <param name="b">The second number</param>
-    /// <returns>The least common multiple of the two numbers</returns>
+    /// <summary>Calculates the least common multiple of two numbers.</summary>
+    /// <param name="a">First number</param>
+    /// <param name="b">Second number</param>
+    /// <returns>The least common multiple</returns>
     public static long LCM(long a, long b)
     {
         return Math.Abs(a * b) / GCD(a, b);
     }
 
-    /// <summary>
-    /// Converts decibel value to linear scale.
-    /// </summary>
-    /// <param name="db">The decibel value</param>
-    /// <returns>The linear scale value</returns>
+    /// <summary>Converts a decibel value to linear scale.</summary>
+    /// <param name="db">Decibel value</param>
+    /// <returns>Linear scale value</returns>
     public static double DecibelToLinear(double db)
     {
         return Math.Pow(10.0, db / 20.0);
     }
 
-    /// <summary>
-    /// Converts linear scale value to decibel.
-    /// </summary>
-    /// <param name="linear">The linear scale value</param>
-    /// <returns>The decibel value</returns>
+    /// <summary>Converts a linear scale value to decibels.</summary>
+    /// <param name="linear">Linear scale value</param>
+    /// <returns>Decibel value</returns>
     public static double LinearToDecibel(double linear)
     {
         if (linear <= 0)
@@ -86,33 +76,27 @@ public static class MathUtils
         return 20.0 * Math.Log10(linear);
     }
 
-    /// <summary>
-    /// Converts frequency in Hertz to Mel scale.
-    /// </summary>
-    /// <param name="hz">The frequency in Hertz</param>
-    /// <returns>The frequency in Mel scale</returns>
+    /// <summary>Converts frequency in Hertz to the Mel scale.</summary>
+    /// <param name="hz">Frequency in Hertz</param>
+    /// <returns>Frequency on the Mel scale</returns>
     public static double HertzToMel(double hz)
     {
         return 2595.0 * Math.Log10(1.0 + (hz / 700.0));
     }
 
-    /// <summary>
-    /// Converts frequency in Mel scale to Hertz.
-    /// </summary>
-    /// <param name="mel">The frequency in Mel scale</param>
-    /// <returns>The frequency in Hertz</returns>
+    /// <summary>Converts frequency on the Mel scale to Hertz.</summary>
+    /// <param name="mel">Frequency on the Mel scale</param>
+    /// <returns>Frequency in Hertz</returns>
     public static double MelToHertz(double mel)
     {
         return 700.0 * (Math.Pow(10.0, mel / 2595.0) - 1.0);
     }
 
-    /// <summary>
-    /// Computes the error function (erf) of a given value.
-    /// </summary>
-    /// <remarks>Represents the probability that a random variable with a normal distribution
-    /// is within a certain range of values.</remarks>
-    /// <param name="x">The input value for which to compute the error function. Can be positive or negative.</param>
-    /// <returns>The computed value of the error function for the input <paramref name="x"/>. The result is in the range [-1, 1].</returns>
+    /// <summary>Computes the error function (erf) of a value.</summary>
+    /// <remarks>Gives the probability that a normally distributed variable falls within a range
+    /// around zero.</remarks>
+    /// <param name="x">Input value, positive or negative</param>
+    /// <returns>Error function value for <paramref name="x"/>, in the range [-1, 1]</returns>
     public static double Erf(double x)
     {
         const double a1 = 0.254829592;

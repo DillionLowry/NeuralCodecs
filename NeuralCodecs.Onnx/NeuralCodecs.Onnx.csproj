@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="..\NeuralCodecs.Onnx.Package.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Platforms>AnyCPU;x64</Platforms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <PackageId>NeuralCodecs.Onnx</PackageId>
+    <Title>NeuralCodecs.Onnx</Title>
+    <Description>ONNX Runtime engine for NeuralCodecs: neural audio codecs (DAC, SNAC, Mimi, NeMo Nano, NeuCodec, Higgs Audio), text-to-speech (Kokoro, Piper, KittenTTS, Qwen3 TTS, Chatterbox, OmniVoice, NeuTTS, OuteTTS, Orpheus, Maya1, Supertonic, PocketTTS) and speech-to-text (Parakeet, Nemotron). This package holds the managed code only. Also reference one runtime package: NeuralCodecs.Onnx.CPU, NeuralCodecs.Onnx.GPU.Windows or NeuralCodecs.Onnx.GPU.Linux. Kokoro, Piper, KittenTTS and NeuTTS need a separately installed espeak-ng (GPL-3.0), which is not included.</Description>
+    <PackageTags>audio;codec;tts;text-to-speech;speech-to-text;asr;onnx;onnxruntime;neural-network</PackageTags>
+	<LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NeuralCodecs.Onnx.Tests" />
+    <InternalsVisibleTo Include="NeuralCodecs.Onnx.Benchmarks" />
+    <InternalsVisibleTo Include="NeuralCodecs.Onnx.Examples" />
+  </ItemGroup>
+
+  <ItemGroup>
+	<EmbeddedResource Include="Models\OuteTTS\default-speaker.json" />
+	<EmbeddedResource Include="Models\OmniVoice\omnivoice_languages.json" />
+	<EmbeddedResource Include="Hub\model_sources.json" LogicalName="NeuralCodecs.Onnx.Hub.model_sources.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.32.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI.Managed" Version="0.20.0" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
+    <PackageReference Include="Roslynator.Analyzers" Version="5.0.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.38.0.16364">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NeuralCodecs.Core\NeuralCodecs.Core.csproj" />
+  </ItemGroup>
+
+</Project>

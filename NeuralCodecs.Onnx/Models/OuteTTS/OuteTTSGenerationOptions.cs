@@ -1,0 +1,169 @@
+using NeuralCodecs.Onnx.Config;
+
+namespace NeuralCodecs.Onnx.Models;
+
+/// <summary>How <see cref="OuteTts.Generate"/> splits the text.</summary>
+public enum OuteTtsGenerationType
+{
+    /// <summary>The whole text in one pass, for shorter texts.</summary>
+    Regular,
+
+    /// <summary>One sentence group after another, for longer texts.</summary>
+    Chunked,
+
+    /// <summary>Sentence groups generated at the same time, up to <see cref="OuteTtsGenerationOptions.MaxBatchSize"/>.</summary>
+    Batch
+}
+
+/// <summary>Per-call OuteTTS settings. A null value uses the model default in <see
+/// cref="OuteTts.DefaultOptions"/>: temperature 0.4, top-k 40, top-p 0.9, min-p 0.05 and repetition
+/// penalty 1.1 over the last 64 tokens, from the OuteTTS model card.</summary>
+public sealed record OuteTtsGenerationOptions : SamplingOptions
+{
+    /// <summary>Speaker profile that sets the voice. Default: <see cref="OuteTtsSpeakerProfile.Default"/>,
+    /// an English speaker. An empty profile, such as <see cref="OuteTtsSpeakerProfile.None"/>, uses the
+    /// model's own voice, which can drop words or produce no audio.</summary>
+    public OuteTtsSpeakerProfile? Speaker { get; init; }
+
+    /// <summary>
+    /// Most tokens generated after the prompt, about 150 per second of audio. The prompt and the
+    /// generated tokens also stay within the 8192-token context the model was trained with.
+    /// Default: 7000.</summary>
+    public int? MaxNewTokens { get; init; }
+
+    /// <summary>Fewest tokens generated after the prompt before an end token is allowed. Default: 0.</summary>
+    /// <remarks>The C# sampler (see <see cref="RepetitionPenaltyRange"/>) blocks both end tokens.
+    /// GenAI's search blocks only end-of-sequence, so the audio end token can stop it earlier.</remarks>
+    public int? MinNewTokens { get; init; }
+
+    /// <summary>Min-p sampling: tokens less likely than <c>MinP</c> times the most likely token are
+    /// dropped after top-k and top-p. Default: 0.05, from the model card. Zero turns it off.</summary>
+    /// <remarks>ONNX Runtime GenAI has no min-p, so a value above zero samples each token in C# (
+    /// <see cref="RepetitionPenaltyRange"/> describes the cost).</remarks>
+    public float? MinP { get; init; }
+
+    /// <summary>Number of recent tokens, prompt included, the repetition penalty applies to.
+    /// Default: 64. Penalizing the whole context degrades the audio. Zero or less does so.</summary>
+    /// <remarks>GenAI penalizes the whole sequence and has no min-p. So a windowed penalty or <see
+    /// cref="MinP"/> above zero samples in C#, which copies logits to the CPU each step and does
+    /// not support <see cref="Beams"/>.</remarks>
+    public int? RepetitionPenaltyRange { get; init; }
+
+    /// <summary>How the text is split. Default: <see cref="OuteTtsGenerationType.Regular"/>.</summary>
+    public OuteTtsGenerationType? GenerationType { get; init; }
+
+    /// <summary>Text chunks <see cref="OuteTtsGenerationType.Batch"/> generates at once. Default:
+    /// 4. Each holds its own KV cache (about 256 MB with the 1B fp16 export). Throughput did not
+    /// improve beyond 4 on an RTX 3090.</summary>
+    public int? MaxBatchSize { get; init; }
+
+    /// <summary>Beam search settings. Default: null, which samples or picks the most likely token.
+    /// Beam search needs <see cref="MinP"/> and <see cref="RepetitionPenaltyRange"/> set to 0.</summary>
+    public BeamSearchOptions? Beams { get; init; }
+
+    /// <summary>Whether to share past and present KV buffers. Default: null, which uses
+    /// genai_config.json. MultiHeadAttention exports fail with sharing on. It was about 15% faster
+    /// on the fp16 GQA export.</summary>
+    public bool? PastPresentShareBuffer { get; init; }
+
+    /// <summary>Whether to process decoded audio as the outetts package does: decode in pieces of
+    /// 2048 codec frames (about 27 s), fade each piece in and out over 15 ms, then normalize the
+    /// result to -18 LUFS with a -1 dBFS peak limit. False decodes all frames at once and returns
+    /// the raw decoder output. Default: true.</summary>
+    public bool? ApplyPostProcessing { get; init; }
+
+    /// <summary>Creates options with every value unset.</summary>
+    public OuteTtsGenerationOptions()
+    {
+    }
+
+    private OuteTtsGenerationOptions(OuteTtsGenerationOptions options, OuteTtsGenerationOptions defaults)
+        : base(options, defaults)
+    {
+        Speaker = options.Speaker ?? defaults.Speaker;
+        MaxNewTokens = options.MaxNewTokens ?? defaults.MaxNewTokens;
+        MinNewTokens = options.MinNewTokens ?? defaults.MinNewTokens;
+        MinP = options.MinP ?? defaults.MinP;
+        RepetitionPenaltyRange = options.RepetitionPenaltyRange ?? defaults.RepetitionPenaltyRange;
+        GenerationType = options.GenerationType ?? defaults.GenerationType;
+        MaxBatchSize = options.MaxBatchSize ?? defaults.MaxBatchSize;
+        Beams = options.Beams ?? defaults.Beams;
+        PastPresentShareBuffer = options.PastPresentShareBuffer ?? defaults.PastPresentShareBuffer;
+        ApplyPostProcessing = options.ApplyPostProcessing ?? defaults.ApplyPostProcessing;
+    }
+
+    /// <summary>The defaults of every OuteTTS model.</summary>
+    internal static OuteTtsGenerationOptions ModelDefaults { get; } = new()
+    {
+        Speaker = OuteTtsSpeakerProfile.Default,
+        Temperature = 0.4f,
+        TopK = 40,
+        TopP = 0.9f,
+        RepetitionPenalty = 1.1f,
+        DoSample = true,
+        MaxNewTokens = 7000,
+        MinNewTokens = 0,
+        MinP = 0.05f,
+        RepetitionPenaltyRange = 64,
+        GenerationType = OuteTtsGenerationType.Regular,
+        MaxBatchSize = 4,
+        ApplyPostProcessing = true
+    };
+
+    /// <summary>Returns these options with each unset value taken from <paramref name="defaults"/>.</summary>
+    internal OuteTtsGenerationOptions WithDefaults(OuteTtsGenerationOptions defaults) => new(this, defaults);
+
+    /// <summary>Whether these merged options need the C# sampler: min-p or a windowed repetition
+    /// penalty is set.</summary>
+    internal bool NeedsSampler =>
+        MinP > 0f || (RepetitionPenaltyRange > 0 && RepetitionPenalty != 1f);
+
+    /// <summary>Checks the values that are set.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
+    /// <exception cref="ArgumentException">The speaker profile is invalid.</exception>
+    public override void Validate()
+    {
+        base.Validate();
+        OptionChecks.NewTokens(MaxNewTokens, MinNewTokens);
+        if (MinP is { } minP)
+            OptionChecks.InRange(minP, 0, 1, nameof(MinP));
+        if (MaxBatchSize is { } batch)
+            OptionChecks.Positive(batch, nameof(MaxBatchSize));
+        if (GenerationType is { } type && !Enum.IsDefined(type))
+            throw new ArgumentOutOfRangeException(nameof(GenerationType), type, "GenerationType is not a defined value.");
+        Beams?.Validate(this);
+        if (Beams is { NumBeams: > 1 } && NeedsSampler)
+        {
+            throw new ArgumentOutOfRangeException(nameof(Beams), Beams.NumBeams,
+                $"{nameof(MinP)} and {nameof(RepetitionPenaltyRange)} need a single beam. Set both to 0 to use beam search.");
+        }
+
+        Speaker?.Validate();
+    }
+
+    /// <summary>Temperature 0.6, repetition penalty 1.15 and at most 4000 new tokens.</summary>
+    public static OuteTtsGenerationOptions Fast => new()
+    {
+        Temperature = 0.6f,
+        RepetitionPenalty = 1.15f,
+        MaxNewTokens = 4000
+    };
+
+    /// <summary>Temperature 0.3, repetition penalty 1.05, top-p 0.95 and at most 6000 new tokens.</summary>
+    public static OuteTtsGenerationOptions HighQuality => new()
+    {
+        Temperature = 0.3f,
+        RepetitionPenalty = 1.05f,
+        TopP = 0.95f,
+        MaxNewTokens = 6000
+    };
+
+    /// <summary>Options for speaking with a cloned voice: the default sampling and at most 5000 new
+    /// tokens. Set <see cref="Speaker"/> to the speaker profile.</summary>
+    public static OuteTtsGenerationOptions VoiceCloning => new()
+    {
+        Temperature = 0.4f,
+        RepetitionPenalty = 1.1f,
+        MaxNewTokens = 5000
+    };
+}

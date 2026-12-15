@@ -5,12 +5,19 @@ using System.Text.Json.Serialization;
 
 namespace NeuralCodecs.Torch.Config.DAC;
 
-public class DACConfig: IModelConfig
+public class DACConfig : IModelConfig
 {
     [JsonIgnore]
     public DeviceConfiguration Device { get; set; } = DeviceConfiguration.CPU;
 
     public IDictionary<string, string> Metadata { get; set; }
+
+    /// <summary>
+    /// Gets or sets the default model path (usually a HuggingFace repository identifier).
+    /// </summary>
+    [JsonIgnore]
+    public string? DefaultModelPath { get; set; } = "descript/dac_44khz";
+
     [JsonIgnore]
     public string ModelBitrate { get; set; } = "8kbps";
     [JsonIgnore]
@@ -134,7 +141,7 @@ public class DACConfig: IModelConfig
         Version = "0.0.5"
     };
 
-
+    public string? ModelPath { get => ((IModelConfig)DAC44kHz).ModelPath; set => ((IModelConfig)DAC44kHz).ModelPath = value; }
 }
 public class MultiScaleSTFTLossConfig
 {

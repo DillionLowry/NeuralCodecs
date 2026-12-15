@@ -57,16 +57,11 @@ public class EncoderInferenceState : Module
     }
 
     /// <summary>
-    /// Creates a new instance of <see cref="EncoderInferenceState"/> configured for the specified input data and device.
+    /// Creates the encoder inference state, with positions, padding masks and attention masks for the input.
     /// </summary>
-    /// <remarks>The method initializes the encoder inference state by calculating positional encodings,  padding
-    /// masks, and attention masks based on the provided configuration and input tensor.  The resulting state is ready for
-    /// use in encoder-based inference tasks.</remarks>
-    /// <param name="config">The configuration object containing parameters such as text length and padding value.</param>
-    /// <param name="condSrc">A tensor representing the conditional source input. This tensor is used to determine the device,
-    /// padding mask, and other state initialization parameters.</param>
-    /// <returns>An initialized <see cref="EncoderInferenceState"/> object configured with the specified input data,  including
-    /// positional encodings, padding masks, and attention masks.</returns>
+    /// <param name="config">Model configuration, such as text length and padding value.</param>
+    /// <param name="condSrc">Conditional source input, which also determines the device.</param>
+    /// <returns>The initialized <see cref="EncoderInferenceState"/>.</returns>
     public static EncoderInferenceState New(DiaConfig config, Tensor condSrc)
     {
         var device = condSrc.device;
