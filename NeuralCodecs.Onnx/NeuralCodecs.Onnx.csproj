@@ -11,7 +11,7 @@
 
     <PackageId>NeuralCodecs.Onnx</PackageId>
     <Title>NeuralCodecs.Onnx</Title>
-    <Description>ONNX Runtime engine for NeuralCodecs: neural audio codecs (DAC, SNAC, Mimi, NeMo Nano, NeuCodec, Higgs Audio), text-to-speech (Kokoro, Piper, KittenTTS, Qwen3 TTS, Chatterbox, OmniVoice, NeuTTS, OuteTTS, Orpheus, Maya1, Supertonic, PocketTTS) and speech-to-text (Parakeet, Nemotron). This package holds the managed code only. Also reference one runtime package: NeuralCodecs.Onnx.CPU, NeuralCodecs.Onnx.GPU.Windows or NeuralCodecs.Onnx.GPU.Linux. Kokoro, Piper, KittenTTS and NeuTTS need a separately installed espeak-ng (GPL-3.0), which is not included.</Description>
+    <Description>ONNX Runtime engine for NeuralCodecs: neural audio codecs (DAC, SNAC, Mimi, NeMo Nano, NeuCodec, Higgs Audio), text-to-speech (Kokoro, Piper, KittenTTS, Qwen3 TTS, Chatterbox, OmniVoice, NeuTTS, OuteTTS, Orpheus, Maya1, Supertonic, PocketTTS) and speech-to-text (Parakeet, Nemotron). Requires a runtime package: NeuralCodecs.Onnx.CPU, NeuralCodecs.Onnx.GPU.Windows or NeuralCodecs.Onnx.GPU.Linux. </Description>
     <PackageTags>audio;codec;tts;text-to-speech;speech-to-text;asr;onnx;onnxruntime;neural-network</PackageTags>
 	<LangVersion>latest</LangVersion>
   </PropertyGroup>

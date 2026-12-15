@@ -2,19 +2,6 @@
 
 This guide covers model files, runtime options, each model, codecs, audio utilities, errors and performance. Installation, platform support, espeak-ng, a quick start and each model's verification are in the [main README](https://github.com/DillionLowry/NeuralCodecs/blob/main/README.md).
 
-- [Models](#models)
-- [Setup](#setup)
-- [Runtime options](#runtime-options)
-- [Text to speech](#text-to-speech)
-- [TTS model notes](#tts-model-notes)
-- [Speech recognition](#speech-recognition)
-- [Audio codecs](#audio-codecs)
-- [Audio utilities](#audio-utilities)
-- [Errors, threading and disposal](#errors-threading-and-disposal)
-- [Performance](#performance)
-- [Examples and tests](#examples-and-tests)
-- [More documentation](#more-documentation)
-
 ## Models
 
 | Category | Models |
